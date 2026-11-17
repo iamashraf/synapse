@@ -29,6 +29,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/flow/spoken": A,
     "POST /calls/{call_id}/flow/hold": A,
     "POST /calls/{call_id}/transcript": A,
+    "POST /calls/{call_id}/guard_flag": A,
     "POST /calls/{call_id}/transcript/{seq}/cut": A,
     "PATCH /calls/{call_id}/transcript/{seq}": A,
     "POST /calls/{call_id}/speaking": A,

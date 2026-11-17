@@ -40,6 +40,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/closed": {"agent"},
     **{route: {"agent"} for route in FLOW_ROUTES},
     "POST /calls/{call_id}/transcript": {"agent"},
+    "POST /calls/{call_id}/guard_flag": {"agent"},
     "POST /calls/{call_id}/transcript/{seq}/cut": {"agent"},
     "PATCH /calls/{call_id}/transcript/{seq}": {"agent"},
     "POST /calls/{call_id}/speaking": {"agent"},

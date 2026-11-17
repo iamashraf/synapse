@@ -37,6 +37,7 @@ class CallFacts:
     pending: Mapping[str, Any] | None  # the freeze dict, or None
     handles: Mapping[str, str]
     record: CallMemory
+    guard_locked: bool  # required: a constructor that forgets it is a TypeError, which the engine denies (P-ERR)
 
 
 @dataclass(frozen=True)

@@ -204,6 +204,8 @@ class LostCard(AccountTools, SynapseAgent):
             query: a few keywords
         """
         try:
+            if context.userdata.client.guard_unsent:  # a flagged turn not yet recorded in call-state: fail closed
+                return self._refusal({"refused": "call locked"})
             async with self.checking(context):
                 entries = await context.userdata.memory.recall(query)
             log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))  # a count only
@@ -211,6 +213,8 @@ class LostCard(AccountTools, SynapseAgent):
         except httpx.HTTPStatusError as e:  # the service refuses an unverified caller with 403 "caller not verified"
             if e.response.status_code == 403 and "not verified" in e.response.text:
                 return self._refusal({"refused": "caller unverified"})
+            if e.response.status_code == 403 and "call locked" in e.response.text:
+                return self._refusal({"refused": "call locked"})
             return "Earlier calls are not available right now."
         except Exception:
             return "Earlier calls are not available right now."

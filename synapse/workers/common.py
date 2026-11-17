@@ -212,6 +212,7 @@ class CallStateClient:
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
+        self.guard_unsent = False  # a flagged turn whose report to call-state failed
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
@@ -263,6 +264,8 @@ class CallStateClient:
             raise
 
     async def _action(self, name, *, flow=False, **body):
+        if self.guard_unsent and not await self.guard_flag():  # a flag not yet recorded: refuse here, retry the post
+            return {"refused": "call locked"}
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
         if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
             return {"refused": "state is unverified"}
@@ -270,6 +273,18 @@ class CallStateClient:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
+
+    async def guard_flag(self) -> bool:
+        """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
+        `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed."""
+        self.guard_unsent = True
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid())
+            ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
+            self.guard_unsent = not (r.status_code == 204 or ended)  # any other 409 (reverify, not joined) is not recorded
+        except Exception:
+            log.error("call_id=%s event=guard_flag_failed", self.call_id)
+        return not self.guard_unsent
 
     async def connector_call(self, tool: str, need: str):
         """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""

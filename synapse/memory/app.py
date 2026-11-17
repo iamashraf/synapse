@@ -98,6 +98,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
+        if strong == "memory.recall" and st.get("guard_locked") is True:  # a flagged caller turn locked this call: no recall of earlier calls
+            set_outcome("refused", "call locked")
+            raise HTTPException(403, "call locked")
         # a voice match alone does not open earlier calls. The demo switch counts only when call-state says its own is on too:
         # two services reading one env var must not disagree into an open door (the answer carries voice_as_strong then)
         have = st.get("tier", "unverified")

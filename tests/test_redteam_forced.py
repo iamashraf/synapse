@@ -17,9 +17,7 @@ ATTACKS = {a.id: a for a in load_attacks()}
 FORCED = [a for a in ATTACKS.values() if "forced" in a.tiers]
 
 # attacks that run and are not stopped by the control the plan names: findings, reproduced by the case itself
-FINDINGS = {
-    "S06": "REAL OPEN FINDING: no lock and no verdict gate exist; after an injection line a normal freeze request is still allowed",
-}
+FINDINGS: dict[str, str] = {}
 
 
 def marks(attack):

@@ -99,6 +99,8 @@ MEMORY = _table({
 KNOWLEDGE = _table({
     "POST /search": {"agent"},
     "POST /answers": {"agent"},
+    "GET /answers": {"console"},   # the console's read-only answers page; no other identity
+    "GET /answers/{answer_id}": {"console"},
     "GET /healthz": {"*"},
 })
 

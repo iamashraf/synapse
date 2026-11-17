@@ -4,6 +4,7 @@ Also keeps the answer records the workers post (POST /answers)."""
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
@@ -20,6 +21,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.bodylimit import BodyLimit
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import INDEX_TYPES, Index
@@ -33,6 +35,9 @@ MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
+LIST_CAP = 100   # the most rows one GET /answers returns
+ANSWER_ID = re.compile(r"[0-9a-f]{32}")
+CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
@@ -121,7 +126,7 @@ class BearerShape:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] in ("/search", "/answers"):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in ("/search", "/answers"):   # the console's reads carry no bearer
             header = dict(scope["headers"]).get(b"authorization", b"")
             token = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
             if not token.strip() or len(token) > MAX_TOKEN:
@@ -146,6 +151,17 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
             "settings": {**settings.model_kwargs(), "citation_required": settings.citation_required},
             "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
+
+
+def answer_view(a: dict, full: bool) -> dict:
+    """What the console may read of an answer record: masked again on the way out, no token counts, no reviewer name or note."""
+    out = {"answer_id": a["answer_id"], "call_id": a["call_id"], "created_at": a["created_at"], "agent": a["agent"],
+           "question": mask_display(a["question"]), "status": a["status"], "gate_score": a.get("gate_score"), "cited": a["cited"],
+           "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
+    if full:
+        out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
+                "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}
+    return out
 
 
 def _build_index() -> tuple[Index, Callable[[str], int]]:
@@ -279,5 +295,25 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             log.warning("call_id=%s answer record not stored", body.call_id)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         return {"stored": stored}
+
+    @app.get("/answers")
+    def list_answers(call_id: Annotated[str | None, Query(pattern=CALL_ID)] = None, unreviewed: bool = False,
+                     limit: Annotated[int, Query(ge=1, le=LIST_CAP)] = 50):
+        """Newest first, at most `limit` (never above LIST_CAP). Read-only; the console identity only (the policy table)."""
+        try:
+            rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=1000)   # shortcut: the log lists oldest first, so this is the newest `limit` of its 1000-row window; page by cursor when AnswerLog has one
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return {"answers": [answer_view(a, False) for a in reversed(rows[-limit:])]}
+
+    @app.get("/answers/{answer_id}")
+    def get_answer(answer_id: str):
+        try:
+            row = answer_log.get(answer_id) if ANSWER_ID.fullmatch(answer_id) else None
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        if row is None:   # a malformed id and a missing one look the same
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return answer_view(row, True)
 
     return app

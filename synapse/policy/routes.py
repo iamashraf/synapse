@@ -86,4 +86,7 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
         "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
-KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}
+KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {
+    "GET /answers": RouteSpec("knowledge.answers_read", _I, static=True),  # the console identity only
+    "GET /answers/{answer_id}": RouteSpec("knowledge.answers_read", _I, static=True),
+}

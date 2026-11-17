@@ -1,6 +1,7 @@
 // Shared by the demo capture specs: URLs, roster sign-in, per-case artifact dir, agent-audio recorder.
 import { test as base, expect } from '@playwright/test';
 import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { ROLES, parseRoster } from './roles.mjs';
 import { resolve } from 'node:path';
 
 export { expect };
@@ -8,11 +9,10 @@ const REPO = resolve(import.meta.dirname, '../..');
 export const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
 export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
 export const ARTIFACTS = `${REPO}/docs/demo/artifacts`;
-export const ROLES = { admin: 'demo-admin-1', supervisor: 'demo-sup-1', agent: 'demo-agent-1' };
+export { ROLES };
 // secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
-const roster = () => Object.fromEntries(readFileSync(ROSTER, 'utf8').split('\n').map((l) => l.split('|').map((c) => c.trim()))
-  .filter((c) => c.length === 8 && c[1].startsWith('demo-')).map((c) => [c[1], c[5]]));
+const roster = () => parseRoster(readFileSync(ROSTER, 'utf8'));
 
 // Hooks the remote WebRTC audio (the agent's voice) and records it with MediaRecorder; window.__agentAudio = { chunks, mime }.
 // Chromium decodes remote audio only while something consumes it, which the caller page's livekit attach() does.

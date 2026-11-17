@@ -51,7 +51,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "a79d8877c3686ac93361f274eb612dbc9e4ed23938c21d3d7d149a127735a15b",
+    "deploy/compose.yaml": "a433b71f1273957820ed6c0df874c75085b3d3c1a73d94ee48ef1c775af3d3ee",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -195,3 +195,18 @@ def test_console_client_uses_mtls_transport_on_https_and_stays_plain_on_http(tmp
 
 def test_agent_trusts_the_local_ca_for_outbound_tls():
     assert services(OVERLAY)["agent"]["environment"]["SSL_CERT_FILE"] == "/run/synapse/tls/client/trust.pem"
+
+
+def _hostport(url):
+    return re.search(r"^wss?://([^/;\s]+)", url).group(1)
+
+
+# the page is http on the base stack (ws) and https under mTLS (wss): the wrong scheme is a mixed-content block
+@pytest.mark.parametrize("path,scheme", [(DEPLOY / "compose.yaml", "ws"), (OVERLAY, "wss"), (PROOF, "wss")])
+def test_livekit_ws_url_matches_the_customer_csp_and_scheme(path, scheme):
+    """The browser gets LIVEKIT_WS_URL from call-state; the customer page CSP must allow that exact host:port in connect-src."""
+    from synapse.customer.app import _STRICT
+    csp = re.search(r"connect-src ([^;]*)", _STRICT).group(1).split()
+    url = services(path)["callstate"]["environment"]["LIVEKIT_WS_URL"]
+    assert url.split("://")[0] == scheme
+    assert _hostport(url) in [_hostport(x) for x in csp if "://" in x]

@@ -9,6 +9,16 @@ OK = {"DEMO_LLM_OK": "1"}
 HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
 
 
+class Loopback(unittest.TestCase):
+    def test_localhost_names_map_to_ipv4(self):
+        self.assertEqual(w.loopback("ws://call.localhost:9980"), "ws://127.0.0.1:9980")
+        self.assertEqual(w.loopback("wss://call.localhost:9980/x"), "wss://127.0.0.1:9980/x")
+
+    def test_other_hosts_untouched(self):
+        for u in ("ws://127.0.0.1:9980", "wss://livekit:9980", "wss://evil.localhost.example.com:9980", "wss://x.livekit.cloud"):
+            self.assertEqual(w.loopback(u), u)
+
+
 class Addressing(unittest.TestCase):
     def test_a_line_key_or_a_dialed_number_picks_the_body_and_the_number_is_not_kept(self):
         self.assertEqual(w.selector("main", None), {"line": "main"})

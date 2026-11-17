@@ -153,7 +153,7 @@ services:
       <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
       LIVEKIT_URL: http://livekit:9980
-      LIVEKIT_WS_URL: ws://127.0.0.1:9980
+      LIVEKIT_WS_URL: ws://call.localhost:9980
       CALLER_TRANSPORT: webrtc
       CALL_RATE_LIMIT: "20"  # admitted calls per client per window
       CALL_RATE_WINDOW: "60"  # seconds

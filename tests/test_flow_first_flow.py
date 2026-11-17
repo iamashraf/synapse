@@ -45,13 +45,13 @@ def test_default_line_resolves_to_lost_card_line_v001():  # v002 is active but n
     assert (got.line, got.flow, got.version) == ("main", "main_line", "v004")  # bound on integration-3 (coordinator ruling), was lost_card_line v001
     assert got.sha256 == loader.sha256(got.doc)
     line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")  # other lines are bound beside it
-    assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", None)
+    assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", "+15550100001")
 
 
 def test_audit_chain_verifies():
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
     rows = store.audit_rows(FLOWS)
-    assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind", "add_candidate", "publish", "bind", "rebind",
+    assert [r["action"] for r in rows] == (["add_candidate", "publish", "bind", "add_candidate", "publish", "bind", "rebind",
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "add_candidate",
@@ -60,7 +60,9 @@ def test_audit_chain_verifies():
                                           "publish", "publish", "bind", "bind", "bind",
                                           "add_candidate", "publish", "bind",  # main_line v004 (re-chained after the int-3 rows)
                                           "add_candidate",  # account_line v001, a candidate
-                                          "bind", "bind", "bind", "bind", "bind"]  # ec7f9f9c: lines balance, dispute, replace_card (main_line v004), loans (product_line), general (chat_to_call_line)  # product_line and chat_to_call_line published; three lines bound
+                                          "bind", "bind", "bind", "bind", "bind",  # ec7f9f9c: lines balance, dispute, replace_card (main_line v004), loans (product_line), general (chat_to_call_line)
+                                          "add_candidate", "publish", "add_candidate", "publish", "add_candidate", "publish",  # ten-lines-r: dispute_line, general_line, replace_card_line
+                                          "publish"] + ["bind"] * 10)  # account_line v001 published; all ten lines rebound with their dial numbers
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

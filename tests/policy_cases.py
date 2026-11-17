@@ -308,7 +308,10 @@ add("P34", "staff.dob_unlock from the console", Subject("console", "internal"), 
 for who, subj in (("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
     add("P34", f"staff.dob_unlock from {who}", subj, "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P34", "staff.dob_unlock on public", Subject("retention", "public"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "wrong listener")
-add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
+add("P33", "staff.customer_forget from the console on public", Subject("console", "public"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "wrong listener")
+for who, subj in (("the agent", AGENT_CAP), ("the observer", OBS), ("e2e", Subject("e2e", "internal"))):
+    add("P33", f"staff.customer_forget from {who}", subj, "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34")):  # what the lenient decider gives a no-peer request
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P35", "staff.simulator_phone from the console", Subject("console", "internal"), "staff.simulator_phone", Resource("staff"), ctx(), True)

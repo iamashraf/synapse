@@ -38,6 +38,7 @@ const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers')
 const linesNav = nav('lines', 'Phone numbers', 'Set up', '/lines', 'phone');
 const simulatorNav = nav('simulator', 'Simulator', 'Set up', '/simulator', 'phone');
 const peopleNav = nav('users', 'Users', 'People', '/users', 'users');
+const privacyNav = nav('privacy', 'Privacy', 'People', '/admin/privacy', 'list');
 const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
@@ -51,7 +52,7 @@ const tail = [statesNav, settingsNav];
 const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
   id,
   name,
-  role: roles.includes('admin') ? 'admin' : roles.includes('supervisor') ? 'supervisor' : 'agent',
+  role: roles.includes('superuser') ? 'superuser' : roles.includes('admin') ? 'admin' : roles.includes('supervisor') ? 'supervisor' : 'agent',
   roles,
   home: null,
   permissions: [...new Set(permissions)],
@@ -68,6 +69,8 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
     [wallNav, queueNav, alertsNav, overviewNav, auditNav, costNav, qualityNav, answersNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
   'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle'],
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav]),
+  superuser: person('u-su-1', 'Sam Superuser', ['superuser'], ['flows.read', 'lines.read', 'users.read', 'users.manage', 'audit.read', 'erasure.run'],
+    [auditNav, overviewNav, agentsNav, flowsNav, linesNav, simulatorNav, privacyNav, peopleNav]),
 };
 
 /** A fixed "now" keeps screenshots and tests stable. Wall calls started up to 20 minutes before it. */

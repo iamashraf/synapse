@@ -902,6 +902,61 @@
         "title": "DraftOut",
         "type": "object"
       },
+      "ErasureIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_customer_id": {
+            "title": "Confirm Customer Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "confirm",
+          "confirm_customer_id"
+        ],
+        "title": "ErasureIn",
+        "type": "object"
+      },
+      "ErasureOut": {
+        "properties": {
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "remaining": {
+            "items": {
+              "enum": [
+                "memory",
+                "voiceprint"
+              ],
+              "type": "string"
+            },
+            "title": "Remaining",
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "remaining",
+          "customer"
+        ],
+        "title": "ErasureOut",
+        "type": "object"
+      },
       "EventsOut": {
         "additionalProperties": false,
         "properties": {
@@ -1941,6 +1996,35 @@
         "title": "StepTypeOut",
         "type": "object"
       },
+      "Summary": {
+        "properties": {
+          "enrolled": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "erased": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Erased",
+            "type": "integer"
+          },
+          "opted_out": {
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Opted Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enrolled",
+          "opted_out",
+          "erased"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
       "TeamBody": {
         "additionalProperties": false,
         "properties": {
@@ -2670,6 +2754,62 @@
           }
         },
         "summary": "Activate"
+      }
+    },
+    "/api/admin/erasure": {
+      "post": {
+        "operationId": "erase_api_admin_erasure_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErasureIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase"
+      }
+    },
+    "/api/admin/erasure/summary": {
+      "get": {
+        "operationId": "summary_api_admin_erasure_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Summary"
       }
     },
     "/api/agent/escalations/mine": {

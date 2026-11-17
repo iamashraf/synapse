@@ -610,6 +610,13 @@
       },
       {
         "group": "People",
+        "icon": "list",
+        "id": "privacy",
+        "label": "Privacy",
+        "path": "/admin/privacy"
+      },
+      {
+        "group": "People",
         "icon": "users",
         "id": "users",
         "label": "Users",
@@ -627,7 +634,8 @@
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "audit.read"
+      "audit.read",
+      "erasure.run"
     ]
   },
   "supervisor": {

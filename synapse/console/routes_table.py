@@ -12,7 +12,7 @@ ROLE_PERMISSIONS = {
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset", "audit.read"),
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"),
 }
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
@@ -89,6 +89,8 @@ ROUTES = (  # (method, path, action)
     ("PUT", "/api/reviews/{cid}/score", "reviews.score"),
     ("GET", "/api/answers", "answer.read"),
     ("GET", "/api/answers/{answer_id}", "answer.read"),
+    ("POST", "/api/admin/erasure", "erasure.run"),
+    ("GET", "/api/admin/erasure/summary", "erasure.run"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
@@ -105,6 +107,7 @@ NAV = (
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
+    ("privacy", "Privacy", "People", "list", "erasure.run", "/admin/privacy", None),
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),

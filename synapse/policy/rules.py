@@ -90,7 +90,7 @@ RULES: tuple[Rule, ...] = (
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
-    Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention"})),  # full forget: the staff/retention identity, no call binding
+    Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # full forget: retention, and the console (its superuser-only /admin/privacy page); no call binding
     Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
     # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)

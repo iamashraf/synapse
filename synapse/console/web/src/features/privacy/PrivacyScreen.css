@@ -1,0 +1,3 @@
+.privacy-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s-3); margin: 0; }
+.privacy-counts dd { margin: 0; font-size: 1.5rem; }
+.privacy-form { display: grid; gap: var(--s-3); max-width: 28rem; }

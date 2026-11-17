@@ -199,7 +199,7 @@
           "parent": "v005",
           "run": "rag-8b-t4",
           "scores": {},
-          "token_count": 897,
+          "token_count": 1321,
           "state": "active",
           "state_changed_at": "2026-11-13T23:35:58Z",
           "replaced": "v005",
@@ -243,7 +243,7 @@
           },
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": "54f5836a646cb0ce178a7897a3ae6cd0f6342b8bdf3804ced604fe0194c2ed5e",
+          "token_input_sha256": "22dd2f6c82acee90683a49b8cdbe03a82bd5489458c65468b2e1367f51bedea2",
           "frozen_change": null,
           "frozen_blocks": []
         }

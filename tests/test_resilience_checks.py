@@ -355,8 +355,9 @@ def recall(memory):
     a = lost_card.LostCard.__new__(lost_card.LostCard)
     a._claim = None
     said = []
-    ctx = SimpleNamespace(userdata=SimpleNamespace(memory=memory, call_id="c1", evidence=SimpleNamespace(tool=lambda *a: None)),
-                          session=SimpleNamespace(say=said.append), with_filler=lambda *a, **k: contextlib.nullcontext())
+    deps = SimpleNamespace(memory=memory, call_id="c1", lines=lines, evidence=SimpleNamespace(tool=lambda *a: None))
+    ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),  # checking() reads session.userdata
+                          with_filler=lambda *a, **k: contextlib.nullcontext())
     return asyncio.run(lost_card.LostCard.recall_memory._func(a, ctx, "last time")), said
 
 
@@ -401,5 +402,6 @@ def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
         with pytest.raises(StopResponse):
-            asyncio.run(front_door.FrontDoor.check_verification._func(a))
+            ctx = SimpleNamespace(session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
+            asyncio.run(front_door.FrontDoor.check_verification._func(a, ctx))
     assert said == [lines.BANK_DOWN]

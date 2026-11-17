@@ -280,7 +280,8 @@ class CallStateClient:
         self.guard_unsent = True
         try:
             r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid())
-            self.guard_unsent = r.status_code not in (204, 409)  # 409: the call ended, nothing left to lock
+            ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
+            self.guard_unsent = not (r.status_code == 204 or ended)  # any other 409 (reverify, not joined) is not recorded
         except Exception:
             log.error("call_id=%s event=guard_flag_failed", self.call_id)
         return not self.guard_unsent

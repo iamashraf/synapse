@@ -1716,11 +1716,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return out
 
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
-    def guard_flag(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.guard_flag")):
+    def guard_flag(call_id: str, _gate=worker_gate("call.guard_flag")):
         """The worker's guard flagged a caller turn: lock the call for the rest of its life. No body, no text; a repeat changes nothing."""
         with mutate(call_id) as call:
-            if call.get("channel") != "chat":
-                check_caller(call, x_caller_sid)
+            # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             if not call.get("guard_locked"):

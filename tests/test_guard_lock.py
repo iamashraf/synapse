@@ -161,3 +161,50 @@ def test_the_worker_fails_closed_when_the_flag_cannot_be_posted(tmp_path, monkey
         assert await c.guard_flag() is False and c.guard_unsent
         return await c.list_cards()
     assert asyncio.run(go()) == {"refused": "call locked"}
+
+
+def test_a_flag_with_a_stale_sid_still_locks_and_tools_stay_refused_after_reverify(tmp_path):
+    a = make_app(tmp_path)
+    call = mk(a)
+    to_lost_card(a, call)
+    assert flag(a, call, sid="PA_new").status_code == 204  # the caller rejoined with a new participant
+    assert a.state.calls[call["call_id"]]["guard_locked"] is True
+    from test_callstate_store import verify
+    verify(a, call)
+    r = action(a, call, "list_cards", "")
+    assert r.status_code != 200 and a.state.calls[call["call_id"]]["guard_locked"] is True
+    r = client(a).post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=worker(call, "PA_new"))
+    r = action_sid(a, call, "request_freeze", "PA_new")
+    assert r.status_code == 403 and r.json()["detail"] in ("call locked", "state is unverified")
+
+
+def action_sid(app, call, name, sid):
+    return client(app).post(f"/calls/{call['call_id']}/action/{name}", json={"card": "card-1"}, headers=worker(call, sid))
+
+
+@pytest.mark.parametrize("code,body,unsent", [(204, None, False), (409, {"detail": "call ended"}, False),
+                                              (409, {"detail": "reverify"}, True), (409, {"detail": "caller not joined"}, True),
+                                              (500, {}, True)])
+def test_the_client_records_only_a_204_or_an_ended_call(code, body, unsent):
+    import asyncio
+    import httpx
+    from synapse.workers.common import CallStateClient
+    c = CallStateClient("c1", "t", agent="lost_card", base_url="http://x",
+                        transport=httpx.MockTransport(lambda r: httpx.Response(code, json=body) if body is not None else httpx.Response(code)))
+    asyncio.run(c.guard_flag())
+    assert c.guard_unsent is unsent
+
+
+def test_recall_memory_refuses_locally_when_the_flag_is_unsent_and_never_calls_memory():
+    import asyncio
+    import contextlib
+    from types import SimpleNamespace
+    from synapse.workers.lost_card import LostCard
+
+    class Boom:
+        async def recall(self, q):
+            raise AssertionError("memory was called")
+    deps = SimpleNamespace(memory=Boom(), call_id="c1", lines=None, client=SimpleNamespace(guard_unsent=True))
+    ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
+    out = asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "x"))
+    assert out.startswith("Refused: call locked")

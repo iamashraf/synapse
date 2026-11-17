@@ -11,6 +11,7 @@ from pathlib import Path
 
 from synapse import serving
 from .answers_api import AnswersConfig
+from .documents_api import DocumentsConfig
 from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
@@ -97,6 +98,19 @@ def answers_config(env=os.environ) -> AnswersConfig:
                                            timeout=httpx.Timeout(5.0, connect=2.0)))
 
 
+def documents_config(env=os.environ) -> DocumentsConfig:
+    """As answers_config, with the separate write bearer (CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE). Without it the routes answer 503."""
+    url, path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE")
+    if not url or not path:
+        return DocumentsConfig()
+    import httpx
+    from synapse.providers.secrets import read_secret_file
+    from synapse.tls.clients import async_transport
+    token = read_secret_file(path, entry="knowledge-write-token").reveal()
+    return DocumentsConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
+                                             timeout=httpx.Timeout(45.0, connect=2.0)))   # a parse may take up to 30 s
+
+
 def studio_client(env=os.environ):
     """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
     peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
@@ -150,7 +164,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(),
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
                                        audit_chain=(Path(os.environ["TOOLS_AUDIT_DIR"]), Path(os.environ["TOOLS_AUDIT_KEY_DIR"])) if os.environ.get("TOOLS_AUDIT_DIR") and os.environ.get("TOOLS_AUDIT_KEY_DIR") else None,

@@ -10,7 +10,8 @@ ROLE_PERMISSIONS = {
                    "routing.mode", "reviews.read", "reviews.score", "answer.read"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
+              "document.read", "document.approve"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"),
 }
@@ -89,6 +90,11 @@ ROUTES = (  # (method, path, action)
     ("PUT", "/api/reviews/{cid}/score", "reviews.score"),
     ("GET", "/api/answers", "answer.read"),
     ("GET", "/api/answers/{answer_id}", "answer.read"),
+    ("GET", "/api/documents", "document.read"),
+    ("GET", "/api/documents/{doc_id}", "document.read"),
+    ("POST", "/api/documents", "document.approve"),
+    ("POST", "/api/documents/{doc_id}/approve", "document.approve"),
+    ("DELETE", "/api/documents/{doc_id}", "document.approve"),
     ("POST", "/api/admin/erasure", "erasure.run"),
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
 )
@@ -117,6 +123,7 @@ NAV = (
     ("alerts", "Alerts", "Monitor", "flag", "calls.watch", "/alerts", None),
     ("quality", "Quality", "Monitor", "quote", "reviews.read", "/quality", None),
     ("answers", "Answers", "Monitor", "quote", "answer.read", "/knowledge/answers", None),
+    ("documents", "Documents", "Set up", "list", "document.read", "/knowledge/documents", None),
     ("simulator", "Caller simulator", "Set up", "speaker", "lines.read", "/simulator", None),
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )

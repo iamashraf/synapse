@@ -1,0 +1,240 @@
+"""Documents routes through the real app: admin only, CSRF, confirm, audit (attempt + result, no text), masking, dropped keys, fixed 503s."""
+import base64
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from console_fixtures import ORIGIN, PW, Env
+from synapse.console.documents_api import DocumentsConfig
+from synapse.console.routes_table import ROLE_PERMISSIONS
+
+SHA = "a" * 64
+ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False}
+DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds."}
+UPLOADED = {**DETAIL, "upload_sha256": "b" * 64, "upload_bytes": 55}
+BODY = {"filename": "wire-fees.md", "content_b64": base64.b64encode(b"# Wire fees\n\ntext").decode(), "audience": "verified"}
+
+
+class Upstream:
+    def __init__(self):
+        self.seen, self.routes, self.boom = [], {}, None
+        self.client = httpx.AsyncClient(base_url="http://knowledge", transport=httpx.MockTransport(self))
+
+    def __call__(self, req):
+        self.seen.append(req)
+        if self.boom:
+            raise self.boom
+        status, body = self.routes.get((req.method, req.url.path), (404, {"detail": "not found"}))
+        return httpx.Response(status, content=body if isinstance(body, bytes) else json.dumps(body))
+
+
+@pytest.fixture
+def up():
+    u = Upstream()
+    u.routes = {("GET", "/documents"): (200, {"documents": [ITEM]}), ("GET", "/documents/wire-fees"): (200, DETAIL),
+                ("POST", "/documents"): (200, UPLOADED), ("POST", "/documents/wire-fees/approve"): (200, {**DETAIL, "status": "approved", "approved_by": "ad"}),
+                ("DELETE", "/documents/wire-fees"): (200, {"rejected": True})}
+    return u
+
+
+@pytest.fixture
+def env(tmp_path, up):
+    e = Env(tmp_path, documents=DocumentsConfig(up.client))
+    e.app.state.ctx.users.add_user("root", PW, "superuser")
+    e.root_client = e.session("root")
+    return e
+
+
+def rows(e):
+    return [r for r in e.audit.rows if r["action"].startswith("document.")]
+
+
+def post(c, path="/api/documents", body=BODY, headers=True):
+    return c.post(path, json=body, headers=c.h if headers else {})
+
+
+APPROVE = {"confirm": True, "confirm_id": "wire-fees"}
+
+
+# ---- grants -------------------------------------------------------------------------------------------------------
+
+def test_the_grants_are_admin_only():
+    assert [r for r, p in ROLE_PERMISSIONS.items() if "document.approve" in p] == ["admin"]
+    assert [r for r, p in ROLE_PERMISSIONS.items() if "document.read" in p] == ["admin"]
+
+
+def test_every_other_role_is_refused_before_knowledge_is_called(env, up):
+    n = len(up.seen)
+    for c in (env.sup, env.agent, env.root_client):
+        assert c.get("/api/documents").status_code == 403 and c.get("/api/documents/wire-fees").status_code == 403
+        assert post(c).status_code == 403 and post(c, "/api/documents/wire-fees/approve", APPROVE).status_code == 403
+        assert c.delete("/api/documents/wire-fees", headers=c.h).status_code == 403
+    anon = TestClient(env.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
+    assert anon.get("/api/documents").status_code == 401 and anon.post("/api/documents", json=BODY).status_code == 401
+    assert len(up.seen) == n and {r["outcome"] for r in rows(env)} == {"denied"}
+
+
+def test_nav_follows_the_grant(env):
+    for who, has in ((env.admin, True), (env.sup, False), (env.agent, False), (env.root_client, False)):
+        me = who.get("/api/me").json()
+        assert ("document.read" in me["permissions"]) is has
+        assert any(n["id"] == "documents" and n["path"] == "/knowledge/documents" for n in me["nav"]) is has
+
+
+def test_csrf_is_required_on_every_write(env, up):
+    n = len(up.seen)
+    assert post(env.admin, headers=False).status_code == 403
+    assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE, headers=False).status_code == 403
+    assert env.admin.delete("/api/documents/wire-fees").status_code == 403
+    assert len(up.seen) == n
+
+
+# ---- reads --------------------------------------------------------------------------------------------------------
+
+def test_list_and_detail_exact(env, up):
+    assert env.admin.get("/api/documents").json() == {"documents": [ITEM]}
+    assert env.admin.get("/api/documents/wire-fees").json() == DETAIL
+    assert not up.seen[-1].content and "authorization" not in up.seen[-1].headers and "cookie" not in up.seen[-1].headers
+    assert rows(env) == []   # reads write no row
+
+
+def test_unknown_keys_dropped_and_text_masked(env, up):
+    up.routes[("GET", "/documents/wire-fees")] = (200, {**DETAIL, "token": "secret-tok", "preview": "card 4111 1111 1111 1111 pin 4821", "title": "Doc 4111111111111111"})
+    t = env.admin.get("/api/documents/wire-fees").text
+    for s in ("secret-tok", "4111 1111 1111 1111", "4111111111111111", "4821"):
+        assert s not in t
+
+
+def test_bad_ids_are_404_without_calling_upstream(env, up):
+    n = len(up.seen)
+    for bad in ("..%2Fx", "A", "x" * 60, "a.b", "%00"):
+        assert env.admin.get(f"/api/documents/{bad}").status_code in (404, 422)
+    assert len(up.seen) == n
+
+
+def test_answer_for_another_document_is_never_shown(env, up):
+    up.routes[("GET", "/documents/wire-fees")] = (200, {**DETAIL, "id": "other-doc"})
+    assert env.admin.get("/api/documents/wire-fees").status_code == 503
+
+
+# ---- upload --------------------------------------------------------------------------------------------------------
+
+def test_upload_forwards_and_audits_hash_not_text(env, up):
+    r = post(env.admin)
+    assert r.status_code == 200 and r.json() == UPLOADED
+    sent = json.loads(up.seen[-1].content)
+    assert sent == BODY and up.seen[-1].url.path == "/documents"
+    rs = rows(env)
+    assert [(x["action"], x["outcome"]) for x in rs] == [("document.upload", "attempt"), ("document.upload", "success")]
+    assert rs[1]["resource"] == "document:wire-fees:" + "b" * 16 and "Wire fees" not in json.dumps(rs) and BODY["content_b64"] not in json.dumps(rs)
+
+
+@pytest.mark.parametrize("bad", [{**BODY, "filename": n} for n in ("../x.md", "a/b.md", "Wire.md", "x.exe", "x\x00.md", "a" * 70 + ".md", "x.md ")]
+                         + [{**BODY, "audience": "all"}, {**BODY, "extra": 1}, {**BODY, "content_b64": ""}, {"filename": "a.md"}])
+def test_upload_validation_is_422_before_upstream(env, up, bad):
+    n = len(up.seen)
+    r = post(env.admin, body=bad)
+    assert r.status_code == 422 and len(up.seen) == n
+    assert "x.exe" not in r.text and "secret" not in r.text
+
+
+def test_refusals_map_to_fixed_messages_and_registered_reasons(env, up):
+    for reason in ("invalid name", "too large", "encrypted", "corrupt", "invalid document", "already exists", "timeout", "weird new reason with secret 4821"):
+        up.routes[("POST", "/documents")] = (422, {"detail": reason})
+        r = post(env.admin)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "document_refused" and "4821" not in r.text
+    assert rows(env)[-1]["outcome"] == "failure" and rows(env)[-1]["reason"] == "refused"
+
+
+def test_upload_is_rate_limited(env, up):
+    codes = [post(env.admin).status_code for _ in range(12)]
+    assert codes[:10] == [200] * 10 and codes[10:] == [429, 429]
+    assert rows(env)[-1]["reason"] == "rate_limit" and len(up.seen) == 10
+
+
+def test_big_upload_passes_the_body_cap_but_not_beyond(env):
+    from synapse.console.documents_api import MAX_BODY
+    big = {**BODY, "content_b64": "A" * 1_500_000}   # over the console's general 1 MiB cap
+    assert post(env.admin, body=big).status_code == 200
+    huge = {**BODY, "content_b64": "A" * (MAX_BODY + 10)}
+    assert post(env.admin, body=huge).status_code in (413, 422)
+    other = post(env.admin, "/api/documents/wire-fees/approve", {**APPROVE, "confirm_id": "A" * 1_200_000})
+    assert other.status_code == 413   # no other route got the wider cap
+
+
+# ---- approve / reject ---------------------------------------------------------------------------------------------
+
+def test_approve_needs_the_typed_name(env, up):
+    n = len(up.seen)
+    for body in ({"confirm": True, "confirm_id": "other"}, {"confirm": False, "confirm_id": "wire-fees"}, {"confirm": 1, "confirm_id": "wire-fees"},
+                 {"confirm": "true", "confirm_id": "wire-fees"}, {"confirm": True}, {}):
+        assert post(env.admin, "/api/documents/wire-fees/approve", body).status_code == 422
+    assert len(up.seen) == n and rows(env) == []
+
+
+def test_approve_sends_the_session_user_as_approver_and_audits(env, up):
+    r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+    sent = json.loads(up.seen[-1].content)
+    assert sent == {"approved_by": "alice"}   # the session user's name, lowercased
+    assert [(x["action"], x["outcome"]) for x in rows(env)] == [("document.approve", "attempt"), ("document.approve", "success")]
+    assert rows(env)[-1]["reason"] == "approved"
+
+
+def test_approver_is_never_taken_from_the_request(env, up):
+    r = post(env.admin, "/api/documents/wire-fees/approve", {**APPROVE, "approved_by": "someone"})
+    assert r.status_code == 422
+
+
+def test_approve_unknown_is_404_and_audited(env, up):
+    up.routes[("POST", "/documents/wire-fees/approve")] = (404, {"detail": "not found"})
+    r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
+    assert r.status_code == 404 and rows(env)[-1]["outcome"] == "failure" and rows(env)[-1]["reason"] == "not found"
+
+
+def test_reject(env, up):
+    r = env.admin.delete("/api/documents/wire-fees", headers=env.admin.h)
+    assert r.status_code == 200 and r.json() == {"rejected": True} and up.seen[-1].method == "DELETE"
+    assert [(x["action"], x["outcome"], x["reason"]) for x in rows(env)] == [("document.reject", "attempt", "ok"), ("document.reject", "success", "rejected")]
+
+
+# ---- failures -----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fail", ["boom", "status", "shape", "big"])
+def test_upstream_failure_is_one_fixed_503(env, up, fail):
+    if fail == "boom":
+        up.boom = httpx.ConnectError("secret-host")
+    elif fail == "status":
+        up.routes = {k: (500, {"detail": "secret-internals"}) for k in up.routes}
+    elif fail == "shape":
+        up.routes = {k: (200, {"unexpected": "secret-internals"}) for k in up.routes}
+    else:
+        up.routes = {k: (200, b"x" * 600_000) for k in up.routes}
+    for r in (env.admin.get("/api/documents"), post(env.admin), post(env.admin, "/api/documents/wire-fees/approve", APPROVE),
+              env.admin.delete("/api/documents/wire-fees", headers=env.admin.h)):
+        assert r.status_code == 503 and "secret" not in r.text and r.json()["error"]["code"] == "dependency_down"
+
+
+def test_not_configured_is_503(tmp_path):
+    e = Env(tmp_path)
+    assert e.admin.get("/api/documents").status_code == 503 and post(e.admin).status_code == 503
+    assert all(x["outcome"] != "success" for x in rows(e))
+
+
+def test_audit_failure_stops_the_write_before_upstream(env, up):
+    env.audit.fail = True
+    n = len(up.seen)
+    assert post(env.admin).status_code == 503 and post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 503
+    assert len(up.seen) == n
+
+
+def test_documents_config_needs_both_url_and_token_file(tmp_path):
+    from synapse.console.__main__ import documents_config
+    assert documents_config({}).client is None and documents_config({"CONSOLE_KNOWLEDGE_URL": "http://k"}).client is None
+    f = tmp_path / "t"
+    f.write_text("k" * 40)
+    f.chmod(0o600)
+    c = documents_config({"CONSOLE_KNOWLEDGE_URL": "http://k:1", "CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE": str(f)}).client
+    assert c.headers["authorization"] == "Bearer " + "k" * 40

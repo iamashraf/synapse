@@ -1,11 +1,17 @@
-/* global console, process, history, dispatchEvent, PopStateEvent */
+/* global console, process, history, dispatchEvent, PopStateEvent, URL */
 // No clipped text or overflow on the wall and call detail at 1024/1280/1440 and 200% zoom (512x450).
 // Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then node pw/fit-check.mjs
 import { createRequire } from 'node:module';
 import { findOverflow } from '../../../../e2e/lib/no-overflow.mjs';
 
-const require = createRequire(process.env.PW_FROM ?? '/Users/USER/github_space/synapse/e2e/package.json');
-const { chromium } = require('playwright');
+let chromium;
+try {
+  // Playwright is installed in the repo e2e/ folder (npm ci there); PW_FROM may point at another package.json.
+  ({ chromium } = createRequire(process.env.PW_FROM ?? new URL('../../../../e2e/package.json', import.meta.url))('playwright'));
+} catch {
+  console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
+  process.exit(2);
+}
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const sizes = [[1024, 768], [1280, 720], [1440, 900], [512, 450]];
 const paths = ['/wall', '/wall/long-text-1', '/wall/long-text-2', '/wall/a210'];
@@ -24,7 +30,7 @@ for (const [width, height] of sizes) {
     if (/needs a supervisor|Not available/.test(text)) throw new Error(`${p}: not rendered as supervisor: ${text.slice(0, 80)}`);
     const bad = await findOverflow(page, 'body');
     console.log(`${width}x${height} ${p}: ${bad.length ? bad.length + ' overflow' : 'ok'}`);
-    for (const b of bad) console.log(`   ${b.selector} "${b.text}" ${b.scrollWidth}x${b.scrollHeight} in ${b.clientWidth}x${b.clientHeight}`);
+    for (const b of bad) console.log(`   ${b.selector} '${b.text}' ${b.scrollWidth}x${b.scrollHeight} in ${b.clientWidth}x${b.clientHeight}`);
     failed += bad.length;
   }
   await ctx.close();

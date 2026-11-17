@@ -22,6 +22,7 @@ VITE_FIXTURES=1 npm run dev          # prints the local URL
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run lint` | ESLint, zero warnings allowed |
 | `npm test` | Vitest, jsdom, Testing Library |
+| `npm run test:shell360` | No sideways page scroll at 360 px (Playwright; needs `npm ci` in `e2e/` and a fixture dev server: `VITE_FIXTURES=1 npx vite --port 5174`, then `BASE=http://127.0.0.1:5174`) |
 
 ## Structure
 

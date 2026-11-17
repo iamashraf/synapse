@@ -9,6 +9,8 @@
   grid-template-rows: var(--topbar-h) auto minmax(0, 1fr);
   /* The viewport is the shell's height, so .main is the single vertical scroll container (no page scroll). */
   height: 100vh;
+  /* A hidden tooltip near the right edge of the top bar sits past the viewport; clip it so the page never scrolls sideways. */
+  overflow-x: clip;
 }
 .top {
   grid-column: 1 / 3;

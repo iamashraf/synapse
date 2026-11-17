@@ -12,6 +12,7 @@
     "build:customer": "vite build --config vite.customer.config.ts && node scripts/write-csp-customer.mjs && node scripts/check-dist-customer.mjs",
     "test:customer": "vitest run --config vitest.customer.config.ts",
     "build": "vite build && node scripts/write-csp.mjs && node scripts/check-dist.mjs",
+    "test:shell360": "node pw/shell-360.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",

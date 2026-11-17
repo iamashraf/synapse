@@ -24,6 +24,13 @@
         "path": "/quality"
       },
       {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -104,6 +111,7 @@
       "routing.mode",
       "reviews.read",
       "reviews.score",
+      "answer.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -156,6 +164,13 @@
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
       },
       {
         "group": "Set up",
@@ -240,6 +255,7 @@
       "routing.mode",
       "reviews.read",
       "reviews.score",
+      "answer.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -306,6 +322,13 @@
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
       },
       {
         "group": "Set up",
@@ -390,6 +413,7 @@
       "routing.mode",
       "reviews.read",
       "reviews.score",
+      "answer.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -481,6 +505,13 @@
         "path": "/quality"
       },
       {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
         "group": "Set up",
         "icon": "flows",
         "id": "flows",
@@ -521,7 +552,8 @@
       "users.reset",
       "routing.mode",
       "reviews.read",
-      "reviews.score"
+      "reviews.score",
+      "answer.read"
     ]
   },
   "superuser": {
@@ -637,6 +669,13 @@
         "path": "/quality"
       },
       {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
         "group": "Set up",
         "icon": "flows",
         "id": "flows",
@@ -676,7 +715,8 @@
       "users.reset",
       "routing.mode",
       "reviews.read",
-      "reviews.score"
+      "reviews.score",
+      "answer.read"
     ]
   }
 }

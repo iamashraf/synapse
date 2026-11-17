@@ -83,7 +83,7 @@ MEMORY = {
     "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }
-KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /answers/{answer_id}": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}

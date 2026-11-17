@@ -10,7 +10,7 @@ from synapse.console.routes_table import PUBLIC, ROLE_PERMISSIONS, ROUTES, SIGNE
 from test_console_users_api import W
 
 COMBOS = [("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent")]
-PATH_FILL = {"{id}": "1", "{name}": "x", "{version}": "v001", "{line_id}": "x", "{call_id}": "x", "{eid}": "x"}
+PATH_FILL = {"{id}": "1", "{name}": "x", "{version}": "v001", "{line_id}": "x", "{call_id}": "x", "{eid}": "x", "{answer_id}": "x"}
 
 
 def fill(p, uid="1"):

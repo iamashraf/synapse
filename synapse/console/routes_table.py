@@ -7,10 +7,10 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle"),
     "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode", "reviews.read", "reviews.score"),
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read", "audit.read"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset", "audit.read"),
 }
@@ -87,6 +87,8 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/reviews", "reviews.read"),
     ("GET", "/api/reviews/{cid}", "reviews.read"),
     ("PUT", "/api/reviews/{cid}/score", "reviews.score"),
+    ("GET", "/api/answers", "answer.read"),
+    ("GET", "/api/answers/{answer_id}", "answer.read"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
@@ -111,6 +113,7 @@ NAV = (
     ("queue", "Queue and agents", "Monitor", "list", "calls.watch", "/queue", None),
     ("alerts", "Alerts", "Monitor", "flag", "calls.watch", "/alerts", None),
     ("quality", "Quality", "Monitor", "quote", "reviews.read", "/quality", None),
+    ("answers", "Answers", "Monitor", "quote", "answer.read", "/knowledge/answers", None),
     ("simulator", "Caller simulator", "Set up", "speaker", "lines.read", "/simulator", None),
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )

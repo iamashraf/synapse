@@ -371,3 +371,12 @@ for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offe
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+
+# P37 the answers page's read of the knowledge answer log: the console identity only, internal listener only
+KA = "knowledge.answers_read"
+add("P37", "answers read from the console", Subject("console", "internal"), KA, Resource("knowledge"), ctx(), True)
+add("P37", "answers read on public", Subject("console", "public"), KA, Resource("knowledge"), ctx(), False, "P29", "wrong listener")
+for who, subj in (("the agent", AGENT_CAP), ("callstate", Subject("callstate", "internal")), ("memory", MEMORY_CAP), ("studio", Subject("studio", "internal")),
+                  ("knowledge", KNOWLEDGE_CAP), ("retention", Subject("retention", "internal")), ("observer", Subject("observer", "internal")),
+                  ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal"))):
+    add("P37", f"answers read from {who}", subj, KA, Resource("knowledge"), ctx(), False, "P29", "identity not allowed")

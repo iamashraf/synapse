@@ -25,7 +25,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, audit_api, bootstrap, cost_api, demo_api, monitor_api, retrieval_api, reviews_api, studio_api, tools_api, users_api
+from . import agent_api, answers_api, audit_api, bootstrap, cost_api, demo_api, monitor_api, retrieval_api, reviews_api, studio_api, tools_api, users_api
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
@@ -150,7 +150,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
                flows: FlowsConfig | None = None, calls: CallsConfig | None = None, port: int = PORT,
                bootstrap_file: str | Path | None = None, studio=None,
-               tools: tools_api.ToolsConfig | None = None, retrieval: retrieval_api.RetrievalConfig | None = None) -> FastAPI:
+               tools: tools_api.ToolsConfig | None = None, retrieval: retrieval_api.RetrievalConfig | None = None,
+               answers: answers_api.AnswersConfig | None = None) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
@@ -208,6 +209,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(build_calls_router(calls, hub))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))
+        app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(monitor_api.build_router(calls))
         app.include_router(cost_api.build_router())
         app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig()))

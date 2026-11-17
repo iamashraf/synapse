@@ -1,9 +1,11 @@
 """Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text.
 
 Also keeps the answer records the workers post (POST /answers)."""
+import hmac
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -12,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
@@ -20,11 +22,13 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.bodylimit import BodyLimit
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import INDEX_TYPES, Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tls.clients import sync_transport
 
@@ -33,6 +37,10 @@ MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
+MIN_READ_TOKEN = 32
+LIST_CAP = 100   # the most rows one GET /answers returns
+ANSWER_ID = re.compile(r"[0-9a-f]{32}")
+CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
@@ -121,12 +129,45 @@ class BearerShape:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] in ("/search", "/answers"):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in ("/search", "/answers"):   # the console's reads carry no bearer
             header = dict(scope["headers"]).get(b"authorization", b"")
             token = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
             if not token.strip() or len(token) > MAX_TOKEN:
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
+
+
+class ReadGate:
+    """ASGI middleware for the answer-log reads (GET /answers, GET /answers/{id}): a shared-secret bearer on top of the peer identity.
+
+    No token configured (or a short one): every read is 503, never open. A missing or wrong bearer is one 403 whatever was wrong.
+    The check runs before the route, so a bad query string cannot tell an unauthenticated caller anything."""
+
+    def __init__(self, app, token: str | None):
+        self.app, self.token = app, token.encode() if token else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET" and (scope["path"] == "/answers" or scope["path"].startswith("/answers/")):
+            if self.token is None:
+                return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def read_token_from_env(env=os.environ) -> str | None:
+    """KNOWLEDGE_READ_TOKEN_FILE names a mode-600 file of at least MIN_READ_TOKEN characters. Unset, unreadable or short: None (reads answer 503)."""
+    path = env.get("KNOWLEDGE_READ_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        value = read_secret_file(path, entry="knowledge-read-token").reveal()
+    except SecretFileError:
+        log.warning("answers read token unusable: the answers reads stay closed")
+        return None
+    return value if len(value) >= MIN_READ_TOKEN else None
 
 
 def _tier(body_tier: str, state: str) -> str:
@@ -146,6 +187,17 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
             "settings": {**settings.model_kwargs(), "citation_required": settings.citation_required},
             "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
+
+
+def answer_view(a: dict, full: bool) -> dict:
+    """What the console may read of an answer record: masked again on the way out, no token counts, no reviewer name or note."""
+    out = {"answer_id": a["answer_id"], "call_id": a["call_id"], "created_at": a["created_at"], "agent": a["agent"],
+           "question": mask_display(a["question"]), "status": a["status"], "gate_score": a.get("gate_score"), "cited": a["cited"],
+           "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
+    if full:
+        out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
+                "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}
+    return out
 
 
 def _build_index() -> tuple[Index, Callable[[str], int]]:
@@ -175,7 +227,7 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
-               settings: dict[str, RetrievalSettings] | None = None) -> FastAPI:
+               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
@@ -208,6 +260,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     last_purge = time.monotonic()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RouteBodyLimit)
+    app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
@@ -279,5 +332,25 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             log.warning("call_id=%s answer record not stored", body.call_id)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         return {"stored": stored}
+
+    @app.get("/answers")
+    def list_answers(call_id: Annotated[str | None, Query(pattern=CALL_ID)] = None, unreviewed: bool = False,
+                     limit: Annotated[int, Query(ge=1, le=LIST_CAP)] = 50):
+        """Newest first, at most `limit` (never above LIST_CAP). Read-only; the console identity only (the policy table)."""
+        try:
+            rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=limit, newest_first=True)
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return {"answers": [answer_view(a, False) for a in rows]}
+
+    @app.get("/answers/{answer_id}")
+    def get_answer(answer_id: str):
+        try:
+            row = answer_log.get(answer_id) if ANSWER_ID.fullmatch(answer_id) else None
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        if row is None:   # a malformed id and a missing one look the same
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return answer_view(row, True)
 
     return app

@@ -1,7 +1,7 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say, end and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end, restore (mine) and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
@@ -110,6 +110,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
             return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", "")))} for o in out["offers"]]}
         except (KeyError, TypeError, AttributeError):
             raise _down(request, who, None, "down", ACTION) from None
+
+    @r.get("/escalations/mine")
+    async def mine(request: Request, who: Subject = Depends(require(ACTION))):
+        # the session user's own open escalation (call-state keys it on X-Staff-User), with a fresh LiveKit token: audited, never logged
+        return await proxy(request, who, "GET", "/staff/escalations/mine", audited="agent.restore")
 
     @r.post("/escalations/{eid}/accept")
     async def accept(eid: str, request: Request, who: Subject = Depends(require(ACTION))):

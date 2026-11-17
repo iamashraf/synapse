@@ -226,6 +226,13 @@ def test_oversize_is_refused_before_anything_is_written(env):
     assert one_over.status_code == 422 and one_over.json() == {"detail": "too large"}
 
 
+def test_multibyte_text_over_the_byte_cap_is_refused_by_the_decoded_check(env):
+    text = "# Big\n\n" + "\u00e9" * 999_997   # about 1,000,004 characters but 2,000,001 bytes: only the byte cap can refuse it
+    assert len(text.encode()) == 2_000_001
+    r = env.up(name="wide.md", content=text)
+    assert r.status_code == 422 and r.json() == {"detail": "too large"} and not env.drafts.exists()
+
+
 def test_text_over_the_char_cap_is_refused(env, monkeypatch):
     from synapse.knowledge import docparse
     big = "# Big\n\n" + ("word " * 500000)   # 2.5M chars in 2.5 MB, over MAX_UPLOAD and MAX_TEXT
@@ -334,3 +341,50 @@ def test_document_cap(env, monkeypatch):
 def test_the_upload_body_limit_is_not_the_search_limit(env):
     big = "# Mid\n\n" + "w " * 400000
     assert env.up(name="mid2.md", content=big).status_code == 200   # body is over 4096 and over the answers cap
+
+
+# ---- the production wiring: _dirs and _build_index, a real embedder -----------------------------------------------------
+
+def _prod_app(tmp_path, monkeypatch):
+    bank = tmp_path / "bank"
+    bank.mkdir()
+    write(bank, "bank-doc", "public", "# Bank doc\nThe monthly fee is five pounds.")
+    monkeypatch.setenv("KNOWLEDGE_DOCS", str(bank))
+    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "data" / "answers.db"))
+    for k in ("KNOWLEDGE_DRAFTS", "KNOWLEDGE_APPROVED", "KNOWLEDGE_SETTINGS"):
+        monkeypatch.delenv(k, raising=False)
+    from synapse.knowledge.app import _dirs
+    assert _dirs()[1:] == (tmp_path / "data" / "drafts", tmp_path / "data" / "approved")
+    return create_app(callstate=State(), write_token=TOKEN, read_token=READ)
+
+
+def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_path, monkeypatch):
+    (tmp_path / "data" / "drafts").mkdir(parents=True)
+    (tmp_path / "data" / "approved").mkdir(parents=True)
+    write(tmp_path / "data" / "drafts", "draft-doc", "public", "# Draft doc\nThe zebra surcharge is nine pounds.")
+    write(tmp_path / "data" / "approved", "live-doc", "public", "# Live doc\nThe giraffe surcharge is eight pounds.")
+    from fastapi.testclient import TestClient
+    client = TestClient(_prod_app(tmp_path, monkeypatch))
+    body = lambda q: client.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": q, "tier": "verified"}).json()
+    assert "live-doc#0" in [p["passage_id"] for p in body("giraffe surcharge eight pounds")["passages"]]
+    assert all(not p["passage_id"].startswith("draft-doc") for q in ("zebra surcharge nine pounds", "draft doc") for p in body(q)["passages"])
+    assert client.get("/healthz").json()["passages"] == 2   # the bank's and the approved one
+
+
+def test_end_to_end_with_the_real_wiring_a_new_upload_stays_out_until_approved(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    client = TestClient(_prod_app(tmp_path, monkeypatch))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    put = lambda name, text: client.post("/documents", headers=auth, json={"filename": name, "content_b64": b64(text), "audience": "public"})
+    ids = lambda q: [p["passage_id"] for p in client.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": q, "tier": "verified"}).json()["passages"]]
+    assert put("zebra-fees.md", "# Zebra fees\n\nThe zebra surcharge is nine pounds.\n").status_code == 200
+    assert put("giraffe-fees.md", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.\n").status_code == 200
+    assert client.post("/documents/giraffe-fees/approve", headers=auth, json={"approved_by": "admin.one"}).status_code == 200   # a rebuild happens here
+    assert "giraffe-fees#0" in ids("giraffe surcharge eight pounds")
+    assert not any(i.startswith("zebra-fees") for i in ids("zebra surcharge nine pounds"))   # still a draft, after a rebuild
+    assert (tmp_path / "data" / "drafts" / "zebra-fees.md").exists() and (tmp_path / "data" / "approved" / "giraffe-fees.md").exists()
+    # a restart: a fresh app reads the approved folder, not the drafts
+    fresh = TestClient(create_app(callstate=State(), write_token=TOKEN, read_token=READ))
+    got = [p["passage_id"] for p in fresh.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": "giraffe surcharge eight pounds", "tier": "verified"}).json()["passages"]]
+    assert "giraffe-fees#0" in got
+    assert fresh.get("/healthz").json()["passages"] == 2

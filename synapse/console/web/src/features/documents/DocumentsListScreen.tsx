@@ -32,7 +32,7 @@ const columns: readonly Column<DocRow>[] = [
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
   { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
-  { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date)}</span> },
+  { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date, { timeZone: 'UTC' })}</span> },
 ];
 
 function Upload() {

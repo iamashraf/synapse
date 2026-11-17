@@ -34,6 +34,7 @@ describe('documents list', () => {
     expect(within(row(1)).getByText('Draft')).toBeTruthy();
     expect(within(row(0)).getByText('Approved')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Documents' })).toBeTruthy();
+    expect(within(row(0)).getByText('17 Nov 2026')).toBeTruthy();   // a date-only value is not shifted by the viewer's zone
   });
 
   it('uploads a good file as a draft and shows it', async () => {
@@ -116,7 +117,7 @@ describe('document detail', () => {
     mountDetail('wire-fees');
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     const dialog = await screen.findByRole('dialog');
-    const go = within(dialog).getByRole('button', { name: 'Approve and publish' });
+    const go = within(dialog).getByRole('button', { name: 'Approve' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(go);
@@ -129,7 +130,7 @@ describe('document detail', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Reject' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject and delete' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete draft' }));
     await waitFor(() => { expect(window.location.pathname).toBe('/knowledge/documents'); });
   });
 

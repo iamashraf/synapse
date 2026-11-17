@@ -220,7 +220,11 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             err, reason = refusal(resp)
             audit(ctx, who.user.id, "document.reject", res, "failure", reason)
             raise err
-        if resp.json() != {"rejected": True}:
+        try:
+            confirmed = resp.json() == {"rejected": True}
+        except ValueError:
+            confirmed = False
+        if not confirmed:
             audit(ctx, who.user.id, "document.reject", res, "failure", "write failed")
             raise ApiError(503, *DOWN)
         audit(ctx, who.user.id, "document.reject", res, "success", "rejected")

@@ -41,7 +41,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           <dl className="dc-kv">
             <dt>{m.detail.labels.id}</dt><dd className="mono">{d.id}</dd>
             <dt>{m.detail.labels.audience}</dt><dd><AudiencePill audience={d.audience} /></dd>
-            <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date)}</dd>
+            <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date, { timeZone: 'UTC' })}</dd>
             <dt>{m.detail.labels.approver}</dt><dd>{d.status === 'draft' ? m.detail.pending : <UntrustedText text={d.approved_by} />}</dd>
             <dt>{m.detail.labels.sections}</dt><dd className="mono">{d.sections}</dd>
             <dt>{m.detail.labels.chars}</dt><dd className="mono">{d.chars.toLocaleString('en-GB')}</dd>
@@ -51,7 +51,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         <Panel title={d.status === 'draft' ? m.status.draft : m.status.approved}>
           <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : m.detail.approvedNote}</p>
           {actionable && (
-            <div className="row dc-pills">
+            <div className="row dc-pills dc-act">
               <Button variant="primary" onClick={() => { setOpen('approve'); }}>{m.detail.approve}</Button>
               <Button variant="danger" onClick={() => { setOpen('reject'); }}>{m.detail.reject}</Button>
             </div>

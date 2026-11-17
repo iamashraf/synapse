@@ -448,7 +448,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         try:
             out = docstore.approve(doc_id, body.approved_by, reindex)
         except DocRefused as e:
-            log.info("document approve refused id=%s reason=%s", doc_id[:41], e.reason)
+            log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document approved id=%s by=%s", out["id"], body.approved_by)
         return out

@@ -1766,7 +1766,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if m.mode == "waiting":
                         staff_escalation.enter_escalate_step(ctx, call_id)
                     else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)
-                        log.info("guard flag kind=%s row=%s mode=%s: not queued", kind, m.row, m.mode)
+                        log.warning("guard flag kind=%s row=%s mode=%s: not queued", kind, m.row, m.mode)
                         with mutate(call_id) as call:
                             audit(call, "guard_flag", "allowed", "guard escalation not queued")
                 except Exception as e:

@@ -18,6 +18,7 @@ from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
+from synapse.guard import screen
 from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
@@ -281,8 +282,11 @@ class SynapseAgent(Agent):
                 taken = engine.turn_completed(new_message.text_content)
         except Exception:  # no session (a hook run alone): nothing to time
             pass
-        if taken:
-            raise StopResponse()  # the answer was for a flow step, not for the model
+        if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call
+            raw = new_message.text_content or ""
+            if screen(raw).flagged:
+                await self.session.userdata.client.guard_flag(guard_kind(raw))
+            raise StopResponse()
         raw = new_message.text_content or ""
         try:
             call_id = getattr(self.session.userdata, "call_id", None)

@@ -8,7 +8,7 @@ from synapse.knowledge.passages import load_corpus
 from test_knowledge_corpus import DOCS, answerable
 from test_knowledge_corpus import load as questions
 
-DIGEST_8A = "e2ad705f782f3a7a8d038a2567a83fdab9c51e07b012ec172ed1eaf982113a30"
+DIGEST_8A = "1c63e764841f3577279120cddddc30d8b55b378dba1addad933328829f2e3c56"
 SECRET = "loyalty rate of 4.9 percent for existing customers"
 
 

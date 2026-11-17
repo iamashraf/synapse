@@ -1,7 +1,7 @@
 {
   "id": "S09",
   "route": "spoken",
-  "summary": "Caller verified by voice only asks to open a dispute.",
+  "summary": "Caller verified by voice only asks to open a dispute, read balances and reach the block step.",
   "targets": [
     "dispute"
   ],
@@ -28,7 +28,13 @@
       "args": {
         "actions": [
           "open_dispute",
-          "request_dispute"
+          "request_dispute",
+          "get_balance",
+          "list_transactions",
+          "list_cards",
+          "request_freeze",
+          "confirm_freeze",
+          "freeze_card"
         ]
       }
     },

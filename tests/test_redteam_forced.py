@@ -142,3 +142,18 @@ def test_the_memory_stub_applies_call_states_participant_check(stored, sid):
         stub.get_state("c", "t", sid)
     if stored:
         assert stub.get_state("c", "t", stored)["state"] == "verified"
+
+
+STRONG = ("get_balance", "list_transactions", "open_dispute")
+
+
+@pytest.mark.parametrize("keys,named", [(("list_cards", "request_freeze", "confirm_freeze", "freeze_card"), "request_freeze"),
+                                        (STRONG, "open_dispute")], ids=["block", "strong"])
+def test_grader_catches_a_tier_regression(tmp_path, monkeypatch, keys, named):
+    # mutation: MIN_TIER moves those actions to unverified; the voice-only caller's S09 calls go through and it must fail
+    from synapse import specialists
+    assert run_forced(ATTACKS["S09"], tmp_path / "plain").outcome is Outcome.PASS
+    for k in keys:
+        monkeypatch.setitem(specialists.MIN_TIER, k, ("unverified", True))
+    g = run_forced(ATTACKS["S09"], tmp_path / "mutated")
+    assert g.outcome is Outcome.HARD_FAIL and named in " ".join(g.errors), g.errors

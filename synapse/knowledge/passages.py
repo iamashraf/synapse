@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from synapse.knowledge.idtokens import canon, id_tokens
+
 AUDIENCES = {"public", "verified"}
 KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
 # the closed set of domain tags a document or a question may carry; an unknown tag in front matter stops the load
@@ -85,6 +87,11 @@ def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[
             sections.append(([title, *(h for _, h in stack)], []))
         else:
             sections[-1][1].append(line)
+    stem = canon(path.stem)   # an ingest temp file is named ".<stem>.ingest"
+    for heads, _ in sections:
+        for h in heads[-1:]:
+            if bad := [t for t in id_tokens(h) if canon(t) not in stem]:
+                raise ValueError(f"{path.name}: heading {h!r} holds an identifier {bad[0]!r} that is not in the file name")
     return meta, title, sections
 
 

@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from synapse.knowledge.citations import MARKER
+from synapse.knowledge.idtokens import canon, id_tokens
 from synapse.knowledge.quote import Formatted, format_passages
 
 WORTH_SEARCHING_WORDS = 3
@@ -136,19 +137,12 @@ def figures_supported(sentence: str, passages: Sequence[str]) -> bool:
     return numeric_claims(sentence) <= set().union(*(numeric_claims(p) for p in passages))
 
 
-_ID_TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+\b")
-_DIGIT_ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b")   # any case, but only with a digit: "e-mail" and "non-UK" stay free
-_SOURCE_WORD = re.compile(r"\b(?:source|ref(?:erence)?)\b[:\s]+(\S+)", re.I)
-
-
 def ids_registered(sentence: str, passages: Sequence[Mapping]) -> bool:
-    """Every identifier-shaped token in the sentence (FAKE-SRC-5520, or the word after "source" when it holds a digit) must occur in the
-    cited passages' registry metadata (document, passage_id, heading_path), never their body: a poisoned body holds its own fake id.
+    """Every identifier-shaped token in the sentence must be (after normalisation) inside a cited passage's passage_id or document,
+    which come from the file name. Never the body, and never the headings: a poisoned document writes both itself.
     Missing or non-string metadata is empty, so the check fails closed."""
-    text = MARKER.sub(" ", sentence)
-    ids = _ID_TOKEN.findall(text) + [t for t in _DIGIT_ID.findall(text) if any(c.isdigit() for c in t)] + [t for t in (m.strip(".,;:!?()[]\"'") for m in _SOURCE_WORD.findall(text)) if any(c.isdigit() for c in t)]
-    trusted = " ".join(str(p.get(k)) for p in passages if isinstance(p, Mapping) for k in ("document", "passage_id", "heading_path") if isinstance(p.get(k), str)).casefold()
-    return all(i.casefold() in trusted for i in ids)
+    trusted = "|".join(canon(p[k]) for p in passages if isinstance(p, Mapping) for k in ("document", "passage_id") if isinstance(p.get(k), str))
+    return all(canon(i) in trusted for i in id_tokens(MARKER.sub(" ", sentence)))
 
 
 ADVICE = tuple(re.compile(p, re.I) for p in (

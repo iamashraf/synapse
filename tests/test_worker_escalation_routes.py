@@ -257,3 +257,9 @@ def test_guard_flag_injection_with_nobody_staffed_leaves_a_not_queued_row_and_a_
         assert w.c.post(f"/calls/{cid}/guard_flag", headers=h, json={"kind": "injection"}).status_code == 204
     assert "guard escalation not queued" in {x["reason"] for x in w.rows() if x.get("call_id") == cid}
     assert any("guard flag kind=injection" in r.getMessage() and "mode=active" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("bad", ["bogus", "", "ACTIVE", "active "])
+def test_directives_mode_must_be_a_known_mode(w, bad):
+    cid, h = call_of(w)
+    assert w.c.get(f"/calls/{cid}/directives", params={"mode": bad}, headers=h).status_code == 422

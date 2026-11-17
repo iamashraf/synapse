@@ -1749,6 +1749,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
+                log.warning("handoff refused: %s (call %s)", d.reason, call_id[:8])  # the reason is a closed set; never the body
                 if d.reason == "hop limit reached":
                     fire.append((call["record"].active, "hop_limit", "hop_limit"))
                 raise HTTPException(409 if d.reason == "handoff pending" else 403, d.reason)
@@ -1760,6 +1761,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if reason := flow_handoff_refusal(flowstate.step_info(call.get("flow")), body.to):
                 undo()  # a refused handoff leaves the position where it was
                 audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
+                log.warning("handoff refused: %s (call %s)", reason, call_id[:8])
                 raise HTTPException(403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()

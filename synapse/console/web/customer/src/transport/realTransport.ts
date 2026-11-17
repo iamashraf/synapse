@@ -78,6 +78,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         onConnected: () => { emit({ type: 'call', state: 'live' }); },
         onReconnecting: () => { emit({ type: 'call', state: 'reconnecting' }); },
         onReconnected: () => { emit({ type: 'call', state: 'live' }); },
+        onExpect: (kind) => { emit({ type: 'expect', kind }); },
         onLost: () => {
           room = undefined;
           emit({ type: 'call', state: 'reconnecting' });
@@ -142,6 +143,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       if (input.dtmf !== undefined) return; // shortcut: no gateway route for menu key presses yet; the keys are not sent
       if (input.pin === undefined || input.customerId === undefined || input.cardLast4 === undefined) throw new TransportError('bad_request');
       await api('/customer/keypad', 'POST', { customer_id: input.customerId, pin: input.pin, card_last4: input.cardLast4 });
+      if (channel === 'call') emit({ type: 'expect', kind: null }); // a call has no stream to say the PIN arrived: the pad closes on send
     },
     async switchChannel(to) {
       if (to === channel && (to === 'chat' || room)) return; // a call with no room is a mic retry

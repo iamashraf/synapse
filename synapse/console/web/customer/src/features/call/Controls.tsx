@@ -8,7 +8,7 @@ import { Btn } from '../../ui/parts';
 /** Mute, keypad, continue in chat, end call, and the keypad itself. The PIN keypad opens whenever the assistant expects a PIN. */
 export function Controls({ state, actions, keypad = true }: { state: State; actions: Actions; keypad?: boolean }) {
   const [kp, setKp] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false); // the agent cannot signal a PIN on a voice call, so the caller can open it
+  const [pinOpen, setPinOpen] = useState(false); // the agent's synapse.expect attribute opens it on a voice call; the caller can also open it
   const [padCall, setPadCall] = useState(state.call);
   if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); } // a pad opened in one call state does not outlive it
   const pin = state.expect === 'pin' || pinOpen;

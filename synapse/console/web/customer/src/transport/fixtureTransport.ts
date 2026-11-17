@@ -61,6 +61,7 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
         goLive();
         later(() => { say('assistant', SAY.callGreet); }, 3);
         later(() => { emit({ type: 'verification', tier: 'voice_verified' }); }, 4);
+        later(() => { say('assistant', SAY.pin); emit({ type: 'expect', kind: 'pin' }); }, 5); // the agent's synapse.expect attribute, as a voice call sends it
       }
       return Promise.resolve();
     },

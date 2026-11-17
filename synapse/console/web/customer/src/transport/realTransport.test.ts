@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRealTransport } from './realTransport';
 import type { JoinRoom, RoomHooks } from './livekit';
 import { mapFrame } from './frames';
+import { expectFrom } from './livekit';
+import { ParticipantKind } from 'livekit-client';
 import { TransportError, type TransportEvent } from './types';
 
 interface Seen {
@@ -221,6 +223,15 @@ describe('call', () => {
   };
   const tokenRoute = { 'POST /customer/call/token': () => json(200, { token: 'tok123', livekit_url: 'ws://call.localhost:9980' }) };
 
+  it('the room hook onExpect becomes an expect event, and the keypad send on a call clears it', async () => {
+    const room = joinOk();
+    const { transport, events } = make({ ...tokenRoute, 'POST /customer/keypad': () => json(200, {}) }, { join: room.join });
+    await transport.start('call', 'main');
+    room.hooks()?.onExpect('pin');
+    expect(events.at(-1)).toEqual({ type: 'expect', kind: 'pin' });
+    await transport.keypad({ pin: '4821', customerId: 'C1042', cardLast4: '7788' });
+    expect(events.at(-1)).toEqual({ type: 'expect', kind: null });
+  });
   it('start(call) asks for a token, joins with it and reports prompt, connecting, live', async () => {
     const room = joinOk();
     const { transport, events } = make(tokenRoute, { join: room.join });
@@ -276,5 +287,19 @@ describe('no phone', () => {
     expect(keys.filter((k) => /phone|demo|otp/.test(k))).toEqual([]);
     expect('phone' in t).toBe(false);
     expect('demoPhone' in t).toBe(false);
+  });
+});
+
+describe('expectFrom: the agent participant\'s synapse.expect attribute', () => {
+  it('opens on pin from the agent only', () => {
+    expect(expectFrom(ParticipantKind.AGENT, { 'synapse.expect': 'pin' })).toBe('pin');
+    expect(expectFrom(ParticipantKind.STANDARD, { 'synapse.expect': 'pin' })).toBeUndefined();
+    expect(expectFrom(ParticipantKind.INGRESS, { 'synapse.expect': 'pin' })).toBeUndefined();
+  });
+  it('an empty value closes, an unknown value is none, another attribute is not heard', () => {
+    expect(expectFrom(ParticipantKind.AGENT, { 'synapse.expect': '' })).toBeNull();
+    expect(expectFrom(ParticipantKind.AGENT, { 'synapse.expect': 'dob' })).toBeNull();
+    expect(expectFrom(ParticipantKind.AGENT, { 'synapse.expect': '4821 pin' })).toBeNull();
+    expect(expectFrom(ParticipantKind.AGENT, { 'synapse.agent': 'lost_card' })).toBeUndefined();
   });
 });

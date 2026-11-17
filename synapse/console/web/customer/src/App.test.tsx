@@ -288,6 +288,16 @@ describe('private fields', () => {
 });
 
 describe('PIN keypad', () => {
+  it('on a voice call the agent expecting a PIN opens the pad and clearing it closes the pad', () => {
+    const { emit, open } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' });
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).toBeNull();
+    emit({ type: 'expect', kind: 'pin' });
+    expect(screen.getByRole('group', { name: 'Enter your PIN on this keypad' })).toBeInTheDocument();
+    emit({ type: 'expect', kind: null });
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).toBeNull();
+  });
   it('digits go to transport.keypad once, show as dots, are never in the DOM, and the composer is never used', async () => {
     const spies = quiet();
     const { transport, emit, open, user } = setup();

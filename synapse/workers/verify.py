@@ -397,4 +397,12 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
-    return f"verified: {have}" if have is not None and specialists.tier_ok(have, "verify", need) else (_NOT_VERIFIED if deps.chat_gate is not None else _NOT_VERIFIED_VOICE)
+    from synapse.workers.base import expect_input  # here: base imports this module
+    if have is not None and specialists.tier_ok(have, "verify", need):
+        if deps.chat_gate is None:  # a chat call never asks the page by attribute
+            await expect_input(deps, "")  # verified: the pad is no longer wanted
+        return f"verified: {have}"
+    if deps.chat_gate is not None:
+        return _NOT_VERIFIED
+    await expect_input(deps, "pin")  # the reply below sends the caller to the keypad: open the page's PIN pad
+    return _NOT_VERIFIED_VOICE

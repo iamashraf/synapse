@@ -458,7 +458,7 @@ class KnowledgeAgent(SynapseAgent):
                         self._record("ack", spoken=line)
                         yield line
                         return
-                    self._question = asked
+                    self._question = self._asked = asked
                 result = await self._look_up(question.id, {self._question}, asked)
             else:
                 result = None

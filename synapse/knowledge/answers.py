@@ -30,12 +30,14 @@ def worth_searching(text: str) -> bool:
     return len(_WORD.findall(text)) >= WORTH_SEARCHING_WORDS
 
 
-_ROUTING = re.compile(r"\b(connect|put|transfer|take|send|pass)\s+me\b|\b(speak|talk)\s+(to|with)\b|\bgeneral help\b", re.I)
-MAX_ROUTING_WORDS = 10   # shortcut: a long sentence is a question even if it says "connect me"; widen if routing requests run longer
+_ROUTING = re.compile(r"^\W*(?:(?:please|can you|could you)\s+)?(?:connect|put|transfer)\s+me\s+(?:through\s+)?(?:to|with)\s+(?:the\s+)?"
+                      r"(?:general help|[\w ]{0,20}\b(?:team|department|desk|staff|someone|somebody|person|agent|human)\b)", re.I)
+MAX_ROUTING_WORDS = 10
 
 
 def is_routing(text: str) -> bool:
-    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer."""
+    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer.
+    shortcut: English phrasings only, anchored at the start; a miss searches on the routing words as before, widen on a real miss."""
     return len(_WORD.findall(text)) <= MAX_ROUTING_WORDS and bool(_ROUTING.search(text))
 
 

@@ -127,6 +127,20 @@ def test_a_malformed_event_is_skipped_not_fatal(tmp_path):
     assert kinds(env) == ["call.started"]
 
 
+def test_an_escalation_event_is_relayed_with_ids_and_enums_only(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.seq += 1
+    env.cs.events_log.append({"seq": env.cs.seq, "kind": "escalation", "id": CALL, "trace_id": None, "at": "2026-11-16T19:47:49Z",
+        "data": {"eid": "0123456789ab", "call_id": CALL, "qid": "cards", "state": "queued", "priority": "normal",
+                 "trigger": "caller_request", "offered_to": "u-1", "owner": None, "queued_at": 1.0}})
+    poll(env)
+    assert kinds(env) == ["call.started", "escalation"]
+    assert env.app.state.hub.ring[-1].data == {"id": CALL, "at": "2026-11-16T19:47:49Z", "qid": "cards",
+                                               "state": "queued", "priority": "normal", "trigger": "caller_request"}
+
+
 def test_flow_and_line_events_from_the_routes_feed_the_same_ring(tmp_path):
     env = calls_env(tmp_path, "candidate")
     sha = env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["sha256"]

@@ -143,6 +143,16 @@ class EndedEvent(BaseModel):
     reason: Reason = None
 
 
+class EscalationEvent(BaseModel):
+    """Call id and enum names only: no eid (hex that can read as a card number), no staff user id (offered_to, owner)."""
+    id: Id
+    at: Stamp = None
+    qid: Name = None
+    state: Name = None
+    priority: Name = None
+    trigger: Name = None
+
+
 class FlowPublished(BaseModel):
     flow: Name = None
     version: Name = None
@@ -155,12 +165,12 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
 class _Models:
-    CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent
+    CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent
     SEQ_MAX = SEQ_MAX
 
 

@@ -24,7 +24,7 @@ log = logging.getLogger("synapse.console")
 CALL_ID = re.compile(r"[0-9a-f]{32}")
 WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
 ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
-CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended")
+CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")
 
 
 class Event(NamedTuple):
@@ -264,6 +264,8 @@ class EventHub:
                     context={"call_id": id})
             elif kind == "call.transcript_cut":
                 payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})
+            elif kind == "escalation":
+                payload = self.m.EscalationEvent.model_validate({"id": id, "at": at, **{k: d.get(k) for k in ("qid", "state", "priority", "trigger")}}, context={"call_id": id})
             else:
                 payload = self.m.EndedEvent.model_validate({"id": id, "at": at, "reason": d["reason"]}, context={"call_id": id})
         except (KeyError, TypeError, ValueError, ValidationError) as e:

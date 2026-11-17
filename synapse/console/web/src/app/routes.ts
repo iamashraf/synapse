@@ -25,14 +25,13 @@ export interface RouteDef {
   readonly navPath?: string;
 }
 
-const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 const appRoutes = [
   // Agent desk (agent). Owned by the desk lane.
-  { path: '/desk/calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
-  { path: '/desk', title: 'Agent desk', permission: 'calls.read', component: NotBuilt },
-  { path: '/desk/call/:cid', title: 'Active call', permission: 'calls.read', component: NotBuilt },
-  { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },
+  { path: '/desk/calls', title: 'My calls', permission: 'calls.read', component: lazy(() => import('@/features/desk/DeskScreen')) },
+  { path: '/desk', title: 'Agent desk', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
+  { path: '/desk/call/:cid', title: 'Active call', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
+  { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
   ...supervisorRoutes,
   ...adminRoutes,
   ...callerRoutes,

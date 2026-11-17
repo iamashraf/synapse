@@ -310,7 +310,7 @@ export const parseOfferList: Parser<{ offers: Infer<typeof parseOffer>[] }> = (v
 
 const parseHandoffBase = { eid: str, state: str, room: str, identity: str };
 const parseHistoryLine = object({ seq: num, role: literal('caller', 'agent', 'person'), text: str, ts: str });
-const parseVoiceHandoff = object({ ...parseHandoffBase, kind: literal('voice'), token: str });
+const parseVoiceHandoff = object({ ...parseHandoffBase, kind: literal('voice'), token: str, wsUrl: field('ws_url', optional(str)) });
 const parseChatHandoff = object({ ...parseHandoffBase, kind: literal('chat'), history: arrayOf(parseHistoryLine),
   historyDropped: field('history_dropped', (value, path = '$') => (value === undefined || value === null ? 0 : seqNum(value, path))),
 });
@@ -322,5 +322,7 @@ export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<
 };
 
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
+export const parseSayAck = object({ ok: bool });
 export const parseDeclineAck = object({ eid: str, state: str });
+export const parseEndAck = object({ eid: str, state: str });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });

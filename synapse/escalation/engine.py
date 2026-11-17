@@ -308,6 +308,14 @@ class EscalationEngine:
     def cancel(self, call_id): return self._on_call(call_id, machine.Cancel())
     def track_seen(self, call_id): return self._on_call(call_id, machine.TrackSeen())
     def hand_back(self, call_id): return self._on_call(call_id, machine.HandBack())
+    def hand_back_by(self, user, eid) -> Moved:  # the owner's own live escalation only; anything else is a conflict
+        def f(op):
+            e = self.store.get(eid)
+            if e is None or e.owner != user or e.state != "live":
+                raise EscalationRefused("conflict")
+            return self._move(op, e, machine.HandBack())
+        return self._do(f)
+
     def take_over(self, call_id, user): return self._on_call(call_id, machine.TakeOver(user))
 
     def call_ended(self, call_id) -> Moved | None:

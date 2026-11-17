@@ -1,0 +1,37 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { Offer } from '@/api';
+import { OfferCard } from './OfferCard';
+
+const offer: Offer = { eid: 'a1b2c3d4e5f6', callId: 'c-1', priority: 'high', trigger: 'policy', reason: '<b>fraud</b>', offerExpires: 1000, summary: 'Lost <img onerror=x> card', kind: 'chat' };
+
+describe('OfferCard', () => {
+  it('shows the countdown, priority and untrusted text as characters', () => {
+    render(<OfferCard offer={offer} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Offer ends in 01:00')).toBeTruthy();
+    expect(screen.getByText('High priority')).toBeTruthy();
+    expect(screen.getByText('<b>fraud</b>')).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+  });
+  it('calls accept and decline with the offer', async () => {
+    const onAccept = vi.fn();
+    const onDecline = vi.fn();
+    render(<OfferCard offer={offer} now={940_000} busy={false} onAccept={onAccept} onDecline={onDecline} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(onAccept).toHaveBeenCalledWith(offer);
+    expect(onDecline).toHaveBeenCalledWith(offer);
+  });
+  it('blocks accept once the offer has ended and says why', async () => {
+    const onAccept = vi.fn();
+    render(<OfferCard offer={offer} now={1_000_000} busy={false} onAccept={onAccept} onDecline={() => undefined} />);
+    expect(screen.getByText('This offer has ended')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Accept/ }));
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+  it('shows busy on accept', () => {
+    render(<OfferCard offer={offer} now={940_000} busy onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Accept' }).getAttribute('aria-busy')).toBe('true');
+  });
+});

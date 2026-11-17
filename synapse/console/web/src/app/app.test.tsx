@@ -25,7 +25,7 @@ describe('shell', () => {
 
   it('sends "/" to the first navigation entry', async () => {
     renderApp('/');
-    await screen.findByText('This page is not built yet');
+    await screen.findByRole('heading', { name: 'Agent desk' });
     expect(window.location.pathname).toBe('/desk');
   });
 
@@ -206,7 +206,7 @@ describe('route table', () => {
 
   it('guards the slice routes with the contract permissions', () => {
     const needs = (path: string) => routes.find((route) => route.path === path)?.permission;
-    expect([needs('/wall'), needs('/flows'), needs('/lines'), needs('/desk')]).toEqual(['calls.watch', 'flows.read', 'lines.read', 'calls.read']);
+    expect([needs('/wall'), needs('/flows'), needs('/lines'), needs('/desk')]).toEqual(['calls.watch', 'flows.read', 'lines.read', 'desk.handle']);
     expect(routes.map((route) => route.permission)).not.toContain('admin.view');
   });
 

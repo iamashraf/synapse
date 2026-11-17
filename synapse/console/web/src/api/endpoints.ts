@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseOfferList, parseWrapupAck,
+  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseEndAck, parseOfferList, parseSayAck, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
@@ -7,7 +7,7 @@ import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
-import type { AcceptBody, AgentPresenceAck, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -97,6 +97,10 @@ export const endpoints = {
   agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
   agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
   agentDecline: endpoint('agentDecline', 'POST', '/api/agent/escalations/{eid}/decline', parseDeclineAck),
+  agentSay: endpoint<'/api/agent/escalations/{eid}/say', ReturnType<typeof parseSayAck>, SayBody>(
+    'agentSay', 'POST', '/api/agent/escalations/{eid}/say', parseSayAck,
+  ),
+  agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
 
@@ -145,6 +149,8 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/agent/escalations/offers'),
   contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
   contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/say'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/end'),
   contractRoute('POST', '/api/agent/wrapup'),
 ];
 

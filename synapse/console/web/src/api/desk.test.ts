@@ -32,6 +32,11 @@ describe('desk parsers', () => {
     expect(out.kind).toBe('chat');
     if (out.kind === 'chat') expect(out.history).toEqual([{ seq: 1, role: 'caller', text: 'hi <img onerror=x>', ts: '2026-11-14T10:00:00Z' }]);
   });
+  it('reads the LiveKit server url from a voice handoff and leaves it out when absent', () => {
+    expect(parseAcceptHandoff({ ...voice, ws_url: 'ws://call.localhost:9980' })).toMatchObject({ wsUrl: 'ws://call.localhost:9980' });
+    expect(parseAcceptHandoff(voice)).not.toHaveProperty('wsUrl', expect.any(String));
+    expect(parseAcceptHandoff({ ...voice, ws_url: null })).toMatchObject({ kind: 'voice' });
+  });
   it('rejects a response without kind', () => {
     const { kind: _k, ...noKind } = voice;
     expect(() => parseAcceptHandoff(noKind)).toThrow(ShapeError);
@@ -65,10 +70,10 @@ describe('desk parsers', () => {
 });
 
 describe('desk endpoints', () => {
-  it('lists the six gateway routes in foundationRoutes', () => {
-    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/wrapup'];
+  it('lists the eight gateway routes in foundationRoutes', () => {
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
-    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentWrapup]) {
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
       expect(wanted).toContain(`${e.method} ${e.path}`);
     }
   });
@@ -100,6 +105,24 @@ describe('desk fixtures', () => {
     expect(await request(endpoints.agentPresence, { body: { state: 'ready' } })).toEqual({ state: 'ready' });
     await request(endpoints.agentHeartbeat);
     expect(await request(endpoints.agentWrapup, { body: { disposition: 'resolved' } })).toEqual({ state: 'ready', disposition: 'resolved' });
+  });
+  it('ends an accepted chat, and refuses to end one that was never accepted', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    const chatOffer = offers.find((o) => o.kind === 'chat');
+    if (!chatOffer) throw new Error('no chat offer');
+    await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
+    expect(await request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).toEqual({ eid: chatOffer.eid, state: 'returned' });
+  });
+
+  it('says a line on an accepted chat and refuses one on an escalation that was never accepted', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    const chatOffer = offers.find((o) => o.kind === 'chat');
+    if (!chatOffer) throw new Error('no chat offer');
+    await expect(request(endpoints.agentSay, { params: { eid: chatOffer.eid }, body: { text: 'hello' } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
+    expect(await request(endpoints.agentSay, { params: { eid: chatOffer.eid }, body: { text: 'hello' } })).toEqual({ ok: true });
+    await expect(request(endpoints.agentSay, { params: { eid: chatOffer.eid }, body: { text: '' } })).rejects.toMatchObject({ status: 422 });
   });
   it('shows each scenario', async () => {
     expect((await request(endpoints.agentOffers, { scenario: 'empty' })).offers).toEqual([]);

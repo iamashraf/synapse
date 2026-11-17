@@ -1,16 +1,17 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
 import logging
 import re
+import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from . import masking
 from .auth import Subject, audit, require
@@ -35,6 +36,19 @@ class Presence(BaseModel):  # the same fields and limits as call-state's
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
+
+
+class Say(BaseModel):  # the same cap as call-state's; the text is spoken to a caller, so no control or invisible characters
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(max_length=1000)
+
+    @field_validator("text")
+    @classmethod
+    def clean(cls, v: str) -> str:
+        v = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf")).strip()
+        if not v:
+            raise ValueError("empty")  # the 422 body names the field and kind only, never the input
+        return v
 
 
 def _down(*a) -> ApiError:
@@ -104,6 +118,16 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.post("/escalations/{eid}/decline")
     async def decline(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/decline", audited="agent.decline")
+
+    @r.post("/escalations/{eid}/say")
+    async def say(eid: str, body: Say, request: Request, who: Subject = Depends(require(ACTION))):
+        # ownership is call-state's check (a person who is not the owner gets its 409 conflict); the audit row has no text field
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/say", body.model_dump(), "agent.say")
+
+    @r.post("/escalations/{eid}/end")
+    async def end(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
+        # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check)
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", audited="agent.end")
 
     @r.post("/wrapup")
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):

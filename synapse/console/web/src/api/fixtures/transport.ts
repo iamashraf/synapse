@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureAccept, fixtureOffers, fixtureResolve } from './desk';
+import { fixtureAccept, fixtureOffers, fixtureOwns, fixtureResolve } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -112,7 +112,7 @@ const routes: readonly Route[] = [
   route('GET', '/api/calls/{id}', ({ params }) => {
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
     return found ? { status: 200, body: wireCallDetail(found) } : failure(404, 'not_found', 'There is no such call.');
-  }, 'calls.watch'),
+  }, 'calls.read'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
     // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.
@@ -229,6 +229,15 @@ const routes: readonly Route[] = [
     const eid = params['eid'] ?? '';
     fixtureResolve(eid);
     return { status: 200, body: { eid, state: 'declined' } };
+  }, 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/say', ({ params, body }) => {
+    const text = (body as { text?: unknown } | undefined)?.text;
+    if (typeof text !== 'string' || text.trim() === '' || text.length > 1000) return failure(422, 'invalid_request', 'The request is not valid.');
+    return fixtureOwns(params['eid'] ?? '') ? { status: 200, body: { ok: true } } : failure(409, 'conflict', 'The request conflicts with the current state.');
+  }, 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
+    const eid = params['eid'] ?? '';
+    return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;

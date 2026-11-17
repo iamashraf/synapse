@@ -1,0 +1,9 @@
+/* Agent desk. Tokens only. */
+.desk { max-width: 60rem; min-width: 0; }
+.desk textarea { width: 100%; box-sizing: border-box; min-height: 5rem; resize: vertical; padding: var(--s-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); background: var(--bg-surface); color: var(--text); font: inherit; }
+.desk .untrusted { white-space: normal; overflow-wrap: anywhere; }
+.desk-offer .kv, .desk-active .kv { margin: 0; }
+.desk .row { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .desk .page-h { flex-wrap: wrap; }
+}

@@ -1,0 +1,192 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setTransport } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { resetFixtureDesk, setFixtureDeskDelay } from '@/api/fixtures/desk';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import type { Transport } from '@/api';
+import { renderApp } from '@/test/helpers';
+import { deskTestIds } from './testIds';
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const refuse = (status: number, code: string) => json(status, { error: { code, message: 'x', ref: 'e-1' } });
+
+/** The fixture server, except where `override` answers first. */
+function serve(override: (path: string) => Response | undefined): void {
+  const transport: Transport = (request) => {
+    const path = new URL(request.url, 'http://x.invalid').pathname;
+    return Promise.resolve(override(path)).then((own) => own ?? fixtureTransport(request));
+  };
+  setTransport(transport);
+}
+
+beforeEach(() => {
+  setFixtureUser('agent');
+  setFixtureDeskDelay(0);
+  resetFixtureDesk();
+});
+afterEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+async function goReady() {
+  const user = userEvent.setup();
+  renderApp('/desk');
+  await screen.findByText('You are offline');
+  await user.click(screen.getByRole('button', { name: 'Ready' }));
+  return user;
+}
+
+describe('desk presence and offers', () => {
+  it('starts offline with a plain empty state, then shows offers after Ready and announces one', async () => {
+    await goReady();
+    const offers = await screen.findAllByTestId(deskTestIds.offer);
+    expect(offers).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId(deskTestIds.announce).textContent).toMatch(/^New (voice call|chat) offer/);
+    expect(screen.getByTestId(deskTestIds.announce).getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('shows the away state with the way back', async () => {
+    const user = await goReady();
+    await screen.findAllByTestId(deskTestIds.offer);
+    await user.click(screen.getByRole('button', { name: 'Away' }));
+    await screen.findByText('You are away');
+  });
+
+  it('declines an offer and it leaves the list', async () => {
+    const user = await goReady();
+    const first = (await screen.findAllByTestId(deskTestIds.offer))[0];
+    if (!first) throw new Error('no offer');
+    await user.click(within(first).getByRole('button', { name: 'Decline' }));
+    await waitFor(() => { expect(screen.getAllByTestId(deskTestIds.offer)).toHaveLength(1); });
+  });
+
+  it('shows the empty state when nobody waits', async () => {
+    serve((path) => (path === '/api/agent/escalations/offers' ? json(200, { offers: [] }) : undefined));
+    await goReady();
+    await screen.findByText('No one is waiting for you');
+  });
+
+  it('says plainly when presence cannot be changed', async () => {
+    serve((path) => (path === '/api/agent/presence' ? refuse(503, 'dependency_down') : undefined));
+    const user = userEvent.setup();
+    renderApp('/desk');
+    await screen.findByText('You are offline');
+    await user.click(screen.getByRole('button', { name: 'Ready' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Your status did not change.');
+    expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('desk load states', () => {
+  it('shows an error with retry when offers fail', async () => {
+    serve((path) => (path === '/api/agent/escalations/offers' ? refuse(500, 'internal') : undefined));
+    await goReady();
+    await screen.findByText('Offers could not be loaded.');
+    expect(screen.getByRole('button', { name: /try again|retry/i })).toBeTruthy();
+  });
+  it('shows forbidden when the server refuses the desk', async () => {
+    serve((path) => (path === '/api/agent/escalations/offers' ? refuse(403, 'forbidden') : undefined));
+    await goReady();
+    await screen.findByText(/needs the desk permission/);
+  });
+  it('shows not available when the desk is not wired on the server', async () => {
+    serve((path) => (path === '/api/agent/escalations/offers' ? refuse(503, 'not_configured') : undefined));
+    await goReady();
+    await screen.findByText('The agent desk is not available');
+  });
+  it('keeps the desk closed to a role without desk.handle', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/desk');
+    await waitFor(() => { expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull(); });
+  });
+});
+
+describe('desk accept, reply and wrap-up', () => {
+  async function acceptChat() {
+    const user = await goReady();
+    const offers = await screen.findAllByTestId(deskTestIds.offer);
+    const chat = offers.find((o) => within(o).queryByText('Chat'));
+    if (!chat) throw new Error('no chat offer');
+    await user.click(within(chat).getByRole('button', { name: 'Accept' }));
+    await screen.findByTestId(deskTestIds.active);
+    return user;
+  }
+
+  it('opens the call with the transcript and sends a reply, clearing the box', async () => {
+    const user = await acceptChat();
+    expect(screen.getByRole('log')).toBeTruthy();
+    const box = screen.getByRole('textbox', { name: 'Your reply to the caller' });
+    await user.type(box, 'I can help with that.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Sent.');
+    expect((box as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('keeps the text in the box and says so when the reply fails', async () => {
+    serve((path) => (path.endsWith('/say') ? refuse(409, 'conflict') : undefined));
+    const user = await acceptChat();
+    const box = screen.getByRole('textbox', { name: 'Your reply to the caller' });
+    await user.type(box, 'hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('This chat is no longer yours.');
+    expect((box as HTMLTextAreaElement).value).toBe('hello');
+  });
+
+  it('never writes the transcript or the reply into browser storage', async () => {
+    const user = await acceptChat();
+    await user.type(screen.getByRole('textbox', { name: 'Your reply to the caller' }), 'secret words here');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Sent.');
+    const stored = JSON.stringify(Object.entries(window.localStorage)) + JSON.stringify(Object.entries(window.sessionStorage));
+    expect(stored).not.toContain('secret words');
+    expect(stored).not.toContain('recognise');
+  });
+
+  it('saves the wrap-up and returns to Ready with the offers', async () => {
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('Offers');
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('ends the call from the desk, lands in wrap-up, and saves', async () => {
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await screen.findByRole('button', { name: 'Save wrap-up' });
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('Offers');
+  });
+
+  it('stays on the call and says so when ending is refused', async () => {
+    serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call was not ended.');
+    expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
+  });
+
+  it('treats a 409 wrap-up as "not yet", not a failure, and can go back', async () => {
+    serve((path) => (path === '/api/agent/wrapup' ? refuse(409, 'not_in_wrap_up') : undefined));
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call has not ended yet.');
+    await user.click(screen.getByRole('button', { name: 'Back to the call' }));
+    await screen.findByTestId(deskTestIds.active);
+  });
+
+  it('tells the agent who lost the race', async () => {
+    serve((path) => (path.endsWith('/accept') ? refuse(403, 'not_offered_to_you') : undefined));
+    const user = await goReady();
+    const first = (await screen.findAllByTestId(deskTestIds.offer))[0];
+    if (!first) throw new Error('no offer');
+    await user.click(within(first).getByRole('button', { name: 'Accept' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Someone else took it.');
+  });
+});

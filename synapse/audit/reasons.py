@@ -33,7 +33,7 @@ _TEMPLATES = [
     # escalation: one fixed reason per state, and the staff steps
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
-    "escalation wrap-up saved", "escalation person turn", "routing mode changed",
+    "escalation wrap-up saved", "escalation person turn", "escalation handed back", "routing mode changed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

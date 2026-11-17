@@ -126,6 +126,13 @@ def test_the_token_cannot_override_a_peer_identity(env):
     assert r.status_code == 403
 
 
+def test_a_valid_token_does_not_replace_a_peer_set_outside_it(env):
+    # Peer OUTERMOST: TokenPeer sees a pre-set peer. A valid worker token must not turn "agent" into studio-assistant.
+    c = TestClient(Peer(service.TokenPeer(env.app, "tok-123456")), raise_server_exceptions=False)
+    r = c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers={"x-peer": "agent", "Authorization": "Bearer tok-123456"})
+    assert r.status_code == 403
+
+
 # --- the gateway bearer: the console's plain-http credential (staff-gateway), distinct from the worker's ---------------
 
 def _two_tokens(tmp_path):

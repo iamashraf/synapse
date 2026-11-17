@@ -404,5 +404,7 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
         return f"verified: {have}"
     if deps.chat_gate is not None:
         return _NOT_VERIFIED
+    deps.expect_need = need
+    await expect_input(deps, "")  # a re-ask (a wrong PIN) toggles the attribute so the page opens the pad again; the page ignores the gap
     await expect_input(deps, "pin")  # the reply below sends the caller to the keypad: open the page's PIN pad
     return _NOT_VERIFIED_VOICE

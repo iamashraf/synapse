@@ -11,7 +11,9 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
   const [pinOpen, setPinOpen] = useState(false); // the agent's synapse.expect attribute opens it on a voice call; the caller can also open it
   const [padCall, setPadCall] = useState(state.call);
   if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); } // a pad opened in one call state does not outlive it
-  const pin = state.expect === 'pin' || pinOpen;
+  const [dismissed, setDismissed] = useState(false); // the caller closed the agent's pad: it stays closed until the agent asks again
+  if (dismissed && state.expect !== 'pin') setDismissed(false);
+  const pin = (state.expect === 'pin' && !dismissed) || pinOpen;
   return (
     <>
       <div className="ctl">
@@ -19,7 +21,7 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
           {state.muted ? t('btn_unmute') : t('btn_mute')}
         </Btn>
         <Btn icon="keypad" aria-pressed={kp || pin} onClick={() => { setKp(!kp); }}>{t('btn_kp')}</Btn>
-        {keypad ? <Btn icon="lock" aria-pressed={pin} onClick={() => { setPinOpen(!pinOpen); }}>{t('btn_pin')}</Btn> : null}
+        {keypad ? <Btn icon="lock" aria-pressed={pin} onClick={() => { if (pin) { setPinOpen(false); setDismissed(true); } else setPinOpen(true); }}>{t('btn_pin')}</Btn> : null}
         <Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn>
         <Btn variant="end" icon="phone-off" onClick={() => { void actions.hangup(); }}>{t('btn_end')}</Btn>
       </div>

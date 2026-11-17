@@ -46,6 +46,9 @@ export const joinRoom: JoinRoom = async (url, token, hooks) => {
     const kind = expectFrom(participant.kind, changed);
     if (kind !== undefined) hooks.onExpect(kind);
   });
+  room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+    if (participant.kind === ParticipantKind.AGENT) hooks.onExpect(null); // its attributes vanish with it, with no change event
+  });
   room.on(RoomEvent.TrackSubscribed, (track) => {
     if (track.kind === Track.Kind.Audio) track.attach();
   });

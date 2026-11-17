@@ -21,7 +21,7 @@ from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
-from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve
+from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
@@ -457,6 +457,10 @@ async def entrypoint(ctx: JobContext):
             c.add_done_callback(background.discard)
         if item.type == "message" and deps.engine is not None and item.role == "assistant":
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
+        if item.type == "message" and item.role == "user" and deps.expecting and _running():  # the keypad may have verified the caller
+            s = asyncio.create_task(settle_expect(deps))
+            background.add(s)
+            s.add_done_callback(background.discard)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)

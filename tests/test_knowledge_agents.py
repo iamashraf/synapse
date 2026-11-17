@@ -17,7 +17,7 @@ from session_harness import harness
 from livekit.agents import llm
 from synapse.guard import mask_display
 from synapse.knowledge import search
-from synapse.knowledge.answers import OLD_SEARCH
+from synapse.knowledge.answers import OLD_SEARCH, is_routing
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
@@ -1030,3 +1030,70 @@ def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
         tags = ("cards", "products_loans")
     with pytest.raises(ValueError, match="unknown tag"):
         Bad()
+
+
+# --- the entry turn after a handoff
+
+ROUTE = "Connect me to the products team"
+ENTRY_ASK = "What would you like to know?"
+
+
+def _routed(tmp_path, first, answer):
+    h = kharness(tmp_path, knowledge={QI: ISA}, start=FrontDoor, active="front_door",
+                 responses=[say(first, "Let me see."), call(ROUTE, "transfer", target="products_loans"), say(CONTINUE, answer)])
+    h.deps.knowledge = h.knowledge.client(h.call_id, "front_door")
+    h.run(first)
+    h.run(ROUTE)
+    return h
+
+
+def test_routing_utterance_on_entry_searches_the_earlier_question(tmp_path):
+    h = _routed(tmp_path, QI, "The Cash ISA pays 3.10% AER [1].")
+    assert [c[0] for c in h.knowledge.calls] == [QI]   # the routing words are never the query
+    assert h.knowledge_log()[-1]["status"] == "cited" and h.assistant_texts()[-1].startswith("The Cash ISA pays 3.10% AER.")
+
+
+def test_routing_utterance_with_no_earlier_question_asks_what_they_need(tmp_path):
+    h = kharness(tmp_path, knowledge={}, start=FrontDoor, active="front_door",
+                 responses=[call(ROUTE, "transfer", target="products_loans")])
+    h.run(ROUTE)
+    assert h.knowledge.calls == [] and h.assistant_texts()[-1] == ENTRY_ASK and h.knowledge_log()[-1]["status"] == "ack"
+
+
+def test_off_topic_earlier_question_still_refuses_after_routing(tmp_path):
+    h = _routed(tmp_path, "What is the capital of France", "unused")
+    assert [c[0] for c in h.knowledge.calls] == ["What is the capital of France"]
+    assert h.knowledge_log()[-1]["status"] == "refused_in_code"
+
+
+@pytest.mark.parametrize("text", ["Connect me to general help", "put me through to the products team", "Please transfer me to a person"])
+def test_is_routing_positive(text):
+    assert is_routing(text)
+
+
+@pytest.mark.parametrize("text", ["how do I speak to a mortgage adviser", "can you connect me to my account balance", "take me through the ISA fees",
+                                  "What does general help cover", "Send me the ISA rates"])
+def test_is_routing_negative_questions_are_searched(text):
+    assert not is_routing(text)
+
+
+def test_carried_question_is_masked_and_never_logged_raw(tmp_path):
+    h = _routed(tmp_path, "my card 4111 1111 1111 1111 pin 4821 was stolen", "unused")
+    h.close()
+    sent = h.knowledge.calls[0][0]
+    assert "[number withheld]" in sent and "4111" not in sent and "4821" not in sent
+    assert "4111" not in json.dumps(h.knowledge.records) and all("4111" not in r.getMessage() for r in CAPLOG.records)
+
+
+def test_carried_question_is_the_one_recorded(tmp_path):
+    q = "I want to make a complaint about a fee"
+    h = _routed(tmp_path, q, "unused")
+    h.close()
+    assert h.knowledge.records[0]["question"] == q
+
+
+def test_prefetch_masks_raw_pii_before_it_leaves_the_process(tmp_path):  # the guard masks the ctx copy too, so this pins prefetch's own mask
+    h = kharness(tmp_path)
+    h.runner.run(h.session.current_agent.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
+    sent = h.knowledge.calls[0][0]
+    assert "[number withheld]" in sent and "4111" not in sent and "4821" not in sent

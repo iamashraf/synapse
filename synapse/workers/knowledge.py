@@ -20,7 +20,7 @@ from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
-                                       asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
+                                       asks_for_advice, is_ack, is_routing, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
@@ -448,7 +448,18 @@ class KnowledgeAgent(SynapseAgent):
             if stored is not None:
                 result = stored["result"]
             elif question and (PLACEMENT == "llm_node" or (self._by_handoff and not self._started)):
-                result = await self._look_up(question.id, {self._question}, self._question)
+                asked = self._question
+                if self._by_handoff and not self._started and is_routing(asked):  # the entry turn: "connect me" is not the question
+                    asked = next((t for m in reversed(ctx.items[:at]) if m.type == "message" and m.role == "user" and not m.id.startswith(BLOCK_ID)
+                                  and worth_searching(t := m.text_content or "") and not is_routing(t)), "")
+                    if not asked:
+                        self._started = True
+                        line = lines.ENTRY_ASK
+                        self._record("ack", spoken=line)
+                        yield line
+                        return
+                    self._question = self._asked = asked
+                result = await self._look_up(question.id, {self._question}, asked)
             else:
                 result = None
             self._started = True

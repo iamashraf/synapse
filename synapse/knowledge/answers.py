@@ -30,6 +30,17 @@ def worth_searching(text: str) -> bool:
     return len(_WORD.findall(text)) >= WORTH_SEARCHING_WORDS
 
 
+_ROUTING = re.compile(r"^\W*(?:(?:please|can you|could you)\s+)?(?:connect|put|transfer)\s+me\s+(?:through\s+)?(?:to|with)\s+(?:the\s+)?"
+                      r"(?:general help|[\w ]{0,20}\b(?:team|department|desk|staff|someone|somebody|person|agent|human)\b)", re.I)
+MAX_ROUTING_WORDS = 10
+
+
+def is_routing(text: str) -> bool:
+    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer.
+    shortcut: English phrasings only, anchored at the start; a miss searches on the routing words as before, widen on a real miss."""
+    return len(_WORD.findall(text)) <= MAX_ROUTING_WORDS and bool(_ROUTING.search(text))
+
+
 def search_query(text: str) -> str:
     q = " ".join(text.split())
     if len(q) <= MAX_QUERY_CHARS:

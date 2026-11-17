@@ -8,7 +8,10 @@ from livekit.agents import Agent, AgentTask, StopResponse
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
+from synapse.guard import screen
 from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.common import guard_kind
+from synapse.workers.common import guard_kind, screen
 from synapse.workers.flow_engine import PositionView
 
 log = logging.getLogger(__name__)
@@ -31,6 +34,9 @@ class Holding(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             engine.turn_completed(new_message.text_content)
+        raw = new_message.text_content or ""  # the words go to a collect only, but an injection still locks the call
+        if screen(raw).flagged:
+            await self.session.userdata.client.guard_flag(guard_kind(raw))
         raise StopResponse()
 
 

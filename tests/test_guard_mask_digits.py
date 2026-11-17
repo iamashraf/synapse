@@ -100,7 +100,8 @@ def test_typed_turn_reaches_the_model_masked(tmp_path, monkeypatch, which, route
 
 
 def test_a_typed_turn_taken_by_code_is_posted_masked(tmp_path):
-    """A collect step takes the turn (StopResponse before guard_turn): the reader posts the caller's line itself."""
+    """A collect step takes the turn (StopResponse before guard_turn, but after the screen: an injection still flags): the
+    reader posts the caller's line itself, masked."""
     chat = test_chat_e2e.Chat(tmp_path)
     chat.start()
     posted = []

@@ -433,6 +433,16 @@ class SynapseAgent(Agent):
         step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
 
+    async def _no_edge(self, deps: CallDeps, target: str) -> bool:
+        """With no local step (no flow engine) call-state's own position says whether the step has a handoff edge to `target`.
+        Only an agent step that lacks it answers yes; anything else (a confirmation, no flow, an unreadable position) is call-state's
+        decision as before. The check is advisory, never a gate: call-state refuses every handoff its own step does not list."""
+        try:
+            pos = await deps.client.get_flow()
+        except Exception:  # unreadable: call-state decides on the handoff itself
+            return False
+        return pos.get("type") == "agent" and target not in (pos.get("body") or {}).get("handoffs", (target,))
+
     @function_tool
     @timed_tool
     async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
@@ -453,6 +463,9 @@ class SynapseAgent(Agent):
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
+        if self._step is None and await self._no_edge(context.userdata, target):  # after the claim: the await must not let a bank request in first
+            self._claim = None
+            return NO_SUCH_AGENT
         try:
             r = await client.request_handoff(target)
             if "refused" in r:

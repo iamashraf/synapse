@@ -858,8 +858,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if was_action and call.get("pending") and not isinstance(flowstate.step_of(call["flow"]), ActionStep):
             call["pending"]["confirmed_at"] = None
 
+    def escalated_back(call):
+        """The position sits on an escalate step and nobody is queued for, or talking with, the caller any more."""
+        part, eng = call.get("flow"), getattr(app.state, "escalation", None)
+        return bool(part and part.get("resume") and eng and flowstate.step_of(part).type == "escalate" and eng.mode(call["id"]) == "active")
+
     def flow_expire(call):
         """Lazy expiry: the clock moves a position whose time is up, before any route reads or changes it."""
+        if escalated_back(call):
+            flowstate.resume(call["flow"], clock(), time.time(), flow_audit(call))
         if call.get("flow") is not None:
             was_action = isinstance(flowstate.step_of(call["flow"]), ActionStep)
             flowstate.expire(call["flow"], clock(), time.time(), flow_audit(call))
@@ -1979,7 +1986,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             check_caller(c, sid, read=read)
         call = calls[call_id]
         flush_loads()
-        if call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+        if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
             with mutate(call_id) as c:
                 flow_expire(c)
         call = calls[call_id]
@@ -2338,7 +2345,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
             return gone
         call = get_call(call_id)
-        if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+        if call["state"] != "ended" and call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:

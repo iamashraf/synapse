@@ -107,7 +107,7 @@ class DirectEngine:
 
     # --- the position
 
-    async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True) -> PositionView:
+    async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call)."""
         if self._stopped:
@@ -142,7 +142,6 @@ class DirectEngine:
         if new.seq < self.view.seq:
             return self.view  # an observed position newer than this response was taken while it was in flight
         self._trace("deliver", event, new)
-        said = False
         if speak and (line := LINES.get(dict(before.lines).get(event, ""))):
             self.session.say(line)
             said = True

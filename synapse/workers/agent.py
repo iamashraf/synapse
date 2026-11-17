@@ -32,6 +32,7 @@ from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_prob
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.human import end_call_no_colleague
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
@@ -475,7 +476,7 @@ async def entrypoint(ctx: JobContext):
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
         def on_mode(mode: str) -> None:
             set_mode(deps, mode)
-        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode)
+        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)

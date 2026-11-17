@@ -421,6 +421,46 @@ def test_say_text_must_be_1_to_1000_chars_and_nothing_else(w):
     assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-User": "ann"}).status_code == 403
 
 
+def _hand_back(w, eid, user="ann"):
+    return w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(user))
+
+
+def test_owner_hand_back_returns_the_call_and_moves_the_agent_to_wrap_up(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    r = _hand_back(w, eid)
+    assert r.status_code == 200 and r.json() == {"eid": eid, "state": "returned"}
+    assert eng.store.presence("ann").state == "wrap_up" and eng.mode(CALL) == "active"
+    assert {"escalation handed back"} <= {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+    err(_hand_back(w, eid), 409, "conflict")  # already returned
+
+
+def test_hand_back_by_a_non_owner_unknown_or_not_live_is_409(w):
+    eid = w.offer()
+    err(_hand_back(w, eid), 409, "conflict")  # offered, not yet owned
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    w.ready("bob")
+    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    err(_hand_back(w, "nope"), 409, "conflict")
+    assert eng.store.get(eid).state == "connecting"
+    err(_hand_back(w, eid), 409, "conflict")  # connecting: no person is live yet
+    eng.track_seen(CALL)
+    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    assert eng.store.get(eid).state == "live"
+
+
+def test_hand_back_needs_the_staff_token_and_a_user(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(token="wrong" * 8)).status_code == 403
+    assert w.app.state.escalation.store.get(eid).state == "connecting"
+
+
 def test_staff_refusals_are_logged_as_refusals_not_ok(w):
     w.ready()
     err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")

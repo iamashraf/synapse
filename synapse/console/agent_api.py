@@ -1,7 +1,7 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
@@ -123,6 +123,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def say(eid: str, body: Say, request: Request, who: Subject = Depends(require(ACTION))):
         # ownership is call-state's check (a person who is not the owner gets its 409 conflict); the audit row has no text field
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/say", body.model_dump(), "agent.say")
+
+    @r.post("/escalations/{eid}/end")
+    async def end(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
+        # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check)
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", audited="agent.end")
 
     @r.post("/wrapup")
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):

@@ -18,9 +18,11 @@ ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/pres
           ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
           ("POST", f"/api/agent/escalations/{EID}/decline", None, "POST", f"/staff/escalations/{EID}/decline"),
           ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup"),
-          ("POST", f"/api/agent/escalations/{EID}/say", {"text": "Hello, how can I help?"}, "POST", f"/staff/escalations/{EID}/say")]
+          ("POST", f"/api/agent/escalations/{EID}/say", {"text": "Hello, how can I help?"}, "POST", f"/staff/escalations/{EID}/say"),
+          ("POST", f"/api/agent/escalations/{EID}/end", None, "POST", f"/staff/escalations/{EID}/hand_back")]
 AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
-           f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say"}
+           f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say",
+           f"/staff/escalations/{EID}/hand_back": "agent.end"}
 
 
 def desk_rows(env):
@@ -195,4 +197,27 @@ def test_say_audit_rows_carry_no_text(desk):
 
 def test_say_bad_eid_is_404(desk):
     assert send(desk.env.agent, "POST", "/api/agent/escalations/..%2Fx/say", {"text": "hi"}).status_code == 404
+    assert desk.seen == []
+
+
+END = f"/api/agent/escalations/{EID}/end"
+
+
+def test_end_forwards_to_hand_back_and_writes_attempt_then_ok_rows(desk):
+    desk.answer = lambda req: httpx.Response(200, json={"eid": EID, "state": "returned"})
+    r = send(desk.env.agent, "POST", END, None)
+    assert r.status_code == 200 and r.json() == {"eid": EID, "state": "returned"}
+    assert [x["outcome"] for x in desk_rows(desk.env)] == ["attempt", "success"]
+    assert all(x["action"] == "agent.end" for x in desk_rows(desk.env))
+
+
+def test_end_for_an_escalation_the_agent_does_not_own_is_call_states_refusal(desk):
+    desk.answer = lambda req: httpx.Response(409, json={"error": {"code": "conflict", "message": "The request conflicts with the current state.", "ref": "x"}})
+    r = send(desk.env.agent, "POST", END, None)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert [x["outcome"] for x in desk_rows(desk.env)] == ["attempt", "refused"]
+
+
+def test_end_bad_eid_is_404(desk):
+    assert send(desk.env.agent, "POST", "/api/agent/escalations/..%2Fx/end", None).status_code == 404
     assert desk.seen == []

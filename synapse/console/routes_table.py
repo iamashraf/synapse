@@ -72,6 +72,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/agent/escalations/{eid}/accept", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/decline", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/say", "desk.handle"),
+    ("POST", "/api/agent/escalations/{eid}/end", "desk.handle"),
     ("POST", "/api/agent/wrapup", "desk.handle"),
     ("POST", "/api/studio/chat/sessions", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),

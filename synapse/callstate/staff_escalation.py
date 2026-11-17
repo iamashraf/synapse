@@ -329,6 +329,12 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         refusing(lambda: eng.say(user, eid, mask_display(body.text)))
         return {"ok": True}
 
+    @r.post("/staff/escalations/{eid}/hand_back")
+    def hand_back(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation handed back"
+        m = refusing(lambda: eng.hand_back_by(user, eid))
+        return {"eid": m.eid, "state": m.state}
+
     @r.post("/staff/escalations/media")
     def media_event(body: Media, rec: Rec = Depends(closing)):
         """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""

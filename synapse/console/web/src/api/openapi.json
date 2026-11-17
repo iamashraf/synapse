@@ -2762,6 +2762,43 @@
         "summary": "Decline"
       }
     },
+    "/api/agent/escalations/{eid}/end": {
+      "post": {
+        "operationId": "end_api_agent_escalations__eid__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End"
+      }
+    },
     "/api/agent/escalations/{eid}/say": {
       "post": {
         "operationId": "say_api_agent_escalations__eid__say_post",

@@ -160,6 +160,16 @@ class LiveKitDispatcher:
         self._run(lambda lk: lk.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)))
 
+    def remove_participant(self, room, identity):
+        """End a participant's session (a monitor). A room or person that is already gone is success; any other error raises."""
+        async def use(lk):
+            try:
+                await lk.room.remove_participant(api.RoomParticipantIdentity(room=room, identity=identity))
+            except api.TwirpError as e:
+                if e.code != "not_found":
+                    raise
+        self._run(use)
+
     def set_room_metadata(self, room, metadata):
         self._run(lambda lk: lk.room.update_room_metadata(api.UpdateRoomMetadataRequest(room=room, metadata=metadata)))
 
@@ -2419,7 +2429,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
-                                                                    lk_key=lk_key, lk_secret=lk_secret)
+                                                                    lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher)
         app.router.routes.extend(esc_router.routes)
 
     if test_posture:

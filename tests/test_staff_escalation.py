@@ -17,8 +17,16 @@ CALL = "c" * 32
 
 
 class Dispatcher:
+    def __init__(self):
+        self.removed, self.fail = [], False
+
     def dispatch(self, agent_name, room, metadata):
         pass
+
+    def remove_participant(self, room, identity):
+        if self.fail:
+            raise RuntimeError("livekit down")
+        self.removed.append((room, identity))
 
 
 class World:
@@ -32,7 +40,8 @@ class World:
         self.t = 2_000_000_000.0
         monkeypatch.setattr(time, "time", lambda: self.t)
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), **app_kw)
+        self.lk = Dispatcher()
+        self.app = create_app(dispatcher=self.lk, audit_path=str(self.audit_path), **app_kw)
         self.c = TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
     def h(self, user="ann", token=STAFF):

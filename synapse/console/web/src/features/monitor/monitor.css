@@ -1,0 +1,2 @@
+/* Two or three buttons must wrap at 360 px, not scroll the page. */
+.monitor-actions { flex-wrap: wrap; min-width: 0; }

@@ -342,6 +342,9 @@ export const parseRestore: Parser<{
 };
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
 export const parseSayAck = object({ ok: bool });
+// LiveKit tokens: parsed to strings for the join and never rendered, logged or stored.
+export const parseMonitorStart = object({ mode: literal('listen', 'whisper'), wsUrl: field('ws_url', str), listen: str, aside: nullable(str) });
+export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: field('ws_url', str) })) });
 export const parseDeclineAck = object({ eid: str, state: str });
 export const parseEndAck = object({ eid: str, state: str });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });

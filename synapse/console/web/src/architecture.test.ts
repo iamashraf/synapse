@@ -169,7 +169,7 @@ const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifi
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
 
 /** The one console file that may import livekit-client (the customer page has its own). */
-const LIVEKIT_FILE = '/src/features/desk/transport/livekit.ts';
+const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts'];
 
 describe('hand-rolled by decision', () => {
   it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
@@ -178,14 +178,14 @@ describe('hand-rolled by decision', () => {
       .filter(([path]) => !path.endsWith('.css'))
       .flatMap(([path, source]) =>
         importsOf(source)
-          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)) && !(path === LIVEKIT_FILE && s === 'livekit-client'))
+          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)) && !(LIVEKIT_FILES.includes(path) && s === 'livekit-client'))
           .map((s) => `${path}: ${s}`),
       );
     expect(external).toEqual([]);
   });
 
-  it('lets only the desk transport file import livekit-client', () => {
-    const outside = Object.entries(sources).filter(([path, source]) => path !== LIVEKIT_FILE && importsOf(source).includes('livekit-client')).map(([path]) => path);
+  it('lets only the desk and monitor transport files import livekit-client', () => {
+    const outside = Object.entries(sources).filter(([path, source]) => !LIVEKIT_FILES.includes(path) && importsOf(source).includes('livekit-client')).map(([path]) => path);
     expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
   });
 

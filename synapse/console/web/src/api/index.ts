@@ -1,7 +1,7 @@
 /** The public surface of api/. */
 export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type FixtureLayer, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
-export { assistantRoutes, endpoints, foundationRoutes, retrievalRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
+export { assistantRoutes, endpoints, foundationRoutes, monitorRoutes, retrievalRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';

@@ -22,6 +22,7 @@ from .errors import ApiError
 log = logging.getLogger("synapse.console")
 EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
 ACTION = "desk.handle"
+CALL_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class Presence(BaseModel):  # the same fields and limits as call-state's
@@ -36,6 +37,11 @@ class Presence(BaseModel):  # the same fields and limits as call-state's
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
+
+
+class Monitor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["listen", "whisper"]
 
 
 class Say(BaseModel):  # the same cap as call-state's; the text is spoken to a caller, so no control or invisible characters
@@ -71,13 +77,13 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None) -> dict:
+                    audited: str | None = None, role: str | None = None) -> dict:
         if audited:
             audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok")
         if client is None:
             raise _down(request, who, None, "missing", audited or ACTION)
         try:
-            out = await client.desk(method, path, who.user.name, body)
+            out = await client.desk(method, path, who.user.name, body, role)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
@@ -138,6 +144,35 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", "/staff/wrapup", body.model_dump(), "agent.wrapup")
 
+    # supervisor listen-in and whisper: the console authorises calls.monitor and vouches the role; call-state decides and mints the tokens
+    def call_of(call_id: str) -> str:
+        if not CALL_ID.fullmatch(call_id):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        return call_id
+
+    def supervisor(who: Subject) -> str:
+        return "supervisor" if "supervisor" in who.user.all_roles else ""  # fail closed: call-state refuses anything else
+
+    mon = APIRouter()  # full paths, beside the /api/agent ones
+
+    @mon.post("/api/calls/{call_id}/monitor")
+    async def monitor_start(call_id: str, body: Monitor, request: Request, who: Subject = Depends(require("calls.monitor"))):
+        # the answer carries LiveKit tokens: they go to the supervisor untouched and are never logged; the audit rows hold the call id and mode only
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor", body.model_dump(), f"monitor.start.{body.mode}", supervisor(who))
+
+    @mon.post("/api/calls/{call_id}/monitor/renew")
+    async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
+        # the lease: only a session that still holds calls.monitor can renew, so a removed role lapses within the lease; not audited (periodic)
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor/renew", None, None, supervisor(who))
+
+    @mon.delete("/api/calls/{call_id}/monitor")
+    async def monitor_stop(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
+        return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who))
+
+    @r.get("/aside")
+    async def aside(request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "GET", "/staff/escalations/aside")  # polled while on a call: not audited, like the heartbeat
+
     routing = APIRouter(prefix="/api/routing")  # the routing mode setting for admins and supervisors, through the same proxy
 
     @routing.get("/mode")
@@ -148,6 +183,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def routing_save(body: RoutingMode, request: Request, who: Subject = Depends(require("routing.mode"))):
         return await proxy(request, who, "PUT", "/staff/routing/mode", body.model_dump(), "routing.mode")
 
+    r.routes.extend(mon.routes)
     r.routes.extend(routing.routes)  # full paths: they sit beside the /api/agent ones
     return r
 

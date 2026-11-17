@@ -43,6 +43,8 @@ interface CallDetailScreenProps {
   readonly flowView?: (props: FlowViewProps) => ReactNode;
   /** app/ passes the cost panel here (features may not import each other). */
   readonly costPanel?: (callId: string) => ReactNode;
+  /** app/ passes the supervisor's listen-in and whisper panel here; it decides who sees it. */
+  readonly monitorPanel?: (callId: string, ended: boolean) => ReactNode;
 }
 
 /** Below this width the three panels share one tab strip (design language 5). */
@@ -96,7 +98,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function Detail({ call, flowView, costPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
+function Detail({ call, flowView, costPanel, monitorPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
@@ -179,6 +181,7 @@ function Detail({ call, flowView, costPanel }: { readonly call: CallDetail } & C
       )}
       {facts}
       {costPanel?.(call.id)}
+      {monitorPanel?.(call.id, ended)}
       {narrow ? (
         <Tabs
           label={m.tabsLabel}
@@ -201,7 +204,7 @@ function Detail({ call, flowView, costPanel }: { readonly call: CallDetail } & C
   );
 }
 
-export default function CallDetailScreen({ flowView, costPanel }: CallDetailScreenProps) {
+export default function CallDetailScreen({ flowView, costPanel, monitorPanel }: CallDetailScreenProps) {
   const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
@@ -222,7 +225,7 @@ export default function CallDetailScreen({ flowView, costPanel }: CallDetailScre
       </div>
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} />
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>

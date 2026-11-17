@@ -10,8 +10,8 @@ import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
 import { useHeartbeat, useNow, useOffers } from './queries';
 import { deskTestIds } from './testIds';
-import { defaultJoin } from './transport';
-import type { JoinVoice } from './voice';
+import { defaultJoin, defaultJoinAside } from './transport';
+import type { JoinAside, JoinVoice } from './voice';
 import { WrapUp } from './WrapUp';
 import './desk.css';
 
@@ -46,9 +46,11 @@ function presenceOf(server: string | null): DeskPresence {
 interface DeskScreenProps {
   /** Joins a voice call's audio. The default is LiveKit (a fake in fixture mode). */
   readonly joinVoice?: JoinVoice;
+  /** Joins a supervisor's whisper, listen only. The default is LiveKit (a fake in fixture mode). */
+  readonly joinAside?: JoinAside;
 }
 
-export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps) {
+export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaultJoinAside }: DeskScreenProps) {
   const client = useQueryClient();
   const [presence, setPresence] = useState<DeskPresence>('offline');
   const [taken, setTaken] = useState<Taken | undefined>();
@@ -118,7 +120,7 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
   } else if (taken && wrapping) {
     body = <WrapUp onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setPresence('ready'); }} />;
   } else if (taken) {
-    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} onWrapUp={() => { setWrapping(true); }} />;
+    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} />;
   } else if (presence === 'offline') {
     body = <EmptyState title={m.offers.offlineTitle}>{m.offers.offlineBody}</EmptyState>;
   } else if (presence === 'not_ready') {

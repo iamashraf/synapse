@@ -429,6 +429,7 @@
     "permissions": [
       "calls.read",
       "calls.watch",
+      "calls.monitor",
       "flows.read",
       "lines.read",
       "users.read",
@@ -571,6 +572,7 @@
       "calls.read",
       "desk.handle",
       "calls.watch",
+      "calls.monitor",
       "flows.read",
       "lines.read",
       "users.read",
@@ -742,6 +744,7 @@
     "permissions": [
       "calls.read",
       "calls.watch",
+      "calls.monitor",
       "flows.read",
       "lines.read",
       "users.read",

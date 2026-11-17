@@ -29,7 +29,8 @@ from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import KnowledgeAttachment
-from synapse.livekit_grants import AGENT_PREFIX, agent_token
+from synapse.callstate.staff_listen import Denied, Monitors
+from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
 
 log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -47,11 +48,26 @@ ERRORS = {
     "conflict": (409, "The request conflicts with the current state."),
     "media_unavailable": (503, "Call audio is not available."),
     "unavailable": (503, "State is not available."),
+    "forbidden": (403, "You cannot monitor calls."),
+    "not_monitorable": (409, "This call cannot be monitored."),
+    "no_human_agent": (409, "No person is on this call."),
+    "monitor_busy": (409, "Two supervisors are already monitoring this call."),
+    "rate_limited": (429, "Too many monitor requests. Try again in a minute."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request"}
 # code -> the registered audit reason its terminal row carries
 AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
-                "media_unavailable": "state unavailable", "unavailable": "state unavailable"}
+                "media_unavailable": "state unavailable", "unavailable": "state unavailable",
+                "forbidden": "role not allowed", "not_monitorable": "call not monitorable", "no_human_agent": "no human agent",
+                "monitor_busy": "monitor limit", "rate_limited": "rate_limit"}
+
+
+class MonitorBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: str = Field(max_length=16)
+
+
+CALL_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class Refused(HTTPException):
@@ -89,7 +105,11 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
     last_purge = [float("-inf")]
 
     def loop():
+        sweeper = threading.Thread()
         while not stop.wait(interval):
+            if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():  # before and apart from the tick: a failing tick must not stop removals
+                sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
+                sweeper.start()
             try:
                 eng.tick()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
@@ -198,11 +218,26 @@ def enter_escalate_step(ctx, call_id: str) -> None:
                 c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
 
 
-def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
+def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock)
     auth = staff_auth(ctx)
+    def revoke(room, identity):
+        dispatcher.remove_participant(room, identity)  # start refuses when there is none, so this is always there
+
+    def call_ended(call_id):
+        try:
+            return ctx.fresh(call_id)["state"] == "ended"
+        except HTTPException:
+            return True
+
+    def lapsed(call_id, reason):
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
+                     "action": "staff.monitor_stop", "outcome": "ok", "reason": reason, "resource": None}])
+
+    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, note=lapsed)
+    eng.sweep_monitors = monitors.sweep
 
     def user_of(x_staff_user: str = Header("")) -> str:
         if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
@@ -392,6 +427,64 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 eng.media_lost(call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
+
+    @r.post("/staff/calls/{call_id}/monitor")
+    def monitor_start(call_id: str, body: MonitorBody, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
+        """Listen-in or whisper for a supervisor the console vouches for (X-Staff-Role). Tokens go back once, to the console, never logged."""
+        rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
+        if getattr(dispatcher, "remove_participant", None) is None:
+            raise Refused("media_unavailable")  # a session that cannot be ended is not started
+        rec.ok = "monitor started"  # the role is Monitors.start's first check, before the call is looked at: a non-supervisor learns nothing about it
+        try:
+            call = ctx.fresh(call_id) if rec.call_id else None
+        except HTTPException:
+            call = None
+        with eng.lock:
+            e = eng.store.open_escalation_of(call_id) if call else None
+            human = e.owner if e and e.state == "live" else None  # a chat call is refused below, by its channel
+        live = bool(call) and call["state"] != "ended" and call.get("channel") != "chat"
+        try:
+            out = monitors.start(call_id, user, body.mode, role=x_staff_role, live=live, human=human)
+        except Denied as d:
+            raise Refused(d.code) from None
+        t = out["tokens"]
+        return {"mode": out["mode"], "ws_url": os.environ.get("LIVEKIT_WS_URL"), "expires_in": TOKEN_TTL,
+                "listen": t[f"call-{call_id}"], "aside": t.get(f"call-{call_id}-aside")}
+
+    @r.delete("/staff/calls/{call_id}/monitor")
+    def monitor_stop(call_id: str, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
+        rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
+        if x_staff_role != "supervisor":
+            raise Refused("forbidden")
+        rec.ok = "monitor stopped"
+        try:
+            monitors.stop(call_id, user)  # removes the participant from LiveKit; if that fails the monitor stays and the answer is a 503
+        except Denied as d:
+            raise Refused(d.code) from None
+        return {"ok": True}
+
+    @r.post("/staff/calls/{call_id}/monitor/renew")
+    def monitor_renew(call_id: str, user: str = Depends(user_of), x_staff_role: str = Header("")):
+        """The console renews while the supervisor's page is open and the role still holds; a lapse ends the monitor. Not audited, like the heartbeat."""
+        try:
+            monitors.renew(call_id, user, role=x_staff_role)
+        except Denied as d:
+            raise Refused(d.code) from None
+        return {"ok": True}
+
+    @r.get("/staff/escalations/aside")
+    def aside(user: str = Depends(user_of)):
+        """The human agent's subscribe-only token for the aside room, only while a whisper to this person is open on their live call."""
+        with eng.lock:
+            e = eng.store.open_owned_by(user)  # only an open (connecting or live) escalation; a whisper exists only toward this person
+            call_id = e.call_id if e else None
+        if not call_id or not monitors.whisper_open(call_id, user):
+            return {"aside": None}
+        try:
+            token = agent_aside_token(lk_key, lk_secret, call_id, user, TOKEN_TTL)
+        except ValueError:
+            raise Refused("media_unavailable") from None
+        return {"aside": {"token": token, "ws_url": os.environ.get("LIVEKIT_WS_URL")}}
 
     @r.get("/staff/routing/mode")
     def routing_mode_read(user: str = Depends(user_of)):

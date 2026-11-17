@@ -179,3 +179,21 @@ def test_the_routes_are_read_only(env):
         for m in ("post", "put", "patch", "delete"):
             for path in PATHS:
                 assert getattr(who, m)(path, headers=who.h).status_code in (404, 405)
+
+
+# ---- the knowledge client carries the read bearer ----------------------------------------------------------------
+
+def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
+    from synapse.console.__main__ import answers_config
+    from synapse.providers.secrets import SecretFileError
+    f = tmp_path / "tok"
+    f.write_text("k" * 48 + "\n")
+    f.chmod(0o600)
+    env = {"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802", "CONSOLE_KNOWLEDGE_TOKEN_FILE": str(f)}
+    cfg = answers_config(env)
+    assert cfg.client.headers["authorization"] == "Bearer " + "k" * 48 and str(cfg.client.base_url) == "http://knowledge:8802"
+    assert answers_config({"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802"}).client is None   # no token file: not configured, 503
+    assert answers_config({}).client is None
+    f.chmod(0o644)
+    with pytest.raises(SecretFileError):
+        answers_config(env)   # a group-readable token stops startup

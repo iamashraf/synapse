@@ -1,6 +1,7 @@
 """Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text.
 
 Also keeps the answer records the workers post (POST /answers)."""
+import hmac
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import INDEX_TYPES, Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tls.clients import sync_transport
 
@@ -35,6 +37,7 @@ MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
+MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
 ANSWER_ID = re.compile(r"[0-9a-f]{32}")
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
@@ -134,6 +137,39 @@ class BearerShape:
         await self.app(scope, receive, send)
 
 
+class ReadGate:
+    """ASGI middleware for the answer-log reads (GET /answers, GET /answers/{id}): a shared-secret bearer on top of the peer identity.
+
+    No token configured (or a short one): every read is 503, never open. A missing or wrong bearer is one 403 whatever was wrong.
+    The check runs before the route, so a bad query string cannot tell an unauthenticated caller anything."""
+
+    def __init__(self, app, token: str | None):
+        self.app, self.token = app, token.encode() if token else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET" and (scope["path"] == "/answers" or scope["path"].startswith("/answers/")):
+            if self.token is None:
+                return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def read_token_from_env(env=os.environ) -> str | None:
+    """KNOWLEDGE_READ_TOKEN_FILE names a mode-600 file of at least MIN_READ_TOKEN characters. Unset, unreadable or short: None (reads answer 503)."""
+    path = env.get("KNOWLEDGE_READ_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        value = read_secret_file(path, entry="knowledge-read-token").reveal()
+    except SecretFileError:
+        log.warning("answers read token unusable: the answers reads stay closed")
+        return None
+    return value if len(value) >= MIN_READ_TOKEN else None
+
+
 def _tier(body_tier: str, state: str) -> str:
     state_tier = "verified" if state in VERIFIED_STATES else "unverified"   # any unknown state is unverified
     return "verified" if body_tier == state_tier == "verified" else "unverified"
@@ -191,7 +227,7 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
-               settings: dict[str, RetrievalSettings] | None = None) -> FastAPI:
+               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
@@ -224,6 +260,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     last_purge = time.monotonic()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RouteBodyLimit)
+    app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
@@ -301,10 +338,10 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
                      limit: Annotated[int, Query(ge=1, le=LIST_CAP)] = 50):
         """Newest first, at most `limit` (never above LIST_CAP). Read-only; the console identity only (the policy table)."""
         try:
-            rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=1000)   # shortcut: the log lists oldest first, so this is the newest `limit` of its 1000-row window; page by cursor when AnswerLog has one
+            rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=limit, newest_first=True)
         except Exception:
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
-        return {"answers": [answer_view(a, False) for a in reversed(rows[-limit:])]}
+        return {"answers": [answer_view(a, False) for a in rows]}
 
     @app.get("/answers/{answer_id}")
     def get_answer(answer_id: str):

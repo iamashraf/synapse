@@ -114,14 +114,15 @@ class AnswerLog:
             row = db.execute("SELECT body FROM answers WHERE answer_id = ?", (answer_id,)).fetchone()
             return None if row is None else self._row(row, db.execute(self._LATEST, (answer_id,)).fetchone())
 
-    def list(self, *, call_id: str | None = None, unreviewed: bool = False, limit: int = 50) -> list[dict]:
+    def list(self, *, call_id: str | None = None, unreviewed: bool = False, limit: int = 50, newest_first: bool = False) -> list[dict]:
         sql, args = "SELECT answer_id, body FROM answers WHERE 1=1", []
         if call_id is not None:
             sql, args = sql + " AND call_id = ?", args + [call_id]
         if unreviewed:
             sql += " AND answer_id NOT IN (SELECT answer_id FROM reviews)"
         with self._db() as db:
-            rows = db.execute(sql + " ORDER BY created_at, answer_id LIMIT ?", (*args, max(1, min(int(limit), 1000)))).fetchall()
+            order = "created_at DESC, answer_id DESC" if newest_first else "created_at, answer_id"
+            rows = db.execute(f"{sql} ORDER BY {order} LIMIT ?", (*args, max(1, min(int(limit), 1000)))).fetchall()
             return [self._row(r, db.execute(self._LATEST, (r["answer_id"],)).fetchone()) for r in rows]
 
     def review(self, answer_id: str, verdict: Literal["correct", "incorrect"], reviewer: str, note: str = "") -> None:

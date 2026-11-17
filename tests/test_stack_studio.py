@@ -62,3 +62,21 @@ def test_mtls_prepares_certificates_first(tmp_path):
 
 def test_dispatch_and_usage():
     assert re.search(r"^  studio\) ", TEXT, re.M) and "| studio" in TEXT
+
+
+def test_knowledge_read_token_made_0600_never_printed_kept_and_not_in_the_studio_dir(tmp_path):
+    r, tok = run(tmp_path, call="ensure_knowledge_read_token")
+    assert r.returncode == 0, r.stderr
+    f = tmp_path / "root" / ".secrets" / "knowledge" / "read_token"
+    t = f.read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and f.parent.stat().st_mode & 0o777 == 0o700
+    assert t not in r.stdout + r.stderr and not tok.parent.exists()
+    run(tmp_path, call="ensure_knowledge_read_token")
+    assert f.read_text().strip() == t   # never rotated
+
+
+def test_every_stack_path_that_runs_compose_makes_the_knowledge_token():
+    for cmd in ("down)", "reset)", "logs)"):
+        line = next(l for l in TEXT.splitlines() if l.strip().startswith(cmd))
+        assert "ensure_knowledge_read_token" in line, cmd
+    assert "ensure_knowledge_read_token" in TEXT[TEXT.index("\nup() {"):TEXT.index("\nstudio() {")]

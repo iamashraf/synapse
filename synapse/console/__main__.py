@@ -84,13 +84,17 @@ def calls_config() -> CallsConfig | None:
 
 
 def answers_config(env=os.environ) -> AnswersConfig:
-    """CONSOLE_KNOWLEDGE_URL names the knowledge service; https gets mutual TLS as the console identity (TLS_CLIENT_DIR). Unset: the routes answer 503."""
-    url = env.get("CONSOLE_KNOWLEDGE_URL")
-    if not url:
+    """CONSOLE_KNOWLEDGE_URL names the knowledge service (https gets mutual TLS as the console identity, TLS_CLIENT_DIR).
+    CONSOLE_KNOWLEDGE_TOKEN_FILE is the read bearer knowledge also requires; without it the client is not built and the routes answer 503."""
+    url, path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_TOKEN_FILE")
+    if not url or not path:
         return AnswersConfig()
     import httpx
+    from synapse.providers.secrets import read_secret_file
     from synapse.tls.clients import async_transport
-    return AnswersConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(5.0, connect=2.0)))
+    token = read_secret_file(path, entry="knowledge-read-token").reveal()   # a bad file stops startup, naming the path
+    return AnswersConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
+                                           timeout=httpx.Timeout(5.0, connect=2.0)))
 
 
 def studio_client(env=os.environ):

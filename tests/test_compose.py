@@ -406,6 +406,16 @@ def test_gateway_token_is_mounted_into_console_and_studio_only():
     assert env("studio")["STUDIO_SERVICE_TOKEN_FILE"] == "/run/studio/token"  # the worker token keeps its own file
 
 
+def test_knowledge_read_token_is_mounted_into_knowledge_and_console_only():
+    holders = sorted(n for n, d in services().items() if "knowledge_read_token" in d.get("secrets", []))
+    assert holders == ["console", "knowledge"]
+    assert "read_token" not in yaml.safe_dump({n: d for n, d in services().items() if n not in holders})
+    assert env("knowledge")["KNOWLEDGE_READ_TOKEN_FILE"] == env("console")["CONSOLE_KNOWLEDGE_TOKEN_FILE"] == "/run/secrets/knowledge_read_token"
+    assert env("console")["CONSOLE_KNOWLEDGE_URL"] == "http://knowledge:8802"
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["knowledge_read_token"]
+    assert top == {"file": "../.secrets/knowledge/read_token"}
+
+
 def test_gateway_token_secret_is_the_git_ignored_secrets_file():
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["studio_gateway_token"]
     assert top == {"file": "../.secrets/studio/gateway_token"}

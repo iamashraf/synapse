@@ -16,6 +16,7 @@ from synapse.tls.asgi import PolicyMiddleware
 from test_answerlog import CALL, rec
 
 NOW = datetime.now(UTC)
+TOKEN = "r" * 48
 
 
 class Peer:
@@ -34,22 +35,27 @@ class FakeCallState:
         raise AssertionError("a read never asks call-state")
 
 
-@pytest.fixture
-def env(tmp_path):
+def built(tmp_path, read_token):
     write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
     index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
-    app = create_app(index=index, callstate=FakeCallState(), answer_log=log)
+    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=read_token)
     app.routes[:] = [r for r in app.routes if r.path not in ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")]
     guarded = PolicyMiddleware(app, KNOWLEDGE)
 
-    def get(path, peer="console", **kw):
+    def get(path, peer="console", bearer=TOKEN, **kw):
+        kw["headers"] = {**({"Authorization": f"Bearer {bearer}"} if bearer is not None and "headers" not in kw else {}), **kw.get("headers", {})}
         async def go():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=Peer(guarded, peer)), base_url="http://k") as c:
                 return await c.request(kw.pop("method", "GET"), path, **kw)
         return asyncio.run(go())
-    get.log = log
+    get.log, get.app = log, app
     return get
+
+
+@pytest.fixture
+def env(tmp_path):
+    return built(tmp_path, TOKEN)
 
 
 def at(minutes):
@@ -163,3 +169,70 @@ def test_numbers_are_masked_even_in_a_row_stored_unmasked(env):
         t = env(path).text
         for secret in ("4111 1111 1111 1111", "4821", "40118823"):
             assert secret not in t, (path, secret)
+
+
+# ---- the shared-secret bearer, a second layer under the identity row ---------------------------------------------
+
+@pytest.mark.parametrize("path", ["/answers", "/answers/" + "a" * 32, "/answers?limit=999", "/answers/not-an-id"])
+@pytest.mark.parametrize("bearer", [None, "", "wrong", TOKEN[:-1], TOKEN + "x", "r" * 300])
+def test_no_or_wrong_bearer_is_one_403_whatever_else_is_wrong(env, path, bearer):
+    env.log.add(rec())
+    r = env(path, bearer=bearer)
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
+
+
+def test_shape_only_bearer_is_refused(env):
+    r = env("/answers", headers={"Authorization": "Bearer " + "x" * 48})
+    assert r.status_code == 403
+    assert env("/answers", headers={"Authorization": TOKEN}).status_code == 403   # no "Bearer " prefix
+
+
+@pytest.mark.parametrize("token", [None, ""])
+def test_no_token_configured_closes_the_reads(tmp_path, token):
+    get = built(tmp_path, token)
+    get.log.add(rec())
+    for path in ("/answers", "/answers/" + "a" * 32):
+        for bearer in (TOKEN, None, ""):
+            r = get(path, bearer=bearer)
+            assert r.status_code == 503 and r.json() == {"detail": "not configured"}
+    assert get("/healthz", bearer=None).status_code == 200
+
+
+def test_plain_mode_without_mtls_is_still_protected(tmp_path):
+    """The compose base stack serves knowledge with no PolicyMiddleware and no peer identity: the bearer alone must hold."""
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs 15.")
+    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
+    log = AnswerLog(tmp_path / "answers.db")
+    log.add(rec())
+    app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=TOKEN)
+
+    async def go(auth):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://k") as c:
+            return await c.get("/answers", headers=auth)
+    assert asyncio.run(go({})).status_code == 403
+    assert asyncio.run(go({"Authorization": "Bearer nope"})).status_code == 403
+    assert asyncio.run(go({"Authorization": f"Bearer {TOKEN}"})).status_code == 200
+
+
+def test_the_token_comes_from_a_mode_600_file_of_enough_length(tmp_path):
+    from synapse.knowledge.app import read_token_from_env
+    f = tmp_path / "t"
+    f.write_text(TOKEN + "\n")
+    f.chmod(0o600)
+    assert read_token_from_env({"KNOWLEDGE_READ_TOKEN_FILE": str(f)}) == TOKEN
+    f.chmod(0o644)
+    assert read_token_from_env({"KNOWLEDGE_READ_TOKEN_FILE": str(f)}) is None   # group-readable: closed
+    f.chmod(0o600)
+    f.write_text("short\n")
+    assert read_token_from_env({"KNOWLEDGE_READ_TOKEN_FILE": str(f)}) is None
+    f.write_text("")
+    assert read_token_from_env({"KNOWLEDGE_READ_TOKEN_FILE": str(f)}) is None
+    assert read_token_from_env({"KNOWLEDGE_READ_TOKEN_FILE": str(tmp_path / "missing")}) is None
+    assert read_token_from_env({}) is None
+
+
+def test_list_newest_first_beyond_the_old_thousand_row_window(tmp_path):
+    get = built(tmp_path, TOKEN)
+    for i in range(1005):
+        get.log.add(rec(f"{i:032x}", created_at=(NOW - timedelta(seconds=2000 - i)).isoformat()))
+    assert get("/answers?limit=3").json()["answers"][0]["answer_id"] == f"{1004:032x}"

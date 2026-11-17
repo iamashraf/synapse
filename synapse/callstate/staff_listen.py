@@ -4,7 +4,8 @@ Listen: a hidden, subscribe-only token for the call room. Whisper: that, plus a 
 caller and the AI hold no token for, so the routing is the tokens' and not the supervisor client's. A token is never stored or logged.
 
 A token only limits joining, so every monitor is also a lease: it ends (the participant is removed from LiveKit) on stop, when the
-call ends, or when the console stops renewing it (a closed browser, a supervisor whose role was removed).
+call ends, or when the console stops renewing it (a closed browser, a supervisor whose role was removed). A removal that fails is never
+forgotten: the entry stays, stops renewing and is retried with a backoff; LiveKit calls never run under the lock.
 """
 import logging
 import threading
@@ -16,9 +17,12 @@ log = logging.getLogger(__name__)
 MAX_MONITORS = 2
 MAX_CALLS = 500  # calls with a monitor at once; more is refused, so the registry stays bounded
 MAX_STAFF = 1000
+MAX_PENDING = 2000
 START_LIMIT, START_WINDOW = 6, 60  # starts per supervisor per window
 LEASE = 90  # seconds a monitor lives without a renewal
 TOMBSTONE = 65  # a token minted just before a stop can still join for 60 s: remove again after that
+LATER = (TOMBSTONE, 660)  # and again after LiveKit's longer-lived reconnect token (not verified live: see the report)
+BUDGET = 4  # removal attempts per sweep pass: a LiveKit outage cannot hold a pass for long
 
 
 class Denied(Exception):
@@ -32,38 +36,30 @@ class Monitors:
         """revoke(room, identity) removes a participant (raises when it cannot); ended(call_id) -> bool; note(call_id, reason) audits."""
         self.key, self.secret, self.clock = key, secret, clock
         self.revoke_one, self.ended, self.note = revoke, ended, note
-        self.lock = threading.Lock()
-        self.open: dict[str, dict[str, dict]] = {}  # call id -> staff id -> {mode, since, n, agent, expires}
-        self.tombs: deque = deque(maxlen=1000)  # (call id, identity, mode, remove after)
+        self.lock = threading.Lock()  # guards the dicts only: no LiveKit call is made while it is held
+        self.sweeping = threading.Lock()
+        self.open: dict[str, dict[str, dict]] = {}  # call id -> staff id -> {mode, since, n, agent, expires, stopping, fails, retry}
+        self.pending: list[dict] = []  # removals still owed: {call, ident, mode, retry, fails, later}
         self.hits: dict[str, deque] = {}
         self.seq = 0
 
-    def _identity(self, staff, e):
-        return f"{MONITOR_PREFIX}{staff}-{e['n']}"
-
-    def _remove(self, call_id, identity, mode):
-        self.revoke_one(f"call-{call_id}", identity)
-        if mode == "whisper":
-            self.revoke_one(f"call-{call_id}-aside", identity)
-
-    def _drop(self, call_id, staff, e, strict):
-        """Remove the participant, then forget the entry. On a removal failure the entry stays (a sweep retries) and strict raises."""
-        ident = self._identity(staff, e)
+    def _try(self, call_id, ident, mode) -> bool:
         try:
-            self._remove(call_id, ident, e["mode"])
+            self.revoke_one(f"call-{call_id}", ident)
+            if mode == "whisper":
+                self.revoke_one(f"call-{call_id}-aside", ident)
+            return True
         except Exception as exc:
             log.error("monitor removal failed: %s", type(exc).__name__)
-            if strict:
-                raise Denied("unavailable") from None
             return False
-        with self.lock:
-            mine = self.open.get(call_id, {})
-            if mine.get(staff) is e:
-                del mine[staff]
-            if not mine:
-                self.open.pop(call_id, None)
-            self.tombs.append((call_id, ident, e["mode"], self.clock() + TOMBSTONE))
-        return True
+
+    @staticmethod
+    def _ident(staff, e):
+        return f"{MONITOR_PREFIX}{staff}-{e['n']}"
+
+    def _owe(self, call_id, staff, e, now, later=LATER):
+        """(under the lock) a removal is owed for this entry: tried at the next sweep, repeated after the token lifetimes."""
+        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now, "fails": 0, "later": list(later)})
 
     def start(self, call_id, staff, mode, *, role, live, human):
         """-> {mode, tokens: {room: jwt}}, or Denied(code). `live`: a voice call that has not ended. `human`: the staff id of the person live on it, or None."""
@@ -75,9 +71,15 @@ class Monitors:
             raise Denied("not_monitorable")
         if mode == "whisper" and not human:
             raise Denied("no_human_agent")
-        self.sweep()
-        with self.lock:
+        with self.lock:  # the checks and the registration are one step: concurrent starts cannot both pass a cap or orphan a session
             now = self.clock()
+            for c, m in list(self.open.items()):  # lapsed monitors free their slots now; their removal is owed
+                for s, e in list(m.items()):
+                    if e["expires"] <= now and not e["stopping"]:
+                        del m[s]
+                        self._owe(c, s, e, now)
+                if not m:
+                    del self.open[c]
             if staff not in self.hits and len(self.hits) >= MAX_STAFF:
                 raise Denied("rate_limited")
             q = self.hits.setdefault(staff, deque())
@@ -86,18 +88,20 @@ class Monitors:
             if len(q) >= START_LIMIT:
                 raise Denied("rate_limited")
             mine = self.open.get(call_id, {})
-            if staff not in mine and len(mine) >= MAX_MONITORS:
+            old = mine.get(staff)
+            if old is None and len(mine) >= MAX_MONITORS:
                 raise Denied("monitor_busy")
             if call_id not in self.open and len(self.open) >= MAX_CALLS:
                 raise Denied("monitor_busy")
-            old = mine.get(staff)
-        if old is not None:
-            self._drop(call_id, staff, old, strict=True)  # a new start replaces the old session: that one is removed first
-        with self.lock:
-            self.hits[staff].append(now)
+            if len(self.pending) >= MAX_PENDING:
+                raise Denied("unavailable")
+            if old is not None:  # a new start replaces the old session, which is removed
+                self._owe(call_id, staff, old, now)
+            q.append(now)
             self.seq += 1
             n = self.seq
-            self.open.setdefault(call_id, {})[staff] = {"mode": mode, "since": now, "n": n, "agent": human, "expires": now + LEASE}
+            self.open.setdefault(call_id, {})[staff] = {"mode": mode, "since": now, "n": n, "agent": human, "expires": now + LEASE,
+                                                        "stopping": False, "fails": 0, "retry": now}
         try:
             return {"mode": mode, "tokens": monitor_tokens(self.key, self.secret, call_id, staff, n, mode)}
         except ValueError:
@@ -106,51 +110,108 @@ class Monitors:
             raise Denied("bad_request") from None
 
     def renew(self, call_id, staff, *, role):
-        """Extend a live monitor's lease. Gone, expired or on an ended call: refused, and the participant removed."""
+        """Extend a live monitor's lease. Gone, expired, stopping or on an ended call: refused."""
         if role != "supervisor":
             raise Denied("forbidden")
+        over = self._ended(call_id)  # outside the lock: it reads the call
         with self.lock:
             e = self.open.get(call_id, {}).get(staff)
-        if e is None or e["expires"] <= self.clock():
-            raise Denied("not_monitorable")
-        if self.ended(call_id):
-            self._drop(call_id, staff, e, strict=False)
-            raise Denied("not_monitorable")
-        with self.lock:
+            if e is None or e["stopping"] or e["expires"] <= self.clock():
+                raise Denied("not_monitorable")
+            if over:  # the sweep removes it; it is never extended
+                e["stopping"] = True
+                raise Denied("not_monitorable")
             e["expires"] = self.clock() + LEASE
         return True
 
+    def _ended(self, call_id) -> bool:
+        try:
+            return bool(self.ended(call_id))
+        except Exception:  # fail closed: a call that cannot be read is treated as over
+            return True
+
     def stop(self, call_id, staff) -> bool:
-        """End the monitor and remove it from LiveKit. Denied("unavailable") when LiveKit cannot be told: the entry stays and a sweep retries."""
+        """End the monitor and remove it from LiveKit. Denied("unavailable") when LiveKit cannot be told: the entry stays, stops
+        renewing, and the sweep retries."""
         with self.lock:
             e = self.open.get(call_id, {}).get(staff)
-        if e is None:
-            return False
-        return self._drop(call_id, staff, e, strict=True)
+            if e is None:
+                return False
+            e["stopping"] = True
+        if not self._try(call_id, self._ident(staff, e), e["mode"]):
+            with self.lock:
+                e["retry"] = self.clock()
+            raise Denied("unavailable")
+        with self.lock:
+            self._forget(call_id, staff, e)
+        return True
+
+    def _forget(self, call_id, staff, e):
+        """(under the lock) the entry is gone and was removed: only the repeat removals for late-joining tokens remain."""
+        mine = self.open.get(call_id, {})
+        if mine.get(staff) is e:
+            del mine[staff]
+        if not mine:
+            self.open.pop(call_id, None)
+        now = self.clock()
+        later = list(LATER)
+        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now + later.pop(0), "fails": 0, "later": later})
 
     def sweep(self):
-        """Drop what expired or whose call ended; re-remove after a token's own life has passed. Safe to call often."""
-        now = self.clock()
-        with self.lock:
-            todo = [(c, s, e) for c, m in self.open.items() for s, e in m.items()]
-        for c, s, e in todo:
-            if e["expires"] <= now or self.ended(c):
-                if self._drop(c, s, e, strict=False):
-                    self.note(c, "monitor stopped")
-        with self.lock:
-            due = [t for t in self.tombs if t[3] <= now]
-            for t in due:
-                self.tombs.remove(t)
-            for staff in [s for s, q in self.hits.items() if not q or q[-1] <= now - START_WINDOW]:
-                del self.hits[staff]
-        for c, ident, mode, _ in due:
-            try:
-                self._remove(c, ident, mode)
-            except Exception as exc:
-                log.error("monitor removal failed: %s", type(exc).__name__)
+        """Remove what lapsed, ended or is stopping, and the repeat removals that are due. A failure keeps the work with a backoff;
+        one entry cannot block another; at most BUDGET LiveKit attempts a pass."""
+        if not self.sweeping.acquire(False):
+            return
+        try:
+            now, tries = self.clock(), 0
+            with self.lock:
+                todo = [(c, s, e) for c, m in self.open.items() for s, e in m.items()]
+            for c, s, e in todo:
+                if tries >= BUDGET:
+                    break
+                if e["retry"] > now:
+                    continue
+                lapsed = e["expires"] <= now or self._ended(c)
+                if not (lapsed or e["stopping"]):
+                    continue
+                tries += 1
+                if self._try(c, self._ident(s, e), e["mode"]):
+                    with self.lock:
+                        self._forget(c, s, e)
+                    if lapsed and not e["stopping"]:
+                        try:
+                            self.note(c, "monitor stopped")
+                        except Exception as exc:
+                            log.error("monitor audit failed: %s", type(exc).__name__)
+                else:
+                    with self.lock:
+                        e["fails"] += 1
+                        e["retry"] = now + min(2 ** e["fails"], 30)
+            with self.lock:
+                due = [p for p in self.pending if p["retry"] <= now]
+            for p in due:
+                if tries >= BUDGET:
+                    break
+                tries += 1
+                ok = self._try(p["call"], p["ident"], p["mode"])
+                with self.lock:
+                    self.pending.remove(p)
+                    if not ok:
+                        p["fails"] += 1
+                        p["retry"] = now + min(2 ** p["fails"], 30)
+                        self.pending.append(p)
+                    elif p["later"]:
+                        p["retry"], p["fails"] = now + p["later"].pop(0), 0
+                        self.pending.append(p)
+            with self.lock:
+                for staff in [k for k, q in self.hits.items() if not q or q[-1] <= now - START_WINDOW]:
+                    del self.hits[staff]
+        finally:
+            self.sweeping.release()
 
     def whisper_open(self, call_id, agent) -> bool:
-        """A whisper was opened toward this very person and has not lapsed: a later agent on the same call does not inherit it."""
+        """A whisper was opened toward this very person, has not lapsed and is not being stopped: a later agent on the same call does not inherit it."""
         with self.lock:
             now = self.clock()
-            return any(m["mode"] == "whisper" and m["agent"] == agent and m["expires"] > now for m in self.open.get(call_id, {}).values())
+            return any(m["mode"] == "whisper" and m["agent"] == agent and m["expires"] > now and not m["stopping"]
+                       for m in self.open.get(call_id, {}).values())

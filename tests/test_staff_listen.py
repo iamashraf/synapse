@@ -293,6 +293,7 @@ def test_a_renew_after_the_call_ended_removes_it(w):
     listening(w, cid)
     w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     err(renew(w, cid), 409, "not_monitorable")
+    w.app.state.escalation.sweep_monitors()
     assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
 
 
@@ -300,6 +301,7 @@ def test_a_new_start_by_the_same_supervisor_removes_the_old_session(w):
     cid = new_call(w)
     listening(w, cid)
     first = jwt.decode(mon(w, cid, "listen").json()["listen"], options={"verify_signature": False})["sub"]
+    w.app.state.escalation.sweep_monitors()
     assert w.lk.removed and w.lk.removed[0][1].startswith("monitor-sue-") and w.lk.removed[0][1] != first
 
 
@@ -339,3 +341,194 @@ def test_an_expired_lease_cannot_be_renewed_even_before_a_sweep(w):
     listening(w, cid)
     w.t += staff_listen.LEASE + 1
     err(renew(w, cid), 409, "not_monitorable")
+
+
+# concurrency, failure handling and the LiveKit call itself ------------------------------------------------------------
+import threading
+import time as _time
+
+
+def bare(revoke=None, ended=lambda c: False, clock=None):
+    t = [1000.0]
+    gone = []
+    def rv(room, ident):
+        if revoke:
+            revoke(room, ident)
+        gone.append((room, ident))
+    m = staff_listen.Monitors("k", "s" * 32, clock or (lambda: t[0]), revoke=rv, ended=ended)
+    return m, t, gone
+
+
+def go(m, staff, cid="c" * 32, mode="listen"):
+    return m.start(cid, staff, mode, role="supervisor", live=True, human=None)
+
+
+def test_concurrent_starts_by_one_supervisor_never_orphan_a_session():
+    m, t, gone = bare()
+    bar, real = threading.Barrier(2), m.lock
+
+    class Widen:  # a second acquisition inside start (the old registration step) waits for the other thread: the old race window
+        def __init__(self): self.n = threading.local()
+        def __enter__(self):
+            k = getattr(self.n, "k", 0)
+            self.n.k = k + 1
+            if k == 1:
+                try:
+                    bar.wait(1)
+                except threading.BrokenBarrierError:
+                    pass
+            real.acquire()
+        def __exit__(self, *a):
+            real.release()
+            self.n.k = 0
+    m.lock = Widen()
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(go(m, "sue"))) for _ in range(2)]
+    [x.start() for x in ts]; [x.join() for x in ts]
+    minted = {jwt.decode(o["tokens"]["call-" + "c" * 32], options={"verify_signature": False})["sub"] for o in out}
+    tracked = {f"monitor-sue-{e['n']}" for e in m.open["c" * 32].values()}
+    owed = {p["ident"] for p in m.pending}
+    assert len(m.open["c" * 32]) == 1 and minted == tracked | owed and len(tracked) == 1  # every other session is owed a removal
+
+
+def test_the_monitor_cap_holds_under_concurrent_starts():
+    m, t, gone = bare()
+    res = []
+    def run(i):
+        try:
+            go(m, f"s{i}")
+            res.append("ok")
+        except staff_listen.Denied as d:
+            res.append(d.code)
+    ts = [threading.Thread(target=run, args=(i,)) for i in range(5)]
+    [x.start() for x in ts]; [x.join() for x in ts]
+    assert res.count("ok") == staff_listen.MAX_MONITORS and len(m.open["c" * 32]) == staff_listen.MAX_MONITORS
+
+
+def test_a_failed_sweep_removal_keeps_the_entry_and_the_next_sweep_retries():
+    state = {"fail": True}
+    def rv(room, ident):
+        if state["fail"]:
+            raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    go(m, "sue")
+    t[0] += staff_listen.LEASE + 1
+    m.sweep()
+    assert m.open["c" * 32]["sue"] and gone == []  # kept: the participant may still be in the room
+    state["fail"] = False
+    m.sweep()
+    assert m.open["c" * 32]["sue"]  # backoff: not retried in the same second
+    t[0] += 40
+    m.sweep()
+    assert "c" * 32 not in m.open and [r for r, _ in gone] == ["call-" + "c" * 32]
+
+
+def test_one_failing_entry_does_not_block_the_others_and_a_pass_is_budgeted():
+    def rv(room, ident):
+        if "bad" in ident:
+            raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    go(m, "bad", "a" * 32)
+    go(m, "good", "b" * 32)
+    t[0] += staff_listen.LEASE + 1
+    m.sweep()
+    assert [r for r, _ in gone] == ["call-" + "b" * 32] and "a" * 32 in m.open
+    calls = []
+    m2, t2, _ = bare(lambda r, i: calls.append(i) or (_ for _ in ()).throw(RuntimeError("down")))
+    for i in range(10):
+        go(m2, f"u{i}", f"{i:032d}")
+    t2[0] += staff_listen.LEASE + 1
+    m2.sweep()
+    assert len(calls) == staff_listen.BUDGET
+
+
+def test_a_sweep_never_raises_even_when_the_call_lookup_does():
+    def boom(c):
+        raise OSError("store")
+    m, t, gone = bare(ended=boom)
+    go(m, "sue")
+    m.sweep()  # an unreadable call is treated as over: the monitor is removed, and nothing escapes
+    assert [r for r, _ in gone] == ["call-" + "c" * 32]
+
+
+def test_a_failed_stop_is_not_renewable_and_is_retried_by_the_next_sweep(w):
+    cid = new_call(w)
+    listening(w, cid)
+    w.lk.fail = True
+    err(mon(w, cid, "x", method="delete"), 503, "unavailable")
+    w.lk.fail = False
+    err(renew(w, cid), 409, "not_monitorable")
+    w.app.state.escalation.sweep_monitors()
+    assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
+
+
+def test_a_stopping_whisper_issues_no_aside_token(w):
+    cid = new_call(w, human=True)
+    listening(w, cid, mode="whisper")
+    w.lk.fail = True
+    mon(w, cid, "x", method="delete")
+    assert aside(w).json() == {"aside": None}
+
+
+def test_removal_is_repeated_for_late_tokens_and_a_failed_repeat_is_requeued():
+    state = {"fail": False}
+    def rv(room, ident):
+        if state["fail"]:
+            raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    go(m, "sue")
+    m.stop("c" * 32, "sue")
+    assert len(gone) == 1
+    t[0] += staff_listen.LATER[0] + 1
+    state["fail"] = True
+    m.sweep()
+    assert len(gone) == 1 and m.pending  # failed repeat is kept
+    state["fail"] = False
+    t[0] += 40
+    m.sweep()
+    assert len(gone) == 2 and m.pending  # and one more is still owed for the reconnect token
+
+
+class FakeLK:
+    def __init__(self, err=None):
+        self.err, self.calls = err, []
+        self.room = self
+
+    async def remove_participant(self, req):
+        self.calls.append((req.room, req.identity))
+        if self.err:
+            raise self.err
+
+
+def dispatcher_with(lk):
+    import asyncio
+    from synapse.callstate.app import LiveKitDispatcher
+    d = LiveKitDispatcher.__new__(LiveKitDispatcher)
+    d._run = lambda use: asyncio.run(use(lk))
+    return d
+
+
+def test_remove_participant_sends_the_room_and_identity():
+    lk = FakeLK()
+    dispatcher_with(lk).remove_participant("call-x", "monitor-sue-3")
+    assert lk.calls == [("call-x", "monitor-sue-3")]
+
+
+def test_remove_participant_treats_only_not_found_as_success():
+    from livekit import api
+    dispatcher_with(FakeLK(api.TwirpError("not_found", "no such room", status=404))).remove_participant("r", "i")
+    for code in ("unauthenticated", "permission_denied", "internal", "unavailable"):
+        with pytest.raises(api.TwirpError):
+            dispatcher_with(FakeLK(api.TwirpError(code, "x", status=500))).remove_participant("r", "i")
+    with pytest.raises(RuntimeError):
+        dispatcher_with(FakeLK(RuntimeError("boom"))).remove_participant("r", "i")
+
+
+def test_the_owed_removals_are_bounded(monkeypatch):
+    monkeypatch.setattr(staff_listen, "MAX_PENDING", 1)
+    m, t, gone = bare()
+    go(m, "sue")
+    go(m, "sue")  # replaces the first: one removal owed
+    with pytest.raises(staff_listen.Denied) as d:
+        go(m, "sue")
+    assert d.value.code == "unavailable"

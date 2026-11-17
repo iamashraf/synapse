@@ -105,11 +105,13 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
     last_purge = [float("-inf")]
 
     def loop():
+        sweeper = threading.Thread()
         while not stop.wait(interval):
             try:
                 eng.tick()
-                if (sweep := getattr(eng, "sweep_monitors", None)) is not None:
-                    sweep()
+                if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():
+                    sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
+                    sweeper.start()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
                     last_purge[0] = time.monotonic()
                     log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
@@ -222,10 +224,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                            lock=lock)
     auth = staff_auth(ctx)
     def revoke(room, identity):
-        rm = getattr(dispatcher, "remove_participant", None)
-        if rm is None:
-            raise MediaUnavailable("cannot remove")  # no way to end a session: fail closed, so no monitor starts at all
-        rm(room, identity)
+        dispatcher.remove_participant(room, identity)  # start refuses when there is none, so this is always there
 
     def call_ended(call_id):
         try:

@@ -187,6 +187,17 @@ class _Media:
         pass
 
 
+def enter_escalate_step(ctx, call_id: str) -> None:
+    """Queued for a person: a flow step with a handoff_human edge moves to its escalate step (the one path for a request and a guard flag)."""
+    with ctx.mutate(call_id) as c:
+        if c.get("flow") is not None and "handoff_human" in flowstate.step_of(c["flow"]).on:
+            c["flow"]["resume"] = dict(c["flow"]["pos"])  # where the agent step comes back to when the escalation is over
+            try:
+                flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
+            except FlowRefused:
+                c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
+
+
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
@@ -432,14 +443,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                                          attachment=body.attachment and body.attachment.model_dump(),
                                          kind="chat" if call.get("channel") == "chat" else "voice"))
         rec.eid = m.eid
-        if m.mode == "waiting":  # queued for a person: a flow step with a handoff_human edge moves to its escalate step
-            with ctx.mutate(call_id) as c:
-                if c.get("flow") is not None and "handoff_human" in flowstate.step_of(c["flow"]).on:
-                    c["flow"]["resume"] = dict(c["flow"]["pos"])  # where the agent step comes back to when the escalation is over
-                    try:
-                        flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
-                    except FlowRefused:
-                        c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
+        if m.mode == "waiting":
+            enter_escalate_step(ctx, call_id)
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
 
     @w.post("/calls/{call_id}/escalation/cancel")

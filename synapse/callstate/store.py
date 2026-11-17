@@ -130,7 +130,7 @@ class Store:
              int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
              call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span"),
-             call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked")))))
+             call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated")))))
 
     def add_events(self, rows: list[dict]) -> None:
         """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
@@ -288,7 +288,7 @@ class Store:
                         "transcript": json.loads(transcript), "trace_id": trace_id,
                         "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
                         "caller_joined": bool(joined), "voice_attempts": va or 0, "trace_span": trace_span,
-                        "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl)})
+                        "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl), "guard_escalated": (gl or 0) >= 2})
         return out
 
     def load_calls(self) -> dict[str, dict]:

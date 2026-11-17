@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from livekit.agents import AgentTask, StopResponse
 
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_kind, guard_turn
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0  # how long the caller has to answer once the read-back has finished
@@ -130,7 +130,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         raw = new_message.text_content or ""
         flagged = guard_turn(new_message, self.session.userdata.call_id)  # as on a normal turn: masked, and flagged text is quoted data
         if flagged:
-            await self.session.userdata.client.guard_flag()
+            await self.session.userdata.client.guard_flag(guard_kind(raw))
         verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":  # defence in depth: nothing is acted on while the caller is still talking
             more = await self._caller_resumed(base)
@@ -139,7 +139,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                 new_message.content = [raw]
                 flagged = guard_turn(new_message, self.session.userdata.call_id)
                 if flagged:
-                    await self.session.userdata.client.guard_flag()
+                    await self.session.userdata.client.guard_flag(guard_kind(raw))
                 verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response, so the caller's words are recorded here: in the task's
         # context (merged into the agent's when the task ends) and in the session history (the saved transcript)

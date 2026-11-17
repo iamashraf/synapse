@@ -1,0 +1,31 @@
+schema: 1
+flow: replace_card_line
+description: Replace a card. Front door verifies, lost_card orders the replacement; the order goes through a confirm step with a spoken read-back. No freeze. Callers can ask for a person.
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification, verify_caller]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_lost_card: replace, timeout: bye, max_turns: bye}
+    lines: {handoff_lost_card: TRANSFER_LINE}
+  replace:
+    type: agent
+    agent: lost_card
+    tools: [list_cards, order_replacement_card]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, confirm_order_replacement_card: order_confirm, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU, confirm_order_replacement_card: READBACK}
+  order_confirm:
+    type: confirm
+    action: order_replacement_card
+    timeout_s: 120
+    on: {yes: replace, no: replace, unclear: replace, failed: replace, timeout: replace}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

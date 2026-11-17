@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck,
+  parseAcceptHandoff, parseAgentPresenceAck, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
@@ -101,6 +101,11 @@ export const endpoints = {
   agentSay: endpoint<'/api/agent/escalations/{eid}/say', ReturnType<typeof parseSayAck>, SayBody>(
     'agentSay', 'POST', '/api/agent/escalations/{eid}/say', parseSayAck,
   ),
+  agentAside: endpoint('agentAside', 'GET', '/api/agent/aside', parseAside),
+  monitorStart: endpoint<'/api/calls/{id}/monitor', ReturnType<typeof parseMonitorStart>, { readonly mode: 'listen' | 'whisper' }>(
+    'monitorStart', 'POST', '/api/calls/{id}/monitor', parseMonitorStart,
+  ),
+  monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
@@ -154,6 +159,13 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('POST', '/api/agent/escalations/{eid}/say'),
   contractRoute('POST', '/api/agent/escalations/{eid}/end'),
   contractRoute('POST', '/api/agent/wrapup'),
+  contractRoute('GET', '/api/agent/aside'),
+];
+
+/** Supervisor listen-in and whisper (gateway agent_api.py, permission calls.monitor). Only features/monitor may call them. */
+export const monitorRoutes: readonly Route[] = [
+  contractRoute('POST', '/api/calls/{id}/monitor'),
+  contractRoute('DELETE', '/api/calls/{id}/monitor'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

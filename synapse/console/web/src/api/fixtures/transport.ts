@@ -245,6 +245,14 @@ const routes: readonly Route[] = [
     if (fixtureOwns(eid)) fixtureEnded(eid);
     return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
+  route('GET', '/api/agent/aside', () => ({ status: 200, body: { aside: null } }), 'desk.handle'),
+  route('POST', '/api/calls/{id}/monitor', ({ body }) => {
+    const mode = (body as { mode?: unknown } | undefined)?.mode;
+    return mode === 'listen' || mode === 'whisper'
+      ? { status: 200, body: { mode, ws_url: 'wss://fixture.invalid', expires_in: 60, listen: 'fixture-token', aside: mode === 'whisper' ? 'fixture-token' : null } }
+      : failure(422, 'invalid_request', 'The request is not valid.');
+  }, 'calls.monitor'),
+  route('DELETE', '/api/calls/{id}/monitor', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
     return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)

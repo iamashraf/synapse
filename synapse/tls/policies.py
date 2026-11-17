@@ -81,6 +81,7 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/escalations/mine", "GET /staff/monitor",
+        "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "GET /staff/escalations/aside",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back",
         "GET /staff/routing/mode", "PUT /staff/routing/mode")},
     "GET /healthz": {"*"},

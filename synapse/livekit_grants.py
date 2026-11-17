@@ -74,3 +74,12 @@ def agent_token(api_key, api_secret, call_id, staff_id, ttl=MAX_TTL):
     _check_id(call_id, "call_id")
     _check_staff(staff_id)
     return _jwt(api_key, api_secret, f"{AGENT_PREFIX}{staff_id}", agent_grant(f"call-{call_id}"), ttl)
+
+
+def agent_aside_token(api_key, api_secret, call_id, staff_id, ttl=MAX_TTL):
+    """The human agent's ears for a whisper: subscribe-only in the aside room, so the agent can never publish into it."""
+    _check_id(call_id, "call_id")
+    _check_staff(staff_id)
+    g = api.VideoGrants(room_join=True, room=f"call-{call_id}-aside", can_subscribe=True, can_publish=False,
+                        can_publish_sources=[], can_publish_data=False, hidden=False, can_update_own_metadata=False)
+    return _jwt(api_key, api_secret, f"{AGENT_PREFIX}{staff_id}", g, ttl)

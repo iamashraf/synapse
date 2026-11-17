@@ -21,7 +21,8 @@ STAFF_USER_HEADER = "X-Staff-User"
 MIN_SECRET = 32
 # call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
-                      "not_in_wrap_up", "conflict", "media_unavailable", "unavailable"})
+                      "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
+                      "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited"})
 
 
 def _refusal(r: httpx.Response) -> tuple[str, str, str] | None:
@@ -95,12 +96,14 @@ class HttpCallState:
         self._token = value if len(value) >= MIN_SECRET else None
 
     async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False,
-                    user: str | None = None, body: dict | None = None) -> dict | None:
+                    user: str | None = None, body: dict | None = None, role: str | None = None) -> dict | None:
         for attempt in (0, 1):
             token = self._token
             if token is None:
                 raise NotConfigured("missing")
             extra = {STAFF_USER_HEADER: user} if user is not None else {}
+            if role is not None:
+                extra["X-Staff-Role"] = role  # the console vouches for the role it just authorised, like the user
             try:
                 r = await self.client.request(method, path, params=params, json=body,
                                               headers={**inject_headers({}), STAFF_SECRET_HEADER: token, **extra})
@@ -146,9 +149,9 @@ class HttpCallState:
     async def adopted(self) -> dict:
         return await self._call("GET", "/staff/flows/adopted")
 
-    async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict:
+    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None) -> dict:
         """An agent-desk /staff route on behalf of `user` (the signed-in console user, which only the gateway vouches for)."""
-        return await self._call(method, path, user=user, body=body)
+        return await self._call(method, path, user=user, body=body, role=role)
 
     async def simulator(self) -> dict:
         """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""

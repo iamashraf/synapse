@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { isApiError, type AcceptHandoff } from '@/api';
 import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
-import { useCallTranscript } from './queries';
+import { useAside, useCallTranscript } from './queries';
 import { deskTestIds } from './testIds';
-import { VoiceError, type JoinVoice, type VoiceSession } from './voice';
+import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
 import { useEnd } from './useEnd';
 
@@ -12,6 +12,8 @@ interface ActiveCallProps {
   readonly callId: string;
   readonly handoff: AcceptHandoff;
   readonly joinVoice: JoinVoice;
+  /** Joins a supervisor's whisper, listen only. Absent: the desk does not look for one. */
+  readonly joinAside?: JoinAside;
   readonly onWrapUp: () => void;
 }
 
@@ -74,6 +76,21 @@ function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff
   );
 }
 
+/** Hears a supervisor's whisper while one is open: joins the aside room subscribe-only, leaves when it closes or the call goes. */
+function Aside({ join }: { readonly join: JoinAside }) {
+  const token = useAside(true).data?.aside ?? null;
+  const key = token === null ? null : `${token.wsUrl}\n${token.token}`;
+  useEffect(() => {
+    if (token === null) return;
+    let session: { leave: () => Promise<void> } | undefined;
+    let stale = false;
+    join(token.wsUrl, token.token, () => { session = undefined; }).then((s) => { if (stale) void s.leave(); else session = s; }, () => undefined);
+    return () => { stale = true; void session?.leave(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the join belongs to the token, not to its object identity
+  }, [key, join]);
+  return token === null ? null : <Banner tone="ai" role="status" title={m.call.whispering} />;
+}
+
 function ReplyBox({ eid }: { readonly eid: string }) {
   const [text, setText] = useState('');
   const [sentNote, setSentNote] = useState(false);
@@ -105,7 +122,7 @@ function ReplyBox({ eid }: { readonly eid: string }) {
 }
 
 /** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
-export function ActiveCall({ callId, handoff, joinVoice, onWrapUp }: ActiveCallProps) {
+export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: ActiveCallProps) {
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
@@ -123,6 +140,7 @@ export function ActiveCall({ callId, handoff, joinVoice, onWrapUp }: ActiveCallP
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
+      {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
       <Panel title={m.call.transcriptTitle}>
         <p className="xs muted">{m.call.transcriptCaption}</p>
         {handoff.kind === 'chat' && handoff.historyDropped > 0 && <p className="xs muted">{m.call.historyDropped(handoff.historyDropped)}</p>}

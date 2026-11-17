@@ -1,0 +1,28 @@
+/** Every string the monitor panel shows. Error text is keyed by the gateway's error code; tokens are never shown. */
+export const messages = {
+  title: 'Monitor this call',
+  caption: 'Listen is silent: the caller and the agent cannot hear or see you. Whisper is heard by the person on the call only.',
+  listen: 'Listen in',
+  whisper: 'Whisper to agent',
+  stop: 'Stop monitoring',
+  talk: 'Talk',
+  starting: 'Connecting',
+  listening: 'You are listening. Nobody can hear you.',
+  whispering: 'Whisper is open. Your microphone is off until you press Talk.',
+  talking: 'You are talking to the agent only.',
+  ended: 'This call has ended, so it cannot be monitored.',
+  endedStatus: 'The call ended. Monitoring stopped.',
+  lost: 'The audio connection closed. Monitoring stopped.',
+  micDenied: 'The microphone was blocked. Allow it in the browser, then press Talk again.',
+  errors: {
+    forbidden: { title: 'You cannot monitor calls', body: 'Your role does not allow listening in.' },
+    not_monitorable: { title: 'This call cannot be monitored', body: 'It has ended, or it is not a voice call.' },
+    no_human_agent: { title: 'No one to whisper to', body: 'No person is on this call, so there is no one to whisper to.' },
+    monitor_busy: { title: 'Two supervisors are already monitoring', body: 'Try again when one of them has stopped.' },
+    rate_limited: { title: 'Too many attempts', body: 'Wait a minute, then try again.' },
+    dependency_down: { title: 'Monitoring is unavailable', body: 'The call service is not answering. The call is not affected.' },
+    not_configured: { title: 'Monitoring is not set up', body: 'The console cannot reach the call service. Check the staff token.' },
+    joinFailed: { title: 'Audio did not connect', body: 'The call is not affected. Try again.' },
+    generic: { title: 'Could not start monitoring', body: 'Try again. The call is not affected.' },
+  },
+} as const;

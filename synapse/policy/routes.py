@@ -85,6 +85,8 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/escalations/mine": "staff.escalation_mine", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
         "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back",
+        "POST /staff/calls/{call_id}/monitor": "staff.monitor_start", "DELETE /staff/calls/{call_id}/monitor": "staff.monitor_stop",
+        "GET /staff/escalations/aside": "staff.escalation_aside",
         "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}

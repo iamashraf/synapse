@@ -11,6 +11,12 @@ export function useOffers(enabled: boolean) {
   return useQuery({ ...apiQuery(endpoints.agentOffers), enabled, refetchInterval: enabled ? OFFER_POLL_MS : false, staleTime: 0 });
 }
 
+export const ASIDE_POLL_MS = 4000;
+/** A supervisor's whisper for this agent: a token while one is open, else null. Polled only while on a live voice call. */
+export function useAside(enabled: boolean) {
+  return useQuery({ ...apiQuery(endpoints.agentAside), enabled, refetchInterval: enabled ? ASIDE_POLL_MS : false, staleTime: 0 });
+}
+
 /** One call with its masked transcript. Live events patch this same cache entry (live/cache.ts). */
 export function useCallTranscript(id: string) {
   return useQuery(apiQuery(endpoints.call, { params: { id } }));

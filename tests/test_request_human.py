@@ -33,7 +33,7 @@ class Agent:
 
 def setup(answer=None, boom=False, claim=None):
     said, seen = [], []
-    deps = SimpleNamespace(client=Client(answer, boom), mode="active", pump=SimpleNamespace(consumed=seen.append))
+    deps = SimpleNamespace(client=Client(answer, boom), mode="active", pump=SimpleNamespace(consumed=seen.append, after=0, mode="active"))  # as DirectivePump
     session = SimpleNamespace(say=said.append, current_agent=Agent(claim))
     return SimpleNamespace(userdata=deps, session=session), deps, said, seen
 

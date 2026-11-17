@@ -6,6 +6,8 @@ Later tasks that add or change a route regenerate it: python -m synapse.console 
 """
 import asyncio
 import dataclasses
+import os
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,11 +33,27 @@ from .adopt import make_adopter
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
 
-# spec 6.4. connect-src's ws://call.localhost:9980 is the LiveKit signalling URL; checking it at start is a later task
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-       "connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
-       "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; "
-       "require-trusted-types-for 'script'; trusted-types 'none'")
+# spec 6.4. connect-src carries exactly the LiveKit signalling URL the server hands the desk (callstate's LIVEKIT_WS_URL,
+# passed to this process under the same name): ws://call.localhost:9980 by default, wss on the mtls overlay. Anything that
+# is not a bare ws/wss origin falls back to the default, so a bad value can never widen the policy.
+DEFAULT_LIVEKIT_WS = "ws://call.localhost:9980"
+_LIVEKIT_WS = re.compile(r"wss?://[a-z0-9.-]+(:[0-9]{1,5})?")
+
+
+def livekit_ws(env=os.environ) -> str:
+    v = env.get("LIVEKIT_WS_URL", "")
+    return v if _LIVEKIT_WS.fullmatch(v) else DEFAULT_LIVEKIT_WS
+
+
+def csp_for(ws: str) -> str:
+    return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+            f"connect-src 'self' {ws}; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
+            "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; "
+            "require-trusted-types-for 'script'; trusted-types 'none'")
+
+
+LIVEKIT_WS = livekit_ws()
+CSP = csp_for(LIVEKIT_WS)
 HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -210,6 +228,9 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             immutable = file.relative_to(web_dir.resolve()).parts[0] == "assets"
             cache = "public, max-age=31536000, immutable" if immutable else "no-cache"
             return FileResponse(file, headers={"Cache-Control": cache})
+        if LIVEKIT_WS != DEFAULT_LIVEKIT_WS:  # the built page's meta policy names the default URL; keep it equal to the header
+            page = index.read_text("utf-8").replace(f"connect-src 'self' {DEFAULT_LIVEKIT_WS}", f"connect-src 'self' {LIVEKIT_WS}")
+            return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return app

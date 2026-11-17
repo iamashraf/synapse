@@ -6,6 +6,7 @@ const CHAT = 'b2c3d4e5f6a1';
 let delayMs = 3000;
 let firstLook: number | undefined;
 const resolved = new Set<string>();
+const accepted = new Set<string>();
 
 export function setFixtureDeskDelay(ms: number): void {
   delayMs = ms;
@@ -14,6 +15,7 @@ export function setFixtureDeskDelay(ms: number): void {
 export function resetFixtureDesk(): void {
   firstLook = undefined;
   resolved.clear();
+  accepted.clear();
 }
 
 export function fixtureOffers(): readonly Record<string, unknown>[] {
@@ -26,6 +28,11 @@ export function fixtureOffers(): readonly Record<string, unknown>[] {
   ].filter((offer) => !resolved.has(offer.eid));
 }
 
+/** True once this session accepted the escalation: the only ones the person may speak on. */
+export function fixtureOwns(eid: string): boolean {
+  return accepted.has(eid);
+}
+
 export function fixtureResolve(eid: string): void {
   resolved.add(eid);
 }
@@ -33,8 +40,9 @@ export function fixtureResolve(eid: string): void {
 /** Accept's wire body. The token is a placeholder, not a credential. */
 export function fixtureAccept(eid: string): Record<string, unknown> | undefined {
   const base = { eid, state: 'accepted', identity: 'agent-human-ava' };
-  if (eid === VOICE) return { ...base, token: 'fixture-token', room: 'call-a210', kind: 'voice' };
-  if (eid !== CHAT) return undefined;
+  if (eid !== VOICE && eid !== CHAT) return undefined;
+  accepted.add(eid);
+  if (eid === VOICE) return { ...base, token: 'fixture-token', room: 'call-a210', kind: 'voice', ws_url: 'ws://call.localhost:9980' };
   return {
     ...base, token: null, room: 'call-c310', kind: 'chat', history_dropped: 3,
     history: [

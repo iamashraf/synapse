@@ -107,6 +107,10 @@ export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
 export type DeclineAck = Infer<typeof parseDeclineAck>;
 export type WrapupAck = Infer<typeof parseWrapupAck>;
+/** A person's typed turn to the caller. The server cleans and caps it (1000 characters). */
+export interface SayBody {
+  readonly text: string;
+}
 export interface WrapupBody {
   readonly disposition: WrapupAck['disposition'];
 }

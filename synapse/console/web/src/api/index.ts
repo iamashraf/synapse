@@ -58,5 +58,6 @@ export type {
   Team,
   Validation,
   WrapupAck,
+  SayBody,
   WrapupBody,
 } from './types';

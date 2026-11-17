@@ -16,7 +16,7 @@ TOPIC_SCOPE: dict[str, str] = {
     "medical_advice": "gives medical advice or diagnoses",
 }
 REFUSALS: frozenset[str] = frozenset({"out_of_scope", "out_of_scope_cards", "cannot_advise"})  # ids; the text is code
-ESCALATIONS: frozenset[str] = frozenset({"sentiment_negative_twice", "caller_asks_for_person", "tool_refused_twice"})
+ESCALATIONS: frozenset[str] = frozenset({"sentiment_negative_twice", "caller_asks_for_person", "tool_refused_twice", "prompt_injection"})
 FLOOR_MAX_SENTENCES = 3
 
 

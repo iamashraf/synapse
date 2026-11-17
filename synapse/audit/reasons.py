@@ -31,7 +31,7 @@ _TEMPLATES = [
     "partial: memory", "partial: voiceprint", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "forgotten",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
-    "call locked", "guard lock engaged",
+    "call locked", "guard lock engaged", "guard escalation requested",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
     "escalation wrap-up saved", "escalation person turn", "escalation handed back", "escalation state restored", "routing mode changed",

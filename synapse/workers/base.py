@@ -19,7 +19,7 @@ from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.workers import lines, pace
-from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
+from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.human import make_request_human_tool
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
@@ -295,7 +295,7 @@ class SynapseAgent(Agent):
             await self._tell_verification(turn_ctx)
             return
         if flagged:  # the lock lands in call-state before the model can call a tool
-            await deps.client.guard_flag()
+            await deps.client.guard_flag(guard_kind(raw))
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)

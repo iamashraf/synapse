@@ -1,0 +1,52 @@
+schema: 1
+flow: main_line
+description: Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across. Callers can ask for a person.
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification, verify_caller, forget_me]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_lost_card: lost_card, handoff_products_loans: products_loans, handoff_general_help: general_help, timeout: bye, max_turns: bye}
+    lines: {handoff_lost_card: TRANSFER_LINE, handoff_products_loans: TRANSFER_LINE, handoff_general_help: TRANSFER_LINE}
+  lost_card:
+    type: agent
+    agent: lost_card
+    tools: [list_cards, request_freeze, recall_memory, check_balance, list_transactions, order_replacement_card]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, handoff_products_loans: products_loans, handoff_general_help: general_help, confirm_request_freeze: freeze_confirm, confirm_order_replacement_card: order_confirm, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU, handoff_products_loans: TRANSFER_LINE, handoff_general_help: TRANSFER_LINE, confirm_request_freeze: READBACK}
+  freeze_confirm:
+    type: confirm
+    action: request_freeze
+    timeout_s: 120
+    on: {yes: lost_card, no: lost_card, unclear: lost_card, failed: lost_card, timeout: lost_card}
+  order_confirm:
+    type: confirm
+    action: order_replacement_card
+    timeout_s: 120
+    on: {yes: lost_card, no: lost_card, unclear: lost_card, failed: lost_card, timeout: lost_card}
+  products_loans:
+    type: agent
+    agent: products_loans
+    tools: [search_knowledge]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, handoff_lost_card: lost_card, handoff_general_help: general_help, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU, handoff_lost_card: TRANSFER_LINE, handoff_general_help: TRANSFER_LINE}
+  general_help:
+    type: agent
+    agent: general_help
+    tools: [search_knowledge]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, handoff_lost_card: lost_card, handoff_products_loans: products_loans, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU, handoff_lost_card: TRANSFER_LINE, handoff_products_loans: TRANSFER_LINE}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

@@ -3,7 +3,7 @@ from dataclasses import replace
 from typing import Iterable
 
 from synapse.guard import masks
-from synapse.guard.floor import GATE_ORDER, SCREEN_ORDER, Profile
+from synapse.guard.floor import FLOOR, GATE_ORDER, SCREEN_ORDER, Profile
 
 
 def effective(floor: Profile, profile: Profile) -> Profile:
@@ -52,3 +52,8 @@ class ExtraMaskCheck:
 
     def finish(self) -> list[str]:
         return []
+
+
+# What call-state runs with: the floor plus the escalations the platform always applies. Call-state consumes `escalate_on`
+# of this; a studio profile can only add (shortcut: the studio's stored profile has no path to call-state yet).
+RUNTIME = effective(FLOOR, replace(FLOOR, escalate_on=frozenset({"prompt_injection"})))

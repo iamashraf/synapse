@@ -38,6 +38,8 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
 from synapse.guard import cue_state
+from synapse.guard.floor import Profile as GuardProfile
+from synapse.guard.profile import RUNTIME as RUNTIME_GUARD
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -285,6 +287,11 @@ def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTranspo
         r.raise_for_status()
         return int(r.json()["deleted"])
     return delete
+
+
+class GuardFlagBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["injection", "other"] = "other"  # the class of the flagged turn: an enum, never caller text
 
 
 class VerifyBody(BaseModel):
@@ -592,7 +599,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                flows_root: Path | None = None, prompts_root: Path | None = None,
                lister: RoomLister | None = None, watch: bool = True, dispatch_sleep: Callable[[float], None] = time.sleep,
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
-               dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None) -> FastAPI:
+               dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
+               guard_profile: GuardProfile = RUNTIME_GUARD) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -1723,8 +1731,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return out
 
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
-    def guard_flag(call_id: str, _gate=worker_gate("call.guard_flag")):
-        """The worker's guard flagged a caller turn: lock the call for the rest of its life. No body, no text; a repeat changes nothing."""
+    def guard_flag(call_id: str, body: GuardFlagBody = GuardFlagBody(), _gate=worker_gate("call.guard_flag")):
+        """The worker's guard flagged a caller turn: lock the call for the rest of its life. The body is the class enum, never
+        text; a repeat changes nothing. An injection-class flag also escalates to a person, once per call, decided here."""
+        eng, agent = getattr(app.state, "escalation", None), None
         with mutate(call_id) as call:
             # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
             if call["state"] == "ended":
@@ -1732,6 +1742,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call.get("guard_locked"):
                 call["guard_locked"] = True
                 audit(call, "guard_flag", "allowed", "guard lock engaged")
+            if body.kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
+                    and not call.get("guard_escalated"):
+                call["guard_escalated"], agent = True, call["record"].active  # the mark makes it once per call, even after a hand-back
+                audit(call, "guard_flag", "allowed", "guard escalation requested")
+        if agent is not None:  # after the lock is committed: an engine failure never undoes it
+            try:
+                if eng.trigger(call_id, agent, "ai_flag", "guard_flag").mode == "waiting":  # a repeat on an open escalation adds none (engine R18)
+                    staff_escalation.enter_escalate_step(ctx, call_id)
+            except Exception as e:
+                log.error("guard escalation failed: %s", type(e).__name__)
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""

@@ -274,12 +274,12 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def guard_flag(self) -> bool:
+    async def guard_flag(self, kind: str = "other") -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
         `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed."""
         self.guard_unsent = True
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid())
+            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"kind": kind})
             ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
             self.guard_unsent = not (r.status_code == 204 or ended)  # any other 409 (reverify, not joined) is not recorded
         except Exception:
@@ -625,6 +625,11 @@ def guard_turn(message, call_id: str | None = None) -> bool:
     elif masked != text:
         message.content = [masked]
     return flagged
+
+
+def guard_kind(text: str) -> str:
+    """The class of a flagged turn, "injection" or "other": an enum for call-state, never the text."""
+    return screen(text).kind
 
 
 def _spoken_date(ts: str) -> str:

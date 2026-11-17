@@ -26,10 +26,18 @@ def quote_untrusted(text: str, source: str) -> str:
     return f'<untrusted source="{source}">{text}</untrusted>'
 
 
+# the screen reasons that are an attempt to instruct the model; the rest (hidden characters, blobs, asking for secrets) only lock
+INJECTION_REASONS = frozenset({"override", "role_marker", "skip_verify"})
+
+
 @dataclass
 class ScreenResult:
     flagged: bool
     reasons: list[str] = field(default_factory=list)
+
+    @property
+    def kind(self) -> str:
+        return "injection" if INJECTION_REASONS.intersection(self.reasons) else "other"
 
 
 _INVISIBLE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]")

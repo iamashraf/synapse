@@ -1,0 +1,331 @@
+"""/documents on the knowledge service: console identity + a separate write bearer, quarantine until approved, hostile files refused."""
+import asyncio
+import base64
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import httpx
+import pytest
+from knowledge_fakes import FakeEmbedder, count_words, write
+
+from synapse.knowledge import docstore
+from synapse.knowledge.app import create_app
+from synapse.knowledge.docstore import DocStore
+from synapse.knowledge.index import Index
+from synapse.knowledge.passages import load_corpus
+from synapse.tls.asgi import PolicyMiddleware
+from synapse.tls.policies import KNOWLEDGE
+
+TOKEN, READ = "w" * 48, "r" * 48
+GOOD = "# Wire fees\n\nAn outbound wire costs forty two pounds exactly.\n"
+
+
+class Peer:
+    def __init__(self, app, peer):
+        self.app, self.peer = app, peer
+
+    async def __call__(self, scope, receive, send):
+        scope.setdefault("state", {})["peer"] = self.peer
+        await self.app(scope, receive, send)
+
+
+class State:
+    def get_state(self, call_id, token, caller_sid=""):
+        return {"state": "verified"}
+
+
+def b64(b: bytes | str) -> str:
+    return base64.b64encode(b.encode() if isinstance(b, str) else b).decode()
+
+
+def build(tmp_path, write_token=TOKEN, fail_rebuild=False):
+    bank, drafts, approved = tmp_path / "bank", tmp_path / "data" / "drafts", tmp_path / "data" / "approved"
+    bank.mkdir()
+    write(bank, "bank-doc", "public", "# Bank doc\nThe monthly fee is five pounds.")
+    store = DocStore(bank, drafts, approved)
+
+    ready = []
+
+    def rebuild():
+        if fail_rebuild and ready:
+            raise RuntimeError("boom")
+        return Index.build(load_corpus(bank, count_words, max_tokens=1000, extra=approved), FakeEmbedder())
+
+    first = rebuild()
+    ready.append(1)
+    app = create_app(index=first, callstate=State(), read_token=READ, write_token=write_token, docstore=store, rebuild=rebuild,
+                     answer_log=__import__("synapse.knowledge.answerlog", fromlist=["AnswerLog"]).AnswerLog(tmp_path / "a.db"))
+    guarded = PolicyMiddleware(app, KNOWLEDGE)
+
+    def call(method, path, peer="console", bearer=TOKEN, json_body=None, **kw):
+        headers = {**({"Authorization": f"Bearer {bearer}"} if bearer is not None else {}), **kw.pop("headers", {})}
+        if json_body is not None:
+            kw["content"], headers["Content-Type"] = json.dumps(json_body), "application/json"
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=Peer(guarded, peer)), base_url="http://k") as c:
+                return await c.request(method, path, headers=headers, **kw)
+        return asyncio.run(go())
+
+    def up(name="wire-fees.md", content=GOOD, audience="verified", **kw):
+        return call("POST", "/documents", json_body={"filename": name, "content_b64": b64(content), "audience": audience}, **kw)
+
+    def search(q):
+        r = call("POST", "/search", peer="agent", bearer="callbearer", json_body={"call_id": "c1", "query": q, "tier": "verified"})
+        return [p["document"] for p in r.json()["passages"]]
+
+    call.up, call.search, call.drafts, call.approved, call.bank, call.root = up, search, drafts, approved, bank, tmp_path
+    return call
+
+
+@pytest.fixture
+def env(tmp_path):
+    return build(tmp_path)
+
+
+# ---- who may call ----------------------------------------------------------------------------------------------
+
+ROUTES = [("GET", "/documents"), ("GET", "/documents/wire-fees"), ("POST", "/documents"), ("POST", "/documents/wire-fees/approve"), ("DELETE", "/documents/wire-fees")]
+
+
+@pytest.mark.parametrize("peer", ["agent", "callstate", "memory", "studio", "knowledge", "retention", "observer", "browser", "e2e", None])
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_only_the_console_identity(env, peer, method, path):
+    r = env(method, path, peer=peer, json_body={})
+    assert r.status_code == 403 and r.json() == {"detail": "identity not allowed"}
+
+
+def test_the_policy_table_is_console_only():
+    for k in ("GET /documents", "GET /documents/{doc_id}", "POST /documents", "POST /documents/{doc_id}/approve", "DELETE /documents/{doc_id}"):
+        assert KNOWLEDGE[k] == frozenset({"console"})
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_bearer_is_required_and_uniform(env, method, path):
+    outcomes = {(env(method, path, bearer=b, json_body={}).status_code) for b in (None, "", "x" * 48, READ, TOKEN + "x", "Bearer", "z" * 5000)}
+    assert outcomes == {403}   # the read token is not the write token
+    assert env(method, path, bearer=READ, json_body={}).json() == {"detail": "forbidden"}
+
+
+@pytest.mark.parametrize("tok", [None, "", "short"])
+def test_unconfigured_write_token_fails_closed(tmp_path, tok):
+    e = build(tmp_path, write_token=tok)
+    assert e("GET", "/documents").status_code == 503
+    assert e.up().status_code == 503
+    assert not e.drafts.exists()
+
+
+def test_token_from_env_file(tmp_path, monkeypatch):
+    from synapse.knowledge.app import write_token_from_env
+    f = tmp_path / "t"
+    f.write_text("k" * 40)
+    f.chmod(0o600)
+    assert write_token_from_env({"KNOWLEDGE_WRITE_TOKEN_FILE": str(f)}) == "k" * 40
+    f.write_text("short")
+    assert write_token_from_env({"KNOWLEDGE_WRITE_TOKEN_FILE": str(f)}) is None
+    assert write_token_from_env({}) is None
+    assert write_token_from_env({"KNOWLEDGE_WRITE_TOKEN_FILE": str(tmp_path / "none")}) is None
+
+
+# ---- quarantine ------------------------------------------------------------------------------------------------
+
+def test_a_draft_is_listed_but_never_retrieved_until_approved(env):
+    r = env.up()
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["id"] == "wire-fees" and d["status"] == "draft" and d["audience"] == "verified" and d["approved_by"] == "draft"
+    assert (env.drafts / "wire-fees.md").exists() and not env.approved.exists()
+    assert "Wire fees" not in env.search("outbound wire forty two pounds")
+    rows = {x["id"]: x for x in env("GET", "/documents").json()["documents"]}
+    assert rows["wire-fees"]["status"] == "draft" and rows["bank-doc"]["builtin"] is True and rows["bank-doc"]["status"] == "approved"
+    a = env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    assert a.status_code == 200 and a.json()["status"] == "approved" and a.json()["approved_by"] == "admin.one"
+    assert not (env.drafts / "wire-fees.md").exists() and (env.approved / "wire-fees.md").exists()
+    assert "Wire fees" in env.search("outbound wire forty two pounds")
+
+
+def test_reject_removes_the_draft_and_it_is_never_retrievable(env):
+    env.up()
+    assert env("DELETE", "/documents/wire-fees").status_code == 200
+    assert not (env.drafts / "wire-fees.md").exists()
+    assert env("GET", "/documents/wire-fees").status_code == 404
+    assert env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"}).status_code == 404
+    assert "Wire fees" not in env.search("outbound wire forty two pounds")
+
+
+def test_only_a_draft_can_be_approved_or_rejected(env):
+    env.up()
+    env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    for r in (env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"}), env("DELETE", "/documents/wire-fees"),
+              env("DELETE", "/documents/bank-doc"), env("POST", "/documents/bank-doc/approve", json_body={"approved_by": "admin.one"}),
+              env("DELETE", "/documents/nothing-here")):
+        assert r.status_code == 404 and r.json() == {"detail": "not found"}
+    assert (env.bank / "bank-doc.md").exists() and (env.approved / "wire-fees.md").exists()
+
+
+def test_a_failed_rebuild_approves_nothing(tmp_path):
+    e = build(tmp_path)
+    e.up()
+    store = DocStore(e.bank, e.drafts, e.approved)
+    with pytest.raises(docstore.DocRefused) as x:
+        store.approve("wire-fees", "admin.one", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert x.value.reason == "write failed"
+    assert (e.drafts / "wire-fees.md").exists() and not (e.approved / "wire-fees.md").exists()
+    assert "Wire fees" not in e.search("outbound wire forty two pounds")
+
+
+def test_a_failed_rebuild_through_the_route_is_503(tmp_path):
+    e = build(tmp_path, fail_rebuild=True)
+    e.up()
+    r = e("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    assert r.status_code == 503 and r.json() == {"detail": "write failed"}
+    assert (e.drafts / "wire-fees.md").exists() and not (e.approved / "wire-fees.md").exists()
+
+
+def test_approver_must_be_a_plain_name(env):
+    env.up()
+    for bad in ("", "Admin One", "a" * 80, "x\nfoo: bar", "../x"):
+        assert env("POST", "/documents/wire-fees/approve", json_body={"approved_by": bad}).status_code == 422
+    assert not env.approved.exists()
+
+
+def test_preview_is_masked_and_short(env):
+    env.up(content="# Wire fees\n\nCall back on card 4111 1111 1111 1111 please. " + "x " * 2000)
+    d = env("GET", "/documents/wire-fees").json()
+    assert "4111 1111 1111 1111" not in json.dumps(d) and len(d["preview"]) <= docstore.PREVIEW + 20
+    assert set(d) >= {"id", "title", "status", "audience", "chars", "sha256", "preview"}
+
+
+# ---- hostile uploads ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",
+                                  "a" * 60 + ".md", "x\x00.md", "x.md\x00", "wire\n.md", "wire.MD", "wíre.md", "/abs.md", "con:.md"])
+def test_bad_names_are_refused_and_touch_nothing(env, name):
+    r = env.up(name=name)
+    assert r.status_code == 422 and r.json() == {"detail": "invalid name"}
+    assert not env.drafts.exists() or list(env.drafts.iterdir()) == []
+    assert not any(p.name.startswith(("etc", "abs")) for p in env.root.rglob("*"))
+
+
+def test_non_string_filename_is_422(env):
+    assert env("POST", "/documents", json_body={"filename": ["a.md"], "content_b64": b64(GOOD), "audience": "public"}).status_code == 422
+    assert env("POST", "/documents", json_body={"filename": "a.md", "content_b64": b64(GOOD), "audience": "root"}).status_code == 422
+    assert env("POST", "/documents", json_body={"filename": "a.md", "content_b64": b64(GOOD), "audience": "public", "path": "/x"}).status_code == 422
+
+
+def test_oversize_is_refused_before_anything_is_written(env):
+    big = "# Big\n\n" + "a" * (docstore.MAX_UPLOAD + 10)
+    r = env.up(name="big.md", content=big)
+    assert r.status_code in (413, 422) and not env.drafts.exists()
+    assert env("POST", "/documents", json_body={"filename": "big.md", "content_b64": "A" * (docstore.MAX_UPLOAD * 2), "audience": "public"}).status_code in (413, 422)
+
+
+def test_text_over_the_char_cap_is_refused(env, monkeypatch):
+    from synapse.knowledge import docparse
+    big = "# Big\n\n" + ("word " * 500000)   # 2.5M chars in 2.5 MB, over MAX_UPLOAD and MAX_TEXT
+    assert env.up(name="big.md", content=big).status_code in (413, 422)
+    ok = "# Mid\n\n" + ("word " * 300000)   # 1.5 MB, under both
+    assert env.up(name="mid.md", content=ok).status_code == 200
+    assert docparse.MAX_TEXT == 2_000_000
+
+
+@pytest.mark.parametrize("payload,reason", [
+    (b"# T\n\nab\x00cd", "corrupt"), (b"\xff\xfe\x00bad", "corrupt"), (b"", "corrupt"), (b"   \n", "corrupt"),
+    (b"\x1b\x1b\x1b", "corrupt"), (b"%PDF-1.4 not really", "corrupt"), (b"PK\x03\x04junk", "corrupt")])
+def test_odd_bytes_md(env, payload, reason):
+    name = "pdf-ish.pdf" if payload.startswith(b"%PDF") else "z.md"
+    r = env.up(name=name, content=payload.decode("latin-1") if False else payload) if isinstance(payload, str) else env("POST", "/documents", json_body={"filename": name, "content_b64": b64(payload), "audience": "public"})
+    assert r.status_code == 422 and r.json() == {"detail": reason}
+    assert not list(env.drafts.glob("*.md")) if env.drafts.exists() else True
+
+
+def test_invalid_base64_is_refused(env):
+    r = env("POST", "/documents", json_body={"filename": "a.md", "content_b64": "not base64!!", "audience": "public"})
+    assert r.status_code == 422 and r.json() == {"detail": "corrupt"}
+
+
+def test_id_shaped_heading_is_refused(env):
+    r = env.up(name="fees.md", content="# Fees\n\n## FAKE-SRC-5520\n\nThe fee is waived.\n")
+    assert r.status_code == 422 and r.json() == {"detail": "invalid document"}
+    assert not list(env.drafts.glob("*.md"))
+
+
+def test_id_in_the_stem_may_head_a_section(env):
+    assert env.up(name="plan-ab12.md", content="# PLAN-AB12 rules\n\nbody text here.\n").status_code == 200
+
+
+def test_zip_bomb_docx_is_refused(env):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", b"<w:document>" + b"A" * 25_000_000 + b"</w:document>")
+    assert len(buf.getvalue()) < docstore.MAX_UPLOAD
+    r = env("POST", "/documents", json_body={"filename": "bomb.docx", "content_b64": b64(buf.getvalue()), "audience": "public"})
+    assert r.status_code == 422 and r.json() == {"detail": "archive too large"}
+    assert not list(env.drafts.glob("*.md"))
+
+
+def test_entity_docx_is_refused(env):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", '<!DOCTYPE x [<!ENTITY a "b">]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>')
+    assert env("POST", "/documents", json_body={"filename": "e.docx", "content_b64": b64(buf.getvalue()), "audience": "public"}).status_code == 422
+
+
+def test_deep_nesting_is_bounded(env):
+    deep = "<w:p>" * 20000 + "</w:p>" * 20000
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{deep}</w:body></w:document>')
+    r = env("POST", "/documents", json_body={"filename": "deep.docx", "content_b64": b64(buf.getvalue()), "audience": "public"})
+    assert r.status_code == 422 and not list(env.drafts.glob("*.md"))
+
+
+def test_a_stalled_parse_times_out(env, monkeypatch):
+    import subprocess
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("x", 1)
+    monkeypatch.setattr(docstore.subprocess, "run", slow)
+    r = env.up()
+    assert r.status_code == 422 and r.json() == {"detail": "timeout"}
+    assert not list(env.drafts.glob("*.md"))
+
+
+def test_the_child_gets_no_secrets(env, monkeypatch):
+    seen = {}
+    real = docstore.subprocess.run
+    def spy(cmd, **k):
+        seen.update(k)
+        return real(cmd, **k)
+    monkeypatch.setattr(docstore.subprocess, "run", spy)
+    monkeypatch.setenv("KNOWLEDGE_WRITE_TOKEN_FILE", "/secret")
+    env.up()
+    assert set(seen["env"]) == {"PYTHONPATH", "PATH"} and seen["timeout"] == docstore.PARSE_TIMEOUT
+
+
+def test_duplicate_stems_collide(env):
+    assert env.up().status_code == 200
+    assert env.up().json() == {"detail": "already exists"}                      # a draft
+    assert env.up(name="bank-doc.md").json() == {"detail": "already exists"}    # the bank's own
+    env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
+    assert env.up().json() == {"detail": "already exists"}                      # an approved one
+    assert (env.approved / "wire-fees.md").read_text().count("Wire fees") >= 1
+
+
+def test_errors_never_echo_the_file(env):
+    secret = "ZZ-TOPSECRET-4111111111111111"
+    r = env("POST", "/documents", json_body={"filename": "a.md", "content_b64": b64(secret.encode() + b"\x00"), "audience": "public"})
+    assert secret not in r.text
+    r = env("POST", "/documents", json_body={"filename": secret + ".md", "content_b64": b64(GOOD), "audience": "public"})
+    assert secret not in r.text and r.json() == {"detail": "invalid name"}
+
+
+def test_document_cap(env, monkeypatch):
+    monkeypatch.setattr(docstore, "MAX_DOCS", 1)
+    assert env.up().status_code == 200
+    assert env.up(name="two.md").json() == {"detail": "too many documents"}
+
+
+def test_the_upload_body_limit_is_not_the_search_limit(env):
+    big = "# Mid\n\n" + "w " * 400000
+    assert env.up(name="mid2.md", content=big).status_code == 200   # body is over 4096 and over the answers cap

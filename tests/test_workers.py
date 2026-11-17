@@ -534,7 +534,7 @@ def _recall(handler):
     from synapse.workers.lost_card import LostCard
 
     memory = MemoryClient("c1", "tok", agent="lost_card", transport=httpx.MockTransport(handler))
-    deps = SimpleNamespace(memory=memory, call_id="c1", lines=None)  # checking() reads context.session.userdata.lines
+    deps = SimpleNamespace(memory=memory, call_id="c1", lines=None, client=SimpleNamespace(guard_unsent=False))  # checking() reads context.session.userdata.lines
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
     return asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "bakery"))
 

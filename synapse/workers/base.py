@@ -258,11 +258,14 @@ class SynapseAgent(Agent):
         except RuntimeError:  # no session (a hook run alone): no cue state, plain masking as before
             call_id = None
         flagged = guard_turn(new_message, call_id)
-        await self._tell_verification(turn_ctx)
         try:
             deps = self.session.userdata
         except RuntimeError:  # no session (a hook run alone): no mode to gate on
+            await self._tell_verification(turn_ctx)
             return
+        if flagged:  # the lock lands in call-state before the model can call a tool
+            await deps.client.guard_flag()
+        await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first

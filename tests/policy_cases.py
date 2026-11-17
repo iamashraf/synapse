@@ -33,8 +33,8 @@ ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 
 def facts(state="verified", customer="C1001", pending_handoff=None, pending=None, active="lost_card",
-          tier="strong_verified", hops=0) -> CallFacts:
-    return CallFacts(state, customer, pending_handoff, pending, dict(HANDLES), CallMemory(active=active, tier=tier, hops=hops))
+          tier="strong_verified", hops=0, guard_locked=False) -> CallFacts:
+    return CallFacts(state, customer, pending_handoff, pending, dict(HANDLES), CallMemory(active=active, tier=tier, hops=hops), guard_locked)
 
 
 def ctx(call: CallFacts | None = None, now: float = NOW) -> Context:
@@ -201,6 +201,7 @@ for rule, act, extra in (("P6", "list_cards", {}), ("P6", "request_freeze", {}),
     bank_case(rule, f"{act} tier too low", act, allow=False, reason="tier too low", tier="unverified", **extra)
     bank_case(rule, f"{act} voice tier is not enough", act, allow=False, reason="tier too low", tier="voice_verified", **extra)
     bank_case(rule, f"{act} strong tier is enough", act, allow=True, tier="strong_verified", **extra)
+    bank_case(rule, f"{act} on a locked call", act, allow=False, reason="call locked", guard_locked=True, **extra)
     if act != "list_cards":
         bank_case(rule, f"{act} unknown card", act, allow=False, reason="unknown card", card="card-9", **extra)
         bank_case(rule, f"{act} card of another customer", act, allow=False, reason="card does not belong to caller", card="card-3", **extra)
@@ -225,6 +226,11 @@ bank_case("P7a", "order_card not confirmed", "order_card", allow=False, reason="
 bank_case("P7a", "order_card confirmed 121 s ago", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "confirmed_at": NOW - 121.0})
 bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True, pending={"card_id": "CARD-1001-A", "confirmed_at": NOW})
 
+# P5g the worker reports a flagged caller turn: the call locks
+add("P5g", "guard_flag from the agent", AGENT_CAP, "call.guard_flag", call_res(), OPEN, True)
+add("P5g", "guard_flag on an ended call", AGENT_CAP, "call.guard_flag", call_res(), ENDED, False, reason="call ended")
+add("P5g", "guard_flag wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "call.guard_flag", call_res(), OPEN, False, reason="bad token")
+add("P5g", "guard_flag from memory", MEMORY_CAP, "call.guard_flag", call_res(), OPEN, False, "P29", "identity not allowed")
 # P8 / P9 / P10 (and the legacy rows)
 M = lambda ended=False: call_res(allow_ended=ended)  # noqa: E731
 for rule, subj in (("P8", AGENT_MEM), ("P8L", AGENT_CAP)):
@@ -242,11 +248,13 @@ def T(attrs):
 add("P8T", "connector tool, strong caller, default tier", AGENT_CAP, "tool.connector_call", T({"need": ""}), OPEN, True)
 add("P8T", "connector tool, unverified caller", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts("unverified", None, tier="unverified")), False, reason="tier too low")
 add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connector_call", T({"need": "bogus"}), ctx(facts(tier="voice_verified")), False, reason="tier too low")
+add("P8T", "connector tool, locked call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts(guard_locked=True)), False, reason="call locked")
 add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
 add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
 
 for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
     add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)
+    add(rule, "memory.recall locked call", subj, "memory.recall", M(), ctx(facts(guard_locked=True)), False, reason="call locked")
     add(rule, "memory.recall unverified", subj, "memory.recall", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
     add(rule, "memory.recall wrong call", replace(subj, bound_call=OTHER_CALL), "memory.recall", M(), OPEN, False, reason="bad token")
     add(rule, "memory.recall wrong audience", AGENT_KNW, "memory.recall", M(), OPEN, False, "P29", "wrong audience")

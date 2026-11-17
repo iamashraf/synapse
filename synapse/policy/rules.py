@@ -16,9 +16,9 @@ CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
 AGENT, CAP = F({"agent"}), F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
-P6_CONDITIONS = ("bound_to_call", "call_verified", "action_allowed", "card_known", "card_owned")
+P6_CONDITIONS = ("bound_to_call", "call_verified", "guard_unlocked", "action_allowed", "card_known", "card_owned")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")
-STRONG_CALLER = ("bound_to_call", "caller_strong")  # recall returns earlier calls: a voice match alone is not enough
+STRONG_CALLER = ("bound_to_call", "caller_strong", "guard_unlocked")  # recall returns earlier calls: a voice match alone is not enough
 KNOWLEDGE_ACTIONS = F({"knowledge.search"})
 
 RULES: tuple[Rule, ...] = (
@@ -65,7 +65,7 @@ RULES: tuple[Rule, ...] = (
     Rule("P8RL", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=STRONG_CALLER, legacy=True),
     # a registered connector tool: the owner file's tier (default strong_verified) must be met; the per-call cap is the route's
     Rule("P8T", F({"tool.connector_call"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
-         conditions=("bound_to_call", "call_not_ended", "connector_tier")),
+         conditions=("bound_to_call", "call_not_ended", "connector_tier", "guard_unlocked")),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),
@@ -82,6 +82,8 @@ RULES: tuple[Rule, ...] = (
     # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
                    "call.transcript_write", "call.chat_ack", "call.chat_expect"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # the worker reports a flagged caller turn: the call locks (call-state keeps it; nothing releases it before the end)
+    Rule("P5g", F({"call.guard_flag"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "call_open")),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
@@ -103,7 +105,7 @@ RULES: tuple[Rule, ...] = (
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
-          "escalation.decline", "call.flag", "routing.edit", "escalation.move",
+          "escalation.decline", "call.flag", "call.guard_flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback",

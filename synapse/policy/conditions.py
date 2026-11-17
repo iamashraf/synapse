@@ -20,6 +20,12 @@ def _legacy_call(c: CallFacts) -> dict:
     return {"state": c.state, "customer_id": c.customer_id, "pending_handoff": c.pending_handoff}
 
 
+@condition("guard_unlocked")
+def guard_unlocked(s: Subject, r: Resource, ctx: Context) -> str | None:
+    """A caller turn the guard flagged locks the call until it ends: no bank action, recall or connector call."""
+    return "call locked" if _call(ctx).guard_locked else None
+
+
 @condition("origin_allowed")
 def origin_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     return None if r.attrs["origin_ok"] else "origin"

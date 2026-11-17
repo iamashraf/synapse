@@ -439,7 +439,7 @@ class ConnectorBody(BaseModel):
 
 
 def call_facts(call: dict) -> CallFacts:
-    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"])
+    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"], bool(call.get("guard_locked")))
 
 
 def rfc3339(wall: float) -> str:
@@ -1707,11 +1707,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
             check_caller(call, x_caller_sid, read=True)
             out = {"state": call["state"], "tier": call["record"].tier}
+            if call.get("guard_locked"):  # the memory service refuses a recall on a locked call
+                out["guard_locked"] = True
             if voice_as_strong():  # memory and knowledge honour the demo switch only when this service has it on too
                 out["voice_as_strong"] = True
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
             return out
+
+    @app.post("/calls/{call_id}/guard_flag", status_code=204)
+    def guard_flag(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.guard_flag")):
+        """The worker's guard flagged a caller turn: lock the call for the rest of its life. No body, no text; a repeat changes nothing."""
+        with mutate(call_id) as call:
+            if call.get("channel") != "chat":
+                check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if not call.get("guard_locked"):
+                call["guard_locked"] = True
+                audit(call, "guard_flag", "allowed", "guard lock engaged")
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""

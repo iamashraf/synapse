@@ -1,5 +1,6 @@
 """POST /api/admin/erasure and /summary: superuser only, CSRF, confirm, audited without the raw id, never echoed."""
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,7 +42,7 @@ def rows(e):
 
 
 def post(c, body=None, headers=True):
-    return c.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True} if body is None else body, headers=c.h if headers else {})
+    return c.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True, "confirm_customer_id": CID} if body is None else body, headers=c.h if headers else {})
 
 
 def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervisor/agent; route left unguarded
@@ -53,7 +54,7 @@ def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervi
     assert post(e.su).status_code == 200
     assert all(post(c).status_code == 403 for c in (e.admin, e.sup, e.agent))
     anon = TestClient(e.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
-    assert anon.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True}).status_code == 401
+    assert anon.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True, "confirm_customer_id": CID}).status_code == 401
     assert [r for r, p in ROLE_PERMISSIONS.items() if "erasure.run" in p] == ["superuser"]
     assert e.cs.forgot == [CID]  # only the superuser's call reached call-state
 
@@ -64,8 +65,15 @@ def test_csrf_required(tmp_path):  # mutant: CSRF check skipped
     assert e.cs.forgot == []
 
 
-@pytest.mark.parametrize("body", [{"customer_id": CID}, {"customer_id": CID, "confirm": False}, {"customer_id": CID, "confirm": "yes"},
-                                  {"customer_id": "../x", "confirm": True}, {"confirm": True}])  # mutant: confirm optional / id unchecked
+OK = {"customer_id": CID, "confirm": True, "confirm_customer_id": CID}
+
+
+@pytest.mark.parametrize("body", [{"customer_id": CID, "confirm_customer_id": CID}, {**OK, "confirm": False}, {**OK, "confirm": "yes"},
+                                  {**OK, "confirm": 1}, {**OK, "confirm": 1.0},  # mutant: confirm optional / truthy
+                                  {"customer_id": CID, "confirm": True},  # no typed id
+                                  {**OK, "confirm_customer_id": "C4822"}, {**OK, "confirm_customer_id": CID.lower()}, {**OK, "confirm_customer_id": CID + " "},
+                                  {**OK, "confirm_customer_id": None},  # mutant: typed id not compared
+                                  {"customer_id": "../x", "confirm": True, "confirm_customer_id": "../x"}, {"confirm": True}])
 def test_confirm_and_id_required(tmp_path, body):
     e = world(tmp_path)
     r = post(e.su, body)
@@ -122,3 +130,33 @@ def test_nav_only_for_superuser():  # mutant: nav roles widened / permission giv
     for role in ("agent", "supervisor", "admin"):
         assert "/admin/privacy" not in [n["path"] for n in authz.nav(role)]
     assert "/admin/privacy" in [n["path"] for n in authz.nav("superuser")]
+
+
+def test_typed_mismatch_error_is_uniform_and_echoes_nothing(tmp_path):
+    e = world(tmp_path)
+    a = post(e.su, {**OK, "confirm_customer_id": "C4822"})
+    b = post(e.su, {**OK, "confirm": False})
+    strip = lambda r: re.sub(r'"ref":"[A-Z0-9]+"', "", r.text)  # a random support ref differs per response
+    assert a.status_code == b.status_code == 422 and strip(a) == strip(b)
+    assert "C4822" not in a.text and CID not in a.text and e.cs.forgot == []
+
+
+def test_rate_limited_to_three_a_minute_per_session_and_audited(tmp_path):  # mutant: limit 30 / no limit
+    e = world(tmp_path)
+    assert [post(e.su).status_code for _ in range(3)] == [200, 200, 200]
+    r = post(e.su)
+    assert r.status_code == 429 and r.headers["Retry-After"] == "60" and CID not in r.text
+    assert len(e.cs.forgot) == 3
+    assert [(x["outcome"], x["reason"]) for x in rows(e)][-1] == ("denied", "rate_limit")
+
+
+def test_invalid_requests_do_not_spend_the_rate_limit(tmp_path):
+    e = world(tmp_path)
+    assert [post(e.su, {**OK, "confirm_customer_id": "C4822"}).status_code for _ in range(5)] == [422] * 5
+    assert post(e.su).status_code == 200
+
+
+def test_get_on_the_erase_route_has_no_effect(tmp_path):  # mutant: a GET handler that erases
+    e = world(tmp_path)
+    assert e.su.get("/api/admin/erasure").status_code in (404, 405)
+    assert e.cs.forgot == [] and rows(e) == []

@@ -69,13 +69,13 @@ _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
-def mask_text(text: str, bare: bool = True) -> str:
+def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
     """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
     doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
     mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
     year or an amount in content text is withheld too: failing safe costs a masked year."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare)))
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare, dates=dates)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -210,7 +210,7 @@ def _key_words(key: str) -> str:
 
 def _cued(text: str) -> str:
     """A leaf under a cue key: masked as the line "pin <text>" is, so every number in it goes."""
-    return mask_text("pin " + text)[4:]
+    return mask_text("pin " + text, dates=True)[4:]
 
 
 def _mask_leaves(node, cue=False):

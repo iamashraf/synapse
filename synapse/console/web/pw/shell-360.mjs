@@ -12,7 +12,7 @@ try {
   process.exit(2);
 }
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
-const paths = ['/', '/wall', '/desk', '/desk/calls', '/desk/call/x', '/desk/wrapup/x', '/states', '/overview', '/agents'];
+const paths = ['/', '/wall', '/desk', '/desk/calls', '/desk/call/x', '/desk/wrapup/x', '/states', '/overview', '/agents', '/knowledge/answers', '/knowledge/answers/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2'];
 
 const browser = await chromium.launch();
 let failed = 0;

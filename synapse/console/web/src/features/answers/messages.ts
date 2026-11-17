@@ -1,0 +1,50 @@
+/** Every visible string of the answers screens. No em dashes. */
+export const checkKeys = ['citation', 'figures', 'advice', 'currency'] as const;
+export type CheckKey = (typeof checkKeys)[number];
+
+export const messages = {
+  list: {
+    title: 'Answers',
+    note: 'What the knowledge agent said and what it relied on. Card numbers and PINs are hidden.',
+    filterLabel: 'Show answers',
+    filters: { review: 'Needs review', all: 'All' },
+    tableLabel: 'Knowledge answers',
+    count: (n: number) => `${String(n)} ${n === 1 ? 'answer' : 'answers'}, newest first`,
+    columns: { time: 'Time', question: 'Question', outcome: 'Outcome', score: 'Gate score', cited: 'Citations', review: 'Review' },
+    loading: 'Loading answers',
+    empty: {
+      review: { title: 'Nothing to review', body: 'Answers nobody has marked appear here.' },
+      all: { title: 'No answers yet', body: 'Answers the knowledge agent gives appear here.' },
+    },
+  },
+  outcome: { grounded: 'Grounded', refused: 'Refused', none: 'none' },
+  review: { correct: 'Correct', incorrect: 'Incorrect', unreviewed: 'Unreviewed' },
+  forbidden: 'Answers need a supervisor or admin role. Ask an administrator if you need access.',
+  notWired: { title: 'Answers are not connected to the knowledge service', body: 'Ask your administrator to enable them.' },
+  error: { title: 'Could not load answers.', body: 'Nothing was changed. Try again.' },
+  detail: {
+    back: 'Back to Answers',
+    loading: 'Loading the answer',
+    notFound: { title: 'This answer is not available', body: 'It may be older than 90 days.' },
+    audited: 'Audited',
+    auditNotice: 'Opening this answer is recorded in the audit log.',
+    question: 'Question',
+    spoken: 'What the agent said',
+    untrusted: 'Stored text, untrusted',
+    checks: 'Checks',
+    checkNames: { citation: 'Citation', figures: 'Figures', advice: 'Advice', currency: 'Currency' } satisfies Record<CheckKey, string>,
+    results: { pass: 'Pass', fail: 'Fail', not_run: 'Not run' },
+    failures: 'Why it was held back',
+    noFailures: 'No failures recorded.',
+    passages: 'Passages shown',
+    noPassages: 'No passages were shown for this answer.',
+    citedPill: 'Cited',
+    columns: { n: 'No.', document: 'Document', passage: 'Passage', tags: 'Topics', cited: 'Used' },
+    ids: 'Ids',
+    call: 'Call',
+    trace: 'Trace',
+    agent: 'Agent',
+    when: 'Recorded',
+    noTrace: 'none',
+  },
+};

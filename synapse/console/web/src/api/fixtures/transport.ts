@@ -235,6 +235,10 @@ const routes: readonly Route[] = [
     if (typeof text !== 'string' || text.trim() === '' || text.length > 1000) return failure(422, 'invalid_request', 'The request is not valid.');
     return fixtureOwns(params['eid'] ?? '') ? { status: 200, body: { ok: true } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
+    const eid = params['eid'] ?? '';
+    return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
+  }, 'desk.handle'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
     return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)

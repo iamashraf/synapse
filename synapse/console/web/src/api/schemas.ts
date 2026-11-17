@@ -324,4 +324,5 @@ export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
 export const parseSayAck = object({ ok: bool });
 export const parseDeclineAck = object({ eid: str, state: str });
+export const parseEndAck = object({ eid: str, state: str });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });

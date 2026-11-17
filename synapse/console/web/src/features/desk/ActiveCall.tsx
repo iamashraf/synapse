@@ -6,6 +6,7 @@ import { useCallTranscript } from './queries';
 import { deskTestIds } from './testIds';
 import { VoiceError, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
+import { useEnd } from './useEnd';
 
 interface ActiveCallProps {
   readonly callId: string;
@@ -88,6 +89,7 @@ export function ActiveCall({ callId, handoff, joinVoice, onWrapUp }: ActiveCallP
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
+  const end = useEnd(handoff.eid);
   const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
   const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
   return (
@@ -95,8 +97,10 @@ export function ActiveCall({ callId, handoff, joinVoice, onWrapUp }: ActiveCallP
       <Panel title={`${m.call.title}: ${kind}`}>
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
+          {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
+        {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
       <Panel title={m.call.transcriptTitle}>

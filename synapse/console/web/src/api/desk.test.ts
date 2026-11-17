@@ -70,10 +70,10 @@ describe('desk parsers', () => {
 });
 
 describe('desk endpoints', () => {
-  it('lists the seven gateway routes in foundationRoutes', () => {
-    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/wrapup'];
+  it('lists the eight gateway routes in foundationRoutes', () => {
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
-    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentWrapup]) {
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
       expect(wanted).toContain(`${e.method} ${e.path}`);
     }
   });
@@ -106,6 +106,15 @@ describe('desk fixtures', () => {
     await request(endpoints.agentHeartbeat);
     expect(await request(endpoints.agentWrapup, { body: { disposition: 'resolved' } })).toEqual({ state: 'ready', disposition: 'resolved' });
   });
+  it('ends an accepted chat, and refuses to end one that was never accepted', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    const chatOffer = offers.find((o) => o.kind === 'chat');
+    if (!chatOffer) throw new Error('no chat offer');
+    await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
+    expect(await request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).toEqual({ eid: chatOffer.eid, state: 'returned' });
+  });
+
   it('says a line on an accepted chat and refuses one on an escalation that was never accepted', async () => {
     const { offers } = await request(endpoints.agentOffers);
     const chatOffer = offers.find((o) => o.kind === 'chat');

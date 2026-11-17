@@ -155,6 +155,22 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('ends the call from the desk, lands in wrap-up, and saves', async () => {
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await screen.findByRole('button', { name: 'Save wrap-up' });
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('Offers');
+  });
+
+  it('stays on the call and says so when ending is refused', async () => {
+    serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call was not ended.');
+    expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
+  });
+
   it('treats a 409 wrap-up as "not yet", not a failure, and can go back', async () => {
     serve((path) => (path === '/api/agent/wrapup' ? refuse(409, 'not_in_wrap_up') : undefined));
     const user = await acceptChat();

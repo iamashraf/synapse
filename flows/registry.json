@@ -493,13 +493,31 @@
     "account_line": {
       "versions": {
         "v001": {
-          "state": "candidate",
+          "state": "active",
           "sha256": "bb13e7aef13589724bf735009496465ceac0aa39db16c9f09eaf77977b3f2858",
           "file_sha256": "d3ac747bec1e61e809303c89318eefe592f59ed0b9b8f4c8ff9cf21a99355656",
           "parent": null,
-          "state_changed_at": "2026-11-14T13:30:42Z",
+          "state_changed_at": "2026-11-17T04:47:11Z",
           "replaced": null,
-          "gate": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              }
+            ],
+            "walk": {
+              "edges": 6,
+              "edges_covered": 6
+            }
+          },
           "by": "user",
           "channel": "shell",
           "approval": null
@@ -512,6 +530,158 @@
           "to_state": "candidate",
           "at": "2026-11-14T13:30:42Z",
           "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-17T04:47:11Z",
+          "reason": "ten-lines-r: balance line flow"
+        }
+      ]
+    },
+    "dispute_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "dce8b2d51871c16dae0032f9ae5fcf9dce19c3a349737f320ddfa550e37606a4",
+          "file_sha256": "51a56baa2ca0c9ed10c207e215710d7aa29a077eae47411ddf6c78f1e9caaee3",
+          "parent": null,
+          "state_changed_at": "2026-11-17T04:47:10Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              }
+            ],
+            "walk": {
+              "edges": 3,
+              "edges_covered": 3
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-17T04:47:10Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-17T04:47:10Z",
+          "reason": "ten-lines-r: distinct demo line flow"
+        }
+      ]
+    },
+    "general_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "6eecfec73a5f9d6bcb840b21a7f453ee36c07090060250ad7da4a2ed105a17d8",
+          "file_sha256": "1f528888f02f2a716f3f1f9153bcfef4f259bb8b5c8e13f968cc464ccf1dc8d1",
+          "parent": null,
+          "state_changed_at": "2026-11-17T04:47:11Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "general_help",
+                "prompt_version": "v001",
+                "system_sha256": "21c1433b485c25a0ce9b2dad5f5c7b17438c929a0a7cd1b3363668dff76043dd"
+              }
+            ],
+            "walk": {
+              "edges": 6,
+              "edges_covered": 6
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-17T04:47:11Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-17T04:47:11Z",
+          "reason": "ten-lines-r: distinct demo line flow"
+        }
+      ]
+    },
+    "replace_card_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "4e789120c117f050f0100da348d29ca59cdcc908ca95e98640203787ed49e3e1",
+          "file_sha256": "5a5e31ac50001a9ec6098ec8e93cdc1f9a19167358347fbe2982348eeb7a7dc7",
+          "parent": null,
+          "state_changed_at": "2026-11-17T04:47:11Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              }
+            ],
+            "walk": {
+              "edges": 12,
+              "edges_covered": 12
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-17T04:47:11Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-17T04:47:11Z",
+          "reason": "ten-lines-r: distinct demo line flow"
         }
       ]
     }

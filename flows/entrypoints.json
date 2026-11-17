@@ -4,71 +4,71 @@
   "lines": {
     "main": {
       "label": "Main line",
-      "number": null,
+      "number": "+15550100001",
       "flow": "main_line",
       "version": "v004",
       "exposure": "public"
     },
     "person": {
       "label": "Person line",
-      "number": null,
+      "number": "+15550100002",
       "flow": "person_line",
       "version": "v001",
       "exposure": "public"
     },
     "lost_card": {
       "label": "Lost or stolen card",
-      "number": null,
+      "number": "+15550100003",
       "flow": "lost_card_line",
       "version": "v002",
       "exposure": "public"
     },
     "product": {
       "label": "Product questions",
-      "number": null,
+      "number": "+15550100004",
       "flow": "product_line",
       "version": "v001",
       "exposure": "public"
     },
     "chat_to_call": {
       "label": "Chat to call",
-      "number": null,
+      "number": "+15550100005",
       "flow": "chat_to_call_line",
       "version": "v001",
       "exposure": "public"
     },
     "balance": {
       "label": "Balance and recent activity",
-      "number": null,
-      "flow": "main_line",
-      "version": "v004",
+      "number": "+15550100006",
+      "flow": "account_line",
+      "version": "v001",
       "exposure": "public"
     },
     "dispute": {
       "label": "Dispute a charge",
-      "number": null,
-      "flow": "main_line",
-      "version": "v004",
+      "number": "+15550100007",
+      "flow": "dispute_line",
+      "version": "v001",
       "exposure": "public"
     },
     "replace_card": {
       "label": "Replace a card",
-      "number": null,
-      "flow": "main_line",
-      "version": "v004",
+      "number": "+15550100008",
+      "flow": "replace_card_line",
+      "version": "v001",
       "exposure": "public"
     },
     "loans": {
       "label": "Loans and rates",
-      "number": null,
+      "number": "+15550100009",
       "flow": "product_line",
       "version": "v001",
       "exposure": "public"
     },
     "general": {
       "label": "Branch hours and fees",
-      "number": null,
-      "flow": "chat_to_call_line",
+      "number": "+15550100010",
+      "flow": "general_line",
       "version": "v001",
       "exposure": "public"
     }

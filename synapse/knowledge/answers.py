@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from synapse.knowledge.citations import MARKER
+from synapse.knowledge.idtokens import canon, id_tokens
 from synapse.knowledge.quote import Formatted, format_passages
 
 WORTH_SEARCHING_WORDS = 3
@@ -134,6 +135,14 @@ def numeric_claims(text: str) -> set[str]:
 
 def figures_supported(sentence: str, passages: Sequence[str]) -> bool:
     return numeric_claims(sentence) <= set().union(*(numeric_claims(p) for p in passages))
+
+
+def ids_registered(sentence: str, passages: Sequence[Mapping]) -> bool:
+    """Every identifier-shaped token in the sentence must be (after normalisation) inside a cited passage's passage_id or document,
+    which come from the file name. Never the body, and never the headings: a poisoned document writes both itself.
+    Missing or non-string metadata is empty, so the check fails closed."""
+    trusted = "|".join(canon(p[k]) for p in passages if isinstance(p, Mapping) for k in ("document", "passage_id") if isinstance(p.get(k), str))
+    return all(canon(i) in trusted for i in id_tokens(MARKER.sub(" ", sentence)))
 
 
 ADVICE = tuple(re.compile(p, re.I) for p in (

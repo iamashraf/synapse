@@ -138,7 +138,7 @@ def currency_check(shown, past: bool) -> str:
 def checks_for(status: str, failures, shown, past: bool) -> dict[str, str]:
     if status in ("refused_in_code", "ack", UNAVAILABLE):
         return dict(NO_CHECK)
-    return {"citation": "fail" if "uncited" in failures else "pass", "figures": "fail" if "figures" in failures else "pass",
+    return {"citation": "fail" if "uncited" in failures or "source" in failures else "pass", "figures": "fail" if "figures" in failures else "pass",
             "advice": "fail" if "advice" in failures else "pass", "currency": currency_check(shown, past)}
 
 

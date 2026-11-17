@@ -252,6 +252,7 @@ const routes: readonly Route[] = [
       ? { status: 200, body: { mode, ws_url: 'wss://fixture.invalid', expires_in: 60, listen: 'fixture-token', aside: mode === 'whisper' ? 'fixture-token' : null } }
       : failure(422, 'invalid_request', 'The request is not valid.');
   }, 'calls.monitor'),
+  route('POST', '/api/calls/{id}/monitor/renew', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('DELETE', '/api/calls/{id}/monitor', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;

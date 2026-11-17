@@ -79,6 +79,25 @@ describe('MonitorPanel', () => {
     await waitFor(() => { expect(listenLeave).toHaveBeenCalledTimes(1); });
     expect(req).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'DELETE' }), expect.anything());
   });
+  it('renews the lease while active and stops when a renewal is refused', async () => {
+    const ticks: (() => void)[] = [];
+    const real = globalThis.setInterval;
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => { if (ms === 30_000) { ticks.push(fn); return 0; } return real(fn, ms); }) as unknown as typeof setInterval);
+    try {
+      req.mockReset(); req.mockResolvedValueOnce(ok('listen')).mockResolvedValue(undefined);
+      const { j, listenLeave } = joins();
+      show(j);
+      await userEvent.click(screen.getByRole('button', { name: /^Listen in/ }));
+      await screen.findByText(m.listening);
+      expect(ticks).toHaveLength(1);
+      ticks[0]?.();
+      expect(req).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/calls/{id}/monitor/renew' }), expect.anything());
+      req.mockReset(); req.mockImplementation((e: { path: string }) => (e.path.endsWith('/renew') ? Promise.reject(new Error('no')) : Promise.resolve(undefined)));
+      ticks[0]?.();
+      await screen.findByText(m.lapsed);
+      expect(listenLeave).toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
   it('is disabled with a reason once the call has ended', () => {
     show(joins().j, true);
     expect(screen.getByRole('button', { name: /^Listen in/ })).toHaveProperty('ariaDisabled', 'true');

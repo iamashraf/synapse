@@ -106,6 +106,7 @@ export const endpoints = {
     'monitorStart', 'POST', '/api/calls/{id}/monitor', parseMonitorStart,
   ),
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
+  monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
@@ -166,6 +167,7 @@ export const foundationRoutes: readonly Route[] = [
 export const monitorRoutes: readonly Route[] = [
   contractRoute('POST', '/api/calls/{id}/monitor'),
   contractRoute('DELETE', '/api/calls/{id}/monitor'),
+  contractRoute('POST', '/api/calls/{id}/monitor/renew'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

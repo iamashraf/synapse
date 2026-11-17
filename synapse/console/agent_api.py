@@ -160,6 +160,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
         # the answer carries LiveKit tokens: they go to the supervisor untouched and are never logged; the audit rows hold the call id and mode only
         return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor", body.model_dump(), f"monitor.start.{body.mode}", supervisor(who))
 
+    @mon.post("/api/calls/{call_id}/monitor/renew")
+    async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
+        # the lease: only a session that still holds calls.monitor can renew, so a removed role lapses within the lease; not audited (periodic)
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor/renew", None, None, supervisor(who))
+
     @mon.delete("/api/calls/{call_id}/monitor")
     async def monitor_stop(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
         return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who))

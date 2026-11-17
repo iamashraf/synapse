@@ -121,3 +121,22 @@ def test_the_vouched_role_is_empty_unless_the_user_holds_supervisor(s, monkeypat
     c = s.env.admin
     assert post(c).status_code == 200
     assert s.seen[0][2]["x-staff-role"] == ""
+
+
+def test_renew_is_supervisor_only_proxied_with_the_role_and_not_audited(s):
+    for who in ("admin", "agent"):
+        c = getattr(s.env, who)
+        assert c.post(f"/api/calls/{CID}/monitor/renew", headers=c.h).status_code == 403
+    assert s.seen == []
+    c = s.env.sup
+    assert c.post(f"/api/calls/{CID}/monitor/renew", headers=c.h).status_code == 200
+    (m, p, h, _), = s.seen
+    assert (m, p) == ("POST", f"/staff/calls/{CID}/monitor/renew") and h["x-staff-role"] == "supervisor"
+    assert rows(s.env) == []
+    assert c.post("/api/calls/x/monitor/renew", headers=c.h).status_code == 404
+
+
+def test_a_failed_stop_reaches_the_supervisor_as_unavailable(s):
+    s.answer = lambda req: httpx.Response(503, json={"error": {"code": "unavailable", "message": "State is not available.", "ref": "ab"}})
+    r = s.env.sup.delete(f"/api/calls/{CID}/monitor", headers=s.env.sup.h)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"

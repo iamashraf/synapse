@@ -62,6 +62,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/events", "calls.read"),
     ("POST", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("DELETE", "/api/calls/{call_id}/monitor", "calls.monitor"),
+    ("POST", "/api/calls/{call_id}/monitor/renew", "calls.monitor"),
     ("GET", "/api/agent/aside", "desk.handle"),
     ("GET", "/api/team/presence", "calls.watch"),
     ("GET", "/api/queue/overview", "calls.watch"),

@@ -108,6 +108,8 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
         while not stop.wait(interval):
             try:
                 eng.tick()
+                if (sweep := getattr(eng, "sweep_monitors", None)) is not None:
+                    sweep()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
                     last_purge[0] = time.monotonic()
                     log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
@@ -214,12 +216,29 @@ def enter_escalate_step(ctx, call_id: str) -> None:
                 c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
 
 
-def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
+def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock)
     auth = staff_auth(ctx)
-    monitors = Monitors(lk_key, lk_secret, ctx.wall)
+    def revoke(room, identity):
+        rm = getattr(dispatcher, "remove_participant", None)
+        if rm is None:
+            raise MediaUnavailable("cannot remove")  # no way to end a session: fail closed, so no monitor starts at all
+        rm(room, identity)
+
+    def call_ended(call_id):
+        try:
+            return ctx.fresh(call_id)["state"] == "ended"
+        except HTTPException:
+            return True
+
+    def lapsed(call_id, reason):
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
+                     "action": "staff.monitor_stop", "outcome": "ok", "reason": reason, "resource": None}])
+
+    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, note=lapsed)
+    eng.sweep_monitors = monitors.sweep
 
     def user_of(x_staff_user: str = Header("")) -> str:
         if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
@@ -414,6 +433,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def monitor_start(call_id: str, body: MonitorBody, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
         """Listen-in or whisper for a supervisor the console vouches for (X-Staff-Role). Tokens go back once, to the console, never logged."""
         rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
+        if getattr(dispatcher, "remove_participant", None) is None:
+            raise Refused("media_unavailable")  # a session that cannot be ended is not started
         rec.ok = "monitor started"  # the role is Monitors.start's first check, before the call is looked at: a non-supervisor learns nothing about it
         try:
             call = ctx.fresh(call_id) if rec.call_id else None
@@ -437,7 +458,19 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if x_staff_role != "supervisor":
             raise Refused("forbidden")
         rec.ok = "monitor stopped"
-        monitors.stop(call_id, user)
+        try:
+            monitors.stop(call_id, user)  # removes the participant from LiveKit; if that fails the monitor stays and the answer is a 503
+        except Denied as d:
+            raise Refused(d.code) from None
+        return {"ok": True}
+
+    @r.post("/staff/calls/{call_id}/monitor/renew")
+    def monitor_renew(call_id: str, user: str = Depends(user_of), x_staff_role: str = Header("")):
+        """The console renews while the supervisor's page is open and the role still holds; a lapse ends the monitor. Not audited, like the heartbeat."""
+        try:
+            monitors.renew(call_id, user, role=x_staff_role)
+        except Denied as d:
+            raise Refused(d.code) from None
         return {"ok": True}
 
     @r.get("/staff/escalations/aside")

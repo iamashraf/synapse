@@ -199,3 +199,143 @@ def test_audit_rows_for_start_stop_and_refusal_carry_no_token_or_text(w):
     assert all(r["call_id"] == cid for r in rows)
     assert tok not in w.audit_path.read_text() and STAFF not in w.audit_path.read_text()
     assert not any("mic" in json.dumps(r) for r in rows)
+
+
+def renew(w, cid, user="sue", role="supervisor"):
+    return w.c.post(f"/staff/calls/{cid}/monitor/renew", headers=sup(w, user, role))
+
+
+def listening(w, cid, user="sue", mode="listen"):
+    assert mon(w, cid, mode, user).status_code == 200
+
+
+# revocation and lease: a token only limits joining, the session is ended on the server -----------------------------
+def test_stop_removes_the_monitor_from_the_call_room_and_the_aside_room(w):
+    cid = new_call(w, human=True)
+    listening(w, cid, mode="whisper")
+    assert mon(w, cid, "x", method="delete").status_code == 200
+    ident = next(i for _, i in w.lk.removed)
+    assert ident.startswith("monitor-sue-")
+    assert {r for r, _ in w.lk.removed} == {f"call-{cid}", f"call-{cid}-aside"}
+
+
+def test_stop_for_a_listener_removes_only_from_the_call_room(w):
+    cid = new_call(w)
+    listening(w, cid)
+    mon(w, cid, "x", method="delete")
+    assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
+
+
+def test_a_failed_removal_fails_closed_keeps_the_entry_and_is_audited(w):
+    cid = new_call(w)
+    listening(w, cid)
+    w.lk.fail = True
+    err(mon(w, cid, "x", method="delete"), 503, "unavailable")
+    assert [r["outcome"] for r in w.rows() if r["action"] == "staff.monitor_stop"] == ["error"]
+    listening(w, cid, "s2")  # the slot of the one that could not be removed still counts
+    err(mon(w, cid, "listen", "s3"), 409, "monitor_busy")
+    w.lk.fail = False
+    assert mon(w, cid, "x", method="delete").status_code == 200  # and a retry works
+
+
+def test_a_start_that_cannot_be_ended_is_not_started(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.lk.remove_participant = None  # a dispatcher with no way to remove a participant
+    cid = new_call(w)
+    err(mon(w, cid, "listen"), 503, "media_unavailable")
+
+
+def test_the_lease_lapses_without_renewal_and_the_participant_is_removed(w):
+    cid = new_call(w)
+    listening(w, cid)
+    w.t += staff_listen.LEASE - 1
+    assert renew(w, cid).status_code == 200
+    w.t += staff_listen.LEASE - 1  # renewed, so still inside the lease
+    w.app.state.escalation.sweep_monitors()
+    assert w.lk.removed == []
+    w.t += 2
+    w.app.state.escalation.sweep_monitors()
+    assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
+    err(renew(w, cid), 409, "not_monitorable")
+    assert [r["reason"] for r in w.rows() if r["action"] == "staff.monitor_stop"] == ["monitor stopped"]
+
+
+def test_a_lapsed_whisper_stops_issuing_aside_tokens_and_frees_the_slot(w):
+    cid = new_call(w, human=True)
+    listening(w, cid, "s1", "whisper")
+    listening(w, cid, "s2")
+    w.t += staff_listen.LEASE + 1
+    assert aside(w).json() == {"aside": None}  # before any sweep: an expired whisper already issues nothing
+    listening(w, cid, "s3")  # start sweeps first: the dead browsers' slots are free
+    assert aside(w).json() == {"aside": None}
+
+
+def test_renew_is_supervisor_only_and_needs_an_entry(w):
+    cid = new_call(w)
+    err(renew(w, cid, role="admin"), 403, "forbidden")
+    err(renew(w, cid), 409, "not_monitorable")
+    assert renew(w, cid, user="x").status_code == 409
+
+
+def test_a_call_that_ends_removes_its_monitors_on_the_next_sweep(w):
+    call = w.c.post("/calls").json()
+    cid = call["call_id"]
+    listening(w, cid)
+    assert w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    w.app.state.escalation.sweep_monitors()
+    assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
+    err(renew(w, cid), 409, "not_monitorable")
+
+
+def test_a_renew_after_the_call_ended_removes_it(w):
+    call = w.c.post("/calls").json()
+    cid = call["call_id"]
+    listening(w, cid)
+    w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    err(renew(w, cid), 409, "not_monitorable")
+    assert [r for r, _ in w.lk.removed] == [f"call-{cid}"]
+
+
+def test_a_new_start_by_the_same_supervisor_removes_the_old_session(w):
+    cid = new_call(w)
+    listening(w, cid)
+    first = jwt.decode(mon(w, cid, "listen").json()["listen"], options={"verify_signature": False})["sub"]
+    assert w.lk.removed and w.lk.removed[0][1].startswith("monitor-sue-") and w.lk.removed[0][1] != first
+
+
+def test_the_token_that_could_still_join_after_a_stop_is_removed_again(w):
+    cid = new_call(w)
+    listening(w, cid)
+    mon(w, cid, "x", method="delete")
+    assert len(w.lk.removed) == 1
+    w.app.state.escalation.sweep_monitors()
+    assert len(w.lk.removed) == 1  # too early: the token could still be used
+    w.t += staff_listen.TOMBSTONE + 1
+    w.app.state.escalation.sweep_monitors()
+    assert len(w.lk.removed) == 2
+
+
+def test_registry_is_bounded(w, monkeypatch):
+    monkeypatch.setattr(staff_listen, "MAX_CALLS", 1)
+    a, b = new_call(w), new_call(w)
+    listening(w, a)
+    err(mon(w, b, "listen"), 409, "monitor_busy")
+
+
+def test_the_ticker_runs_the_monitor_sweep(w):
+    import threading
+    from synapse.callstate import staff_escalation as se
+    hit, eng = threading.Event(), w.app.state.escalation
+    eng.sweep_monitors = hit.set
+    stop = se.start_ticker(eng, interval=0.01)
+    try:
+        assert hit.wait(3)
+    finally:
+        stop()
+
+
+def test_an_expired_lease_cannot_be_renewed_even_before_a_sweep(w):
+    cid = new_call(w)
+    listening(w, cid)
+    w.t += staff_listen.LEASE + 1
+    err(renew(w, cid), 409, "not_monitorable")

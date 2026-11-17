@@ -5,6 +5,7 @@ import { messages as m } from './messages';
 import './monitor.css';
 import { defaultJoins, type Joins, type ListenRoom, type TalkRoom } from './transport';
 
+const RENEW_MS = 30_000; // the server's lease is 90 s
 type Mode = 'listen' | 'whisper';
 interface Problem { readonly title: string; readonly body: string }
 type Errors = typeof m.errors;
@@ -31,7 +32,7 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
     rooms.current = { active: false };
     setMode(undefined); setTalking(false); setBusy(false);
     if (why) setNote(why);
-    if (had) request(endpoints.monitorStop, { params: { id: callId } }).catch(() => undefined); // best effort: the 60 s token and the room close anyway
+    if (had) request(endpoints.monitorStop, { params: { id: callId } }).catch(() => { setNote(m.stopFailed); }); // the server keeps the monitor and retries, and the lease ends it
   };
   const dead = useRef(false); // set on unmount: a join that resolves after it must not keep a room open
   const stopRef = useRef(stop);
@@ -42,6 +43,13 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
 
   const gone = () => dead.current; // a function, so each check after an await is read afresh
   const abandon = () => { request(endpoints.monitorStop, { params: { id: callId } }).catch(() => undefined); };
+  // The lease: the server ends a monitor that is not renewed, so a closed tab or a removed role cannot keep listening.
+  useEffect(() => {
+    if (mode === undefined) return;
+    const id = setInterval(() => { request(endpoints.monitorRenew, { params: { id: callId } }).catch(() => { stopRef.current(m.lapsed); }); }, RENEW_MS);
+    return () => { clearInterval(id); };
+  }, [mode, callId]);
+
   const start = async (wanted: Mode) => {
     setBusy(true); setProblem(undefined); setNote('');
     rooms.current.active = true; // from here a failure must tell the server too

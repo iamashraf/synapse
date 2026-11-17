@@ -1,7 +1,7 @@
 /** Every string the monitor panel shows. Error text is keyed by the gateway's error code; tokens are never shown. */
 export const messages = {
   title: 'Monitor this call',
-  caption: 'Listen is silent: the caller and the agent cannot hear or see you. Whisper is heard by the person on the call only.',
+  caption: 'Listen is silent: the caller and the agent cannot hear or see you. Whisper is heard by the person on the call only; ask them to use a headset so it cannot leak into the call.',
   listen: 'Listen in',
   whisper: 'Whisper to agent',
   stop: 'Stop monitoring',
@@ -13,6 +13,8 @@ export const messages = {
   ended: 'This call has ended, so it cannot be monitored.',
   endedStatus: 'The call ended. Monitoring stopped.',
   lost: 'The audio connection closed. Monitoring stopped.',
+  lapsed: 'Monitoring stopped: the server could not renew it.',
+  stopFailed: 'The server could not confirm the stop. The session ends by itself within 90 seconds.',
   micDenied: 'The microphone was blocked. Allow it in the browser, then press Talk again.',
   errors: {
     forbidden: { title: 'You cannot monitor calls', body: 'Your role does not allow listening in.' },

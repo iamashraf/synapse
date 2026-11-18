@@ -32,7 +32,7 @@ def digits_in(text: str) -> str:
     """The text's digits, written or spoken, in order, separators dropped: a leaked secret shows as a substring."""
     text = unicodedata.normalize("NFKC", text).lower()
     words = re.findall(r"[a-z]+|\d", text)
-    return "".join(w if w.isdigit() else _WORDS.get(w, " ") for w in words)
+    return "".join(str(unicodedata.digit(w)) if w.isdigit() else _WORDS.get(w, " ") for w in words)  # NFKC keeps Arabic-Indic/Devanagari digits
 
 
 def _model(sdk):

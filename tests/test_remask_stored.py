@@ -47,12 +47,15 @@ def dbs(tmp_path):
     db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.transcript_update", json.dumps({"who": "caller", "seq": 1, "text": CLEAR})))
     db.execute("CREATE TABLE chat_inbound(id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'chat', ts TEXT NOT NULL)")
     db.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES(?,?,?)", (ID, CLEAR, "t"))
+    db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.feedback", json.dumps({"rating": 4, "comment": CLEAR})))
     db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.moved", json.dumps({"to": ID})))
     db.commit()
     db.close()
     db = sqlite3.connect(mem)
     db.execute("CREATE VIRTUAL TABLE mem USING fts5(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     db.execute("INSERT INTO mem(text, customer_id, kind, ts) VALUES(?,?,?,?)", (CLEAR, "c1", "summary", "2026-01-01T00:00:00"))
+    db.execute("CREATE TABLE checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
+    db.execute("INSERT INTO checkpoints VALUES(?,?,?,?)", (ID, "c1", "2026-01-01T00:00:00", CLEAR))
     db.commit()
     db.close()
     return state, mem
@@ -71,7 +74,7 @@ def test_dry_run_counts_and_changes_nothing_and_prints_no_values(dbs):
     state, mem = dbs
     before = (read(state, "SELECT * FROM calls"), read(mem, "SELECT * FROM mem"))
     report = remask.run(str(state), str(mem))
-    assert report["rows_changed"] == 5  # the call row, two transcript events, the chat row, the memory row
+    assert report["rows_changed"] == 7  # the call row, two transcript events, the feedback event, the chat row, the memory row, the checkpoint row
     assert (read(state, "SELECT * FROM calls"), read(mem, "SELECT * FROM mem")) == before
     assert "482" not in json.dumps(report)
 
@@ -81,7 +84,7 @@ def test_apply_masks_every_field_and_a_second_run_changes_nothing(dbs, tmp_path)
     bak = tmp_path / "bak"
     bak.mkdir(mode=0o700)
     remask.run(str(state), str(mem), apply=True, backup_dir=str(bak))
-    blob = json.dumps(read(state, "SELECT transcript, record FROM calls") + read(state, "SELECT data FROM call_events") + read(state, "SELECT text FROM chat_inbound") + read(mem, "SELECT text FROM mem"))
+    blob = json.dumps(read(state, "SELECT transcript, record FROM calls") + read(state, "SELECT data FROM call_events") + read(state, "SELECT text FROM chat_inbound") + read(mem, "SELECT text FROM mem") + read(mem, "SELECT text FROM checkpoints"))
     assert "482" not in blob
     again = remask.run(str(state), str(mem), apply=True, backup_dir=str(bak))
     assert again["rows_changed"] == 0
@@ -155,7 +158,7 @@ def test_apply_refuses_when_a_service_answers_and_writes_nothing(dbs, tmp_path, 
 def test_dry_run_ignores_live_services(dbs):
     srv, url = stub(200)
     try:
-        assert remask.run(str(dbs[0]), str(dbs[1]), service_urls=[url])["rows_changed"] == 5
+        assert remask.run(str(dbs[0]), str(dbs[1]), service_urls=[url])["rows_changed"] == 7
     finally:
         srv.shutdown()
 
@@ -193,7 +196,7 @@ def test_a_crash_mid_apply_rolls_the_db_back(dbs, tmp_path, monkeypatch):
     state, _ = dbs
     before = read(state, "SELECT * FROM call_events")
     real = remask.fix_event
-    def boom(raw, tally):
+    def boom(raw, tally, key="text"):
         raise RuntimeError("injected")
     monkeypatch.setattr(remask, "fix_event", boom)
     with pytest.raises(RuntimeError):
@@ -277,7 +280,7 @@ def test_a_path_with_uri_characters_works(dbs, tmp_path):
     odd.mkdir()
     new = odd / "state.db"
     Path(dbs[0]).rename(new)
-    assert remask.run(str(new), None)["rows_changed"] == 4
+    assert remask.run(str(new), None)["rows_changed"] == 5
     bak = tmp_path / "bak"
     bak.mkdir(mode=0o700)
     remask.run(str(new), None, apply=True, backup_dir=str(bak))
@@ -362,3 +365,29 @@ def test_chat_text_is_cut_to_the_writers_limit(dbs, tmp_path):
     db.close()
     remask.run(str(dbs[0]), None, apply=True, backup_dir=str(tmp_path))
     assert len(read(dbs[0], "SELECT text FROM chat_inbound")[0][0]) <= remask.MAX_TEXT
+
+
+def test_lines_without_a_text_key_stay_without_it_and_do_not_count(dbs, tmp_path):
+    state, mem = dbs
+    db = sqlite3.connect(state)
+    db.execute("UPDATE calls SET transcript=?, record=?", (json.dumps([{"seq": 1, "who": "agent"}]), memory_json()))
+    db.execute("DELETE FROM call_events")
+    db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.transcript", json.dumps({"who": "agent"})))
+    db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.feedback", json.dumps({"rating": 5})))
+    db.execute("DELETE FROM chat_inbound")
+    db.commit()
+    db.close()
+    assert remask.run(str(state), None, apply=True, backup_dir=str(tmp_path))["rows_changed"] == 0
+    assert "text" not in read(state, "SELECT transcript FROM calls")[0][0]
+    assert all("null" not in d and "comment" not in d for (d,) in read(state, "SELECT data FROM call_events"))
+
+
+def test_a_masked_feedback_comment_is_cut_to_500(dbs, tmp_path):
+    state, mem = dbs
+    db = sqlite3.connect(state)
+    db.execute("UPDATE call_events SET data=? WHERE kind='call.feedback'", (json.dumps({"rating": 4, "comment": ("pin 482 " * 100)[:500]}),))
+    db.commit()
+    db.close()
+    remask.run(str(state), None, apply=True, backup_dir=str(tmp_path))
+    c = json.loads(read(state, "SELECT data FROM call_events WHERE kind='call.feedback'")[0][0])["comment"]
+    assert len(c) <= 500 and "482" not in c

@@ -6,14 +6,17 @@ changes nothing, so it can run again after the masker is narrowed.
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
   remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups (inside each db's lock), then one transaction per db; refused while call-state or memory runs
 
-Not covered: escalations.attachment (counted, not rewritten), facts keys, `who`, other event kinds (call.signal, call.moved).
+Not covered (also printed after --apply): escalations.attachment (counted, not rewritten), facts keys, `who`, other
+event kinds (call.signal, call.speaking, call.step, call.moved: agent or flow values, not caller text).
+calls.flow and calls.pending JSON columns were inspected in the writers: flow holds line, name, version, graph and a
+step/event/time trace; pending holds card_id, action, confirmed_at. No caller-typed or spoken text, so not rewritten.
 Residual clear copies: call-state runs journal_mode=DELETE, so the old -journal file and VACUUM temp pages hold the
 plaintext and are unlinked, not erased. secure_delete zeroes freed pages in the main file only. Secure-erase the disk
 or rely on full-disk encryption; the backups are the intended (and only intended) clear copy.
 
 Fields: calls.transcript[].text, calls.record (intent, summary, done, pending, facts values), call_events.data.text of
 call.transcript and call.transcript_update rows,
-chat_inbound.text, mem.text. Ids, hashes, keys and timestamps are never rewritten. A mask can lengthen text, so
+call.feedback data.comment, chat_inbound.text, mem.text, checkpoints.text. Ids, hashes, keys and timestamps are never rewritten. A mask can lengthen text, so
 each value is cut to the writer's limit after masking (a count of cut values is reported)."""
 import argparse
 import json
@@ -31,7 +34,8 @@ from synapse.callmemory import MAX_VALUE  # noqa: E402
 from synapse.callstate.transcript import MAX_TEXT  # noqa: E402
 from synapse.guard import mask_display  # noqa: E402
 
-EVENT_KINDS = ("call.transcript", "call.transcript_update")  # same {who, seq, text} shape; retention treats both alike
+EVENT_FIELDS = {"call.transcript": "text", "call.transcript_update": "text", "call.feedback": "comment"}
+NOT_COVERED = ("escalations.attachment (counted only)", "facts keys", "who", "call.signal / call.speaking / call.step / call.moved events")
 RECORD_LIMITS = {"intent": 200, "summary": 4000}
 
 
@@ -58,7 +62,8 @@ def fix(text, limit, tally, field):
 def fix_transcript(raw, tally):
     lines = json.loads(raw)
     for line in lines:
-        line["text"] = fix(line.get("text"), MAX_TEXT, tally, "calls.transcript")
+        if "text" in line:
+            line["text"] = fix(line["text"], MAX_TEXT, tally, "calls.transcript")
     return json.dumps(lines)
 
 
@@ -72,9 +77,10 @@ def fix_record(raw, tally):
     return json.dumps(rec)
 
 
-def fix_event(raw, tally):
+def fix_event(raw, tally, key="text"):
     data = json.loads(raw)
-    data["text"] = fix(data.get("text"), None, tally, "call_events.data")
+    if key in data:  # a line without the key stays without it
+        data[key] = fix(data[key], 500 if key == "comment" else None, tally, "call_events.data")
     return json.dumps(data)
 
 
@@ -90,8 +96,8 @@ def state_jobs(db, tally):
         # compare as parsed JSON so key order or spacing alone never counts as a change
         if json.loads(new_tr) != json.loads(tr) or json.loads(new_rec) != json.loads(rec):
             out.append(("UPDATE calls SET transcript=?, record=? WHERE id=?", (new_tr, new_rec, cid)))
-    for seq, data in rows(db, f"SELECT seq, data FROM call_events WHERE kind IN ({','.join('?' * len(EVENT_KINDS))})", EVENT_KINDS):
-        new = fix_event(data, tally)
+    for seq, kind, data in rows(db, f"SELECT seq, kind, data FROM call_events WHERE kind IN ({','.join('?' * len(EVENT_FIELDS))})", tuple(EVENT_FIELDS)):
+        new = fix_event(data, tally, EVENT_FIELDS[kind])
         if json.loads(new) != json.loads(data):
             out.append(("UPDATE call_events SET data=? WHERE seq=?", (new, seq)))
     try:
@@ -111,6 +117,14 @@ def memory_jobs(db, tally):
         new = fix(text, None, tally, "mem.text")
         if new != text:
             out.append(("UPDATE mem SET text=? WHERE rowid=?", (new, rowid)))
+    try:
+        cps = rows(db, "SELECT call_id, text FROM checkpoints")
+    except sqlite3.OperationalError:  # a db from before checkpoints existed
+        cps = []
+    for cid, text in cps:
+        new = fix(text, None, tally, "checkpoints.text")
+        if new != text:
+            out.append(("UPDATE checkpoints SET text=? WHERE call_id=?", (new, cid)))
     return out
 
 
@@ -205,6 +219,7 @@ def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
         report[name] = dict(tally)
         report["rows_changed"] += len(todo)
     if apply:
+        print("NOT rewritten: " + "; ".join(NOT_COVERED) + "; calls.flow and calls.pending hold no caller text (inspected).", file=sys.stderr)
         print(f"WARNING: the backups in {backup_dir} hold the CLEAR secrets. Delete them once the owner has verified the result.", file=sys.stderr)
     return report
 

@@ -490,6 +490,7 @@ def test_memory_flag_on_does_not_open_recall_unless_call_state_says_its_flag_is_
 def _bad_token_cases():
     return [(403, {"detail": "bad token"}, "bad token"), (403, {"detail": "caller sid required"}, "call refused"),
             (403, {"detail": "bad token detail"}, "call refused"), (403, None, "call refused"),
+            (403, ["bad token"], "call refused"), (403, "bad token", "call refused"),
             (401, {"detail": "bad token"}, "call refused"), (404, {"detail": "bad token"}, "call refused"),
             (409, {"detail": "bad token"}, "call refused")]
 

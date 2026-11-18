@@ -191,14 +191,15 @@ class Monitors:
                     self.watch[c]["boot"] = True  # these do not count against the cap on new monitors
         self.booted = True
 
+    def _allowed(self, call_id, now):
+        """(under the lock) the identities that may be in the call room and in the aside room right now."""
+        live = [(s, e) for s, e in self.open.get(call_id, {}).items() if not e["stopping"] and e["expires"] > now]
+        return {self._ident(s, e) for s, e in live}, {self._ident(s, e) for s, e in live if e["mode"] == "whisper"}
+
     def _enforce(self, call_id, now) -> bool:
         """Look at the call's rooms and remove every monitor identity that is not a live registered one. False if anything failed."""
-        with self.lock:
-            live = [(s, e) for s, e in self.open.get(call_id, {}).items() if not e["stopping"] and e["expires"] > now]
-            here = {self._ident(s, e) for s, e in live}
-            aside = {self._ident(s, e) for s, e in live if e["mode"] == "whisper"}
         ok = True
-        for room, allowed in ((f"call-{call_id}", here), (f"call-{call_id}-aside", aside)):
+        for which, room in enumerate((f"call-{call_id}", f"call-{call_id}-aside")):
             try:
                 names = self.list_room(room)
             except Exception as exc:
@@ -206,12 +207,16 @@ class Monitors:
                 ok = False
                 continue
             for name in names:
-                if name.startswith(MONITOR_PREFIX) and name not in allowed:
-                    try:
-                        self.revoke_one(room, name)
-                    except Exception as exc:
-                        log.error("monitor removal failed: %s", type(exc).__name__)
-                        ok = False
+                if not name.startswith(MONITOR_PREFIX):
+                    continue
+                with self.lock:  # asked again just before removing: a monitor started since the list was taken is not a stray
+                    if name in self._allowed(call_id, self.clock())[which]:
+                        continue
+                try:
+                    self.revoke_one(room, name)
+                except Exception as exc:
+                    log.error("monitor removal failed: %s", type(exc).__name__)
+                    ok = False
         return ok
 
     def sweep(self):

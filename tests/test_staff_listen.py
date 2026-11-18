@@ -905,3 +905,24 @@ def test_names_the_audit_would_refuse_leave_the_row_written_and_unnamed(tmp_path
         mon(w, cid, "x", user=user, method="delete")
     rows = [r for r in chain_rows(chain) if r["action"] in ("staff.monitor_start", "staff.monitor_stop") and r["kind"] == "outcome"]
     assert len(rows) == 4 and all(r["subject"].get("user") is None for r in rows) and not chain.degraded
+
+
+def test_a_call_that_ended_recently_is_watched_at_boot(w):
+    call = w.c.post("/calls").json()
+    cid = call["call_id"]
+    w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    w.t += staff_listen.WATCH - 100
+    w.lk.rooms[f"call-{cid}"] = {"monitor-sue-1"}
+    w.app.state.escalation.sweep_monitors()
+    assert w.lk.rooms[f"call-{cid}"] == set()
+
+
+def test_a_monitor_started_after_the_room_was_listed_is_not_removed_as_a_stray():
+    started = []
+    def lister(room):  # the supervisor starts and joins while the list is being taken
+        if not started and not room.endswith("-aside"):
+            started.append(go(m, "sue"))
+            joined(m, CALLROOM, f"monitor-sue-{m.open[C]['sue']['n']}")
+    m, t, gone = bare(lister=lister, recent=lambda: [C])
+    m.sweep()
+    assert started and gone == []

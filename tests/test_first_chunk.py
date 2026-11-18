@@ -100,3 +100,28 @@ def test_keys_of_fixed_lines_are_unchanged(monkeypatch):
     fa.fixed_keys.cache_clear()
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "30")
     assert fa.fixed_keys() == before and fa.sentences() == tuple(before.values())
+
+
+def test_non_ascii_text_is_kept_whole_or_cut_losslessly():
+    t = "Je peux vous aider avec votre carte aujourd'hui, y compris la bloquer, la remplacer, ou vérifier l'activité récente."
+    out = run(t)
+    assert " ".join(out) == t
+    zh = "我可以帮助您处理银行卡问题包括挂失补发以及查询最近的交易记录和账户余额信息还有其他相关服务内容"
+    assert fa.first_cut(zh, 50) is None and run(zh) == [zh]
+
+
+def test_a_fixed_prefix_arriving_token_by_token_stays_whole():
+    fixed = max(fa.sentences(), key=len)
+    assert run(fixed, n=20, pieces=1) == [fixed]
+    assert run(fixed, n=20, pieces=3) == [fixed]
+
+
+def test_chunks_joined_equal_the_original_over_random_streams():
+    import random
+    rng = random.Random(1234)
+    words = ["card", "balance", "1,200.55", "Dr.", "Smith", "[redacted]", "****1234", "4", "5", "now,", "and", "é", "please;",
+             "today:", "-", "100%", "you", "the", "account."]
+    for _ in range(150):
+        text = " ".join(rng.choice(words) for _ in range(rng.randint(5, 45)))
+        out = run(text, n=rng.choice([20, 40, 50, 80]), pieces=rng.choice([1, 2, 3, 7, 1000]))
+        assert " ".join(" ".join(out).split()) == " ".join(text.split()), text

@@ -3,6 +3,11 @@
 A reseed (existing rows replaced) does not touch the memory service: it still holds the old callers' call summaries.
 Clear them in the memory container before the next demo call (see RESEED_NOTE).
 
+Runbook: the seedfile holds plaintext credentials, so write it to /tmp inside the container (--out /tmp/seed.env), never
+under /data (the persistent volume). Command: `python -m synapse.callstate seed-callers --out /tmp/seed.env [--reset]` with
+SYNAPSE_DEMO_SEED=1 and DOB_PEPPER_FILE set. How it is run on the shared machine (no `podman exec` here) is the owner's and
+coordinator's choice of delivery method.
+
 A seed without a DOB pepper leaves the C200x DOB NULL for good: call-state's _migrate does not fill it.
 Only `--reset` with DOB_PEPPER_FILE set fixes it. C2002's stored hash is a decoy (DECOY_DOB), so the DOB in the seed file is refused.
 """
@@ -73,7 +78,7 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
     """True when existing C2001..C2003 rows were replaced (a reseed)."""
     if env.get("SYNAPSE_DEMO_SEED") != "1":
         raise ValueError(_REFUSE_FLAG)
-    if env.get("SYNAPSE_REQUIRE_TLS") == "1":
+    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):  # same allowlist as console/seed.py: any other value, even "true", is a TLS posture
         raise ValueError(_REFUSE_TLS)
     write_section = write_section or seedfile.write_section  # tests inject a recorder
     pepper = _pepper(env)
@@ -92,6 +97,9 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
             entries, used = [], set()
             db.execute(f"DELETE FROM cards WHERE customer_id IN ({marks})", IDS)
             db.execute(f"DELETE FROM customers WHERE id IN ({marks})", IDS)
+            for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout"):  # stale state must not attach to the re-seeded person; only C2001..C2003
+                if t in tables:
+                    db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", IDS)
             for cid, label, dob, cards in _plan():
                 pin, salt = f"{secrets.randbelow(10000):04d}", secrets.token_bytes(16)
                 db.execute("INSERT INTO customers(id,salt,pin_hash,failures) VALUES(?,?,?,0)", (cid, salt, _scrypt(pin, salt)))

@@ -392,3 +392,26 @@ def test_generators_draw_from_secrets(world, monkeypatch):
     assert [n for n in seen["token_bytes"] if n == 16] == [16, 16, 16]  # one salt per customer (seedfile's own temp-name draw is 6 bytes)
     assert seen["randbelow"].count(10000) >= 3 + 4  # 3 PINs and 4 card last4s
     assert sum(1 for n in seen["randbelow"] if n != 10000) == 3  # one DOB day per customer
+
+
+def test_tls_guard_is_an_allowlist(world):
+    _, db, out = world
+    for v in ("true", "yes", "2"):
+        with pytest.raises(ValueError, match="product posture"):
+            demo_seed.seed_demo(db, out, env={**ENV, "SYNAPSE_REQUIRE_TLS": v}, write_section=Writer())
+    for v in ("", "0"):
+        demo_seed.seed_demo(db, out, env={**ENV, "SYNAPSE_REQUIRE_TLS": v}, write_section=Writer())
+
+
+def test_reset_clears_stale_c200x_state_only(world):
+    _, db, out = world
+    real_run(db, out)
+    stale = {"voice_consent": "(customer_id, call_id, granted_at)", "dob_failure_log": "(customer_id, call_id, at)",
+             "otp": "(customer_id, call_id, expires_at)", "voice_optout": "(customer_id, status, at)"}
+    with sqlite3.connect(db) as c:
+        for t, cols in stale.items():
+            for cid in ("C2002", "C1001"):
+                c.execute(f"INSERT INTO {t}{cols} VALUES(?,?,?)", (cid, "x", 1.0))
+    real_run(db, out, reset=True)
+    for t in stale:
+        assert [r[0] for r in rows(db, f"SELECT customer_id FROM {t}")] == ["C1001"], t

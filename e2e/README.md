@@ -107,6 +107,19 @@ It keeps the 20 newest run folders. `results/` is gitignored.
 - Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. Each setting is guarded alone by a unit test: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
 - A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 
+## Engine parity run (direct vs langgraph)
+
+`parity-live.mjs` places 5 scripted spoken calls on whichever engine the stack runs, so two passes make 10 calls. The scenarios are `content`, `verified-tool`, `handoff`, `freeze-yes-back` (freeze, hand-back, one more turn) and `freeze-no`. Each call records the flow moves (worker log), the tool calls (call-state audit rows), the agent's lines and the reply delay. It makes live Claude requests: cap 2 USD for both passes. That is 11 spoken turns a pass, 22 in all, so it is tight (the earlier first-speech estimate is 0.4 for 4 turns): the guard stops before a call that would pass the cap, and the report then lists the missing scenarios and is inconclusive. Raising the cap is the owner's call. Its offline core is checked with `node --test e2e/tests/parity.test.mjs`; the engines' offline parity is `tests/test_flow_engine_parity.py` and `tests/test_flow_engine_conformance.py`.
+
+1. Offline first: `.venv/bin/python -m pytest tests/test_flow_engine_parity.py tests/test_flow_engine_conformance.py tests/test_flow_engine_langgraph.py` and `node --test e2e/tests/parity.test.mjs`. A dry run (`node parity-live.mjs --engine direct`, no `--live`) uses a fake driver and spends nothing.
+2. Stack up with `scripts/stack.sh up --test`, host `ant` login valid, load1 at most 4, no other live run going (each call resets the bank).
+3. Direct pass: agent running with `FLOW_ENGINE=direct` (the compose default). `node parity-live.mjs --engine direct --live`.
+4. Recreate the agent service with `FLOW_ENGINE=langgraph` (additive only: recreate `agent`, never down or prune the shared podman). The script refuses when the worker's env does not match `--engine`.
+5. Langgraph pass: `node parity-live.mjs --engine langgraph --live`. It reads the direct pass's spend from `results/parity/direct.json` (and refuses without it), so the 2 USD cap holds across both.
+6. `node parity-live.mjs --report results/parity/direct.json results/parity/langgraph.json` writes `results/parity/report-<time>.md`. Put the engine back to `direct` after.
+
+A **mismatch** is a different flow step sequence or tool-call sequence, a hold (`via hold` in the worker log), or a turn with no reply. Wording is model text and is reported as a note only. Latency uses the W5 limit (langgraph median reply delay at most 50 ms over direct). A mismatch on a single scenario can be model variance: rerun that scenario before blaming an engine. Exit 0 pass, 1 mismatch, 2 setup error or inconclusive. Barge-in and the error path are not scripted live (a live caller cannot cut in at a chosen character, and the bank cannot be made to fail); they are covered offline.
+
 ## Helpers
 
 - `lib/caller.mjs`: open a call, say a line, wait for the agent to finish, read the transcript and agent states.

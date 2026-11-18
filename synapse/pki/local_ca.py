@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -146,15 +147,22 @@ class LocalCA:
 
     def _require_permitted(self, spec: IdentitySpec) -> None:
         """Check against this CA certificate's own NameConstraints: refuse before signing what a verifier would reject."""
-        nc = self.cert.extensions.get_extension_for_class(x509.NameConstraints).value.permitted_subtrees or []
+        try:
+            nc = self.cert.extensions.get_extension_for_class(x509.NameConstraints).value.permitted_subtrees or []
+        except x509.ExtensionNotFound:
+            raise ValueError("this CA certificate has no name constraints; rotate with new-ca") from None
         dns = [n.value for n in nc if isinstance(n, x509.DNSName)]
         nets = [n.value for n in nc if isinstance(n, x509.IPAddress)]
+        hosts = [n.value for n in nc if isinstance(n, x509.UniformResourceIdentifier)]
         for d in spec.dns:
-            if not any(d == p or d.endswith("." + p) for p in dns):
+            if "*" in d or not any(d == p or d.endswith("." + p) for p in dns):
                 raise ValueError(f"{d!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
         for a in spec.ip:
             if not any(ipaddress.ip_address(a) in n for n in nets):
                 raise ValueError(f"{a!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
+        host = urlsplit(spiffe_id(spec.name)).hostname or ""
+        if not any(host == h or host.endswith("." + h) for h in hosts):
+            raise ValueError(f"URI host {host!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
 
     def _sign(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued:
         if now >= self.not_after:

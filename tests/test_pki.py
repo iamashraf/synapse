@@ -438,3 +438,36 @@ def test_new_ca_builds_a_fresh_root_and_refuses_an_existing_one(tmp_path, monkey
     assert stat.S_IMODE(root.stat().st_mode) == 0o700 and stat.S_IMODE((root / "ca" / "ca.key").stat().st_mode) == 0o600
     assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
     assert pki_main(["new-ca"], now=NOW) == 1  # never overwrites or mixes into an existing PKI
+
+
+def test_issuer_dns_match_has_a_dot_boundary(ca, monkeypatch):
+    for name, ok in (("evilcallstate", False), ("xlocalhost", False), ("a.call.localhost", True), ("callstate", True), ("call.localhost", True), ("*.callstate", False)):
+        spec = IdentitySpec("memory", dns=(name,), server=True, client=True)
+        monkeypatch.setitem(IDENTITIES, "memory", spec)
+        if ok:
+            ca.issue(spec, "server", NOW)
+        else:
+            with pytest.raises(ValueError, match="outside the CA's name constraints"):
+                ca.issue(spec, "server", NOW)
+
+
+def test_issuer_checks_the_uri_host_against_the_ca(ca, monkeypatch):
+    ca.issue(IDENTITIES["agent"], "client", NOW)  # spiffe://synapse.internal/agent is inside
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
+    with pytest.raises(ValueError, match=r"URI host 'evil\.example'.*outside"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://xsynapse.internal/{n}")
+    with pytest.raises(ValueError, match="outside"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)
+
+
+def test_issuer_refuses_a_ca_without_constraints(tmp_path):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    n = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "old")])
+    cert = (x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(key.public_key()).serial_number(1)
+            .not_valid_before(NOW - timedelta(days=1)).not_valid_after(NOW + timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True).sign(key, hashes.SHA256()))
+    with pytest.raises(ValueError, match="no name constraints"):
+        LocalCA(tmp_path, cert, key).issue(IDENTITIES["agent"], "client", NOW)

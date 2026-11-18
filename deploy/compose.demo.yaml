@@ -61,9 +61,14 @@ services:
       SYNAPSE_SIMULATOR: "1"  # the demo phone: the caller page's /caller/demo-phone route (and the console's staff one); demo layer only
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
+      DOB_PEPPER_FILE: /run/demo/dob_pepper  # chat verify (date of birth) needs a pepper; unreadable file = call-state refuses to start (fail closed)
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
+      # demo-only pepper, made once by scripts/stack.sh (ensure_demo_pepper, mode 600, git-ignored). A missing source fails the start. Never rotate it:
+      # the demo customers' hashes are made from it on first start; a new pepper needs a reset of call-state's state volume.
+      # In the container the file must show as owned by uid 1000 (the app user); on the libkrun bind mounts it does (see compose.yaml, no userns_mode).
+      - ../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro
   memory:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table

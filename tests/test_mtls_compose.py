@@ -262,13 +262,15 @@ def check_demo_mtls(r):
     assert cu["CUSTOMER_CALLSTATE_URL"] == "https://callstate:8800"
     ca = cu["SSL_CERT_FILE"]
     assert any(_tgt(v) == ca and v.endswith(":ro") and "/live/" in v and v.split(":ro")[0].endswith("/ca.crt") for v in r["customer"]["volumes"]), "CA mount"
-    assert not any("tls.key" in v or v.split(":ro")[0].endswith("/live") for v in r["customer"]["volumes"]), "customer mounts no key"
+    # exactly its own data, the page bundle and the CA certificate: no key folder, no second certificate, nothing else
+    assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", "/app/customer-web", ca]), "customer mounts"
+    assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
     origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
     assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"]])
     assert [o for o in origins if o.startswith("http://")] == [cu["CUSTOMER_ORIGIN"]]
     hosts = cs["CALL_ALLOWED_HOSTS"].split(",")
-    assert {"callstate:8800", "callstate:8803", "127.0.0.1:8800"} <= set(hosts)
+    assert sorted(hosts) == sorted(["127.0.0.1:8800", "localhost:8800", "[::1]:8800", "callstate:8803", "127.0.0.1:8803", "callstate", "callstate:8800"])
     # every service with a TLS folder variable mounts that folder read-only from the PKI dir
     for name, d in r.items():
         for var, tail in (("TLS_SERVER_DIR", "server"), ("TLS_CLIENT_DIR", "client")):
@@ -312,6 +314,16 @@ def test_the_mutants_are_red():
     bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] = good["callstate"]["environment"]["CALL_ALLOWED_HOSTS"].replace(",callstate:8800", "")
     with pytest.raises(AssertionError):
         check_demo_mtls(bad)
+    for extra in ("../.pki/live/callstate-server:/run/synapse/tls/server:ro", "../.pki/ca/ca.key:/run/synapse/ca.key:ro"):
+        bad = render(*FILES, DEMO_MTLS)
+        bad["customer"]["volumes"].append(extra)  # a key folder mounted into the caller page
+        with pytest.raises(AssertionError):
+            check_demo_mtls(bad)
+    for host in ("*", "evil.example:8800"):
+        bad = render(*FILES, DEMO_MTLS)
+        bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] += "," + host
+        with pytest.raises(AssertionError):
+            check_demo_mtls(bad)
     bad = render(*FILES, DEMO_MTLS)
     bad["customer"]["ports"] = ["0.0.0.0:8901:8901/tcp"]
     with pytest.raises(AssertionError):

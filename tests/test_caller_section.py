@@ -159,3 +159,47 @@ def test_only_the_one_fixed_block_is_marked_whatever_the_input_carried():
     assert [b["text"] for b in out if "cache_control" in b] == ["f"]
     out = _cached_system([{"type": "text", "text": "a", "cache_control": cc}, {"type": "text", "text": "b", "cache_control": cc}])
     assert [b["text"] for b in out if "cache_control" in b] == ["b"]
+
+
+@pytest.mark.parametrize("cls", [FrontDoor, specialists_cls("lost_card")], ids=lambda c: c.label)
+def test_unverified_instructions_have_no_marker_and_hold_no_caller_data(tmp_path, cls):
+    # with no marker the proxy caches the whole block, so that block must hold no caller data
+    h = harness(tmp_path, start=cls, active=cls.label, verified=False, responses=[say("hello", "Hi.")])
+    h.run("hello")
+    text = system_text(h.llm.requests[-1])
+    assert CALLER_SECTION not in text
+    for w in CALLER_WORDS:
+        assert w not in text
+    assert [b["text"] for b in _cached_system([{"type": "text", "text": text}]) if "cache_control" in b] == [text]
+
+
+def test_a_handoff_note_with_caller_facts_stays_out_of_the_system_block():
+    from livekit.agents import llm
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="system", content="base prompt", id="lk.agent_task.instructions")
+    ctx.add_message(role="system", content="Handoff: caller C1001, card ending 1111")
+    ctx.add_message(role="user", content="hi")
+    assert system_text(ctx) == "base prompt"
+
+
+def _anthropic_entry(caps):
+    cfg = {"default": "c", "providers": {"c": {"kind": "anthropic-login", "model": "claude-haiku-5-5", "capabilities": caps}}, "roles": {"voice": {}}}
+    return Providers(ProvidersConfig.model_validate(cfg), env={}).resolve("voice")
+
+
+@pytest.mark.parametrize("caching", ["none", "automatic"])
+@pytest.mark.parametrize("on", [True, "static"])
+def test_no_cache_control_for_an_entry_that_is_not_ephemeral(caching, on):
+    sent = []
+    client = _with_role_settings(SimpleNamespace(messages=SimpleNamespace(create=lambda **k: sent.append(k))),
+                                 _anthropic_entry({"caching": caching}), on)  # an explicit caching skips the startup check
+    client.messages.create(system="f" + CALLER_SECTION + "c", tools=[{"name": "a"}], messages=[])
+    assert "cache_control" not in json.dumps(sent[0])
+    assert sent[0]["system"] == "f" + CALLER_SECTION + "c"
+
+
+def test_cache_control_is_sent_for_an_ephemeral_entry():
+    sent = []
+    client = _with_role_settings(SimpleNamespace(messages=SimpleNamespace(create=lambda **k: sent.append(k))), _anthropic_entry({}), True)
+    client.messages.create(system="f", tools=[{"name": "a"}], messages=[])
+    assert "cache_control" in json.dumps(sent[0])

@@ -149,7 +149,9 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
         d["thinking"] = {"type": "disabled"}
     if r.effort:
         d["output_config"] = {"effort": r.effort}
-    static = caching in (True, "static")
+    # cache_control only for an entry that declares ephemeral caching: another one may reject the field (an explicit `caching`
+    # argument skips the startup check, which refuses the role's own setting on such an entry)
+    static = caching in (True, "static") and r.capabilities.caching == "ephemeral"
     if d or static:
         client.messages = _RequestDefaults(client.messages, d, static)  # messages is a cached_property: an instance value wins
     return client

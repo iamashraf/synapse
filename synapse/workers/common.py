@@ -294,8 +294,8 @@ class CallStateClient:
         try:
             r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"kind": kind})
             ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
-            self.guard_unsent = not (r.status_code == 204 or ended)  # any other 409 (reverify, not joined) is not recorded
-            if not self.guard_unsent:
+            self.guard_unsent = not (r.status_code in (202, 204) or ended)  # any other 409 (reverify, not joined) is not recorded
+            if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag of this kind retries it
                 self.flagged.add(kind)
         except Exception:
             log.error("call_id=%s event=guard_flag_failed", self.call_id)

@@ -112,6 +112,26 @@ def test_a_failed_post_is_retried_not_latched():
     asyncio.run(go())
 
 
+def test_an_injection_whose_escalation_did_not_queue_is_retried_after_an_other_success():
+    seen = []  # (kind, status): call-state's answers, in order
+
+    def handler(req):
+        kind = req.content.decode().split('"')[3]
+        status = 202 if not seen else 204  # the first flag: the engine failed
+        seen.append((kind, status))
+        return httpx.Response(status)
+
+    async def go():
+        c = CallStateClient("c1", "tok", agent="front_door")
+        c._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://x")
+        assert await c.guard_flag("injection") is True  # locked, escalation not queued (202)
+        assert await c.guard_flag("other") is True  # clears the shared bool; must not hide the open escalation
+        assert await c.guard_flag("injection") is True  # retried: posted again, now queued (204)
+        await c.guard_flag("injection")  # and now latched
+        assert seen == [("injection", 202), ("other", 204), ("injection", 204)]
+    asyncio.run(go())
+
+
 # --- (2) verification steps: the words are diverted out of the stream, so the step screens them
 
 def step(cls, rec):
@@ -214,3 +234,22 @@ def test_the_worker_registers_the_final_transcript_screen():
 
     from synapse.workers import agent
     assert "watch_finals(session, client, background)" in inspect.getsource(agent)
+
+
+def test_the_unmasked_history_paths_stay_unreachable():
+    """livekit appends the caller's raw text to history without our hook when a turn is committed with skip_reply, or when
+    uninterruptible speech keeps the audio. Neither is used: pinned here so a change fails loudly."""
+    import pathlib
+    import re
+
+    from livekit.agents.voice.agent_session import AgentSessionOptions  # noqa: F401
+    from synapse.workers import agent
+    opts = agent.turn_handling()
+    assert opts["interruption"].get("discard_audio_if_uninterruptible", True) is True  # the library default, not overridden
+    async def opts_of():
+        return AgentSession().options.interruption["discard_audio_if_uninterruptible"]
+    assert asyncio.run(opts_of()) is True
+    root = pathlib.Path(agent.__file__).resolve().parents[1]
+    bad = re.compile(r"skip_reply|commit_user_turn|discard_audio_if_uninterruptible|answering_machine|AMD\(", re.I)
+    hits = [str(p.relative_to(root)) for p in root.rglob("*.py") if bad.search(p.read_text())]
+    assert hits == [], hits

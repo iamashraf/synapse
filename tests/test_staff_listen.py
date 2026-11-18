@@ -305,18 +305,6 @@ def test_a_new_start_by_the_same_supervisor_removes_the_old_session(w):
     assert w.lk.removed and w.lk.removed[0][1].startswith("monitor-sue-") and w.lk.removed[0][1] != first
 
 
-def test_the_token_that_could_still_join_after_a_stop_is_removed_again(w):
-    cid = new_call(w)
-    listening(w, cid)
-    mon(w, cid, "x", method="delete")
-    assert len(w.lk.removed) == 1
-    w.app.state.escalation.sweep_monitors()
-    assert len(w.lk.removed) == 1  # too early: the token could still be used
-    w.t += staff_listen.TOMBSTONE + 1
-    w.app.state.escalation.sweep_monitors()
-    assert len(w.lk.removed) == 2
-
-
 def test_registry_is_bounded(w, monkeypatch):
     monkeypatch.setattr(staff_listen, "MAX_CALLS", 1)
     a, b = new_call(w), new_call(w)
@@ -348,14 +336,21 @@ import threading
 import time as _time
 
 
-def bare(revoke=None, ended=lambda c: False, clock=None):
+def bare(revoke=None, ended=lambda c: False, clock=None, lister=None):
     t = [1000.0]
     gone = []
+    rooms = {}
     def rv(room, ident):
         if revoke:
             revoke(room, ident)
         gone.append((room, ident))
-    m = staff_listen.Monitors("k", "s" * 32, clock or (lambda: t[0]), revoke=rv, ended=ended)
+        rooms.get(room, set()).discard(ident)
+    def ls(room):
+        if lister:
+            lister(room)
+        return sorted(rooms.get(room, set()))
+    m = staff_listen.Monitors("k", "s" * 32, clock or (lambda: t[0]), revoke=rv, ended=ended, list_room=ls)
+    m.rooms = rooms
     return m, t, gone
 
 
@@ -468,25 +463,6 @@ def test_a_stopping_whisper_issues_no_aside_token(w):
     w.lk.fail = True
     mon(w, cid, "x", method="delete")
     assert aside(w).json() == {"aside": None}
-
-
-def test_removal_is_repeated_for_late_tokens_and_a_failed_repeat_is_requeued():
-    state = {"fail": False}
-    def rv(room, ident):
-        if state["fail"]:
-            raise RuntimeError("down")
-    m, t, gone = bare(rv)
-    go(m, "sue")
-    m.stop("c" * 32, "sue")
-    assert len(gone) == 1
-    t[0] += staff_listen.LATER[0] + 1
-    state["fail"] = True
-    m.sweep()
-    assert len(gone) == 1 and m.pending  # failed repeat is kept
-    state["fail"] = False
-    t[0] += 40
-    m.sweep()
-    assert len(gone) == 2 and m.pending  # and one more is still owed for the reconnect token
 
 
 class FakeLK:
@@ -603,3 +579,201 @@ def test_both_rooms_are_tried_when_the_first_removal_fails():
     with pytest.raises(staff_listen.Denied):
         m.stop("c" * 32, "sue")
     assert seen == ["call-" + "c" * 32, "call-" + "c" * 32 + "-aside"]
+
+
+# the rejoin watch: a removed participant comes back with its join or reconnect token ----------------------------------
+C = "c" * 32
+CALLROOM, ASIDE = "call-" + C, "call-" + C + "-aside"
+
+
+def joined(m, room, ident):
+    m.rooms.setdefault(room, set()).add(ident)
+
+
+def ident_of(m, staff="sue"):
+    return f"monitor-{staff}-{m.open[C][staff]['n']}"
+
+
+def test_a_participant_that_rejoins_after_a_stop_is_removed_within_one_poll():
+    m, t, gone = bare()
+    go(m, "sue")
+    me = ident_of(m)
+    joined(m, CALLROOM, me)
+    m.stop(C, "sue")
+    gone.clear()
+    for later in (4, 72, 700):  # the join token, the reconnect token, and past the old 660 s mark
+        t[0] = 1000.0 + later
+        joined(m, CALLROOM, me)
+        m.sweep()
+        assert (CALLROOM, me) in gone and me not in m.rooms[CALLROOM], later
+        gone.clear()
+
+
+def test_the_rejoin_is_removed_in_the_aside_room_too():
+    m, t, gone = bare()
+    m.start(C, "sue", "whisper", role="supervisor", live=True, human="ann")
+    me = ident_of(m)
+    m.stop(C, "sue")
+    t[0] += 30
+    joined(m, ASIDE, me)
+    m.sweep()
+    assert (ASIDE, me) in gone
+
+
+def test_a_live_registered_monitor_is_left_alone_and_a_stranger_monitor_identity_is_removed():
+    m, t, gone = bare()
+    go(m, "sue")
+    me = ident_of(m)
+    for room, ident in ((CALLROOM, me), (CALLROOM, "monitor-ghost-1"), (CALLROOM, "agent-human-ann"), (CALLROOM, "caller-" + C), (ASIDE, me)):
+        joined(m, room, ident)
+    m.sweep()
+    assert sorted(gone) == sorted([(CALLROOM, "monitor-ghost-1"), (ASIDE, me)])  # a listener has no business in the aside room
+
+
+def test_a_whisper_monitor_keeps_its_aside_seat():
+    m, t, gone = bare()
+    m.start(C, "sue", "whisper", role="supervisor", live=True, human="ann")
+    me = ident_of(m)
+    joined(m, CALLROOM, me)
+    joined(m, ASIDE, me)
+    m.sweep()
+    assert gone == []
+
+
+def test_polls_are_spaced_by_the_interval():
+    calls = []
+    m, t, gone = bare(lister=lambda room: calls.append(room))
+    go(m, "sue")
+    m.sweep()
+    n = len(calls)
+    m.sweep()
+    assert len(calls) == n
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert len(calls) > n
+
+
+def test_the_watch_outlasts_the_reconnect_token_chain_and_is_then_dropped():
+    assert staff_listen.WATCH >= 15 * 60  # the measured chain is about 12.1 minutes
+    m, t, gone = bare()
+    go(m, "sue")
+    m.stop(C, "sue")
+    for _ in range(200):  # polls every POLL seconds until the deadline
+        t[0] += staff_listen.POLL
+        m.sweep()
+        if C not in m.watch:
+            break
+    assert C not in m.watch and t[0] - 1000.0 >= staff_listen.WATCH  # bounded, and only after the deadline
+    gone.clear()
+    joined(m, CALLROOM, "monitor-late-1")
+    m.sweep()
+    assert gone == []  # past the deadline nothing is looked at any more
+
+
+def test_a_failing_list_or_removal_keeps_the_watch_past_its_deadline():
+    state = {"list": True, "rm": False}
+    def lister(room):
+        if state["list"]:
+            raise RuntimeError("down")
+    def rv(room, ident):
+        if state["rm"]:
+            raise RuntimeError("down")
+    m, t, gone = bare(rv, lister=lister)
+    go(m, "sue")
+    m.stop(C, "sue")
+    t[0] += staff_listen.WATCH + 10
+    m.sweep()
+    assert C in m.watch  # the list failed: nothing was checked, so it is still enforced
+    state["list"], state["rm"] = False, True
+    joined(m, CALLROOM, "monitor-sue-1")
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert C in m.watch and "monitor-sue-1" in m.rooms[CALLROOM]  # removal failed: kept
+    state["rm"] = False
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert "monitor-sue-1" not in m.rooms[CALLROOM]
+
+
+def test_the_watch_survives_the_end_of_the_call_and_its_entry():
+    ended = {"v": False}
+    m, t, gone = bare(ended=lambda c: ended["v"])
+    go(m, "sue")
+    me = ident_of(m)
+    ended["v"] = True
+    m.sweep()
+    assert C not in m.open and C in m.watch
+    t[0] += 100
+    joined(m, CALLROOM, me)
+    m.sweep()
+    assert (CALLROOM, me) in gone
+
+
+def test_a_lapsed_monitor_that_returns_is_removed():
+    m, t, gone = bare()
+    go(m, "sue")
+    me = ident_of(m)
+    t[0] += staff_listen.LEASE + 1
+    m.sweep()
+    joined(m, CALLROOM, me)
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert gone.count((CALLROOM, me)) >= 1 and me not in m.rooms[CALLROOM]
+
+
+def test_the_number_of_watched_calls_is_bounded(monkeypatch):
+    monkeypatch.setattr(staff_listen, "MAX_WATCH", 1)
+    m, t, gone = bare()
+    go(m, "a", "a" * 32)
+    with pytest.raises(staff_listen.Denied) as d:
+        go(m, "b", "b" * 32)
+    assert d.value.code == "unavailable"
+
+
+def test_identities_do_not_repeat_after_a_restart():
+    a, ta, _ = bare(clock=lambda: 1000.0)
+    b, tb, _ = bare(clock=lambda: 1060.0)  # call-state restarted a minute later
+    go(a, "sue")
+    go(b, "sue")
+    assert a.open[C]["sue"]["n"] != b.open[C]["sue"]["n"]
+
+
+def test_the_dispatcher_lists_participants_and_treats_a_missing_room_as_empty():
+    from livekit import api
+    class P:
+        def __init__(self, i): self.identity = i
+    class R:
+        participants = [P("monitor-sue-1"), P("caller-x")]
+    class LK:
+        def __init__(self, e=None): self.e, self.room, self.args = e, self, []
+        async def list_participants(self, req):
+            self.args.append(req.room)
+            if self.e:
+                raise self.e
+            return R()
+    lk = LK()
+    assert dispatcher_with(lk).list_participants("call-x") == ["monitor-sue-1", "caller-x"] and lk.args == ["call-x"]
+    assert dispatcher_with(LK(api.TwirpError("not_found", "x", status=404))).list_participants("r") == []
+    with pytest.raises(api.TwirpError):
+        dispatcher_with(LK(api.TwirpError("internal", "x", status=500))).list_participants("r")
+
+
+def test_a_start_without_a_way_to_list_rooms_is_refused(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.lk.list_participants = None
+    err(mon(w, new_call(w), "listen"), 503, "media_unavailable")
+
+
+def test_the_audit_chain_names_the_supervisor_on_start_and_stop(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid = new_call(w)
+    mon(w, cid, "listen", user="sue")
+    mon(w, cid, "listen", user="Mix.Case", role="admin")  # refused, and still named
+    mon(w, cid, "x", user="sue", method="delete")
+    rows = [r for r in chain_rows(chain) if r["action"] in ("staff.monitor_start", "staff.monitor_stop") and r["kind"] == "outcome"]
+    assert [(r["action"], r["decision"], r["subject"].get("user"), r["subject"].get("role")) for r in rows] == [
+        ("staff.monitor_start", "ok", "sue", "supervisor"), ("staff.monitor_start", "error", "mix.case", "admin"),
+        ("staff.monitor_stop", "ok", "sue", "supervisor")]
+    assert all(r["subject"]["identity"] == "console" for r in rows) and not chain.degraded

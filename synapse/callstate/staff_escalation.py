@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -34,6 +34,7 @@ from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
 
 log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+NAME = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape
 HISTORY_LINES, HISTORY_CHARS = 200, 1000  # what a desk shows of a chat at accept: the newest lines, each cut
 ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
 TOKEN_TTL = 60
@@ -92,6 +93,7 @@ class Rec:
     eid: str | None = None
     call_id: str | None = None
     ok: str = "ok"
+    who: tuple[str, str] | None = None  # (staff id, role) the console vouched for, when the chain row should name them
 
 
 def _fail(code: str) -> JSONResponse:
@@ -236,13 +238,19 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
                      "action": "staff.monitor_stop", "outcome": "ok", "reason": reason, "resource": None}])
 
-    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, note=lapsed)
+    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, list_room=lambda room: dispatcher.list_participants(room), note=lapsed)
     eng.sweep_monitors = monitors.sweep
 
     def user_of(x_staff_user: str = Header("")) -> str:
         if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
             return x_staff_user
         raise Refused("bad_request")
+
+    def named(subject, rec):
+        """The chain row's subject, with the acting staff member when the route knows them (a Name is lower-case; anything else stays unnamed)."""
+        if rec.who and all(NAME.fullmatch(x) for x in rec.who):
+            return replace(subject, user=rec.who[0], role=rec.who[1])
+        return subject
 
     def resource(eid):
         return f"esc:{eid}" if eid and ESC_ID.fullmatch(eid) else None  # a path eid is the caller's text: only an id shape is kept
@@ -295,7 +303,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
         def chain(ok, reason):
             if changing:
-                decider.outcome(request, state["subject"], rec.action, ok=ok, reason=reason, call_id=rec.call_id,
+                decider.outcome(request, named(state["subject"], rec), rec.action, ok=ok, reason=reason, call_id=rec.call_id,
                                 resource_ref=resource(rec.eid))
         try:
             auth(x_staff_token)
@@ -432,7 +440,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def monitor_start(call_id: str, body: MonitorBody, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
         """Listen-in or whisper for a supervisor the console vouches for (X-Staff-Role). Tokens go back once, to the console, never logged."""
         rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
-        if getattr(dispatcher, "remove_participant", None) is None:
+        rec.who = (user.lower(), x_staff_role or "none")
+        if getattr(dispatcher, "remove_participant", None) is None or getattr(dispatcher, "list_participants", None) is None:
             raise Refused("media_unavailable")  # a session that cannot be ended is not started
         rec.ok = "monitor started"  # the role is Monitors.start's first check, before the call is looked at: a non-supervisor learns nothing about it
         try:
@@ -456,6 +465,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
         if x_staff_role != "supervisor":
             raise Refused("forbidden")
+        rec.who = (user.lower(), x_staff_role or "none")
         rec.ok = "monitor stopped"
         try:
             monitors.stop(call_id, user)  # removes the participant from LiveKit; if that fails the monitor stays and the answer is a 503

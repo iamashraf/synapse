@@ -18,7 +18,7 @@ CALL = "c" * 32
 
 class Dispatcher:
     def __init__(self):
-        self.removed, self.fail = [], False
+        self.removed, self.fail, self.rooms = [], False, {}
 
     def dispatch(self, agent_name, room, metadata):
         pass
@@ -27,6 +27,12 @@ class Dispatcher:
         if self.fail:
             raise RuntimeError("livekit down")
         self.removed.append((room, identity))
+        self.rooms.get(room, set()).discard(identity)
+
+    def list_participants(self, room):
+        if self.fail:
+            raise RuntimeError("livekit down")
+        return sorted(self.rooms.get(room, set()))
 
 
 class World:

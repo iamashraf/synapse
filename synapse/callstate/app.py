@@ -170,6 +170,20 @@ class LiveKitDispatcher:
                     raise
         self._run(use)
 
+    def list_participants(self, room):
+        """Identities in a room, hidden ones included. A room that does not exist is empty; any other error raises."""
+        names = []
+        async def use(lk):
+            try:
+                res = await lk.room.list_participants(api.ListParticipantsRequest(room=room))
+            except api.TwirpError as e:
+                if e.code != "not_found":
+                    raise
+                return
+            names.extend(p.identity for p in res.participants)
+        self._run(use)
+        return names
+
     def set_room_metadata(self, room, metadata):
         self._run(lambda lk: lk.room.update_room_metadata(api.UpdateRoomMetadataRequest(room=room, metadata=metadata)))
 

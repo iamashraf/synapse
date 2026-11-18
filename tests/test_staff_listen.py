@@ -855,7 +855,7 @@ def test_the_boot_watch_is_retried_until_the_call_list_can_be_read_and_never_bef
 
 def test_boot_watches_do_not_use_up_the_slots_for_new_monitors(monkeypatch):
     monkeypatch.setattr(staff_listen, "MAX_WATCH", 1)
-    m, t, gone = bare(recent=lambda: ["a" * 32, "b" * 32, "c" * 32])
+    m, t, gone = bare(recent=lambda: ["a" * 32, "b" * 32, "d" * 32])
     m.sweep()
     assert len(m.watch) == 3
     go(m, "sue")  # a new call may still be monitored

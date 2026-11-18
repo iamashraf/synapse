@@ -16,7 +16,7 @@ from synapse.studio.activeset import builtin_activeset
 from synapse.studio.assistant import tools, worker
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
+from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
                                              Job, LocalPort, ModelReply, run_turn)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
@@ -166,6 +166,12 @@ def test_model_outage_ends_turn_with_code_message_and_stages_nothing(env):
     assert r.status == "unavailable" and env.says() == [{"say": DOWN_MESSAGE, "code": "unavailable"}]
     assert env.store._db.execute("SELECT count(*) FROM assistant_proposals").fetchone()[0] == 0
     assert env.status() == "open"
+
+
+def test_no_key_ends_turn_with_the_not_set_up_message_and_code(env):  # mutant: NoKeyError arm removed => generic unavailable
+    r = env.turn(Model([NoKeyError("no key configured")]))
+    assert r.status == "unavailable" and env.says() == [{"say": NO_KEY_MESSAGE, "code": "no_key"}]
+    assert "key" in NO_KEY_MESSAGE and "/" not in NO_KEY_MESSAGE and "no key configured" not in NO_KEY_MESSAGE
 
 
 def test_budget_exceeded_ends_turn(env):

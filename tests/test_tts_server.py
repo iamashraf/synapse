@@ -312,3 +312,23 @@ def test_load_model_warms_the_model_before_it_is_published(monkeypatch):
     monkeypatch.setattr(server, "kokoro", None)
     server.load_model()
     assert seen == [None] and server.kokoro.created == 1
+
+
+def test_load_model_warm_up_failure_crashes_and_never_publishes(monkeypatch):
+    import sys
+    import types
+
+    class Broken(StubKokoro):
+        def __init__(self, *a, **k):
+            super().__init__()
+
+        def create(self, text, voice, speed, lang):
+            raise RuntimeError("warm-up failed")
+
+    mod = types.ModuleType("kokoro_onnx")
+    mod.Kokoro, mod.EspeakConfig = Broken, lambda **k: None
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", mod)
+    monkeypatch.setattr(server, "kokoro", None)
+    with pytest.raises(RuntimeError):
+        server.load_model()
+    assert server.kokoro is None  # /healthz stays 503

@@ -1,5 +1,5 @@
-"""Offline timing: the first-use imports a call's first turn used to pay on the event loop. Libraries the worker already loaded are imported first, so only the marginal cost shows. Run in a fresh interpreter
-per case: `python scripts/bench_first_turn_imports.py` prints ms for the cold import set (what prewarm now does at worker
+"""Offline timing: the first-use imports a call's first turn used to pay on the event loop. Libraries the worker already loaded are imported first, so only the marginal cost shows.
+Run in a fresh interpreter per case: `python scripts/bench_first_turn_imports.py` prints ms for the cold import set (what prewarm now does at worker
 start instead). Deterministic enough to compare before/after; no network, no models."""
 import subprocess
 import sys

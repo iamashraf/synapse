@@ -40,11 +40,11 @@ class Denied(Exception):
 
 
 class Monitors:
-    def __init__(self, key, secret, clock, *, revoke, ended, list_room=lambda room: [], note=lambda call_id, reason: None):
+    def __init__(self, key, secret, clock, *, revoke, ended, list_room=lambda room: [], recent=lambda: [], note=lambda call_id, reason: None):
         """revoke(room, identity) removes a participant (raises when it cannot); list_room(room) -> identities (raises when it cannot);
-        ended(call_id) -> bool; note(call_id, reason) audits."""
+        ended(call_id) -> bool; recent() -> the calls that may hold a monitor from before a restart; note(call_id, reason) audits."""
         self.key, self.secret, self.clock = key, secret, clock
-        self.revoke_one, self.list_room, self.ended, self.note = revoke, list_room, ended, note
+        self.revoke_one, self.list_room, self.ended, self.recent, self.note = revoke, list_room, ended, recent, note
         self.lock = threading.Lock()  # guards the dicts only: no LiveKit call is made while it is held
         self.sweeping = threading.Lock()
         self.open: dict[str, dict[str, dict]] = {}  # call id -> staff id -> {mode, since, n, agent, expires, stopping, fails, retry}
@@ -52,6 +52,7 @@ class Monitors:
         self.watch: dict[str, dict] = {}  # call id -> {until, next, ok}: rooms looked at for strays
         self.hits: dict[str, deque] = {}
         self.seq = int(clock() * 1000)
+        self.booted = False  # the first sweep watches the calls that may hold a monitor from before this process started
 
     def _try(self, call_id, ident, mode) -> bool:
         ok = True
@@ -110,7 +111,7 @@ class Monitors:
                 raise Denied("monitor_busy")
             if call_id not in self.open and len(self.open) >= MAX_CALLS:
                 raise Denied("monitor_busy")
-            if len(self.pending) >= MAX_PENDING or (call_id not in self.watch and len(self.watch) >= MAX_WATCH):
+            if len(self.pending) >= MAX_PENDING or (call_id not in self.watch and sum(1 for w in self.watch.values() if not w.get("boot")) >= MAX_WATCH):
                 raise Denied("unavailable")
             if old is not None:  # a new start replaces the old session, which is removed
                 self._owe(call_id, staff, old, now)
@@ -173,6 +174,23 @@ class Monitors:
             self.open.pop(call_id, None)
         self._watching(call_id, self.clock())
 
+    def _boot(self, now):
+        """After a restart the registry is empty, so every monitor-* identity found in a recent call's rooms is a stray and is removed:
+        a pre-restart token can rejoin for minutes and a monitor live at the restart must not be orphaned. A supervisor just starts again.
+        Retried on every pass until the call list can be read."""
+        try:
+            calls = list(self.recent())
+        except Exception as exc:
+            log.error("monitor boot watch failed: %s", type(exc).__name__)
+            return
+        with self.lock:
+            for c in calls:
+                fresh = c not in self.watch
+                self._watching(c, now)
+                if fresh:
+                    self.watch[c]["boot"] = True  # these do not count against the cap on new monitors
+        self.booted = True
+
     def _enforce(self, call_id, now) -> bool:
         """Look at the call's rooms and remove every monitor identity that is not a live registered one. False if anything failed."""
         with self.lock:
@@ -203,6 +221,8 @@ class Monitors:
             return
         try:
             now, tries = self.clock(), 0
+            if not self.booted:
+                self._boot(now)
             with self.lock:
                 todo = [(c, s, e) for c, m in self.open.items() for s, e in m.items()]
             for c, s, e in todo:

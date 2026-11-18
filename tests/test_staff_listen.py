@@ -336,7 +336,7 @@ import threading
 import time as _time
 
 
-def bare(revoke=None, ended=lambda c: False, clock=None, lister=None):
+def bare(revoke=None, ended=lambda c: False, clock=None, lister=None, recent=lambda: []):
     t = [1000.0]
     gone = []
     rooms = {}
@@ -349,7 +349,7 @@ def bare(revoke=None, ended=lambda c: False, clock=None, lister=None):
         if lister:
             lister(room)
         return sorted(rooms.get(room, set()))
-    m = staff_listen.Monitors("k", "s" * 32, clock or (lambda: t[0]), revoke=rv, ended=ended, list_room=ls)
+    m = staff_listen.Monitors("k", "s" * 32, clock or (lambda: t[0]), revoke=rv, ended=ended, list_room=ls, recent=recent)
     m.rooms = rooms
     return m, t, gone
 
@@ -821,3 +821,87 @@ def test_the_watch_runs_from_the_last_stop_not_from_the_start():
     joined(m, CALLROOM, "monitor-sue-1")
     m.sweep()
     assert C in m.watch and (CALLROOM, "monitor-sue-1") in gone
+
+
+# restart: nothing in memory survives, so a stray found after boot is removed -----------------------------------------------
+def test_after_a_restart_a_monitor_found_in_a_recent_calls_room_is_removed_on_the_first_pass():
+    m, t, gone = bare(recent=lambda: [C])  # empty registry, as after a restart
+    joined(m, CALLROOM, "monitor-sue-5")  # a monitor that was live at the restart, or a pre-restart token coming back
+    joined(m, ASIDE, "monitor-sue-5")
+    m.sweep()
+    assert sorted(gone) == sorted([(ASIDE, "monitor-sue-5"), (CALLROOM, "monitor-sue-5")])
+    t[0] += 700
+    joined(m, CALLROOM, "monitor-sue-5")  # the reconnect token, minutes later
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert (CALLROOM, "monitor-sue-5") in gone[2:]
+
+
+def test_the_boot_watch_is_retried_until_the_call_list_can_be_read_and_never_before_the_first_sweep():
+    state = {"fail": True}
+    def recent():
+        if state["fail"]:
+            raise RuntimeError("store")
+        return [C]
+    m, t, gone = bare(recent=recent)
+    assert not m.booted and not m.watch
+    m.sweep()
+    assert not m.booted and not m.watch
+    state["fail"] = False
+    joined(m, CALLROOM, "monitor-old-1")
+    m.sweep()
+    assert m.booted and (CALLROOM, "monitor-old-1") in gone
+
+
+def test_boot_watches_do_not_use_up_the_slots_for_new_monitors(monkeypatch):
+    monkeypatch.setattr(staff_listen, "MAX_WATCH", 1)
+    m, t, gone = bare(recent=lambda: ["a" * 32, "b" * 32, "c" * 32])
+    m.sweep()
+    assert len(m.watch) == 3
+    go(m, "sue")  # a new call may still be monitored
+
+
+def test_a_monitor_registered_before_the_first_sweep_survives_it():
+    m, t, gone = bare(recent=lambda: [C])
+    go(m, "sue")
+    joined(m, CALLROOM, ident_of(m))
+    m.sweep()
+    assert gone == []
+
+
+def test_the_first_sweep_in_the_app_watches_the_calls_it_knows(w):
+    cid = new_call(w)
+    w.lk.rooms[f"call-{cid}"] = {"monitor-sue-1", "agent-human-ann"}
+    w.app.state.escalation.sweep_monitors()
+    assert w.lk.rooms[f"call-{cid}"] == {"agent-human-ann"}
+
+
+def test_a_call_that_ended_long_ago_is_not_watched_at_boot(w):
+    call = w.c.post("/calls").json()
+    w.c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    w.t += staff_listen.WATCH + 50
+    w.lk.rooms[f"call-{call['call_id']}"] = {"monitor-sue-1"}
+    w.app.state.escalation.sweep_monitors()
+    assert w.lk.rooms[f"call-{call['call_id']}"] == {"monitor-sue-1"}
+
+
+def test_the_per_pass_poll_budget_is_pinned():
+    seen = []
+    m, t, gone = bare(recent=lambda: [f"{i:032d}" for i in range(staff_listen.POLL_BUDGET + 7)], lister=lambda room: seen.append(room))
+    m.sweep()
+    assert len({r for r in seen if not r.endswith("-aside")}) == staff_listen.POLL_BUDGET
+    seen.clear()
+    m.sweep()  # same instant: those polled are not due again, the rest are
+    assert len({r for r in seen if not r.endswith("-aside")}) == 7
+
+
+def test_names_the_audit_would_refuse_leave_the_row_written_and_unnamed(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid = new_call(w)
+    for user in ("sup-12345678", "fraud-team-supervisor-north-01"):
+        mon(w, cid, "listen", user=user)
+        mon(w, cid, "x", user=user, method="delete")
+    rows = [r for r in chain_rows(chain) if r["action"] in ("staff.monitor_start", "staff.monitor_stop") and r["kind"] == "outcome"]
+    assert len(rows) == 4 and all(r["subject"].get("user") is None for r in rows) and not chain.degraded

@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
 from synapse.callstate.transcript import mask
@@ -29,7 +29,7 @@ from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import KnowledgeAttachment
-from synapse.callstate.staff_listen import Denied, Monitors
+from synapse.callstate.staff_listen import WATCH, Denied, Monitors
 from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
 
 log = logging.getLogger(__name__)
@@ -234,11 +234,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         except HTTPException:
             return True
 
+    def recent_calls():
+        """Calls whose rooms may still hold a monitor from before a restart: every live call and those that ended within the watch window."""
+        now = ctx.wall()
+        return [c["id"] for c in ctx.fresh_all() if c["state"] != "ended" or now - (c.get("ended_at") or 0) <= WATCH]
+
     def lapsed(call_id, reason):
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
                      "action": "staff.monitor_stop", "outcome": "ok", "reason": reason, "resource": None}])
 
-    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, list_room=lambda room: dispatcher.list_participants(room), note=lapsed)
+    monitors = Monitors(lk_key, lk_secret, ctx.wall, revoke=revoke, ended=call_ended, recent=recent_calls, list_room=lambda room: dispatcher.list_participants(room), note=lapsed)
     eng.sweep_monitors = monitors.sweep
 
     def user_of(x_staff_user: str = Header("")) -> str:
@@ -249,6 +254,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def named(subject, rec):
         """The chain row's subject, with the acting staff member when the route knows them (a Name is lower-case; anything else stays unnamed)."""
         if rec.who and all(NAME.fullmatch(x) for x in rec.who):
+            try:  # the chain refuses a digit run or a token-shaped run, and a refused row is lost: such a name stays unnamed
+                scan(AuditEvent(kind="outcome", action="staff.monitor_start", decision="ok", rule_id="P4D", reason="monitor started",
+                                subject=SubjectRef(user=rec.who[0], role=rec.who[1])))
+            except Exception:
+                return subject
             return replace(subject, user=rec.who[0], role=rec.who[1])
         return subject
 

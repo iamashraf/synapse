@@ -1,7 +1,6 @@
 """Demo-only, opt-in `ant` login for the studio assistant: the overlay mounts the login read-only and only when the flag is on;
 the worker picks the credential kind and reports it (a word, never a path); no flag means the key-file path as before."""
 import logging
-import os
 from pathlib import Path
 
 import pytest
@@ -46,7 +45,7 @@ def test_flag_off_by_default_and_anything_but_1_is_off(tmp_path):
         assert isinstance(M.build_model({M.LOGIN_FLAG: v}), M.NoKey)  # no key file either: unchanged
 
 
-def test_flag_on_uses_the_login_kind_and_reports_it(caplog):
+def test_flag_on_uses_the_login_kind_and_reports_it():
     seen = []
     m = M.build_model({M.LOGIN_FLAG: "1"}, make=lambda p: seen.append(p) or object())
     assert isinstance(m, M.ClaudeForced) and m.credential_kind == "anthropic-login"
@@ -86,4 +85,25 @@ def test_the_spend_cap_still_applies_on_the_login():
 def test_no_key_path_unchanged_still_refuses_calls():
     with pytest.raises(ModelUnavailable):
         M.build_model({}).call("s", [], [], budget_tokens=1)
-    assert os.devnull  # the base mount default is pinned in test_compose
+
+
+def test_a_redirecting_base_url_refuses_the_login_and_builds_no_client(monkeypatch, caplog):  # mutant: drop require_clean_anthropic_env
+    from synapse.providers import factory
+    built = []
+    monkeypatch.setattr(factory, "_build", lambda *a, **k: built.append(1))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example")
+    caplog.set_level(logging.DEBUG)
+    assert isinstance(M.build_model({M.LOGIN_FLAG: "1"}), M.NoKey)
+    assert built == [] and "ConfigError" in caplog.text and "evil" not in caplog.text
+
+
+def test_a_model_outside_the_assistant_list_refuses_the_login(monkeypatch):  # mutant: drop the allow-list check
+    from synapse.providers import factory
+    built = []
+    monkeypatch.setattr(factory, "_build", lambda *a, **k: built.append(1))
+    for v in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(M, "ASSISTANT_MODELS", frozenset({"not-a-model"}))
+    assert isinstance(M.build_model({M.LOGIN_FLAG: "1"}), M.NoKey) and built == []

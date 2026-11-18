@@ -610,7 +610,7 @@ def test_the_voice_detectors_silence_is_one_validated_setting_defaulting_to_toda
 
 def _session_tts(monkeypatch, **env):
     from livekit.agents import tts as tts_lib
-    for k in ("SPEECH_STREAM_TTS", "SPEECH_MIN_SENTENCE_LEN"):
+    for k in ("SPEECH_STREAM_TTS", "SPEECH_MIN_SENTENCE_LEN", "SPEECH_FIRST_CHUNK_CHARS"):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -629,4 +629,9 @@ def test_the_stream_adapter_is_off_by_default_and_on_only_with_a_min_sentence_le
     tts, adapter = _session_tts(monkeypatch, SPEECH_STREAM_TTS="1")
     assert not isinstance(tts, adapter)  # the adapter is keyed on SPEECH_MIN_SENTENCE_LEN alone
     tts, adapter = _session_tts(monkeypatch, SPEECH_MIN_SENTENCE_LEN="8")
+    assert isinstance(tts, adapter)
+
+
+def test_the_stream_adapter_is_on_with_a_first_chunk_length(monkeypatch):
+    tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="50")
     assert isinstance(tts, adapter)

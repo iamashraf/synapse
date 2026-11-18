@@ -190,7 +190,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     from livekit.plugins import openai
 
     tts =fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local")
-    if fixed_audio.stream_settings()[1]:  # an explicit adapter, so the splitting matches the fixed-line keys
+    if fixed_audio.stream_settings()[1] or fixed_audio.first_chunk_chars():  # an explicit adapter, so the splitting matches the fixed-line keys
         tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
     model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(

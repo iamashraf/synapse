@@ -5,6 +5,7 @@ import ssl
 from pathlib import Path
 from types import SimpleNamespace
 
+import aiohttp
 import anthropic
 import httpx
 import openai
@@ -173,6 +174,62 @@ def test_livekit_dispatch_passes_a_closed_verify_only_session_for_https(with_cli
     assert kw["session"].closed and kw["session"].timeout.total == 10
     monkeypatch.setenv("LIVEKIT_URL", "http://livekit:7880")
     callstate.LiveKitDispatcher("k", "s").dispatch("agent", "room", "{}")
+    assert made[1] == ("http://livekit:7880", {})
+
+
+def _list(lister):
+    async def go():
+        try:
+            return await lister.list("room")
+        finally:
+            await lister.aclose()
+    return asyncio.run(go())
+
+
+def test_watcher_lister_trusts_the_stack_ca_over_https(with_client_dir, server, monkeypatch):
+    from livekit import api
+    from synapse.callstate.watcher import LiveKitRoomLister
+    url = f"https://127.0.0.1:{server.ports['public']}"
+    monkeypatch.setenv("LIVEKIT_URL", url)
+    with pytest.raises(aiohttp.ClientConnectorCertificateError):  # what the live stack did: default context, private CA
+        async def bare():
+            lk = api.LiveKitAPI(url, "k", "s")
+            try:
+                await lk.room.list_participants(api.ListParticipantsRequest(room="room"))
+            finally:
+                await lk.aclose()
+        asyncio.run(bare())
+    with pytest.raises(api.TwirpError):  # connected and verified; the test server just has no LiveKit routes
+        _list(LiveKitRoomLister("k", "s"))
+
+
+def test_watcher_lister_and_dispatcher_share_the_session_rule(with_client_dir, monkeypatch):
+    from livekit import api
+    from synapse.callstate import watcher
+    made = []
+
+    class FakeAPI:
+        def __init__(self, url, key, secret, **kw):
+            made.append((url, kw))
+            self.room = SimpleNamespace(list_participants=self._list)
+
+        async def _list(self, req):
+            if not made[-1][1]:  # plain http: no session
+                return SimpleNamespace(participants=[])
+            ctx = made[-1][1]["session"].connector._ssl  # the context the session verifies with: never False
+            assert isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+            return SimpleNamespace(participants=[])
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(watcher.api, "LiveKitAPI", FakeAPI)
+    monkeypatch.setenv("LIVEKIT_URL", "https://livekit:9980")
+    lister = watcher.LiveKitRoomLister("k", "s")
+    _list(lister)
+    (_, kw), = made
+    assert kw["session"].closed and kw["session"].timeout.total == 10 and lister._session is None
+    monkeypatch.setenv("LIVEKIT_URL", "http://livekit:7880")
+    _list(watcher.LiveKitRoomLister("k", "s"))
     assert made[1] == ("http://livekit:7880", {})
 
 

@@ -32,6 +32,15 @@ def verify_only_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=str(Path(folder) / "ca.crt"))
 
 
+def livekit_session(url: str):
+    """The aiohttp session every LiveKit API call over https must use (aiohttp's default context does not trust the local CA),
+    or None for plain http. Build it inside the running loop; the caller closes it (LiveKitAPI.aclose leaves a given session)."""
+    if not _check(url):
+        return None
+    import aiohttp
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()), timeout=aiohttp.ClientTimeout(total=10))
+
+
 def openai_client(url: str):
     """The speech plugins' client for an https service (mutual TLS, built per session so a new call has the new
     certificate), or None for plain http."""

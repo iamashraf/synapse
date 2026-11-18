@@ -13,6 +13,8 @@ from typing import Callable, Protocol
 from livekit import api
 from livekit.protocol import models
 
+from synapse.tls.clients import livekit_session
+
 log = logging.getLogger(__name__)
 
 
@@ -30,11 +32,13 @@ class LiveKitRoomLister:
     """One LiveKitAPI client for the process, 3 s per list call. A missing room is an empty room; any other error raises."""
 
     def __init__(self, key: str, secret: str, timeout: float = 3.0):
-        self.key, self.secret, self.timeout, self._lk = key, secret, timeout, None
+        self.key, self.secret, self.timeout, self._lk, self._session = key, secret, timeout, None, None
 
     async def list(self, room: str) -> list[Participant]:
         if self._lk is None:
-            self._lk = api.LiveKitAPI(os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880"), self.key, self.secret)
+            url = os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880")
+            self._session = livekit_session(url)  # https needs the stack CA; None for plain http
+            self._lk = api.LiveKitAPI(url, self.key, self.secret, **({"session": self._session} if self._session else {}))
         try:
             res = await asyncio.wait_for(self._lk.room.list_participants(api.ListParticipantsRequest(room=room)), self.timeout)
         except api.TwirpError as e:
@@ -47,6 +51,9 @@ class LiveKitRoomLister:
         if self._lk is not None:
             await self._lk.aclose()
             self._lk = None
+        if self._session is not None:  # livekit's aclose leaves a session it was given
+            await self._session.close()
+            self._session = None
 
 
 class _Seen:

@@ -299,3 +299,31 @@ def test_agent_has_knowledge_url_https_and_a_client_cert_and_knowledge_allows_ag
     assert agent["environment"]["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
     assert any("agent-client:/run/synapse/tls/client" in v for v in agent["volumes"])
     assert "agent" in KNOWLEDGE["POST /search"] and "agent" in KNOWLEDGE["POST /answers"]
+
+
+# LiveKit hop: callstate's API calls (dispatch, list, remove) are https verify-only, so they need the CA from the client folder
+
+def _livekit_hop_ok(s):
+    c = s["callstate"]
+    e = c["environment"]
+    mounts = [v for v in c["volumes"] if v.endswith(":/run/synapse/tls/client:ro")]
+    return (e["LIVEKIT_URL"] == "https://livekit:9980" and e.get("TLS_CLIENT_DIR") == "/run/synapse/tls/client" and len(mounts) == 1
+            and "callstate-client" in mounts[0] and "livekit-tls" in c["depends_on"]
+            and s["agent"]["environment"]["LIVEKIT_URL"] == "wss://livekit:9980"
+            and s["agent"]["environment"].get("SSL_CERT_FILE", "").startswith("/run/synapse/tls/client/"))
+
+
+def test_callstate_reaches_livekit_over_https_with_the_stack_ca():
+    assert _livekit_hop_ok(merged())
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda s: s["callstate"]["environment"].__setitem__("LIVEKIT_URL", "http://livekit:7880"),
+    lambda s: s["callstate"]["environment"].pop("TLS_CLIENT_DIR"),
+    lambda s: s["callstate"].__setitem__("volumes", [v for v in s["callstate"]["volumes"] if "client" not in v]),
+    lambda s: s["agent"]["environment"].pop("SSL_CERT_FILE"),
+])
+def test_mutant_livekit_hop_without_the_ca_fails(mutate):
+    s = merged()
+    mutate(s)
+    assert not _livekit_hop_ok(s)

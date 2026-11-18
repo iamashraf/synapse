@@ -14,7 +14,7 @@ We are open on Saturdays: the phone line is open 9am to 5pm and service centres 
 
 ## How do I contact you? What is your phone number?
 
-You can call us, chat in the app or write to us. The main phone number for general enquiries is 020 7946 0100. The numbers for each team are below.
+You can call us, chat in the app, visit a service centre or write to us. The main phone number for general enquiries is 020 7946 0100. Chat in the app is the quickest way to get a person. The numbers for each team are below.
 
 ## Phone numbers
 
@@ -34,7 +34,7 @@ Chat in the app is staffed every day from 7am to 11pm. Outside those hours, you 
 
 ## Where is my nearest branch? Do you have branches?
 
-Yes. Our branches are called service centres. Find the nearest branch in the app under Help.
+Yes. We have 12 branches, which we call service centres. Find the nearest branch in the app under Help. Branches are open Monday to Friday 9am to 5pm and Saturday 9am to 1pm.
 
 ## Service centres
 
@@ -48,7 +48,7 @@ On bank holidays the general enquiries line and service centres are open from 9a
 
 ## Where do I send a letter?
 
-Send letters to the address below.
+You can write to us by post. The address is in the next section, and we reply within 5 working days.
 
 ## Writing to us
 

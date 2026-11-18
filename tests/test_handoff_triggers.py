@@ -138,7 +138,7 @@ def test_an_engine_failure_keeps_the_lock_and_the_next_flag_retries(tmp_path, mo
     eng = w.app.state.escalation
     real = eng.trigger
     monkeypatch.setattr(eng, "trigger", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
-    assert flag(w, cid, h, kind="injection").status_code == 204
+    assert flag(w, cid, h, kind="injection").status_code == 202 # locked, escalation not queued: the worker retries
     assert w.app.state.calls[cid]["guard_locked"] is True and eng.store.open_escalation_of(cid) is None
     monkeypatch.setattr(eng, "trigger", real)
     flag(w, cid, h, kind="injection")

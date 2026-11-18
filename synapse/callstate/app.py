@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Literal, Protocol
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -1771,7 +1771,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                             audit(call, "guard_flag", "allowed", "guard escalation not queued")
                 except Exception as e:
                     log.error("guard escalation failed: %s", type(e).__name__)
-        await run_in_threadpool(work)  # the store and the engine block: not on the event loop
+                    return True
+        retry = await run_in_threadpool(work)  # the store and the engine block: not on the event loop
+        if retry:  # the lock holds but the escalation did not queue: 202 tells the worker not to treat this kind as done
+            return Response(status_code=202)
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""

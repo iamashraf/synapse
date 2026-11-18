@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from livekit.agents import StopResponse, llm
-from synapse.guard import mask_display
+from synapse.guard import mask_display, screen
 
 log = logging.getLogger("synapse.workers.chat")
 WAIT = 25  # long-poll seconds; the client's timeout must be above it
@@ -57,6 +57,8 @@ class ChatReader:
             return
         self._seen.add(eid)
         if self._gate is not None and self._gate.kind_of(ev):  # a typed ID, date of birth or code: no model message, no history, no turn
+            if (r := screen(str(ev.get("raw") or ev["text"]))).flagged:  # screened like any turn; only the class enum is posted, never the text
+                await self._gate._client.guard_flag(r.kind)
             await self._gate.take(ev)
             return await self._advance(eid)
         sess = self._session

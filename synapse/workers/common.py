@@ -213,6 +213,8 @@ class CallStateClient:
         self.call_id = call_id
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
+        self._posting: dict[str, asyncio.Future] = {}
+        self.flagged: set[str] = set()  # the kinds call-state has recorded for this call (guard_flag posts each once)
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
@@ -276,12 +278,25 @@ class CallStateClient:
 
     async def guard_flag(self, kind: str = "other") -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
-        `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed."""
+        `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed. One post per
+        kind per call: a turn reaches the guard by several paths (the session's final transcript, the agent's hook), so
+        a kind already recorded, or being posted now, is not posted again (call-state keeps one lock and one escalation
+        per call anyway)."""
+        if kind in self.flagged and not self.guard_unsent:
+            return True
         self.guard_unsent = True
+        if (t := self._posting.get(kind)) is None:
+            t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind))
+            t.add_done_callback(lambda _: self._posting.pop(kind, None))
+        return await asyncio.shield(t)
+
+    async def _post_flag(self, kind: str) -> bool:
         try:
             r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"kind": kind})
             ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
-            self.guard_unsent = not (r.status_code == 204 or ended)  # any other 409 (reverify, not joined) is not recorded
+            self.guard_unsent = not (r.status_code in (202, 204) or ended)  # any other 409 (reverify, not joined) is not recorded
+            if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag of this kind retries it
+                self.flagged.add(kind)
         except Exception:
             log.error("call_id=%s event=guard_flag_failed", self.call_id)
         return not self.guard_unsent
@@ -626,6 +641,26 @@ def guard_turn(message, call_id: str | None = None) -> bool:
     elif masked != text:
         message.content = [masked]
     return flagged
+
+
+def watch_finals(session, client, background: set) -> None:
+    """Screen every final transcript the session hears, whatever the agent does with the turn: the library skips the
+    agent's on_user_turn_completed while speech scheduling is paused (a handoff) and in some talk-over cases, but this
+    event always fires. Reads the previous final too, so an injection split across two finals still flags. Only the
+    class enum leaves here (client.guard_flag posts each kind once, so the agent's own hook adds nothing)."""
+    prev = ""
+
+    @session.on("user_input_transcribed")
+    def _(ev):
+        nonlocal prev
+        if not ev.is_final or not ev.transcript:
+            return
+        r = screen(f"{prev} {ev.transcript}")
+        prev = ev.transcript
+        if r.flagged:
+            t = asyncio.create_task(client.guard_flag(r.kind))
+            background.add(t)
+            t.add_done_callback(background.discard)
 
 
 def guard_kind(text: str) -> str:

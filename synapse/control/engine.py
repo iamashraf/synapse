@@ -13,7 +13,7 @@ from synapse.control.client import CallStateControl
 from synapse.control.observers import (ObserverModel, Observation, QualityOut, run_guard, run_quality,
                                        run_sentiment)
 from synapse.control.supervisor import CallWatch, Conflict, Intervention, ask_supervisor, decide_guard, decide_mood
-from synapse.guard import mask_output
+from synapse.guard import mask_display
 from synapse.tracing import call_attributes
 
 from synapse.usage import UsageLedger, log_usage_summary
@@ -97,7 +97,7 @@ class Engine:
             span.end()
 
     def _score(self, job: TurnJob, name: str, value, trace_id, obs_id, comment: str = "") -> None:
-        self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_output(comment)[:200]))
+        self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_display(comment)[:200]))
 
     async def _post_all(self, job: TurnJob, ivs: list[Intervention]) -> None:
         for iv in ivs:
@@ -115,7 +115,7 @@ class Engine:
             await self.cs.post_verdict(job.call_id, job.turn, "error", "none", obs.error or "error")
             await self.cs.post_signal(job.call_id, job.turn, "guard", "error", obs.error or "")
             return
-        risk, reason = obs.output.risk, mask_output(obs.output.reason)[:200]
+        risk, reason = obs.output.risk, mask_display(obs.output.reason)[:200]
         verdict = "pass" if risk in ("none", "low") else "block"
         watch, lock = self._watch(job.call_id)
         async with lock:
@@ -137,7 +137,7 @@ class Engine:
             self.model, job.caller_text, job.summary, OBSERVER_TIMEOUT_S))
         if obs.output is None:
             return
-        label, reason = obs.output.label, mask_output(obs.output.reason)[:200]
+        label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
         await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
         self._score(job, sc.SENTIMENT, label, trace_id, obs_id, reason)
         watch, lock = self._watch(job.call_id)
@@ -151,7 +151,7 @@ class Engine:
         q: QualityOut | None = obs.output
         if q is None:
             return
-        reason = mask_output(q.reason)[:200]
+        reason = mask_display(q.reason)[:200]
         await self.cs.post_signal(job.call_id, job.turn, "quality", "ok" if q.on_policy and q.grounded and q.progressed else "weak", reason)
         for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
                             (sc.QUALITY_PROGRESSED, q.progressed)):

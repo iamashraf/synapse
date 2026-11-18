@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synapse.guard import quote_untrusted
+from synapse.guard import mask_display, quote_untrusted
 from synapse.providers.legacy import LEGACY_MODEL
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
@@ -99,21 +99,26 @@ def _user(*parts: str) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _quote(text: str, source: str) -> str:
+    """Card numbers, PINs and tokens are withheld before any part reaches the model."""
+    return quote_untrusted(mask_display(text), source)
+
+
 async def run_sentiment(model: ObserverModel, text: str, summary: str, timeout: float) -> Observation:
     return await model.ask("sentiment", model.system("sentiment"), _user(
-        quote_untrusted(summary, "call_record") if summary else "", quote_untrusted(text, "caller_speech")),
+        _quote(summary, "call_record") if summary else "", _quote(text, "caller_speech")),
         SentimentOut, timeout)
 
 
 async def run_guard(model: ObserverModel, text: str, untrusted: list[str], summary: str, timeout: float) -> Observation:
     return await model.ask("guardrail", model.system("guardrail"), _user(
-        quote_untrusted(summary, "call_record") if summary else "", quote_untrusted(text, "caller_speech"),
-        *(quote_untrusted(u, "tool_result") for u in untrusted)), GuardOut, timeout)
+        _quote(summary, "call_record") if summary else "", _quote(text, "caller_speech"),
+        *(_quote(u, "tool_result") for u in untrusted)), GuardOut, timeout)
 
 
 async def run_quality(model: ObserverModel, agent_text: str, tool_outputs: list[str], timeout: float) -> Observation:
     return await model.ask("quality", model.system("quality"), _user(
-        quote_untrusted(agent_text, "call_record"), *(quote_untrusted(t, "tool_result") for t in tool_outputs)),
+        _quote(agent_text, "call_record"), *(_quote(t, "tool_result") for t in tool_outputs)),
         QualityOut, timeout)
 
 

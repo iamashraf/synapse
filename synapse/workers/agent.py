@@ -26,7 +26,7 @@ from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
-                                    report_closed, retry_first_report, save_call_memory, vad_min_silence)
+                                    report_closed, retry_first_report, save_call_memory, vad_min_silence, watch_finals)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
                                     load_fixed_audio)
 from synapse.workers.flow_engine import ENGINES, make_engine
@@ -413,6 +413,8 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         if deps.engine is not None:
             deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
+
+    watch_finals(session, client, background)  # every final transcript is screened, even when the agent's hook is skipped
 
     heard = False  # a caller item was recorded since the last agent line
 

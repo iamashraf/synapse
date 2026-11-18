@@ -1,7 +1,9 @@
 """The assistant's model: its own key from a file, and a spend cap. STUDIO_ANTHROPIC_KEY_FILE names a mode-600 file; unset,
 unreadable or empty means no key, and every model call is refused (the service still starts). The key is read once, held only
 in the SDK, and no log line ever carries it or the file's content. STUDIO_SPEND_CAP_USD (default 20) stops model calls once the
-usage ledger's cost reaches it."""
+usage ledger's cost reaches it.
+DEMO ONLY, opt-in: STUDIO_USE_ANT_LOGIN=1 (set by deploy/compose.studio-ant-login.yaml, which also mounts the host `ant` login
+read-only) uses that login, the same kind the agents use, instead of a key file. Off by default; the spend cap and role stay."""
 import logging
 import math
 import os
@@ -15,6 +17,7 @@ from synapse.usage import UsageLedger
 
 log = logging.getLogger("synapse.studio.assistant")
 KEY_ENV, CAP_ENV, DEFAULT_CAP_USD = "STUDIO_ANTHROPIC_KEY_FILE", "STUDIO_SPEND_CAP_USD", 20.0
+LOGIN_FLAG = "STUDIO_USE_ANT_LOGIN"
 
 
 def spend_cap(env=os.environ) -> float:
@@ -63,6 +66,7 @@ class SpendCapped:
 class NoKey:
     """The model when no key is configured: it answers every call with an outage."""
     model = ASSISTANT_DEFAULT
+    credential_kind = "none"
 
     def call(self, system, messages, tools, *, budget_tokens) -> ModelReply:
         raise ModelUnavailable("no key configured")
@@ -80,9 +84,28 @@ def _sdk(path: str):
     return factory._build(r, is_async=False)
 
 
+def _sdk_login(_path=None):
+    from synapse.providers import factory
+    from synapse.providers.config import load_config
+    from synapse.providers.registry import LOGIN_ENV, Providers
+    if any(v in os.environ for v in LOGIN_ENV):
+        raise ValueError("a key variable is set beside the login")  # the same refusal the agents' start-up check makes
+    reg = Providers(load_config())
+    r = replace(reg.resolve("builder", None), kind="anthropic-login", secret_file=None, entry_name="studio-assistant", base_url=None)
+    reg.require_clean_anthropic_env(r)
+    if r.model not in ASSISTANT_MODELS:
+        raise ValueError("model not allowed")
+    return factory._build(r, is_async=False)
+
+
 def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None, kept=None):
     cap = spend_cap(env)  # a bad cap stops start-up
+    login = env.get(LOGIN_FLAG) == "1"  # exactly "1": anything else is off
     path = env.get(KEY_ENV)
+    if login:
+        make, path, kind = (_sdk_login if make is _sdk else make), "login", "anthropic-login"
+    else:
+        kind = "anthropic-key"
     if not path:
         log.warning("no key configured (%s unset): model calls are refused", KEY_ENV)
         return NoKey()
@@ -91,4 +114,6 @@ def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None,
     except Exception as e:  # noqa: BLE001  a bad file or config: refuse model calls, say which kind of failure, never the text
         log.warning("key not usable (%s): model calls are refused", type(e).__name__)
         return NoKey()
-    return ClaudeForced(SpendCapped(sdk, ledger if ledger is not None else UsageLedger(), cap, kept))
+    m = ClaudeForced(SpendCapped(sdk, ledger if ledger is not None else UsageLedger(), cap, kept))
+    m.credential_kind = kind  # a word, never a path or a value
+    return m

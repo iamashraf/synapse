@@ -53,9 +53,10 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
             signal.signal(sig, lambda *_: stop.set())
     studio = build_studio(env)
     port = HttpPort(studio)
-    worker = AssistantWorker(HttpQueue(studio), port, build_model(env, kept=port), prompt=_prompt(), limits=AssistantLimits(),
+    model = build_model(env, kept=port)
+    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits(),
                              clock=time.monotonic)
-    log.info("studio-assistant: started")
+    log.info("studio-assistant: started (credential: %s)", model.credential_kind)
     run(worker, stop)
     return 0
 

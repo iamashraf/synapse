@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -55,12 +56,99 @@ def stream_settings() -> tuple[bool, int | None]:
     return flag == "1", int(raw)
 
 
+def first_chunk_chars() -> int:
+    """SPEECH_FIRST_CHUNK_CHARS: a reply's first chunk to the voice is cut near this many characters (0 or empty: off)."""
+    raw = os.environ.get("SPEECH_FIRST_CHUNK_CHARS", "")
+    if not raw:
+        return 0
+    if not raw.isdecimal() or not (0 == int(raw) or 20 <= int(raw) <= 200):
+        raise ValueError(f"SPEECH_FIRST_CHUNK_CHARS must be 0, or an integer from 20 to 200, not {raw!r}")
+    return int(raw)
+
+
+_CLAUSE = re.compile(r"[,;:]\s|\s[-\u2013\u2014]+\s")  # a comma, semicolon or colon then a space; or a spaced dash
+_PLAIN_WORD = re.compile(r"[A-Za-z']+")
+
+
+def _may_cut(head: str, rest: str) -> bool:
+    """Never cut inside a bracket, a number, an abbreviation (it carries a dot) or a masked value: both words next to the
+    cut must be plain letters, or the head must end in clause punctuation."""
+    if not head.split() or not rest.split():
+        return False
+    if any(head.count(a) != head.count(b) for a, b in ("()", "[]", "{}")) or "*" in head[-12:] + rest[:12]:
+        return False
+    return bool(_PLAIN_WORD.fullmatch(head.split()[-1].rstrip(",;:\u2013\u2014-") or "-")) and \
+        bool(_PLAIN_WORD.fullmatch(rest.split()[0].rstrip(",;:.!?")))
+
+
+def first_cut(text: str, n: int) -> int | None:
+    """Where to cut the first sentence of `text` so the voice starts on a short head, or None to leave it whole.
+    The earliest clause boundary at or after n/2 characters wins; with none, the first word boundary at or after n.
+    The head is at least n/2 characters, so a short sentence is never touched."""
+    lead = len(text) - len(text.lstrip())
+    for m in _CLAUSE.finditer(text, lead + n // 2):
+        k = m.start() + (1 if text[m.start()] in ",;:" else 0)
+        if _may_cut(text[lead:k], text[k:]):
+            return k
+    for m in re.finditer(r"\s+", text[lead + n:]):
+        k = lead + n + m.start()
+        if _may_cut(text[lead:k], text[k:]):
+            return k
+        return None  # shortcut: one word-boundary try; a non-plain word there leaves the sentence whole
+    return None
+
+
 def sentence_tokenizer():
     """The one splitter: the session's explicit adapter and the fixed-line keys must agree on where sentences end."""
     from livekit.agents import tokenize
 
     n = stream_settings()[1]
-    return tokenize.blingfire.SentenceTokenizer(retain_format=True, **({"min_sentence_len": n} if n else {}))
+    args = {"retain_format": True, **({"min_sentence_len": n} if n else {})}
+    if first := first_chunk_chars():
+        return _first_chunk_class()(first, **args)
+    return tokenize.blingfire.SentenceTokenizer(**args)
+
+
+@functools.cache
+def _first_chunk_class():
+    from livekit.agents import tokenize
+    from livekit.agents.tokenize import token_stream
+    from livekit.agents.tokenize.blingfire import _split_sentences
+
+    class FirstChunkTokenizer(tokenize.blingfire.SentenceTokenizer):
+        """Sentences as the library splits them, except that the first one of each reply is cut once, early (`first_cut`),
+        so Kokoro synthesises a short head while the rest is still being written or synthesised. `tokenize` is not
+        changed, so the fixed-line keys are not either; a first sentence that is, or may still grow into, a fixed
+        sentence is kept whole so its cached audio is still used."""
+
+        def __init__(self, first: int, **kw) -> None:
+            super().__init__(**kw)
+            self._first = first
+
+        def stream(self, *, language=None):
+            c, done = self._config, False
+
+            def split(text: str, **_):
+                nonlocal done
+                found = _split_sentences(text, c.min_sentence_len, retain_format=c.retain_format)
+                if done or not text.strip():
+                    return found
+                end = found[0][2] if len(found) > 1 else len(text)  # a sentence only counts as ended with text after it
+                whole = text[:end].strip()
+                ended = len(found) > 1
+                k = None if (ended and len(whole) <= self._first // 2) or any(
+                    f.startswith(whole) for f in fixed_keys().values()) else first_cut(text[:end], self._first)
+                if k is None or (ended and len(text[k:end].strip()) < c.min_sentence_len):
+                    done = done or ended  # the first sentence is going out whole
+                    return found
+                done = True
+                return [(text[:k], 0, k), (text[k:end], k, end), *found[1:]]
+
+            return token_stream.BufferedSentenceStream(
+                tokenizer=split, max_token_len=c.max_token_len, min_token_len=c.min_token_len or c.min_sentence_len,
+                min_ctx_len=c.stream_context_len, xml_aware=c.xml_aware)
+
+    return FirstChunkTokenizer
 
 
 def sentences() -> tuple[str, ...]:

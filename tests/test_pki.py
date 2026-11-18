@@ -364,7 +364,8 @@ def test_leaf_lifetime_knob_defaults_to_24h_and_is_bounded():
     from synapse.pki.spec import leaf_lifetime
     assert leaf_lifetime(None) == leaf_lifetime("") == timedelta(hours=24) == LEAF_LIFETIME
     assert leaf_lifetime("336") == timedelta(days=14)
-    for bad in ("0", "0.5", "721", "-5", "abc"):
+    assert leaf_lifetime("9") == timedelta(hours=9) and leaf_lifetime("720") == timedelta(days=30)
+    for bad in ("0", "1", "8", "721", "-5", "abc"):
         with pytest.raises(ValueError):
             leaf_lifetime(bad)
 

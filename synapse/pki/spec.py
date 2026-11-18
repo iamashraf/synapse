@@ -9,12 +9,12 @@ CA_ROLL_BEFORE = timedelta(days=30)
 
 
 def leaf_lifetime(raw: str | None) -> timedelta:
-    """24 h unless SYNAPSE_PKI_LEAF_HOURS is set (a demo that runs for days with no renewer). Bounded: 1 h to 30 days, so a typo cannot mint a year-long leaf."""
+    """24 h unless SYNAPSE_PKI_LEAF_HOURS is set (a demo that runs for days with no renewer). Bounded: 9 h (above the 8 h renew window, or the watcher would renew every pass) to 30 days."""
     if not raw:
         return timedelta(hours=24)
     hours = float(raw)
-    if not 1 <= hours <= 720:
-        raise ValueError(f"SYNAPSE_PKI_LEAF_HOURS must be 1 to 720, got {raw!r}")
+    if not 9 <= hours <= 720:
+        raise ValueError(f"SYNAPSE_PKI_LEAF_HOURS must be 9 to 720, got {raw!r}")
     return timedelta(hours=hours)
 
 

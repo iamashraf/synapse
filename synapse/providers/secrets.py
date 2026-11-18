@@ -1,4 +1,8 @@
-"""Key files: read once at start-up, never held in a type that prints."""
+"""Key files: read once at start-up, never held in a type that prints.
+
+The ownership check needs the in-container st_uid to equal the process euid. On the compose
+bind mounts the file shows as owned by the container uid (1000). The pre-deploy gate measures
+this with a throwaway container using the same bind."""
 import hmac
 import os
 import stat
@@ -60,7 +64,10 @@ def _read_checked(path: str, entry: str) -> bytes:
             raise refuse("is not owned by the running user")
         if st.st_size == 0 or st.st_size > MAX_SECRET_BYTES:
             raise refuse(f"must be 1 to {MAX_SECRET_BYTES} bytes")
-        return os.read(fd, MAX_SECRET_BYTES + 1)
+        data = os.read(fd, MAX_SECRET_BYTES + 1)
+        if len(data) > MAX_SECRET_BYTES:  # the file grew after fstat
+            raise refuse(f"must be 1 to {MAX_SECRET_BYTES} bytes")
+        return data
     finally:
         os.close(fd)
 
@@ -78,9 +85,11 @@ def read_secret_file(path: str, *, entry: str) -> Redacted:
     data = _read_checked(path, entry)
     try:
         value = data.decode("utf-8").strip()
+        err = None
     except UnicodeDecodeError:
-        why = "is not valid UTF-8 text; use read_secret_bytes"
-        raise SecretFileError(f"entry {entry}: key file {path}: {why}", why) from None
+        err = "is not valid UTF-8 text; use read_secret_bytes"
+    if err:  # raised outside the except block so no __context__ keeps the raw bytes
+        raise SecretFileError(f"entry {entry}: key file {path}: {err}", err)
     if not value:
         why = "is empty"
         raise SecretFileError(f"entry {entry}: key file {path}: {why}", why)

@@ -90,3 +90,21 @@ def test_bytes_reader_keeps_checks_and_size_bounds(tmp_path):
         os.chmod(p, mode)
         with pytest.raises(ConfigError):
             read_secret_bytes(str(p), entry="e")
+
+
+def test_file_growing_after_fstat_is_refused(tmp_path, monkeypatch):
+    p = key_file(tmp_path, content="x" * 10)
+    real_read = os.read
+    monkeypatch.setattr(os, "read", lambda fd, n: b"x" * (n))  # 4097 bytes though fstat said 10
+    with pytest.raises(ConfigError):
+        read_secret_bytes(str(p), entry="e")
+    monkeypatch.setattr(os, "read", real_read)
+
+
+def test_decode_failure_keeps_no_raw_bytes_in_context(tmp_path):
+    p = tmp_path / "bin"
+    p.write_bytes(b"\xff\xfeSENTINEL")
+    os.chmod(p, 0o600)
+    with pytest.raises(ConfigError) as e:
+        read_secret_file(str(p), entry="e")
+    assert e.value.__context__ is None and e.value.__cause__ is None

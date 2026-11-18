@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 from synapse.providers.secrets import SecretFileError, read_secret_file
@@ -48,7 +49,14 @@ def make_app():
     return create_app(dob_pepper=pepper)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> int | None:
+    argv = argv or []
+    if argv and argv[0] == "seed-callers":  # a one-shot command: it never starts the server
+        from .demo_seed import main as seed_main
+        return seed_main(argv[1:])
+    if argv:  # a typo or --help must not start the server (and seed an empty bank)
+        print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset]]", file=sys.stderr)
+        return 2
     own_audit_dir()
     listeners = build_listeners()
     app = make_app()
@@ -60,4 +68,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))

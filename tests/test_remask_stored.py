@@ -1,8 +1,11 @@
 import importlib.util
 import json
+import os
+import socket
 import sqlite3
 import stat
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -41,6 +44,9 @@ def dbs(tmp_path):
     db.execute("INSERT INTO calls(id, room, state, transcript, record, worker_hash, keypad_hash) VALUES(?,?,?,?,?,?,?)",
                (ID, "room", "ended", tr, rec, "wh", "kh"))
     db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.transcript", json.dumps({"who": "caller", "text": CLEAR})))
+    db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.transcript_update", json.dumps({"who": "caller", "seq": 1, "text": CLEAR})))
+    db.execute("CREATE TABLE chat_inbound(id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'chat', ts TEXT NOT NULL)")
+    db.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES(?,?,?)", (ID, CLEAR, "t"))
     db.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)", (ID, "t", "call.moved", json.dumps({"to": ID})))
     db.commit()
     db.close()
@@ -65,7 +71,7 @@ def test_dry_run_counts_and_changes_nothing_and_prints_no_values(dbs):
     state, mem = dbs
     before = (read(state, "SELECT * FROM calls"), read(mem, "SELECT * FROM mem"))
     report = remask.run(str(state), str(mem))
-    assert report["rows_changed"] == 3  # the call row, the transcript event, the memory row
+    assert report["rows_changed"] == 5  # the call row, two transcript events, the chat row, the memory row
     assert (read(state, "SELECT * FROM calls"), read(mem, "SELECT * FROM mem")) == before
     assert "482" not in json.dumps(report)
 
@@ -75,7 +81,7 @@ def test_apply_masks_every_field_and_a_second_run_changes_nothing(dbs, tmp_path)
     bak = tmp_path / "bak"
     bak.mkdir(mode=0o700)
     remask.run(str(state), str(mem), apply=True, backup_dir=str(bak))
-    blob = json.dumps(read(state, "SELECT transcript, record FROM calls") + read(state, "SELECT data FROM call_events") + read(mem, "SELECT text FROM mem"))
+    blob = json.dumps(read(state, "SELECT transcript, record FROM calls") + read(state, "SELECT data FROM call_events") + read(state, "SELECT text FROM chat_inbound") + read(mem, "SELECT text FROM mem"))
     assert "482" not in blob
     again = remask.run(str(state), str(mem), apply=True, backup_dir=str(bak))
     assert again["rows_changed"] == 0
@@ -149,7 +155,7 @@ def test_apply_refuses_when_a_service_answers_and_writes_nothing(dbs, tmp_path, 
 def test_dry_run_ignores_live_services(dbs):
     srv, url = stub(200)
     try:
-        assert remask.run(str(dbs[0]), str(dbs[1]), service_urls=[url])["rows_changed"] == 3
+        assert remask.run(str(dbs[0]), str(dbs[1]), service_urls=[url])["rows_changed"] == 5
     finally:
         srv.shutdown()
 
@@ -195,3 +201,164 @@ def test_a_crash_mid_apply_rolls_the_db_back(dbs, tmp_path, monkeypatch):
     monkeypatch.setattr(remask, "fix_event", real)
     assert read(state, "SELECT * FROM call_events") == before
     assert "482" in json.dumps(read(state, "SELECT transcript FROM calls"))
+
+
+def closed_port_url():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return f"http://127.0.0.1:{port}/healthz"
+
+
+def test_both_transcript_event_kinds_and_chat_inbound_are_masked_and_counted(dbs, tmp_path):
+    state, mem = dbs
+    report = remask.run(str(state), None, apply=True, backup_dir=str(tmp_path))
+    kinds = {k: json.loads(d)["text"] for k, d in read(state, "SELECT kind, data FROM call_events WHERE kind LIKE 'call.transcript%'")}
+    assert set(kinds) == {"call.transcript", "call.transcript_update"} and all("482" not in t for t in kinds.values())
+    assert "482" not in read(state, "SELECT text FROM chat_inbound")[0][0]
+    assert report["state"]["chat_inbound.text"]["changed"] == 1
+
+
+def test_a_connection_refused_lets_apply_proceed(dbs, tmp_path):
+    remask.run(str(dbs[0]), None, apply=True, backup_dir=str(tmp_path), service_urls=[closed_port_url()])
+    assert "482" not in json.dumps(read(dbs[0], "SELECT transcript FROM calls"))
+
+
+def test_a_timeout_or_other_oserror_refuses(dbs, tmp_path, monkeypatch):
+    for exc in (TimeoutError("t"), socket.timeout("t"), OSError("odd")):
+        def boom(*a, **k):
+            raise exc
+        monkeypatch.setattr(remask.urllib.request, "urlopen", boom)
+        with pytest.raises(SystemExit):
+            remask.refuse_if_live(["http://127.0.0.1:1/healthz"])
+    import urllib.error
+    def slow(*a, **k):
+        raise urllib.error.URLError(socket.timeout("t"))
+    monkeypatch.setattr(remask.urllib.request, "urlopen", slow)
+    with pytest.raises(SystemExit):
+        remask.refuse_if_live(["http://127.0.0.1:1/healthz"])
+
+
+def test_a_loose_backup_dir_is_refused_and_nothing_is_written(dbs, tmp_path):
+    bak = tmp_path / "bak"
+    bak.mkdir()
+    os.chmod(bak, 0o755)
+    before = read(dbs[0], "SELECT * FROM calls")
+    with pytest.raises(SystemExit):
+        remask.run(str(dbs[0]), None, apply=True, backup_dir=str(bak))
+    assert list(bak.iterdir()) == [] and read(dbs[0], "SELECT * FROM calls") == before
+
+
+def test_a_symlinked_backup_dir_is_refused(dbs, tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    with pytest.raises(SystemExit):
+        remask.run(str(dbs[0]), None, apply=True, backup_dir=str(link))
+    assert list(real.iterdir()) == []
+
+
+def test_a_typo_path_creates_no_file(tmp_path):
+    bak = tmp_path / "bak"
+    bak.mkdir(mode=0o700)
+    ghost = tmp_path / "nope.db"
+    with pytest.raises(SystemExit):
+        remask.run(str(ghost), None, apply=True, backup_dir=str(bak))
+    assert not ghost.exists() and list(bak.iterdir()) == []
+    with pytest.raises(sqlite3.OperationalError):  # the rw open itself must not create it either
+        remask.connect(str(ghost), "rw")
+    assert not ghost.exists()
+
+
+def test_a_path_with_uri_characters_works(dbs, tmp_path):
+    odd = tmp_path / "we?ird#na%me"
+    odd.mkdir()
+    new = odd / "state.db"
+    Path(dbs[0]).rename(new)
+    assert remask.run(str(new), None)["rows_changed"] == 4
+    bak = tmp_path / "bak"
+    bak.mkdir(mode=0o700)
+    remask.run(str(new), None, apply=True, backup_dir=str(bak))
+    assert "482" in json.dumps(read(next(bak.iterdir()), "SELECT transcript FROM calls"))
+
+
+def test_secure_delete_and_fts_optimize_are_issued(dbs, tmp_path, monkeypatch):
+    seen = []
+    real = remask.connect
+
+    class Spy:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, sql, *a):
+            seen.append(sql)
+            return self.db.execute(sql, *a)
+
+        def __getattr__(self, n):
+            return getattr(self.db, n)
+
+    monkeypatch.setattr(remask, "connect", lambda p, m: Spy(real(p, m)) if m == "rw" else real(p, m))
+    remask.run(str(dbs[0]), str(dbs[1]), apply=True, backup_dir=str(tmp_path))
+    assert seen.count("PRAGMA secure_delete=ON") == 2
+    assert "INSERT INTO mem(mem) VALUES('optimize')" in seen
+
+
+def test_record_limits_cut_intent_and_summary_and_value_limit_cuts_facts(dbs, tmp_path):
+    state, _ = dbs
+    big = "pin 482 " * 1000
+    rec = memory_json(intent=big, summary=big, done=[big], pending=[big], facts={"k": big})
+    db = sqlite3.connect(state)
+    db.execute("UPDATE calls SET record=?", (rec,))
+    db.commit()
+    db.close()
+    report = remask.run(str(state), None, apply=True, backup_dir=str(tmp_path))["state"]
+    out = json.loads(read(state, "SELECT record FROM calls")[0][0])
+    assert len(out["intent"]) == 200 and len(out["summary"]) == 4000
+    assert len(out["done"][0]) == len(out["pending"][0]) == len(out["facts"]["k"]) == remask.MAX_VALUE
+    assert report["calls.record.intent"]["cut"] == 1 and report["calls.record.facts"]["cut"] == 1
+
+
+def test_null_done_and_facts_do_not_crash(dbs, tmp_path):
+    db = sqlite3.connect(dbs[0])
+    db.execute("UPDATE calls SET record=?", (json.dumps({"intent": "", "summary": "", "done": None, "facts": None}),))
+    db.commit()
+    db.close()
+    remask.run(str(dbs[0]), None)
+
+
+def test_a_backup_dir_owned_by_someone_else_is_refused(dbs, tmp_path, monkeypatch):
+    bak = tmp_path / "bak"
+    bak.mkdir(mode=0o700)
+    other = os.geteuid() + 1
+    monkeypatch.setattr(remask.os, "geteuid", lambda: other)
+    with pytest.raises(SystemExit):
+        remask.run(str(dbs[0]), None, apply=True, backup_dir=str(bak))
+
+
+def test_an_existing_backup_name_is_never_overwritten(dbs, tmp_path, monkeypatch):
+    bak = tmp_path / "bak"
+    bak.mkdir(mode=0o700)
+
+    class Fixed:
+        @staticmethod
+        def now(tz):
+            return datetime(2026, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(remask, "datetime", Fixed)
+    remask.run(str(dbs[0]), None, apply=True, backup_dir=str(bak))
+    (first,) = bak.iterdir()
+    size = first.stat().st_size
+    with pytest.raises(FileExistsError):
+        remask.backup(str(dbs[0]), str(bak))
+    assert first.stat().st_size == size
+
+
+def test_chat_text_is_cut_to_the_writers_limit(dbs, tmp_path):
+    db = sqlite3.connect(dbs[0])
+    db.execute("UPDATE chat_inbound SET text=?", (("pin 482 " * 100)[:500],))
+    db.commit()
+    db.close()
+    remask.run(str(dbs[0]), None, apply=True, backup_dir=str(tmp_path))
+    assert len(read(dbs[0], "SELECT text FROM chat_inbound")[0][0]) <= remask.MAX_TEXT

@@ -6,8 +6,14 @@ changes nothing, so it can run again after the masker is narrowed.
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
   remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups (inside each db's lock), then one transaction per db; refused while call-state or memory runs
 
+Not covered: escalations.attachment (counted, not rewritten), facts keys, `who`, other event kinds (call.signal, call.moved).
+Residual clear copies: call-state runs journal_mode=DELETE, so the old -journal file and VACUUM temp pages hold the
+plaintext and are unlinked, not erased. secure_delete zeroes freed pages in the main file only. Secure-erase the disk
+or rely on full-disk encryption; the backups are the intended (and only intended) clear copy.
+
 Fields: calls.transcript[].text, calls.record (intent, summary, done, pending, facts values), call_events.data.text of
-call.transcript rows, mem.text. Ids, hashes, keys and timestamps are never rewritten. A mask can lengthen text, so
+call.transcript and call.transcript_update rows,
+chat_inbound.text, mem.text. Ids, hashes, keys and timestamps are never rewritten. A mask can lengthen text, so
 each value is cut to the writer's limit after masking (a count of cut values is reported)."""
 import argparse
 import json
@@ -16,6 +22,7 @@ import sqlite3
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +31,7 @@ from synapse.callmemory import MAX_VALUE  # noqa: E402
 from synapse.callstate.transcript import MAX_TEXT  # noqa: E402
 from synapse.guard import mask_display  # noqa: E402
 
+EVENT_KINDS = ("call.transcript", "call.transcript_update")  # same {who, seq, text} shape; retention treats both alike
 RECORD_LIMITS = {"intent": 200, "summary": 4000}
 
 
@@ -59,8 +67,8 @@ def fix_record(raw, tally):
     for k, limit in RECORD_LIMITS.items():
         rec[k] = fix(rec.get(k, ""), limit, tally, f"calls.record.{k}")
     for k in ("done", "pending"):
-        rec[k] = [fix(x, MAX_VALUE, tally, f"calls.record.{k}") for x in rec.get(k, [])]
-    rec["facts"] = {k: fix(v, MAX_VALUE, tally, "calls.record.facts") for k, v in rec.get("facts", {}).items()}
+        rec[k] = [fix(x, MAX_VALUE, tally, f"calls.record.{k}") for x in rec.get(k) or []]
+    rec["facts"] = {k: fix(v, MAX_VALUE, tally, "calls.record.facts") for k, v in (rec.get("facts") or {}).items()}
     return json.dumps(rec)
 
 
@@ -70,8 +78,8 @@ def fix_event(raw, tally):
     return json.dumps(data)
 
 
-def rows(db, sql):
-    return db.execute(sql).fetchall()
+def rows(db, sql, args=()):
+    return db.execute(sql, args).fetchall()
 
 
 def state_jobs(db, tally):
@@ -82,10 +90,18 @@ def state_jobs(db, tally):
         # compare as parsed JSON so key order or spacing alone never counts as a change
         if json.loads(new_tr) != json.loads(tr) or json.loads(new_rec) != json.loads(rec):
             out.append(("UPDATE calls SET transcript=?, record=? WHERE id=?", (new_tr, new_rec, cid)))
-    for seq, data in rows(db, "SELECT seq, data FROM call_events WHERE kind='call.transcript'"):
+    for seq, data in rows(db, f"SELECT seq, data FROM call_events WHERE kind IN ({','.join('?' * len(EVENT_KINDS))})", EVENT_KINDS):
         new = fix_event(data, tally)
         if json.loads(new) != json.loads(data):
             out.append(("UPDATE call_events SET data=? WHERE seq=?", (new, seq)))
+    try:
+        inbound = rows(db, "SELECT id, text FROM chat_inbound")
+    except sqlite3.OperationalError:  # a db from before chat existed
+        inbound = []
+    for rid, text in inbound:
+        new = fix(text, MAX_TEXT, tally, "chat_inbound.text")
+        if new != text:
+            out.append(("UPDATE chat_inbound SET text=? WHERE id=?", (new, rid)))
     return out
 
 
@@ -106,17 +122,23 @@ def attachments(db):
         return 0
 
 
+def connect(path, mode):
+    """Never creates a file: mode=ro / rw fail on a missing path. The path is percent-encoded, not string-built."""
+    return sqlite3.connect(f"file:{quote(str(Path(path).resolve()))}?mode={mode}", uri=True)
+
+
 def backup(path, backup_dir):
     """Copy of the locked db into a new 0600 file; never overwrites or follows a link."""
     d = Path(backup_dir)
     d.mkdir(mode=0o700, exist_ok=True)
-    if d.stat().st_mode & 0o077:
-        raise SystemExit(f"backup dir {d} must be mode 0700")
+    st = d.lstat()
+    if d.is_symlink() or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+        raise SystemExit(f"backup dir {d} must be a real directory you own, mode 0700")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     dest = d / f"{Path(path).name}.{stamp}.bak"
     os.close(os.open(dest, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
     # a separate reader: the lock holder cannot back itself up (it hangs); readers are allowed until the first write
-    src, dst = sqlite3.connect(f"file:{path}?mode=ro", uri=True), sqlite3.connect(dest)
+    src, dst = connect(path, "ro"), sqlite3.connect(dest)
     try:
         src.backup(dst)
     finally:
@@ -143,6 +165,12 @@ def refuse_if_live(urls):
         raise SystemExit(f"REFUSED: a service answers at {url}. Stop call-state and memory first; nothing was written.")
 
 
+def check_exists(*paths):
+    for p in paths:
+        if p and not Path(p).is_file():
+            raise SystemExit(f"no such db: {p}; nothing was written")
+
+
 def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
     """Returns {"state": tally, "memory": tally, "rows_changed": n, "attachments_not_touched": n}."""
     report = {"rows_changed": 0, "attachments_not_touched": 0}
@@ -150,12 +178,13 @@ def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
     if apply:
         if not backup_dir:
             raise SystemExit("--apply needs --backup-dir")
+        check_exists(state_db, memory_db)
         refuse_if_live(service_urls_default() if service_urls is None else service_urls)
     for path, name, jobs in stores:
         if not path:
             continue
         tally = Tally()
-        db = sqlite3.connect(path) if apply else sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        db = connect(path, "rw" if apply else "ro")
         try:
             if apply:
                 db.execute("PRAGMA secure_delete=ON")  # freed pages are zeroed, so masked text leaves the file

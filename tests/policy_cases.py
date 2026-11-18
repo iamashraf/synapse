@@ -123,6 +123,7 @@ for _a in ("call.caller_verify_start", "call.caller_verify_code", "call.demo_pho
     add("P3x", f"caller {_a}", BROWSER_CALLER, _a, call_res(), OPEN, True)
     add("P3x", f"{_a} after the end", BROWSER_CALLER, _a, call_res(), ENDED, False, reason="call ended")
     add("P3x", f"{_a} with no token", BROWSER_ANON, _a, call_res(), OPEN, False, "P29", "wrong audience")
+    add("P3x", f"{_a} with the worker's capability token", replace(BROWSER_CALLER, audience="capability"), _a, call_res(), OPEN, False, "P29", "wrong audience")
     add("P3x", f"{_a} of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), _a, call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call_res(), OPEN, True)

@@ -516,9 +516,11 @@ def test_customer_service_has_no_secret_key_or_provider_file():
 
 
 def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
-    assert "SYNAPSE_CHAT_VERIFY" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert not any(f in base for f in ("SYNAPSE_CHAT_VERIFY", "SYNAPSE_SIMULATOR", "CUSTOMER_DEMO_PHONE"))
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
-    assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "${SYNAPSE_CHAT_VERIFY:-0}"
+    assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "1" and demo["callstate"]["environment"]["SYNAPSE_SIMULATOR"] == "1"
+    assert demo["customer"]["environment"]["CUSTOMER_DEMO_PHONE"] == "1"
 
 
 # The effective limits: the files compose() hands to podman, merged in argument order (a later file wins a scalar, as compose does).

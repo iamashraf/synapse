@@ -35,7 +35,8 @@ export function Log({ state }: { state: State }) {
     log.current?.scrollTo({ top: log.current.scrollHeight });
   }, [state.items.length, state.typing]);
   return (
-    <div className="log" role="log" aria-live="polite" aria-label={t('chat_log')} tabIndex={0} ref={log}>
+    <div className={`log ${state.items.length === 0 ? 'empty' : ''}`.trim()} role="log" aria-live="polite" aria-label={t('chat_log')} tabIndex={0} ref={log}>
+      {state.items.length === 0 ? <p className="hint">{t('chat_empty')}</p> : null}
       {state.items.map((item) => <Row key={item.id} item={item} agent={state.agent} />)}
       {state.typing ? (
         <>

@@ -12,6 +12,10 @@ This guide lists the ways to reach Synapse Bank and when each one is open. Lines
 
 We are open on Saturdays: the phone line is open 9am to 5pm and service centres (our branches) are open 9am to 1pm. We are closed on Sundays, except for the 24 hour lines for lost cards, fraud and Premier. We close at 8pm on weekdays on the phone line and 5pm on Saturdays. Service centres close at 5pm on weekdays and 1pm on Saturdays.
 
+## How do I contact you? What is your phone number?
+
+You can call us, chat in the app or write to us. The main phone number for general enquiries is 020 7946 0100. The numbers for each team are below.
+
 ## Phone numbers
 
 | Line | Number | Hours |
@@ -28,6 +32,10 @@ Calls to numbers starting 020 cost the same as a call to a UK landline and are u
 
 Chat in the app is staffed every day from 7am to 11pm. Outside those hours, you can leave a message and we reply after 7am. Chat is the quickest way to get help with most everyday questions, and you are already logged in, so we do not need to check your identity again.
 
+## Where is my nearest branch? Do you have branches?
+
+Yes. Our branches are called service centres. Find the nearest branch in the app under Help.
+
 ## Service centres
 
 Service centres are our branches. Synapse Bank has 12 service centres where you can pay in cash and cheques, collect a card kept by a cash machine or get help in person. They are open Monday to Friday from 9am to 5pm and Saturday from 9am to 1pm. Find the nearest one in the app under Help.
@@ -37,6 +45,10 @@ Cash paid in at a service centre reaches your account straight away. There is no
 ## Bank holidays
 
 On bank holidays the general enquiries line and service centres are open from 9am to 5pm, except on Christmas Day, Boxing Day and New Year's Day, when they are closed. The lost and stolen cards line, the fraud line and the Premier phone team stay open on every day of the year.
+
+## Where do I send a letter?
+
+Send letters to the address below.
 
 ## Writing to us
 

@@ -32,6 +32,10 @@ We do not deduct the excess for customers in vulnerable circumstances. We may re
 
 Disputes with a genuine seller, such as poor workmanship by a real builder, are not scams and are not covered.
 
+## Staying safe: someone asks for my PIN or password
+
+If someone asks for your PIN, password or a one-time code, do not give it. Hang up and call us on 020 7946 0199. It is a scam, and you can report it to us at any time.
+
 ## Things we will never ask you to do
 
 - We will never ask you to move money to a safe account.

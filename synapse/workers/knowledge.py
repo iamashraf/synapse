@@ -20,7 +20,7 @@ from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
-                                       asks_for_advice, is_ack, is_routing, search_query, search_result_text, select_current, worth_searching)
+                                       asks_for_advice, asks_for_human, is_ack, is_routing, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
@@ -381,7 +381,7 @@ class KnowledgeAgent(SynapseAgent):
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
-        result = await self.prefetch(raw) if worth_searching(raw) else None
+        result = await self.prefetch(raw) if worth_searching(raw) and not asks_for_human(raw) else None  # a request for a person is no question for the documents
         self._prefetched = {"id": message_id, "texts": texts, "result": result}
         return result
 

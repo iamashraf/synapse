@@ -359,3 +359,20 @@ def test_a_live_request_is_served_before_the_remaining_warm_up_requests(monkeypa
         t.join(5)
     assert order[:2] == ["warm1", "live"] and sorted(order[2:]) == ["warm2", "warm3"]
     assert server._live == 0
+
+
+@pytest.mark.parametrize("header,expected", [({"X-Synapse-Priority": "warm"}, True), ({}, False)])
+def test_the_handler_reads_the_warm_header(tts, monkeypatch, header, expected):
+    from contextlib import contextmanager
+    seen = []
+
+    @contextmanager
+    def slot(warm):
+        seen.append(warm)
+        yield
+
+    monkeypatch.setattr(server, "synth_slot", slot)
+    with httpx.Client(verify=raw_ctx(tts.live, "agent-client"), timeout=10) as c:
+        r = c.post(f"https://127.0.0.1:{tts.port}/v1/audio/speech", content=SPEECH, headers=header,
+                   extensions={"sni_hostname": "tts"})
+    assert r.status_code == 200 and seen == [expected]

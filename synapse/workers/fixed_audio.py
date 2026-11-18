@@ -16,6 +16,7 @@ import logging
 import os
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -31,6 +32,7 @@ log = logging.getLogger(__name__)
 VOICE = {"model": "kokoro", "voice": "af_heart", "response_format": "wav"}
 SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
 DIR_SETTING = "FIXED_AUDIO_DIR"
+REVISION_SETTING = "TTS_MODEL_REV"  # bump it when the Kokoro model, voices file or speed changes: the cache is kept per revision
 WARM_TIMEOUT = 60.0  # seconds for one warm-up request: the service serves live requests first, so it may wait
 CLAIM_TTL = 90.0  # a claim older than this is a worker that died (a live one's request has timed out by then)
 WARM_HEADERS = {"X-Synapse-Priority": "warm"}  # the service lets a live request go before this one
@@ -85,7 +87,10 @@ def fixed_keys() -> dict[str, str]:
 
 def directory() -> Path | None:
     d = os.environ.get(DIR_SETTING)
-    return Path(d) if d else None
+    if not d:
+        return None
+    rev = os.environ.get(REVISION_SETTING, "")
+    return Path(d) / hashlib.sha256(rev.encode()).hexdigest()[:16] if rev else Path(d)  # a new revision starts empty
 
 
 def lookup(k: str) -> bytes | None:
@@ -106,22 +111,35 @@ def lookup(k: str) -> bytes | None:
     return body
 
 
-def _claim(d: Path, k: str) -> bool:
+def _claim(d: Path, k: str) -> str | None:
     """Take the right to synthesise one sentence: an exclusive create, so of two workers sharing the directory only one wins.
-    A claim older than CLAIM_TTL is taken over."""
+    A claim older than CLAIM_TTL is taken over. Returns the claim's token (kept in the file, so only its owner removes it)."""
     path = d / f"{k}.claim"
     for _ in range(2):
         try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            return True
+            token = uuid.uuid4().hex
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(token)
+            return token
         except FileExistsError:
             try:
                 if time.time() - path.stat().st_mtime < CLAIM_TTL:
-                    return False
+                    return None
                 path.unlink()
             except FileNotFoundError:
                 pass
-    return False
+    return None
+
+
+def _release(d: Path, k: str, token: str) -> None:
+    """Remove the claim only if it is still ours: a slow owner whose claim was taken over must not delete the new owner's."""
+    path = d / f"{k}.claim"
+    try:
+        if path.read_text() == token:
+            path.unlink()
+    except OSError:
+        pass
 
 
 def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
@@ -147,7 +165,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                     if (d / f"{k}.wav").exists():
                         del todo[k]
                         progressed = True
-                    elif _claim(d, k):
+                    elif token := _claim(d, k):
                         try:
                             if (d / f"{k}.wav").exists():  # finished by its claimant between our check and our claim
                                 del todo[k]
@@ -161,7 +179,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                             tmp.write_bytes(r.content)
                             os.replace(tmp, d / f"{k}.wav")  # a job process never sees half a file
                         finally:
-                            (d / f"{k}.claim").unlink(missing_ok=True)
+                            _release(d, k, token)
                         del todo[k]
                         written += 1
                         progressed = True

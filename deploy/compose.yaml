@@ -316,6 +316,7 @@ services:
       <<: *worker-env
       WORKER_PORT: "8821"
       FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
+      TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
       SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
       SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
       SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}

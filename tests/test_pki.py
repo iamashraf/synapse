@@ -378,3 +378,63 @@ def test_leaf_lifetime_env_reaches_issued_leaf(tmp_path):
     out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "ca")], capture_output=True, text=True, cwd=ROOT,
                          env={**os.environ, "SYNAPSE_PKI_LEAF_HOURS": "336"}, timeout=60)
     assert out.stdout.strip() == "336", out.stderr
+
+
+# --- name constraints: the permitted list, the issuer's refusal, and real chain validation with openssl ---
+def _openssl_verify(tmp_path, ca, issued):
+    (tmp_path / "ca.pem").write_bytes(ca.bundle_pem(NOW))
+    (tmp_path / "leaf.pem").write_bytes(issued.cert_pem)
+    r = subprocess.run(["openssl", "verify", "-no_check_time", "-CAfile", str(tmp_path / "ca.pem"), str(tmp_path / "leaf.pem")], capture_output=True, text=True, timeout=30)
+    return r.returncode, r.stdout + r.stderr
+
+
+def _nc(ca):
+    return x509.load_pem_x509_certificate(ca.bundle_pem(NOW)).extensions.get_extension_for_class(x509.NameConstraints)
+
+
+def test_permitted_list_is_exactly_the_spec(ca):
+    nc = _nc(ca)
+    want_dns = {d for s in IDENTITIES.values() for d in s.dns}
+    want_ip = {ipaddress.ip_network(a) for s in IDENTITIES.values() for a in s.ip}
+    got = nc.value.permitted_subtrees
+    assert {n.value for n in got if isinstance(n, x509.DNSName)} == want_dns
+    assert {n.value for n in got if isinstance(n, x509.IPAddress)} == want_ip
+    assert [n.value for n in got if isinstance(n, x509.UniformResourceIdentifier)] == ["synapse.internal"]
+    assert len(got) == len(want_dns) + len(want_ip) + 1
+    assert nc.critical and not nc.value.excluded_subtrees
+    assert not any(d.startswith("*") or d in ("", ".") or d.count(".") == 0 and d in ("localhost", "internal", "com") for d in want_dns)
+
+
+def test_every_identity_issues_inside_the_constraints(ca, tmp_path):
+    for s in IDENTITIES.values():
+        for role in ("server", "client"):
+            if getattr(s, role):
+                code, out = _openssl_verify(tmp_path, ca, ca.issue(s, role, NOW))
+                assert code == 0, (s.name, role, out)
+
+
+def test_issuer_refuses_out_of_constraint_name(ca, monkeypatch):
+    bad = IdentitySpec("memory", dns=("memory", "example.com"), server=True, client=True)
+    monkeypatch.setitem(IDENTITIES, "memory", bad)  # a spec edited after the CA was cut: the CA certificate is the authority
+    with pytest.raises(ValueError, match=r"example\.com.*outside the CA's name constraints"):
+        ca.issue(bad, "server", NOW)
+    badip = IdentitySpec("memory", dns=("memory",), ip=("10.0.0.5",), server=True, client=True)
+    monkeypatch.setitem(IDENTITIES, "memory", badip)
+    with pytest.raises(ValueError, match=r"10\.0\.0\.5.*outside"):
+        ca.issue(badip, "server", NOW)
+
+
+def test_openssl_rejects_out_of_constraint_leaf_and_accepts_in_constraint(ca, tmp_path):
+    code, out = _openssl_verify(tmp_path, ca, issue_unchecked(ca, dns="example.com"))
+    assert code != 0 and "permitted subtree violation" in out, out
+    code, out = _openssl_verify(tmp_path, ca, issue_unchecked(ca, dns="callstate"))
+    assert code == 0, out
+
+
+def test_new_ca_builds_a_fresh_root_and_refuses_an_existing_one(tmp_path, monkeypatch):
+    root = tmp_path / "v2"
+    monkeypatch.setenv("SYNAPSE_PKI_DIR", str(root))
+    assert pki_main(["new-ca"], now=NOW) == 0
+    assert stat.S_IMODE(root.stat().st_mode) == 0o700 and stat.S_IMODE((root / "ca" / "ca.key").stat().st_mode) == 0o600
+    assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
+    assert pki_main(["new-ca"], now=NOW) == 1  # never overwrites or mixes into an existing PKI

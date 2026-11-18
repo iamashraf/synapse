@@ -140,3 +140,10 @@ def test_a_failed_stop_reaches_the_supervisor_as_unavailable(s):
     s.answer = lambda req: httpx.Response(503, json={"error": {"code": "unavailable", "message": "State is not available.", "ref": "ab"}})
     r = s.env.sup.delete(f"/api/calls/{CID}/monitor", headers=s.env.sup.h)
     assert r.status_code == 503 and r.json()["error"]["code"] == "unavailable"
+
+
+def test_monitor_audit_rows_carry_the_call_id(s):
+    post(s.env.sup)
+    s.env.sup.delete(f"/api/calls/{CID}/monitor", headers=s.env.sup.h)
+    got = [x for x in s.env.audit.rows if x["action"].startswith("monitor.")]
+    assert len(got) >= 3 and all(x["call_id"] == CID for x in got)  # attempt + outcome of start, and of stop

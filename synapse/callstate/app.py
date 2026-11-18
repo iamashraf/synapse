@@ -24,7 +24,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-import aiohttp
 from livekit import api
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -48,7 +47,7 @@ from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, _app_keys, check_alignment, check_routes
 from synapse.tls import policies
-from synapse.tls.clients import _check, verify_only_context
+from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
@@ -142,17 +141,14 @@ class LiveKitDispatcher:
         """Open a LiveKit client, `await use(lk)` it, close it. Called from a threadpool worker, so no running loop here."""
         async def go():
             url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
-            kw = {}
-            if url.startswith("https://"):  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
-                kw["session"] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()),
-                                                      timeout=aiohttp.ClientTimeout(total=10))
-            lk = api.LiveKitAPI(url, self.key, self.secret, **kw)
+            session = livekit_session(url)  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
+            lk = api.LiveKitAPI(url, self.key, self.secret, **({"session": session} if session else {}))
             try:
                 await use(lk)
             finally:
                 await lk.aclose()
-                if kw:  # livekit's aclose leaves a session it was given
-                    await kw["session"].close()
+                if session:  # livekit's aclose leaves a session it was given
+                    await session.close()
 
         asyncio.run(asyncio.wait_for(go(), 3.0))
 

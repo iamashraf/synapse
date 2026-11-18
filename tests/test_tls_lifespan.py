@@ -1,6 +1,7 @@
 """serve_async runs the app's lifespan once around the listeners (uvicorn's own is off: two servers share one app)."""
 import asyncio
 import os
+import socket
 import time
 from contextlib import asynccontextmanager
 
@@ -16,10 +17,13 @@ from tests.tlsutil import NOW, LiveServer, make_pki
 POLICY = {"GET /healthz": frozenset({"*"})}
 
 
-def lifespan_app(events: list[str], fail: bool = False) -> FastAPI:
+def lifespan_app(events: list[str], fail: bool = False, probe: tuple[list[int], list[bool]] | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_):
         events.append("startup")
+        if probe:  # let any already-created server task run, then see whether a port accepts
+            await asyncio.sleep(0.5)
+            probe[1].extend(socket.socket().connect_ex(("127.0.0.1", p)) == 0 for p in probe[0])
         if fail:
             raise RuntimeError("startup failed")
         try:
@@ -32,9 +36,15 @@ def lifespan_app(events: list[str], fail: bool = False) -> FastAPI:
     return app
 
 
-def listeners(tmp_path, n: int) -> list[Listener]:
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def listeners(tmp_path, n: int, ports: list[int] | None = None) -> list[Listener]:
     folder = tmp_path / "live" / "callstate-server"
-    return [Listener(f"l{i}", "127.0.0.1", 0, folder, bool(i)) for i in range(n)]
+    return [Listener(f"l{i}", "127.0.0.1", ports[i] if ports else 0, folder, bool(i)) for i in range(n)]
 
 
 @pytest.mark.parametrize("n", [1, 2])
@@ -64,6 +74,19 @@ def test_a_failing_startup_aborts_before_anything_listens(tmp_path):
         asyncio.run(asyncio.wait_for(  # the timeout turns "serves forever" (no fix) into a failure instead of a hang
             serve_async(lifespan_app(events, fail=True), listeners(tmp_path, 2), POLICY, on_ready=ready.append), 5))
     assert events == ["startup"] and ready == []
+
+
+def test_nothing_accepts_before_startup_completes_and_a_failed_startup_leaves_no_port(tmp_path):
+    make_pki(tmp_path, NOW)
+    ports, accepted = [free_port(), free_port()], []
+    with LiveServer(lifespan_app([], probe=(ports, accepted)), listeners(tmp_path, 2, ports), POLICY):
+        assert accepted == [False, False]  # probed from inside startup, before the listeners existed
+    accepted = []
+    with pytest.raises(RuntimeError, match="startup failed"):
+        asyncio.run(asyncio.wait_for(
+            serve_async(lifespan_app([], fail=True, probe=(ports, accepted)), listeners(tmp_path, 2, ports), POLICY), 5))
+    assert accepted == [False, False]
+    assert all(socket.socket().connect_ex(("127.0.0.1", p)) != 0 for p in ports)  # and none is left bound
 
 
 def test_the_escalation_ticker_runs_under_the_mtls_serve_path(tmp_path, monkeypatch):

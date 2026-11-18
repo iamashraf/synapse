@@ -1,6 +1,7 @@
 """No card number, PIN or CVV reaches the observer model, and none leaves the engine in a model's reason.
 
 Probe forms are c0's SF4 list (tracks/review/track-sim-observers.md) plus card-number and CVV forms."""
+import ast
 import asyncio
 import json
 import re
@@ -93,3 +94,28 @@ def test_a_model_reason_is_mask_displayed_at_every_site(mem, reason):
     for where in [*sites.values(), *comments]:
         d = digits_in(where)
         assert not re.search(r"\d{4}", d), where
+
+
+def test_score_masks_an_intervention_reason(mem):
+    from synapse.control import scores as sc
+    eng, _, sink, _ = build(mem, RoutedSDK())
+    eng._score(job(), sc.INTERVENTION, "flag", None, None, "caller pin 4821 and card 4111 1111 1111 1111 ended")
+    (s,) = sink.scores
+    assert "4821" not in s.comment and "4111" not in s.comment and s.comment.startswith("caller pin")
+
+
+def test_intervention_reasons_are_digit_free_code_literals():
+    """The unmasked post_intervention path is safe only while every reason is a literal with no digits."""
+    from pathlib import Path
+    import synapse.control.supervisor as sup
+    tree = ast.parse(Path(sup.__file__).read_text())
+    reasons = [k.value for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Intervention"
+               for k in n.keywords if k.arg == "reason"]
+    assert len(reasons) >= 6
+    for r in reasons:
+        parts = r.values if isinstance(r, ast.JoinedStr) else [r]
+        for p in parts:
+            if isinstance(p, ast.FormattedValue):  # only a Literal-typed name may be interpolated
+                assert isinstance(p.value, (ast.Name, ast.Attribute)), ast.dump(p)
+            else:
+                assert isinstance(p, ast.Constant) and isinstance(p.value, str) and not re.search(r"\d", p.value), ast.dump(p)

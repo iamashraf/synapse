@@ -200,7 +200,7 @@ def _timer(evidence: TurnEvidence | None):
 
 
 def _fence(owner):
-    """A response hook: a 403 "bad token" means this worker's token was replaced, so it calls owner.on_fenced. Policy
+    """A response hook: a 403 "bad token" means this worker's token was replaced, so it calls owner.on_fenced (given the client's class name). Policy
     refusals are also 403, with other details, and are left alone."""
     async def check(response: httpx.Response) -> None:
         if response.status_code == 403 and owner.on_fenced is not None:
@@ -210,7 +210,7 @@ def _fence(owner):
             except Exception:  # not our service's JSON body
                 bad = False
             if bad:
-                owner.on_fenced()
+                owner.on_fenced(type(owner).__name__)
     return check
 
 

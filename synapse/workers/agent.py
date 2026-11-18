@@ -250,11 +250,11 @@ async def entrypoint(ctx: JobContext):
     deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
     fenced = False
 
-    def leave() -> None:  # a 403 "bad token" from either service: a newer worker owns the call, so say nothing and go
+    def leave(service: str = "") -> None:  # a 403 "bad token" from either service: a newer worker owns the call, so say nothing and go
         nonlocal fenced
         if not fenced:
             fenced = True
-            log.warning("call %s: token replaced; leaving", call_id)
+            log.warning("call %s: token replaced (%s); leaving", call_id, service)  # the client class only: never the body
             ctx.shutdown("token replaced")
     client.on_fenced = memory.on_fenced = leave
     failures = deps.failures

@@ -72,13 +72,14 @@ def test_http_is_legacy_until_the_switch(with_client_dir, monkeypatch):
 
 def test_worker_clients_default_transport_follows_the_url(with_client_dir, monkeypatch):
     from synapse.workers.common import CallStateClient, MemoryClient
-    for cls in (CallStateClient, MemoryClient):
+    from synapse.workers.knowledge import KnowledgeClient
+    for cls in (CallStateClient, MemoryClient, KnowledgeClient):
         assert isinstance(cls("c", "t", agent="a", base_url="https://h:1")._http._transport, AsyncRotatingTransport)
         assert not isinstance(cls("c", "t", agent="a", base_url="http://h:1")._http._transport, AsyncRotatingTransport)
         given = httpx.MockTransport(lambda r: httpx.Response(200))
         assert cls("c", "t", agent="a", base_url="https://h:1", transport=given)._http._transport is given
     monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
-    for cls in (CallStateClient, MemoryClient):
+    for cls in (CallStateClient, MemoryClient, KnowledgeClient):
         with pytest.raises(ValueError):
             cls("c", "t", agent="a", base_url="http://h:1")
     monkeypatch.setenv("CALLSTATE_URL", "http://h:1")
@@ -99,6 +100,20 @@ def test_worker_client_reaches_a_live_mtls_service(with_client_dir, server):
 
 
 # hop 3, 4
+
+def test_knowledge_client_default_url_gets_mtls_and_reaches_a_live_service(with_client_dir, server, monkeypatch):
+    """The live-run bug: no transport, so no client certificate reached https://knowledge:8802."""
+    from synapse.workers.knowledge import KnowledgeClient
+    monkeypatch.setenv("KNOWLEDGE_URL", f"https://127.0.0.1:{server.ports['internal']}")  # the path agent.py takes
+
+    async def go():
+        c = KnowledgeClient("c", "t", agent="agent")
+        try:
+            return (await c._http.get("/calls/x/state")).json()
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) == {"state": "verified"}
+
 
 def test_memory_callstate_holds_one_client_and_keeps_headers_and_mapping(with_client_dir, monkeypatch):
     from synapse.memory.app import HttpCallState

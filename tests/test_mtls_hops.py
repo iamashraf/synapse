@@ -289,3 +289,13 @@ def test_mutant_exception_re_added_is_flagged_by_the_scan_when_the_hop_is_plain(
     s["studio-assistant"]["environment"]["STUDIO_URL"] = "http://studio:8804"
     assert violations(s)[0] == [("studio-assistant", "env STUDIO_URL", "http://studio:8804")]
     assert not _studio_hop_is_mutual_tls(s)
+
+
+def test_agent_has_knowledge_url_https_and_a_client_cert_and_knowledge_allows_agent():
+    """The agent reaches knowledge over https with its client cert mounted, and the policy lets identity agent search and record answers."""
+    from synapse.tls.policies import KNOWLEDGE
+    agent = merged()["agent"]
+    assert agent["environment"]["KNOWLEDGE_URL"].startswith("https://knowledge:")
+    assert agent["environment"]["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
+    assert any("agent-client:/run/synapse/tls/client" in v for v in agent["volumes"])
+    assert "agent" in KNOWLEDGE["POST /search"] and "agent" in KNOWLEDGE["POST /answers"]

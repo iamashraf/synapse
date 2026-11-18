@@ -119,6 +119,12 @@ add("P3u", "caller voice_forget", BROWSER_CALLER, "call.voice_forget", call_res(
 add("P3u", "voice_forget after the end", BROWSER_CALLER, "call.voice_forget", call_res(), ENDED, False, reason="call ended")
 add("P3u", "voice_forget with no token", BROWSER_ANON, "call.voice_forget", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3u", "voice_forget of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_forget", call_res(), OPEN, False, reason="bad token")
+for _a in ("call.caller_verify_start", "call.caller_verify_code", "call.demo_phone"):  # the caller page's chat verify and demo phone: the call's own caller only
+    add("P3x", f"caller {_a}", BROWSER_CALLER, _a, call_res(), OPEN, True)
+    add("P3x", f"{_a} after the end", BROWSER_CALLER, _a, call_res(), ENDED, False, reason="call ended")
+    add("P3x", f"{_a} with no token", BROWSER_ANON, _a, call_res(), OPEN, False, "P29", "wrong audience")
+    add("P3x", f"{_a} with the worker's capability token", replace(BROWSER_CALLER, audience="capability"), _a, call_res(), OPEN, False, "P29", "wrong audience")
+    add("P3x", f"{_a} of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), _a, call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call_res(), OPEN, True)
 add("P3c", "chat message to another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_send", call_res(), OPEN, False, reason="bad token")

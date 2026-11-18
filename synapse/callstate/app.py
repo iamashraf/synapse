@@ -356,6 +356,14 @@ class ChatCodeBody(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
+class CallerChatStartBody(ChatStartBody):  # the caller page's routes refuse a field the page never sends
+    model_config = ConfigDict(extra="forbid")
+
+
+class CallerChatCodeBody(ChatCodeBody):
+    model_config = ConfigDict(extra="forbid")
+
+
 class ChatExpectBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["id", "dob", "code", "none"]
@@ -589,7 +597,8 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 
 
 ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
-FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect"}  # rows whose route exists only behind an env flag
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect",
+             "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
 PENDING_ROWS: set[str] = set()
@@ -739,7 +748,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
               **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
               **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {}),
-              **({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"}))} if chat_verify else {})}
+              **({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"})),
+                  "POST /calls/{call_id}/caller/chat/verify/start": RouteSpec("call.caller_verify_start", frozenset({"public"})),
+                  "POST /calls/{call_id}/caller/chat/verify/code": RouteSpec("call.caller_verify_code", frozenset({"public"}))} if chat_verify else {}),
+              **({"GET /calls/{call_id}/caller/demo-phone": RouteSpec("call.demo_phone", frozenset({"public"}))} if simulator else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -1473,13 +1485,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
 
-    @app.post("/calls/{call_id}/chat/verify/start")
-    def chat_verify_start(call_id: str, body: ChatStartBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_start")):
+    def do_chat_verify_start(call_id, body, sid):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays
-                check_caller(call, x_caller_sid)
+            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays (the caller page sends no sid: it gets the refusal)
+                check_caller(call, sid)
             if call["customer_id"]:
                 audit(call, "chat_verify_start", "refused", "already verified")
                 raise HTTPException(409, "already verified")
@@ -1504,13 +1515,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "otp_issued", "allowed")
             return {"sent": True}
 
-    @app.post("/calls/{call_id}/chat/verify/code")
-    def chat_verify_code(call_id: str, body: ChatCodeBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_code")):
+    @app.post("/calls/{call_id}/chat/verify/start")
+    def chat_verify_start(call_id: str, body: ChatStartBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_start")):
+        return do_chat_verify_start(call_id, body, x_caller_sid)
+
+    def do_chat_verify_code(call_id, body, sid):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays
-                check_caller(call, x_caller_sid)
+            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays (the caller page sends no sid: it gets the refusal)
+                check_caller(call, sid)
             row = bank.execute("SELECT rowid,customer_id,code_hash,expires_at,attempts FROM otp WHERE call_id=? AND used=0",
                                (call_id,)).fetchone()
             dead = {"verified": False, "attempts_left": 0}
@@ -1541,6 +1555,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
             audit(call, "otp_verify", "allowed")
             return {"verified": True}
+
+    @app.post("/calls/{call_id}/chat/verify/code")
+    def chat_verify_code(call_id: str, body: ChatCodeBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_code")):
+        return do_chat_verify_code(call_id, body, x_caller_sid)
+
+    if chat_verify:  # the caller page's own routes: the same logic, the call's keypad token, per-call windows; absent without the flag, as chat/expect
+        verify_w = Window(10, 60.0)
+
+        @app.post("/calls/{call_id}/caller/chat/verify/start")
+        def caller_chat_verify_start(call_id: str, body: CallerChatStartBody, _gate=caller_gate("call.caller_verify_start")):
+            budget(verify_w, call_id)
+            return do_chat_verify_start(call_id, body, "")
+
+        @app.post("/calls/{call_id}/caller/chat/verify/code")
+        def caller_chat_verify_code(call_id: str, body: CallerChatCodeBody, _gate=caller_gate("call.caller_verify_code")):
+            budget(verify_w, call_id)
+            return do_chat_verify_code(call_id, body, "")
 
     @app.post("/calls/{call_id}/reset_verification")
     def reset_verification(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.reset_verification")):
@@ -2431,8 +2462,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     if simulator:
-        @app.get("/staff/simulator/phone/{call_id}", dependencies=[Depends(staff_auth(ctx))])
-        def simulator_phone(call_id: str):
+        def phone_peek(call_id):
             """The demo phone: the code last sent for this call and the contact it went to. The audit row names neither."""
             code, call = app.state.otp_outbox.get(call_id), calls.get(call_id)
             # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
@@ -2442,7 +2472,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 kill_code(call_id)
                 raise HTTPException(404, "nothing sent")
             audit(call, "simulator_phone", "allowed", "pending code read")
-            return {"code": code, "contact": row[0]}
+            return code, row[0]
+
+        @app.get("/staff/simulator/phone/{call_id}", dependencies=[Depends(staff_auth(ctx))])
+        def simulator_phone(call_id: str):
+            code, contact = phone_peek(call_id)
+            return {"code": code, "contact": contact}
+
+        phone_w = Window(30, 60.0)  # the page polls; per call id, apart from the staff route
+
+        @app.get("/calls/{call_id}/caller/demo-phone")
+        def caller_demo_phone(call_id: str, _gate=caller_gate("call.demo_phone")):
+            """The caller page's own demo phone: its call's code and the last two characters of the contact, never the whole number."""
+            budget(phone_w, call_id)
+            code, contact = phone_peek(call_id)
+            return {"code": code, "contact_last2": contact[-2:]}
 
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,

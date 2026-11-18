@@ -57,7 +57,8 @@ services:
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
       CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
-      SYNAPSE_CHAT_VERIFY: "${SYNAPSE_CHAT_VERIFY:-0}"  # chat verification (B1); off by default, the demo sets SYNAPSE_CHAT_VERIFY=1 (needs the B1 route in the image)
+      SYNAPSE_CHAT_VERIFY: "1"  # chat verification (B1): the caller page's /caller/chat/verify routes; demo layer only, the base stack leaves it off
+      SYNAPSE_SIMULATOR: "1"  # the demo phone: the caller page's /caller/demo-phone route (and the console's staff one); demo layer only
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
     volumes:
@@ -110,7 +111,7 @@ services:
       CUSTOMER_DATA_DIR: /data/customer
       CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
       CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
-      CUSTOMER_DEMO_PHONE: "${CUSTOMER_DEMO_PHONE:-0}"
+      CUSTOMER_DEMO_PHONE: "1"  # the gateway serves the demo phone; demo layer only
     volumes:
       - customer_data:/data/customer
       - ../synapse/console/web/dist-customer:/app/customer-web:ro  # built on the host by scripts/stack.sh up

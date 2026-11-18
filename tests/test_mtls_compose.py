@@ -265,6 +265,8 @@ def check_demo_mtls(r):
     # exactly its own data, the page bundle and the CA certificate: no key folder, no second certificate, nothing else
     assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", "/app/customer-web", ca]), "customer mounts"
     assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []
+    # the caller page's chat verify and demo phone exist only with these flags (demo layer); the mTLS overlay must not drop them
+    assert (cs.get("SYNAPSE_CHAT_VERIFY"), cs.get("SYNAPSE_SIMULATOR"), cu.get("CUSTOMER_DEMO_PHONE")) == ("1", "1", "1")
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
     origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
     assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"]])
@@ -322,6 +324,11 @@ def test_the_mutants_are_red():
     for host in ("*", "evil.example:8800"):
         bad = render(*FILES, DEMO_MTLS)
         bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] += "," + host
+        with pytest.raises(AssertionError):
+            check_demo_mtls(bad)
+    for svc, var in (("callstate", "SYNAPSE_CHAT_VERIFY"), ("callstate", "SYNAPSE_SIMULATOR"), ("customer", "CUSTOMER_DEMO_PHONE")):
+        bad = render(*FILES, DEMO_MTLS)
+        bad[svc]["environment"][var] = "0"  # a flag missing in the demo layer: the route is absent
         with pytest.raises(AssertionError):
             check_demo_mtls(bad)
     bad = render(*FILES, DEMO_MTLS)

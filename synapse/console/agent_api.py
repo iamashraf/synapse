@@ -77,23 +77,23 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None, role: str | None = None) -> dict:
+                    audited: str | None = None, role: str | None = None, call_id: str | None = None) -> dict:
         if audited:
-            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id)
         if client is None:
-            raise _down(request, who, None, "missing", audited or ACTION)
+            raise _down(request, who, call_id, "missing", audited or ACTION)
         try:
             out = await client.desk(method, path, who.user.name, body, role)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
-                _outcome(request, who, audited, "refused", "denied")
+                _outcome(request, who, audited, "refused", "denied", call_id)
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None, _cause(e), audited or ACTION) from None
+            raise _down(request, who, call_id, _cause(e), audited or ACTION) from None
         if audited:
-            _outcome(request, who, audited, "success", "ok")
+            _outcome(request, who, audited, "success", "ok", call_id)
         return out
 
     def eid_of(eid: str) -> str:
@@ -158,7 +158,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @mon.post("/api/calls/{call_id}/monitor")
     async def monitor_start(call_id: str, body: Monitor, request: Request, who: Subject = Depends(require("calls.monitor"))):
         # the answer carries LiveKit tokens: they go to the supervisor untouched and are never logged; the audit rows hold the call id and mode only
-        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor", body.model_dump(), f"monitor.start.{body.mode}", supervisor(who))
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor", body.model_dump(), f"monitor.start.{body.mode}", supervisor(who), call_id=call_of(call_id))
 
     @mon.post("/api/calls/{call_id}/monitor/renew")
     async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
@@ -167,7 +167,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @mon.delete("/api/calls/{call_id}/monitor")
     async def monitor_stop(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
-        return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who))
+        return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who), call_id=call_of(call_id))
 
     @r.get("/aside")
     async def aside(request: Request, who: Subject = Depends(require(ACTION))):
@@ -188,9 +188,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
     return r
 
 
-def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str) -> None:
+def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str, call_id: str | None = None) -> None:
     """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, outcome, reason=reason)
+        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, outcome, call_id=call_id, reason=reason)
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

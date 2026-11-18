@@ -30,6 +30,8 @@ from synapse.knowledge.quote import Formatted
 from synapse.tls.clients import async_transport
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
+from synapse.workers.escalation_lines import escalation_line
+from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers
 from synapse.workers.output import MaskCheck
@@ -182,6 +184,13 @@ def _is_yes(text: str) -> bool:
     return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _YES
 
 
+_NO = {"no", "no thanks", "no thank you", "nope", "not now", "no please"}
+
+
+def _is_no(text: str) -> bool:
+    return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _NO
+
+
 class KnowledgeAgent(SynapseAgent):
     tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
     def __init__(self, **kw):
@@ -327,7 +336,7 @@ class KnowledgeAgent(SynapseAgent):
         heard = speech.done() and not speech.interrupted \
             and not (started is not None and started < self._offer_ended - VAD_PREFIX_PADDING)
         if not heard or not _is_yes(new_message.text_content or ""):
-            self._escalation_note = "lapsed"
+            self._escalation_note = "declined" if heard and _is_no(new_message.text_content or "") else "lapsed"
             return
         deps: CallDeps = self.session.userdata
         try:
@@ -337,13 +346,18 @@ class KnowledgeAgent(SynapseAgent):
             log.warning("call %s: escalation failed: %s", deps.call_id, type(e).__name__)
             status, line = "failed", lines.ESCALATION_FAILED
         else:
-            if state != "unstaffed":  # piece 22 maps a staffed answer's directives to its own lines
+            if state != "unstaffed":
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
             if self._open is not None and self._open["answer_id"] == aid:  # still unposted: link it
                 self._open["escalation_eid"] = eid
-            status, line = "noted", lines.ESCALATION_NOTED
+            status, line = "noted", None
+            if any(escalation_line(d.get("key", "")) for d in reply.get("directives") or []):
+                speak_answer(deps, self.session, reply)  # call-state's own lines (queued, nobody free, ...) and its mode, as request_human does
+            else:  # no line of its own: noted only for the answer that says no one is signed in; anything else is not claimed
+                status, line = ("noted", lines.ESCALATION_NOTED) if state == "unstaffed" else ("unclear", lines.UNAVAILABLE)
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))
-        self.session.say(line)
+        if line:
+            self.session.say(line)
         raise StopResponse()
 
     def _begin(self) -> None:

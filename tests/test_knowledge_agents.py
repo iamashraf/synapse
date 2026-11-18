@@ -28,7 +28,7 @@ from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import GeneralHelp, KnowledgeClient, KnowledgeUnavailable, ProductsLoans
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
-                                   KNOWLEDGE_DOWN, REGULATED_OFFER, knowledge_refusal)
+                                   KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)
 
 NOT_IN_CONTEXT = {"status": "not_in_context", "gate_score": 0.1, "passages": []}
 SWIFT_P = psg("fees-international-payments#2", text="A SWIFT payment costs £15.", document="International payment fees")
@@ -641,10 +641,10 @@ def test_escalation_failure_speaks_fixed_line(tmp_path):
     assert h.assistant_texts()[-1] == ESCALATION_FAILED and h.llm.requests == []
 
 
-def test_a_staffed_state_is_logged_and_spoken_as_noted(tmp_path):
-    answer = {"eid": "f" * 32, "state": "queued", "mode": "ai", "directives": [{"seq": 1, "key": "hold"}]}
+def test_a_staffed_state_is_logged_and_spoken_by_its_own_line(tmp_path):
+    answer = {"eid": "f" * 32, "state": "queued", "mode": "ai", "directives": [{"seq": 1, "key": "queued"}]}
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
-    assert h.assistant_texts()[-1] == ESCALATION_NOTED
+    assert h.assistant_texts()[-1] == ESCALATION["queued"]
     warn = [r for r in CAPLOG.records if r.levelname == "WARNING" and "queued" in r.getMessage()]
     assert warn and h.call_id in warn[0].getMessage()
 
@@ -1152,3 +1152,29 @@ def test_a_document_question_with_the_same_gate_is_still_refused_with_the_offer(
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, start=functools.partial(ProductsLoans, humans=True))
     h.run(U)
     assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and h.llm.requests == []
+
+
+# --- WP-OFFER: the line after a yes follows call-state's answer; a no is logged as declined
+
+def test_accepted_offer_queued_speaks_queued_and_waits(tmp_path):
+    answer = {"eid": "f" * 32, "state": "queued", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
+    assert h.assistant_texts()[-1] == ESCALATION["queued"] and ESCALATION_NOTED not in h.assistant_texts()
+    assert h.deps.mode == "waiting"
+
+
+def test_accepted_offer_nobody_free_speaks_the_nobody_line(tmp_path):
+    answer = {"eid": "f" * 32, "state": "unstaffed", "mode": "ai", "directives": [{"seq": 1, "key": "nobody"}]}
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
+    assert h.assistant_texts()[-1] == ESCALATION["nobody"] and h.deps.mode == "active"
+
+
+def test_accepted_offer_with_an_unknown_answer_does_not_claim_noted(tmp_path):
+    answer = {"eid": "f" * 32, "state": "queued", "mode": "ai", "directives": []}
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
+    assert h.assistant_texts()[-1] == UNAVAILABLE
+
+
+def test_declined_offer_is_logged_declined_and_unclear_as_lapsed(tmp_path):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U); h.run("no thanks")
+    assert h.escalations() == [] and "declined" in [r.get("escalation") for r in escalation_logs()]

@@ -61,6 +61,27 @@ async def end_call_no_colleague(deps, session) -> bool:
     return True
 
 
+def speak_answer(deps, session, answer, only=False) -> bool:
+    """Say call-state's escalation answer: its directive lines, then follow its mode. True when nobody can come and `only` says to end."""
+    pump = getattr(deps, "pump", None)
+    gone = False
+    for d in answer.get("directives") or []:
+        if pump is not None and d["seq"] <= pump.after:  # the pump's own poll already said it
+            continue
+        line = escalation_line(d["key"], d.get("display_name"))
+        if line and only and d["key"] in DEAD_ENDS:
+            gone = True  # nobody can come: the goodbye replaces "I'll keep helping you myself"
+        elif line:
+            session.say(line)
+        if pump is not None:
+            pump.consumed(d["seq"])
+    if answer.get("mode") in MODES:
+        set_mode(deps, answer["mode"])
+        if pump is not None:
+            pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
+    return gone
+
+
 def make_request_human_tool():
     @function_tool(name="request_human", description=DESCRIPTION)
     async def request_human(context: RunContext, reason: Literal["asked_for_person", "complaint", "cannot_help"]) -> None:
@@ -75,23 +96,7 @@ def make_request_human_tool():
             raise StopResponse()
         only = human_only(agent) and getattr(deps, "engine", None) is not None
         def apply(answer):
-            pump = getattr(deps, "pump", None)
-            gone = False
-            for d in answer.get("directives") or []:
-                if pump is not None and d["seq"] <= pump.after:  # the pump's own poll already said it
-                    continue
-                line = escalation_line(d["key"], d.get("display_name"))
-                if line and only and d["key"] in DEAD_ENDS:
-                    gone = True  # nobody can come: the goodbye replaces "I'll keep helping you myself"
-                elif line:
-                    session.say(line)
-                if pump is not None:
-                    pump.consumed(d["seq"])
-            if answer.get("mode") in MODES:
-                set_mode(deps, answer["mode"])
-                if pump is not None:
-                    pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
-            return gone
+            return speak_answer(deps, session, answer, only)
         gone = False
         try:
             gone = apply(await deps.client.escalate("caller_request", reason, None))

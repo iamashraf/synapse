@@ -42,6 +42,23 @@ def is_routing(text: str) -> bool:
     return len(_WORD.findall(text)) <= MAX_ROUTING_WORDS and bool(_ROUTING.search(text))
 
 
+_HUMAN = (r"(?:person|human(?: being)?|someone|somebody|(?<!travel )(?<!estate )(?<!insurance )(?<!letting )agent|advis[eo]r|"
+          r"representative(?!\s+(?:apr|example|rate))|operator|colleague|manager|banker|(?:member of (?:your )?staff|staff member))\b")
+_ASK_HUMAN = re.compile(r"\b(?:speak|spoke|talk|chat|get|give|put|connect|transfer|want|need|escalate|can i have)\b.*\b" + _HUMAN
+                       + r"|\b" + _HUMAN + r".*\b(?:speak|talk|chat)\s+(?:to|with)\b", re.I)
+_ASK_HUMAN_BARE = re.compile(r"^\W*(?:(?:a|an|the|real|live|human|actual)\s+)*" + _HUMAN + r"\W*(?:please\W*)?$", re.I)
+MAX_HUMAN_WORDS = 12
+
+
+def asks_for_human(text: str) -> bool:
+    """The caller asks for a person ("get me a person", "I want to speak to someone", "agent please"), which is no question for the
+    documents: the search is skipped so the turn reaches the model and its request_human tool. A short utterance with an asking verb
+    before a person word, or that word alone. Boundary: "can I talk to someone about my card" counts (they asked for someone; the
+    model may still search); "how do I contact the bank by phone" and "what is the representative APR" do not (no person word).
+    shortcut: English phrasings only, verb before noun; a miss searches as before, widen on a real miss."""
+    return len(_WORD.findall(text)) <= MAX_HUMAN_WORDS and bool(_ASK_HUMAN.search(text) or _ASK_HUMAN_BARE.search(text))
+
+
 def search_query(text: str) -> str:
     q = " ".join(text.split())
     if len(q) <= MAX_QUERY_CHARS:

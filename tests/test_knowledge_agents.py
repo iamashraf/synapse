@@ -3,6 +3,7 @@
 A text-only session with the real call-state app, a scripted model and a scripted knowledge service (a mock transport
 under the real KnowledgeClient, so the request body, headers and failure mapping are the real ones)."""
 import asyncio
+import functools
 import hmac
 import json
 import re
@@ -17,7 +18,7 @@ from session_harness import harness
 from livekit.agents import llm
 from synapse.guard import mask_display
 from synapse.knowledge import search
-from synapse.knowledge.answers import OLD_SEARCH, is_routing
+from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
@@ -1114,3 +1115,40 @@ def test_tier_refusal_on_a_step_with_no_front_door_edge_says_nothing_can_be_done
     h.run("my card is lost")
     outs = " ".join(str(i.output) for r in h.llm.requests for i in r.items if i.type == "function_call_output")
     assert "cannot do that here" in outs and "front_door" not in outs and "verify_caller" not in outs
+
+
+# --- a request for a person is not a document question (human-request-gate-r)
+
+@pytest.mark.parametrize("text", ["get me a person", "talk to a human", "I want to speak to someone", "representative", "agent please",
+                                  "can I speak to an advisor", "Can I talk to someone about my card", "give me a real person",
+                                  "put me through to a member of staff", "is there someone I can talk to", "I need a human being please",
+                                  "how do I speak to a person"])
+def test_asks_for_human_positive(text):
+    assert asks_for_human(text)
+
+
+@pytest.mark.parametrize("text", ["what are your opening hours", "how do I contact the bank by phone", "what is the representative APR",
+                                  "what does an estate agent charge", "who do I speak to about a complaint", "get me the ISA rates",
+                                  "what is a human rights policy fee", "tell me about your mortgage advisor fees and the person limit on cards today"])
+def test_asks_for_human_negative_questions_are_searched(text):
+    assert not asks_for_human(text)
+
+
+PERSON = "get me a person"
+
+
+def test_human_request_skips_the_gate_arms_no_offer_and_reaches_request_human(tmp_path, placement):
+    """The knowledge says NOT_IN_CONTEXT for these words (as it scored 0.59 live): before the fix the refusal and the offer won."""
+    h = kharness(tmp_path, knowledge={PERSON: NOT_IN_CONTEXT}, start=functools.partial(ProductsLoans, humans=True),
+                 responses=[call(PERSON, "request_human", reason="asked_for_person")])
+    h.run(PERSON)
+    assert h.knowledge.calls == [] and len(h.llm.requests) == 1
+    assert [e["status"] for e in h.knowledge_log()] != ["refused_in_code"] and HUMAN_OFFER not in " ".join(h.assistant_texts())
+    assert [(e["trigger"], e["reason"]) for e in h.escalations()] == [("caller_request", "asked_for_person")]
+    assert h.session.current_agent._pending is None and "escalation" not in (h.knowledge_log()[-1] if h.knowledge_log() else {})
+
+
+def test_a_document_question_with_the_same_gate_is_still_refused_with_the_offer(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, start=functools.partial(ProductsLoans, humans=True))
+    h.run(U)
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and h.llm.requests == []

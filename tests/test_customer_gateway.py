@@ -243,7 +243,7 @@ def test_session_creation_is_rate_limited_per_peer(env):
 def test_unbuilt_upstream_routes_are_unavailable_and_demo_phone_is_gated(env, tmp_path):
     """M25: a missing upstream route leaks 404 detail; M26: demo phone on by default."""
     env.start()
-    for p in ("/calls/%s/chat/verify/start" % CALL, f"/calls/{CALL}/voice/forget", f"/calls/{CALL}/chat-leg"):
+    for p in ("/calls/%s/caller/chat/verify/start" % CALL, f"/calls/{CALL}/voice/forget", f"/calls/{CALL}/chat-leg"):
         env.status[p] = 404
     assert env.c.post("/customer/chat/verify/start", json={}, headers=H).json() == {"error": "unavailable"}
     assert env.c.post("/customer/voice/forget", json={}, headers=H).json() == {"error": "unavailable"}

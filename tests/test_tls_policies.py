@@ -72,6 +72,9 @@ CALLSTATE = {
     "POST /calls/{call_id}/forget": A,
     "POST /calls/{call_id}/chat/verify/start": A,
     "POST /calls/{call_id}/chat/verify/code": A,
+    "POST /calls/{call_id}/caller/chat/verify/start": B,  # the caller page's chat verify: only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
+    "POST /calls/{call_id}/caller/chat/verify/code": B,
+    "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
     "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
@@ -112,13 +115,19 @@ def test_memory_write_is_agent_only():
     assert policies.MEMORY["POST /calls/{call_id}/memory"] == frozenset({"agent"})
 
 
-def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row_except_the_named_gaps():
+def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
     """synapse/customer reaches call-state on the https browser listener (principal `browser`, no client certificate) under mTLS.
-    The chat-verify routes are the worker's (agent + capability token, internal listener) and demo-phone has no call-state route yet:
-    a policy row cannot fix those, call-state needs a caller-audience route first. Naming them here keeps the gap visible and stops a new one."""
+    The chat-verify and demo-phone routes are call-state's own caller-audience routes (/calls/{id}/caller/...), apart from the worker's
+    chat-verify routes, which stay agent-only. No gap is left: a new proxied route without a browser row fails here."""
     from synapse.customer.routes_table import PROXIED
-    gaps = {"POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code", "GET /calls/{call_id}/demo-phone"}
     owns = {"POST /calls", "GET /calls/{call_id}/chat/stream", "POST /calls/{call_id}/end", "POST /calls/{call_id}/feedback"}  # app.py calls these directly
     ups = {f"{m} {u.replace('{id}', '{call_id}')}" for m, _, u, _ in PROXIED} | owns
     missing = {k for k in ups if "browser" not in policies.CALLSTATE.get(k, ())}
-    assert missing == gaps, missing ^ gaps
+    assert not missing, missing
+
+
+def test_the_worker_chat_verify_rows_stay_agent_only_and_the_caller_rows_are_browser_only():
+    for k in ("POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code"):
+        assert policies.CALLSTATE[k] == frozenset({"agent"})
+    for k in ("POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"):
+        assert policies.CALLSTATE[k] == frozenset({"browser"})

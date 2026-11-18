@@ -33,4 +33,5 @@ RUN mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/t
 RUN mkdir -p /var/lib/synapse/tools-export && chown app /var/lib/synapse/tools-export
 RUN mkdir -p /data/usage && chown app /data/usage  # the cost summary volume (compose.demo.yaml)
 RUN mkdir -p /data/retrieval && chown app /data/retrieval  # the RAG parameters volume (compose.demo.yaml): console writes, knowledge reads
+RUN mkdir -p /data/fixed-audio && chown app /data/fixed-audio  # the fixed-line audio volume the agent replicas share (compose.yaml)
 USER app

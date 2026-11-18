@@ -285,3 +285,38 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
     monkeypatch.setattr(agent.cli, "run_app", lambda server: None)
     agent.main()
     assert seen.wait(5) and where[0].daemon and where[0] is not threading.main_thread()
+
+
+def test_two_workers_sharing_the_directory_synthesise_each_sentence_once(tmp_path):
+    import threading
+    service = Service()
+    results = []
+    workers = [threading.Thread(target=lambda: results.append(fixed_audio.warm("http://tts/v1", transport=service.transport)))
+               for _ in range(2)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(60)
+    n = len(fixed_audio.fixed_keys())
+    assert len(service.asked) == n == len(set(service.asked)) and sum(results) == n
+    assert not list((tmp_path / "fixed").glob("*.claim"))
+
+
+def test_a_dead_workers_claim_is_taken_over_and_a_live_ones_is_waited_for(tmp_path, monkeypatch):
+    d = tmp_path / "fixed"
+    d.mkdir()
+    k, text = next(iter(fixed_audio.fixed_keys().items()))
+    (d / f"{k}.claim").touch()
+    assert not fixed_audio._claim(d, k)  # fresh: another worker has it
+    import os
+    old = fixed_audio.time.time() - fixed_audio.CLAIM_TTL - 1
+    os.utime(d / f"{k}.claim", (old, old))
+    assert fixed_audio._claim(d, k)  # stale: taken over
+
+
+def test_warm_up_requests_say_they_are_warm_up(tmp_path):
+    seen = []
+    service = Service()
+    transport = httpx.MockTransport(lambda r: seen.append(r.headers.get("x-synapse-priority")) or service(r))
+    fixed_audio.warm("http://tts/v1", transport=transport)
+    assert seen and set(seen) == {"warm"}

@@ -31,7 +31,9 @@ log = logging.getLogger(__name__)
 VOICE = {"model": "kokoro", "voice": "af_heart", "response_format": "wav"}
 SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
 DIR_SETTING = "FIXED_AUDIO_DIR"
-WARM_TIMEOUT = 15.0  # seconds for one synthesis request at warm-up
+WARM_TIMEOUT = 60.0  # seconds for one warm-up request: the service serves live requests first, so it may wait
+CLAIM_TTL = 90.0  # a claim older than this is a worker that died (a live one's request has timed out by then)
+WARM_HEADERS = {"X-Synapse-Priority": "warm"}  # the service lets a live request go before this one
 WARM_ATTEMPTS = 6  # a service not ready at start (it loads its model) is asked again, with the waits below
 WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)  # seconds before attempts 2 to 6: about a minute in all
 
@@ -104,9 +106,28 @@ def lookup(k: str) -> bytes | None:
     return body
 
 
+def _claim(d: Path, k: str) -> bool:
+    """Take the right to synthesise one sentence: an exclusive create, so of two workers sharing the directory only one wins.
+    A claim older than CLAIM_TTL is taken over."""
+    path = d / f"{k}.claim"
+    for _ in range(2):
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime < CLAIM_TTL:
+                    return False
+                path.unlink()
+            except FileNotFoundError:
+                pass
+    return False
+
+
 def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
-    """Synthesise every fixed sentence not yet on disk and write it to the warm-up directory. Returns how many were
-    written. The first failure is logged once (its type only) and ends the run: the worker still starts and the lines
+    """Synthesise every fixed sentence not yet on disk and write it to the warm-up directory. Workers sharing the
+    directory split the work: a sentence another worker is synthesising is waited for, not asked again. Returns how many
+    this worker wrote. The first failure is logged once (its type only) and ends the run: the worker still starts and the lines
     are synthesised live."""
     d = directory()
     if d is None:
@@ -117,19 +138,35 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
     try:
         if transport is None and secure:
             transport = RotatingTransport(ClientTls.from_env())
-        with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=WARM_TIMEOUT,
+        with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}", **WARM_HEADERS}, timeout=WARM_TIMEOUT,
                           transport=transport) as http:
-            for k, text in fixed_keys().items():
-                if (d / f"{k}.wav").exists():
-                    continue
-                r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE})
-                r.raise_for_status()
-                if not r.content.startswith(b"RIFF"):
-                    raise ValueError("the service did not answer with a WAV")
-                tmp = d / f"{k}.part"
-                tmp.write_bytes(r.content)
-                os.replace(tmp, d / f"{k}.wav")  # a job process never sees half a file
-                written += 1
+            todo = dict(fixed_keys())
+            while todo:
+                progressed = False
+                for k, text in list(todo.items()):
+                    if (d / f"{k}.wav").exists():
+                        del todo[k]
+                        progressed = True
+                    elif _claim(d, k):
+                        try:
+                            if (d / f"{k}.wav").exists():  # finished by its claimant between our check and our claim
+                                del todo[k]
+                                progressed = True
+                                continue
+                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE})
+                            r.raise_for_status()
+                            if not r.content.startswith(b"RIFF"):
+                                raise ValueError("the service did not answer with a WAV")
+                            tmp = d / f"{k}.part"
+                            tmp.write_bytes(r.content)
+                            os.replace(tmp, d / f"{k}.wav")  # a job process never sees half a file
+                        finally:
+                            (d / f"{k}.claim").unlink(missing_ok=True)
+                        del todo[k]
+                        written += 1
+                        progressed = True
+                if todo and not progressed:
+                    time.sleep(1.0)  # the rest are with another worker
     except Exception as e:
         log.warning("fixed lines: warm-up stopped after %d of %d (%s); the rest are synthesised live",
                     written, len(fixed_keys()), type(e).__name__)
@@ -152,7 +189,8 @@ def warm_retrying(base_url: str, *, sleep=time.sleep, **kw) -> int:
 
 
 def choose_directory() -> None:
-    """In the worker's main process: a private directory for this container, inherited by the job processes."""
+    """In the worker's main process: the directory FIXED_AUDIO_DIR names (a volume the agent replicas share, so each
+    sentence is synthesised once), else a private one for this container. Job processes inherit it."""
     if DIR_SETTING not in os.environ:
         os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")  # mode 0700
 

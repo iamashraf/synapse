@@ -258,18 +258,8 @@ class Harness:
             agent = self.engine.first_agent
         else:
             agent = agent_cls(**kw)
-        await self.session.start(agent=agent)
-        await self._settle()
-
-    async def _settle(self):
-        """Let the start agent's on_enter speech finish (the greeting is spoken by code, not generated)."""
-        for _ in range(50):
-            await asyncio.sleep(0.01)
-            if (speech := self.session.current_speech) is not None:
-                await speech
-                return
-            if self.assistant_texts():
-                return
+        # the start run is done once on_enter has returned and every speech it made (a line, a reply) has finished
+        await (await self.session.start(agent=agent, capture_run=True))
 
     def close(self):
         if getattr(self, "_closed", False):   # a test may close its harness itself; the autouse close_all then finds it closed

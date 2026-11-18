@@ -950,6 +950,9 @@ def prewarm(proc):
     from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
 
     import anthropic as anthropic_sdk  # noqa: F401
+    import httpcore  # noqa: F401  # first-use imports that blocked the loop 120-580 ms on a call's first turn
+    import ssl  # noqa: F401
+    from synapse.workers import connector_tools  # noqa: F401  # on_enter imports it per agent: synapse.audit.*, hashing, keys
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()

@@ -24,7 +24,7 @@ The services we offer are accounts, cards, savings, loans and mortgages, and hel
 
 ## What the assistant cannot do
 
-The assistant answers questions about our products and services. It cannot see your accounts, so it cannot tell you your balance or list your transactions. It cannot make payments or change your details in chat. For those, use the app or call 020 7946 0100.
+The assistant answers questions about our products and services. It cannot see your accounts, so it cannot tell you your balance or list your transactions. It cannot make a payment for you or change your details in chat. For those, use the app or call 020 7946 0100.
 
 ## Getting a person
 

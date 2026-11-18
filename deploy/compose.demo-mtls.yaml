@@ -1,0 +1,21 @@
+# STACK_DEMO=1 and STACK_MTLS=1 together: applied AFTER compose.demo.yaml (scripts/stack.sh layers it only when both flags are 1).
+# Order: compose.yaml, compose.mtls.yaml, compose.demo.yaml, this file. Why it exists: the demo file is applied after the mTLS file and
+# replaces two keys the mTLS file set (a compose environment map replaces per key, a value is never merged), and its `customer` service
+# is not in the mTLS file. This file restores the https values and adds the caller page's own origin and a CA to trust. Nothing else:
+# no new service, no published port, no policy change (the caller page reaches call-state as a browser does: the https listener on
+# 8800, no client certificate, the `browser` principal; internal 8803 stays mTLS-only).
+services:
+  callstate:
+    environment:
+      # the mTLS list (https names of the 8800 page) plus the caller page's origin, which the customer service sends on POST /calls
+      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800,http://help.localhost:8901"
+      # the mTLS list plus callstate:8800, the Host the caller page sends to the https browser listener
+      CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate,callstate:8800"
+  customer:
+    environment:
+      CUSTOMER_CALLSTATE_URL: https://callstate:8800  # the https listener; the plain http value of the demo file would hit a TLS port
+      SSL_CERT_FILE: /run/synapse/tls/ca.crt  # httpx trusts the local CA only; the caller page presents no client certificate
+    volumes:
+      # the public CA certificate only, read-only (never a key folder). A file mount follows the inode of the day: after a CA rotation
+      # (not a leaf renewal) recreate customer.
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-server/ca.crt:/run/synapse/tls/ca.crt:ro

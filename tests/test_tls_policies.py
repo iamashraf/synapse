@@ -110,3 +110,15 @@ def test_request_freeze_does_not_allow_anyone():
 
 def test_memory_write_is_agent_only():
     assert policies.MEMORY["POST /calls/{call_id}/memory"] == frozenset({"agent"})
+
+
+def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row_except_the_named_gaps():
+    """synapse/customer reaches call-state on the https browser listener (principal `browser`, no client certificate) under mTLS.
+    The chat-verify routes are the worker's (agent + capability token, internal listener) and demo-phone has no call-state route yet:
+    a policy row cannot fix those, call-state needs a caller-audience route first. Naming them here keeps the gap visible and stops a new one."""
+    from synapse.customer.routes_table import PROXIED
+    gaps = {"POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code", "GET /calls/{call_id}/demo-phone"}
+    owns = {"POST /calls", "GET /calls/{call_id}/chat/stream", "POST /calls/{call_id}/end", "POST /calls/{call_id}/feedback"}  # app.py calls these directly
+    ups = {f"{m} {u.replace('{id}', '{call_id}')}" for m, _, u, _ in PROXIED} | owns
+    missing = {k for k in ups if "browser" not in policies.CALLSTATE.get(k, ())}
+    assert missing == gaps, missing ^ gaps

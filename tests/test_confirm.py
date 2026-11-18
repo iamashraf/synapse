@@ -736,3 +736,14 @@ def test_the_status_read_is_bounded(tmp_path, monkeypatch):
     h.run("freeze my debit card")
     h.run("yes")
     assert lines.FREEZE_UNKNOWN in h.assistant_texts()
+
+
+def test_prewarm_imports_the_first_use_modules(monkeypatch):
+    import sys
+    from synapse.workers import common
+    for name in ("httpcore", "ssl", "synapse.workers.connector_tools"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.delattr("synapse.workers.connector_tools", raising=False)  # the package attribute would skip the import
+    monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
+    common.prewarm(SimpleNamespace(userdata={}))
+    assert all(n in sys.modules for n in ("httpcore", "ssl", "synapse.workers.connector_tools"))

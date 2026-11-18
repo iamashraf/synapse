@@ -12,10 +12,11 @@ class AuditRefused(ValueError):
     own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
 
 
-SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}"}
+SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}", "error": "[A-Za-z]{1,60}"}
 
 _TEMPLATES = [
     "", "ok", "unregistered",
+    "error {error}",  # the watcher: an exception class name, never its text
     # call-state today
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
     "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",

@@ -248,6 +248,15 @@ async def entrypoint(ctx: JobContext):
                     embedder=ctx.proc.userdata.get("embedder"))
     # the page opens the PIN pad on this attribute (a voice call has no event stream); the value is "pin" or "", never text
     deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
+    fenced = False
+
+    def leave() -> None:  # a 403 "bad token" from either service: a newer worker owns the call, so say nothing and go
+        nonlocal fenced
+        if not fenced:
+            fenced = True
+            log.warning("call %s: token replaced; leaving", call_id)
+            ctx.shutdown("token replaced")
+    client.on_fenced = memory.on_fenced = leave
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save

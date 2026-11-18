@@ -449,7 +449,7 @@ def close_all() -> None:
 
 class FakeJobCtx:
     def __init__(self, participant):
-        self.events, self.client_calls, self.shutdown_callbacks = [], [], []
+        self.events, self.client_calls, self.shutdown_callbacks, self.clients = [], [], [], []
         self.session_started = self.flushed = False
         self.shutdown_reason = None
         self.claude_clients = 0
@@ -521,7 +521,10 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         call_id = "c1"
         origin, caller_sid = "voice", None
 
+        on_fenced = None
+
         def __init__(self, *a, **kw):
+            ctx.clients.append(self)
             self.typed_ids = set()
             ctx.client = ctx.client or self  # the first built is the call-state client
 

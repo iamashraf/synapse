@@ -485,3 +485,34 @@ def test_memory_flag_on_does_not_open_recall_unless_call_state_says_its_flag_is_
     assert recall(c, "v", "x").status_code == 200  # both agree: the demo switch works
     monkeypatch.delenv("SYNAPSE_VOICE_AS_STRONG")
     assert recall(c, "v", "x").status_code == 403  # call-state on, memory off: refused too
+
+
+def _bad_token_cases():
+    return [(403, {"detail": "bad token"}, "bad token"), (403, {"detail": "caller sid required"}, "call refused"),
+            (403, {"detail": "bad token detail"}, "call refused"), (403, None, "call refused"),
+            (401, {"detail": "bad token"}, "call refused"), (404, {"detail": "bad token"}, "call refused"),
+            (409, {"detail": "bad token"}, "call refused")]
+
+
+@pytest.mark.parametrize("status,body,want", _bad_token_cases())
+def test_only_a_call_state_403_bad_token_answers_bad_token(tmp_path, status, body, want):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    t = httpx.MockTransport(lambda r: httpx.Response(status, json=body) if body else httpx.Response(status, content=b"<html>x</html>"))
+    c = TestClient(create_app(HttpCallState("http://cs", transport=t), str(tmp_path / "m.db")), raise_server_exceptions=False)
+    r = c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"})
+    assert (r.status_code, r.json()) == (403, {"detail": want})
+
+
+def test_a_bare_permission_error_from_any_client_is_a_call_refused(env):
+    c, _ = env
+    r = c.get("/calls/a/memory", headers={"Authorization": "Bearer wrong"})
+    assert (r.status_code, r.json()) == (403, {"detail": "call refused"})
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Basic x"}, {"Authorization": "Bearer "}, {"Authorization": "Bearer " + "x" * 257}])
+def test_a_missing_or_malformed_bearer_is_a_call_refused_not_bad_token(env, headers):
+    c, _ = env
+    r = c.get("/calls/a/memory", headers=headers)
+    assert (r.status_code, r.json()) == (403, {"detail": "call refused"})

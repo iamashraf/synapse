@@ -471,3 +471,43 @@ def test_issuer_refuses_a_ca_without_constraints(tmp_path):
             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True).sign(key, hashes.SHA256()))
     with pytest.raises(ValueError, match="no name constraints"):
         LocalCA(tmp_path, cert, key).issue(IDENTITIES["agent"], "client", NOW)
+
+
+def _old_style_ca_dir(root):
+    """The CA main made before the URI constraint: DNS + IP subtrees only. Written as ca/ca.key and ca/ca.crt."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from synapse.pki.local_ca import _key_pem, _pem, permitted_subtrees
+    from synapse.pki.store import make_private_dir
+    key = ec.generate_private_key(ec.SECP256R1())
+    ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
+    n = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "Synapse local CA old")])
+    permitted = [g for g in permitted_subtrees() if not isinstance(g, x509.UniformResourceIdentifier)]
+    cert = (x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(key.public_key()).serial_number(7)
+            .not_valid_before(NOW - BACKDATE).not_valid_after(NOW + timedelta(days=90))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+            .add_extension(x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=None), critical=True)
+            .add_extension(ski, critical=False).sign(key, hashes.SHA256()))
+    make_private_dir(root / "ca")
+    (root / "ca" / "ca.key").write_bytes(_key_pem(key))
+    (root / "ca" / "ca.crt").write_bytes(_pem(cert))
+
+
+def test_old_style_ca_without_uri_constraint_still_renews_and_validates(tmp_path, monkeypatch):
+    root = tmp_path / "old"
+    _old_style_ca_dir(root)
+    monkeypatch.setenv("SYNAPSE_PKI_DIR", str(root))
+    monkeypatch.setattr("synapse.pki.spec.LEAF_LIFETIME", timedelta(hours=336))
+    monkeypatch.setattr("synapse.pki.local_ca.LEAF_LIFETIME", timedelta(hours=336))
+    assert pki_main(["renew", "--force"], now=NOW) == 0
+    assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
+    for f in FOLDERS:
+        r = subprocess.run(["openssl", "verify", "-no_check_time", "-CAfile", str(root / "live" / f / "ca.crt"), str(root / "live" / f / "tls.crt")], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, (f, r.stdout + r.stderr)
+
+
+def test_new_style_ca_still_refuses_a_foreign_uri_host(ca, monkeypatch):
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
+    with pytest.raises(ValueError, match="URI host 'evil.example'"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)

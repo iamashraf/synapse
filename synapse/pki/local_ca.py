@@ -161,7 +161,7 @@ class LocalCA:
             if not any(ipaddress.ip_address(a) in n for n in nets):
                 raise ValueError(f"{a!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
         host = urlsplit(spiffe_id(spec.name)).hostname or ""
-        if not any(host == h or host.endswith("." + h) for h in hosts):
+        if hosts and not any(host == h or host.endswith("." + h) for h in hosts):  # no URI subtree = URIs unconstrained (RFC 5280): an older CA
             raise ValueError(f"URI host {host!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
 
     def _sign(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued:

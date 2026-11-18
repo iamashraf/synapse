@@ -1,0 +1,9 @@
+# DEMO ONLY, opt in: scripts/stack.sh layers this file only when STACK_DEMO=1 and STUDIO_USE_ANT_LOGIN=1 (default off).
+# The studio assistant then uses the host `ant` login, as the agents do, instead of its own key file. The mount is read-only
+# (the assistant never writes the login); the spend cap (STUDIO_SPEND_CAP_USD), the builder role and its tools are unchanged.
+services:
+  studio-assistant:
+    environment:
+      STUDIO_USE_ANT_LOGIN: "1"
+    volumes:
+      - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro

@@ -141,9 +141,11 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                 # throwaway in-process app admits the hop at the strong tier and puts the tier back once the specialist is joined.
                 # Upgrade if the service gets a test-entry route
                 rec.tier = "strong_verified"
-            assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
-            await csc.mark_joined(scenario.agent)
-            rec.tier = entry_tier if entry_tier != "strong_verified" else rec.tier
+            try:
+                assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
+                await csc.mark_joined(scenario.agent)
+            finally:
+                rec.tier = entry_tier  # restored even when the handoff or join fails
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None
             deps = CallDeps(call_id, csc, None, evidence=evidence)
             session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=deps)

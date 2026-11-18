@@ -73,9 +73,8 @@ class Monitors:
         w["until"] = max(w["until"], now + WATCH)
 
     def _owe(self, call_id, staff, e, now):
-        """(under the lock) a removal is owed for this entry: tried at the next sweep; the call stays watched."""
+        """(under the lock) a removal is owed for this entry: tried at the next sweep (start keeps the call watched)."""
         self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now, "fails": 0})
-        self._watching(call_id, now)
 
     def start(self, call_id, staff, mode, *, role, live, human):
         """-> {mode, tokens: {room: jwt}}, or Denied(code). `live`: a voice call that has not ended. `human`: the staff id of the person live on it, or None."""

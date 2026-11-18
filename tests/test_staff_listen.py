@@ -777,3 +777,47 @@ def test_the_audit_chain_names_the_supervisor_on_start_and_stop(tmp_path, monkey
         ("staff.monitor_start", "ok", "sue", "supervisor"), ("staff.monitor_start", "error", "mix.case", "admin"),
         ("staff.monitor_stop", "ok", "sue", "supervisor")]
     assert all(r["subject"]["identity"] == "console" for r in rows) and not chain.degraded
+
+
+def test_a_rejoin_of_a_stopping_entrys_identity_is_removed_by_the_watch_not_only_the_retry():
+    state = {"fail": True}
+    def rv(room, ident):
+        if state["fail"]:
+            raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    go(m, "sue")
+    me = ident_of(m)
+    with pytest.raises(staff_listen.Denied):
+        m.stop(C, "sue")  # stopping, its own retry is backed off
+    state["fail"] = False
+    joined(m, CALLROOM, me)
+    m.open[C]["sue"]["retry"] = t[0] + 1000  # the entry's own retry is far away
+    m.sweep()
+    assert (CALLROOM, me) in gone
+
+
+def test_a_call_with_an_open_monitor_is_watched_however_long_it_lasts():
+    m, t, gone = bare()
+    go(m, "sue")
+    for _ in range(staff_listen.WATCH // 60 + 2):
+        t[0] += 60
+        m.renew(C, "sue", role="supervisor")
+        m.sweep()
+    assert C in m.watch
+    joined(m, CALLROOM, "monitor-ghost-1")
+    t[0] += staff_listen.POLL
+    m.sweep()
+    assert (CALLROOM, "monitor-ghost-1") in gone
+
+
+def test_the_watch_runs_from_the_last_stop_not_from_the_start():
+    m, t, gone = bare()
+    go(m, "sue")
+    for _ in range(9):
+        t[0] += 60
+        m.renew(C, "sue", role="supervisor")
+    m.stop(C, "sue")
+    t[0] += staff_listen.WATCH - 10
+    joined(m, CALLROOM, "monitor-sue-1")
+    m.sweep()
+    assert C in m.watch and (CALLROOM, "monitor-sue-1") in gone

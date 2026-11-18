@@ -136,12 +136,12 @@ def test_memory_refusal_records_reason(tmp_path, mem):
     assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and "langfuse.observation.metadata.agent" not in s.attributes
 
 
-def test_memory_bad_token_records_reason(tmp_path, mem):
+def test_memory_a_refused_token_records_call_refused(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
     c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory", headers={"Authorization": "Bearer nope"})
     s = by_route(exp, "/calls/{call_id}/memory")[0]
-    assert s.attributes["synapse.refusal_reason"] == "bad token"
+    assert s.attributes["synapse.refusal_reason"] == "call refused"
 
 
 def test_http_callstate_sends_agent_and_trace_headers(mem, monkeypatch):

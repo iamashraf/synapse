@@ -26,7 +26,8 @@ class CallStateClient(Protocol):
         """Return {state, customer_id}. Raise PermissionError if the token is rejected. `caller_sid` is the worker's, forwarded unchanged."""
 
 
-NOT_TOKEN = "refused, not a replaced token"  # PermissionError text: a sid mismatch, a reaped call or a dropped verification
+class TokenReplaced(PermissionError):
+    """Call-state said 403 "bad token": a newer worker owns the call. Any other PermissionError is a plain refusal."""
 
 
 class HttpCallState:
@@ -43,7 +44,7 @@ class HttpCallState:
                 replaced = r.status_code == 403 and r.json().get("detail") == "bad token"
             except Exception:  # not call-state's JSON body
                 replaced = False
-            raise PermissionError(None if replaced else NOT_TOKEN)
+            raise TokenReplaced if replaced else PermissionError
         r.raise_for_status()
         return r.json()
 
@@ -96,12 +97,13 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=None):  # strong: the MIN_TIER key whose tier the caller must meet
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
-            raise HTTPException(403, "bad token")
+            set_outcome("refused", "call refused")
+            raise HTTPException(403, "call refused")
         try:
             st = callstate.get_state(call_id, token, caller_sid)
         except PermissionError as e:
-            # only a replaced token answers "bad token", which the worker takes as its cue to leave; other refusals must not
-            detail = "call refused" if NOT_TOKEN in e.args else "bad token"
+            # only a replaced token answers "bad token", which the worker takes as its cue to leave; every other refusal must not
+            detail = "bad token" if isinstance(e, TokenReplaced) else "call refused"
             set_outcome("refused", detail)
             raise HTTPException(403, detail)
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):

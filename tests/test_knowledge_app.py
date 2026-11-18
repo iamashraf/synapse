@@ -382,3 +382,17 @@ def test_call_state_refusing_the_sid_means_no_search(tmp_path, status, answer):
     c = _http_app(tmp_path, transport)
     r = c.post("/search", json={"call_id": "v", "query": "fees", "tier": "verified"}, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_x"})
     assert r.status_code == answer
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_call_state_refusal_is_one_bare_forbidden_never_bad_token(tmp_path, monkeypatch, status):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
+    t = httpx.MockTransport(lambda r: httpx.Response(status, json={"detail": "bad token", "why": "secret detail"}))
+    c = TestClient(create_app(index=index, callstate=HttpCallState("http://callstate", transport=t)))
+    body = {"call_id": "v", "query": "fees", "tier": "verified"}
+    r = c.post("/search", json=body, headers=auth("v"))
+    assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})
+    from test_answerlog import rec
+    r = c.post("/answers", json=rec(call_id="v").model_dump(mode="json"), headers=auth("v"))
+    assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})

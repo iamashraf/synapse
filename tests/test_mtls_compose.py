@@ -267,6 +267,8 @@ def check_demo_mtls(r):
     assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []
     # the caller page's chat verify and demo phone exist only with these flags (demo layer); the mTLS overlay must not drop them
     assert (cs.get("SYNAPSE_CHAT_VERIFY"), cs.get("SYNAPSE_SIMULATOR"), cu.get("CUSTOMER_DEMO_PHONE")) == ("1", "1", "1")
+    # the date-of-birth pepper file stays mounted read-only and named (chat verify needs it); the overlay merge must not drop it
+    assert cs["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper" and "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro" in r["callstate"]["volumes"]
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
     origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
     assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"]])

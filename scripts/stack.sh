@@ -290,6 +290,20 @@ ensure_staff_token() {
   chmod 600 "$f"
 }
 
+# STACK_DEMO=1 only: the date-of-birth pepper call-state needs for chat verify (compose.demo.yaml mounts it read-only). One 64-hex-digit value, mode 600,
+# created once, never overwritten, never printed. Demo customers' hashes are derived from it at first start, so do not replace it on a stack that has run.
+ensure_demo_pepper() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  f="$ROOT/.secrets/demo/dob_pepper"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/demo"
+    t="$(openssl rand -hex 32)" || t=""
+    [ "${#t}" -eq 64 ] || { echo "could not generate the demo pepper (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
 # call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it
 ensure_flows_lock() {
   [ -e "$ROOT/flows/.lock" ] || (umask 077; : > "$ROOT/flows/.lock")
@@ -321,6 +335,7 @@ up() {
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
   ensure_knowledge_write_token  # and the documents write token
   ensure_flows_lock
+  ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;

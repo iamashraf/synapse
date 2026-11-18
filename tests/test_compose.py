@@ -467,12 +467,42 @@ def test_the_export_folder_exists_in_the_image_owned_by_app_so_the_console_can_w
     assert re.search(rf"mkdir -p {EXPORT_DIR} && chown app {EXPORT_DIR}", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
 
 
+DEMO_PEPPER_MOUNT = "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro"
+
+
+def test_demo_pepper_is_a_read_only_file_mount_on_callstate_only_and_never_in_the_base_stack():
+    demo = demo_doc()["services"]
+    assert demo["callstate"]["environment"]["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper"
+    assert [n for n, d in demo.items() if "dob_pepper" in str(d)] == ["callstate"]
+    assert "pepper" not in (ROOT / "deploy" / "compose.yaml").read_text().lower()
+    assert "dob_pepper" not in (ROOT / "deploy" / "compose.mtls.yaml").read_text()
+    assert ".secrets/" in (ROOT / ".gitignore").read_text()
+
+
+def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_prints_nothing(tmp_path):
+    def run(demo):
+        env = {**os.environ}
+        env.pop("STACK_DEMO", None)
+        if demo:
+            env["STACK_DEMO"] = demo
+        body = f"ROOT={tmp_path}\n{stack_fn('ensure_demo_pepper')}\nensure_demo_pepper"
+        return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=True)
+    f = tmp_path / ".secrets/demo/dob_pepper"
+    assert run(None).stdout == "" and not f.exists() and run("0").stdout == "" and not f.exists()
+    r = run("1")
+    text = f.read_text().strip()
+    assert (r.stdout, r.stderr) == ("", "") and len(text) == 64 and f.stat().st_mode & 0o777 == 0o600
+    run("1")  # a second run keeps the value
+    assert f.read_text().strip() == text
+    assert "ensure_demo_pepper" in stack_fn("up")
+
+
 def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
     cs = demo_doc()["services"]["callstate"]
     agent = demo_doc()["services"]["agent"]
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
-    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro"])  # nothing else: no console db, no audit volume
+    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT])  # nothing else: no console db, no audit volume
     assert all(str(v).endswith(":ro") for v in cs["volumes"])
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 

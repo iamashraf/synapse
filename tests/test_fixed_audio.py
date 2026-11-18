@@ -285,3 +285,54 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
     monkeypatch.setattr(agent.cli, "run_app", lambda server: None)
     agent.main()
     assert seen.wait(5) and where[0].daemon and where[0] is not threading.main_thread()
+
+
+def test_two_workers_sharing_the_directory_synthesise_each_sentence_once(tmp_path):
+    import threading
+    service = Service()
+    results = []
+    workers = [threading.Thread(target=lambda: results.append(fixed_audio.warm("http://tts/v1", transport=service.transport)))
+               for _ in range(2)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(60)
+    n = len(fixed_audio.fixed_keys())
+    assert len(service.asked) == n == len(set(service.asked)) and sum(results) == n
+    assert not list((tmp_path / "fixed").glob("*.claim"))
+
+
+def test_a_dead_workers_claim_is_taken_over_and_a_live_ones_is_waited_for(tmp_path, monkeypatch):
+    d = tmp_path / "fixed"
+    d.mkdir()
+    k, text = next(iter(fixed_audio.fixed_keys().items()))
+    (d / f"{k}.claim").touch()
+    assert fixed_audio._claim(d, k) is None  # fresh: another worker has it
+    import os
+    old = fixed_audio.time.time() - fixed_audio.CLAIM_TTL - 1
+    os.utime(d / f"{k}.claim", (old, old))
+    token = fixed_audio._claim(d, k)  # stale: taken over
+    assert token
+    fixed_audio._release(d, k, "someone else's token")
+    assert (d / f"{k}.claim").exists()  # not ours: left alone
+    fixed_audio._release(d, k, token)
+    assert not (d / f"{k}.claim").exists()
+
+
+def test_a_new_model_revision_misses_the_old_files(tmp_path, monkeypatch):
+    k, text = next(iter(fixed_audio.fixed_keys().items()))
+    monkeypatch.setenv(fixed_audio.REVISION_SETTING, "1")
+    fixed_audio.directory().mkdir(parents=True)
+    (fixed_audio.directory() / f"{k}.wav").write_bytes(wav())
+    assert fixed_audio.lookup(k) is not None
+    fixed_audio._memory.clear()
+    monkeypatch.setenv(fixed_audio.REVISION_SETTING, "2")
+    assert fixed_audio.lookup(k) is None
+
+
+def test_warm_up_requests_say_they_are_warm_up(tmp_path):
+    seen = []
+    service = Service()
+    transport = httpx.MockTransport(lambda r: seen.append(r.headers.get("x-synapse-priority")) or service(r))
+    fixed_audio.warm("http://tts/v1", transport=transport)
+    assert seen and set(seen) == {"warm"}

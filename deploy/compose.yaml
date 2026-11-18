@@ -307,9 +307,16 @@ services:
     mem_limit: 1g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
+    volumes:  # the worker's own (above) plus the fixed-line audio both replicas share
+      - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
+      - ./providers.toml:/app/deploy/providers.toml:ro
+      - ../results/providers:/app/results/providers:ro
+      - fixed_audio:/data/fixed-audio
     environment:
       <<: *worker-env
       WORKER_PORT: "8821"
+      FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
+      TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
       SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
       SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
       SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}
@@ -565,6 +572,7 @@ secrets:
     file: ../.secrets/knowledge/write_token
 
 volumes:
+  fixed_audio:
   callstate_state:
   knowledge-data:
   callstate-audit:

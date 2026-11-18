@@ -332,3 +332,47 @@ def test_load_model_warm_up_failure_crashes_and_never_publishes(monkeypatch):
     with pytest.raises(RuntimeError):
         server.load_model()
     assert server.kokoro is None  # /healthz stays 503
+
+
+def test_a_live_request_is_served_before_the_remaining_warm_up_requests(monkeypatch):
+    order, release, started = [], threading.Event(), threading.Event()
+
+    def run(name, warm, hold=None):
+        with server.synth_slot(warm):
+            order.append(name)
+            if hold:
+                started.set()
+                hold.wait(5)
+
+    first = threading.Thread(target=run, args=("warm1", True, release))
+    first.start()
+    assert started.wait(5)  # warm1 holds the lock
+    waiting = [threading.Thread(target=run, args=(n, True)) for n in ("warm2", "warm3")]
+    for t in waiting:
+        t.start()
+    time.sleep(0.1)
+    live = threading.Thread(target=run, args=("live", False))
+    live.start()
+    time.sleep(0.1)
+    release.set()
+    for t in [first, *waiting, live]:
+        t.join(5)
+    assert order[:2] == ["warm1", "live"] and sorted(order[2:]) == ["warm2", "warm3"]
+    assert server._live == 0
+
+
+@pytest.mark.parametrize("header,expected", [({"X-Synapse-Priority": "warm"}, True), ({}, False)])
+def test_the_handler_reads_the_warm_header(tts, monkeypatch, header, expected):
+    from contextlib import contextmanager
+    seen = []
+
+    @contextmanager
+    def slot(warm):
+        seen.append(warm)
+        yield
+
+    monkeypatch.setattr(server, "synth_slot", slot)
+    with httpx.Client(verify=raw_ctx(tts.live, "agent-client"), timeout=10) as c:
+        r = c.post(f"https://127.0.0.1:{tts.port}/v1/audio/speech", content=SPEECH, headers=header,
+                   extensions={"sni_hostname": "tts"})
+    assert r.status_code == 200 and seen == [expected]

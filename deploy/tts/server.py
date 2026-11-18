@@ -12,6 +12,7 @@ import ssl
 import threading
 import wave
 from collections.abc import Collection
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,9 +28,39 @@ DEFAULT_VOICE = "af_heart"
 MAX_CHARS, MAX_BODY = 4096, 65536
 synth_lock = threading.Lock()  # one synthesis at a time: the phonemizer is not safe to run concurrently
 HANDSHAKE_TIMEOUT = 10.0
+WARM_HEADER = ("X-Synapse-Priority", "warm")  # sent by the workers' fixed-line warm-up; such a request yields to live ones
+_gate = threading.Condition()
+_live = 0  # live requests waiting for or holding synth_lock
 STREAM = os.environ.get("TTS_STREAM") == "1"  # PCM answers go out one phoneme batch at a time
 kokoro = None  # set by load_model(); importing this module never loads it
 log = logging.getLogger("tts")
+
+
+@contextmanager
+def synth_slot(warm: bool):
+    """Hold synth_lock for one synthesis. A live request goes first: a warm-up request takes the lock only while no live
+    one is waiting, so a call waits behind at most the one warm-up synthesis already running."""
+    global _live
+    if warm:
+        while True:
+            with _gate:
+                _gate.wait_for(lambda: _live == 0)
+            synth_lock.acquire()
+            if _live == 0:  # re-checked under the lock: a live request may have arrived meanwhile
+                break
+            synth_lock.release()
+    else:
+        with _gate:
+            _live += 1
+        synth_lock.acquire()
+    try:
+        yield
+    finally:
+        synth_lock.release()
+        if not warm:
+            with _gate:
+                _live -= 1
+                _gate.notify_all()
 
 
 def parse_request(body: bytes, voices: Collection[str]) -> tuple[str, str, str, float]:
@@ -125,18 +156,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "invalid request")
         if kokoro is None:
             return self._error(503, "model not loaded")
+        warm = self.headers.get(WARM_HEADER[0]) == WARM_HEADER[1]
         if STREAM and fmt == "pcm":
-            return self._stream(text, voice, speed)
+            return self._stream(text, voice, speed, warm)
         log.info("speech chars=%d", len(text))
         try:
-            with synth_lock:
+            with synth_slot(warm):
                 samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
             audio, ctype = encode(samples, rate, fmt)
         except Exception:
             return self._error(500, "synthesis failed")
         self._send(200, audio, ctype)
 
-    def _stream(self, text: str, voice: str, speed: float) -> None:
+    def _stream(self, text: str, voice: str, speed: float, warm: bool) -> None:
         """Chunked PCM, one HTTP chunk per batch, written as soon as the batch exists. The lock is held throughout."""
         sent = False
 
@@ -159,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         log.info("speech chars=%d", len(text))
         try:
-            with synth_lock:
+            with synth_slot(warm):
                 asyncio.run(run())
         except Exception as e:
             if not sent:

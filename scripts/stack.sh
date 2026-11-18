@@ -27,6 +27,7 @@ compose() {
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
+  [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"

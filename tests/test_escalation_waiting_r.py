@@ -80,7 +80,7 @@ def test_set_mode_refuses_an_unknown_mode():
 def test_every_constant_escalation_line_is_a_fixed_line():
     constant = [t for t in ESCALATION.values() if "{" not in t]
     assert len(constant) == 6 and set(constant) <= set(lines.fixed_lines())
-    assert len(fixed_audio.fixed_keys()) == 114  # was 105: the new count; the multi-sentence lines are cached per sentence
+    assert len(fixed_audio.fixed_keys()) == 112  # was 105, then 114; FILTER_APOLOGY now reuses MODEL_TROUBLE (112); the multi-sentence lines are cached per sentence
 
 
 # 5. "queued" is not spoken twice

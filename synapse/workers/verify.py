@@ -18,6 +18,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
 from synapse import specialists
+from synapse.guard import screen
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.secret import divert_secret, parse_spoken_dob
@@ -107,11 +108,18 @@ class _Step(AgentTask[StepResult]):
         self._deps, self._misses = deps, 0
         self._parts: list[str] = []  # the caller's finals this turn, cut out of the stream (never reach the session)
         self._closing, self._last_final = False, 0.0
+        self._posts: set[asyncio.Task] = set()
 
     def _take(self, text: str) -> None:
         self._last_final = asyncio.get_running_loop().time()
         if not self._closing:  # after an outcome every final is dropped: the answer is already given
             self._parts.append(text)  # a pause can split the answer across two final transcripts
+        # the words never reach the agent's hook or the session's transcript event, so the guard reads them here. The screen
+        # has no digit rules and only the class enum is posted: no ID, date or PIN is logged or flagged
+        if (r := screen(" ".join(self._parts[-2:]) if not self._closing else text)).flagged:
+            t = asyncio.create_task(self._deps.client.guard_flag(r.kind))
+            self._posts.add(t)
+            t.add_done_callback(self._posts.discard)
 
     def _cleanup(self) -> None:
         pass

@@ -1,11 +1,24 @@
 """Who may hold a certificate, and for how long. No third-party imports: the runtime reads these names too."""
+import os
 from dataclasses import dataclass
 from datetime import timedelta
 
 TRUST_DOMAIN = "synapse.internal"
 CA_LIFETIME = timedelta(days=90)
 CA_ROLL_BEFORE = timedelta(days=30)
-LEAF_LIFETIME = timedelta(hours=24)
+
+
+def leaf_lifetime(raw: str | None) -> timedelta:
+    """24 h unless SYNAPSE_PKI_LEAF_HOURS is set (a demo that runs for days with no renewer). Bounded: 1 h to 30 days, so a typo cannot mint a year-long leaf."""
+    if not raw:
+        return timedelta(hours=24)
+    hours = float(raw)
+    if not 1 <= hours <= 720:
+        raise ValueError(f"SYNAPSE_PKI_LEAF_HOURS must be 1 to 720, got {raw!r}")
+    return timedelta(hours=hours)
+
+
+LEAF_LIFETIME = leaf_lifetime(os.environ.get("SYNAPSE_PKI_LEAF_HOURS"))
 LEAF_RENEW_BEFORE = timedelta(hours=8)
 BACKDATE = timedelta(minutes=5)  # a Podman VM clock can lag the Mac after sleep
 

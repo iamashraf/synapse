@@ -165,10 +165,33 @@ def test_whisper_is_started_as_the_mtls_server_under_the_flag():
     assert merged()["agent"]["environment"]["STT_URL"].startswith("https://host.containers.internal:8711")
 
 
-def test_tts_has_no_client_folder_and_every_overlay_folder_is_ro():
+def _tts_probe_has_its_client_cert_ro(s: dict) -> bool:
+    """The tts healthcheck probe reads TLS_CLIENT_DIR; the folder must be the tts client identity, mounted read-only (never a CA key)."""
+    t = s["tts"]
+    target = t["environment"].get("TLS_CLIENT_DIR")
+    mounts = [v for v in t.get("volumes", []) if target and v.rsplit(":", 2)[1] == target]
+    return ("synapse.tls.probe" in t["healthcheck"]["test"] and len(mounts) == 1
+            and mounts[0].endswith("/live/tts-client:/run/synapse/tls/client:ro") and not any("ca.key" in v or "/ca/" in v for v in t["volumes"]))
+
+
+def test_tts_probe_has_a_read_only_client_folder_and_every_overlay_folder_is_ro():
     s = merged(DEPLOY / "compose.mtls.yaml")
-    assert not [v for v in s["tts"].get("volumes", []) if "tts-client" in str(v)]
-    assert "TLS_CLIENT_DIR" not in s["tts"]["environment"]
+    assert _tts_probe_has_its_client_cert_ro(s)
+    for name, d in s.items():
+        assert all(v.endswith(":ro") for v in d.get("volumes", []) if "/live/" in v), name
+
+
+def test_mutant_tts_probe_client_folder_rw_missing_or_unset_fails():
+    for mutate in (
+        lambda t: t.update(volumes=[v.replace("tts-client:/run/synapse/tls/client:ro", "tts-client:/run/synapse/tls/client") for v in t["volumes"]]),
+        lambda t: t.update(volumes=[v for v in t["volumes"] if "tts-client" not in v]),
+        lambda t: t["environment"].pop("TLS_CLIENT_DIR"),
+        lambda t: t["healthcheck"].update(test=["CMD", "curl", "-k", "https://127.0.0.1:8712/healthz"]),
+    ):
+        s = merged(DEPLOY / "compose.mtls.yaml")
+        s["tts"] = {**s["tts"], "volumes": list(s["tts"]["volumes"]), "environment": dict(s["tts"]["environment"]), "healthcheck": dict(s["tts"]["healthcheck"])}
+        mutate(s["tts"])
+        assert not _tts_probe_has_its_client_cert_ro(s)
 
 
 def test_staff_gateway_identity_matches_what_the_studio_checks(tmp_path):

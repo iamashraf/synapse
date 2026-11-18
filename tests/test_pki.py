@@ -358,3 +358,22 @@ def test_spec_module_does_not_import_cryptography():
     r = subprocess.run([sys.executable, "-S", "-c", "import synapse.pki.spec, sys; assert 'cryptography' not in sys.modules"], cwd=ROOT,
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_leaf_lifetime_knob_defaults_to_24h_and_is_bounded():
+    from synapse.pki.spec import leaf_lifetime
+    assert leaf_lifetime(None) == leaf_lifetime("") == timedelta(hours=24) == LEAF_LIFETIME
+    assert leaf_lifetime("336") == timedelta(days=14)
+    for bad in ("0", "0.5", "721", "-5", "abc"):
+        with pytest.raises(ValueError):
+            leaf_lifetime(bad)
+
+
+def test_leaf_lifetime_env_reaches_issued_leaf(tmp_path):
+    code = ("import sys; from datetime import datetime, timezone; from synapse.pki.local_ca import LocalCA; from synapse.pki.spec import IDENTITIES; "
+            "from cryptography import x509; now=datetime.now(timezone.utc); ca=LocalCA.create(__import__('pathlib').Path(sys.argv[1]), now); "
+            "c=x509.load_pem_x509_certificate(ca.issue(IDENTITIES['tts'],'client',now).cert_pem); print(round((c.not_valid_after_utc-now).total_seconds()/3600))")
+    import os
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "ca")], capture_output=True, text=True, cwd=ROOT,
+                         env={**os.environ, "SYNAPSE_PKI_LEAF_HOURS": "336"}, timeout=60)
+    assert out.stdout.strip() == "336", out.stderr

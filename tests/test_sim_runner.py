@@ -220,7 +220,7 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
 def _failing_model(monkeypatch, status=500):
     import anthropic as sdk
     import httpx2
-    from synapse.sim import llm as simllm
+    from synapse.providers import factory
     n = []
     orig = sdk.AsyncAnthropic
 
@@ -233,7 +233,7 @@ def _failing_model(monkeypatch, status=500):
             kw.pop("http_client", None)  # the real one (explicit trust) is replaced by the mock transport below
             super().__init__(api_key="x", base_url="http://model.test", http_client=httpx2.AsyncClient(
                 transport=httpx2.MockTransport(handler)), **kw)
-    monkeypatch.setattr(simllm.anthropic_sdk, "AsyncAnthropic", Counted)
+    monkeypatch.setattr(factory.anthropic, "AsyncAnthropic", Counted)
     return n
 
 

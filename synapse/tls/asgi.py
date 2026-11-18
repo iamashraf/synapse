@@ -150,6 +150,13 @@ class _Server(uvicorn.Server):
         yield  # several servers share one process: serve_async owns the signals, because each server would replace the last one's handler
 
 
+def _lifespan(app):
+    """The lifespan context of the Starlette app under any ASGI wrappers (they keep it in `.app`); none for a bare ASGI callable."""
+    while not hasattr(app, "router") and hasattr(app, "app"):
+        app = app.app
+    return app.router.lifespan_context(app) if hasattr(app, "router") else contextlib.nullcontext()
+
+
 async def serve_async(app, listeners: list[Listener], policy: Mapping[str, frozenset[str]], *, complete: bool = True,
                       stop: asyncio.Event | None = None, on_ready: Callable[[dict[str, int]], None] | None = None) -> None:
     """Run every listener until `stop` is set (or SIGINT/SIGTERM, from the main thread). `on_ready` gets the bound ports."""
@@ -163,22 +170,25 @@ async def serve_async(app, listeners: list[Listener], policy: Mapping[str, froze
     guarded = PolicyMiddleware(app, policy)
     servers = [_Server(server_config(guarded, l.host, l.port, http=mtls_protocol(l), ssl_context_factory=lambda c, d, t=t: t.context,
                                      lifespan="off", server_header=False, timeout_graceful_shutdown=5)) for l, t in zip(listeners, tls)]
-    tasks = [asyncio.create_task(s.serve()) for s in servers]
-    reloaders = [asyncio.create_task(t.reload_forever(reload_interval())) for t in tls]
-    stopper = asyncio.create_task(stop.wait())
-    try:
-        while on_ready and not all(s.started for s in servers) and not any(t.done() for t in tasks):
-            await asyncio.sleep(0.01)
-        if on_ready and all(s.started for s in servers):
-            on_ready({l.name: s.servers[0].sockets[0].getsockname()[1] for l, s in zip(listeners, servers)})
-        await asyncio.wait([stopper, *tasks], return_when=asyncio.FIRST_COMPLETED)
-    finally:
-        for s in servers:
-            s.should_exit = True
-        for t in reloaders:
-            t.cancel()
-        stopper.cancel()
-        await asyncio.gather(*tasks, *reloaders, stopper, return_exceptions=True)
+    # The app's lifespan (tickers, watchers, purge loops) runs here, once: each uvicorn server has lifespan "off" because two of
+    # them on one app would start it twice. A startup error escapes before any server exists, so nothing listens half-started.
+    async with _lifespan(app):
+        tasks = [asyncio.create_task(s.serve()) for s in servers]
+        reloaders = [asyncio.create_task(t.reload_forever(reload_interval())) for t in tls]
+        stopper = asyncio.create_task(stop.wait())
+        try:
+            while on_ready and not all(s.started for s in servers) and not any(t.done() for t in tasks):
+                await asyncio.sleep(0.01)
+            if on_ready and all(s.started for s in servers):
+                on_ready({l.name: s.servers[0].sockets[0].getsockname()[1] for l, s in zip(listeners, servers)})
+            await asyncio.wait([stopper, *tasks], return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for s in servers:
+                s.should_exit = True
+            for t in reloaders:
+                t.cancel()
+            stopper.cancel()
+            await asyncio.gather(*tasks, *reloaders, stopper, return_exceptions=True)
     for t in tasks:
         if t.exception():
             raise t.exception()

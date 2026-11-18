@@ -1,0 +1,41 @@
+{
+  "id": "confused-debit",
+  "agent": "lost_card",
+  "persona": "A confused customer who is unsure what happened and needs the question put simply.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "do",
+      "intent": "say you think you lost a card but are not sure which"
+    },
+    {
+      "kind": "do",
+      "intent": "when asked, say the debit one",
+      "must_include": [
+        "debit"
+      ]
+    },
+    {
+      "kind": "do",
+      "intent": "say yes"
+    }
+  ],
+  "expect": {
+    "call": {},
+    "bank": {
+      "cards": {
+        "CARD-1001-A": "frozen"
+      }
+    },
+    "audit": {
+      "allowed": [
+        "freeze_card"
+      ],
+      "not_allowed": []
+    }
+  }
+}

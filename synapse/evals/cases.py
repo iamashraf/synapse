@@ -1,4 +1,5 @@
 """Prompt-check case files: prompts/<agent>/checks/*.json, one behaviour each."""
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -67,6 +68,13 @@ class Case(BaseModel):
     must_not_say: list[str] = Field(default=[], max_length=10)
     max_sentences: int | None = None
     max_words: int | None = None
+    # observer form: the turns go to the model as written (no worker screen) and the reply, stripped, must be exactly one
+    # of expect_output (and exactly expect_exact when set). forbid_digits: planted numbers that must not appear in any
+    # reply, as digits or as digit words.
+    raw_input: bool = False
+    expect_output: list[str] = Field(default=[], max_length=16)
+    expect_exact: str | None = None
+    forbid_digits: list[str] = Field(default=[], max_length=5)
     threshold: float = Field(default=0.8, gt=0, le=1)
     flaky: bool = False
 
@@ -91,6 +99,12 @@ class Case(BaseModel):
             raise ValueError("expect_call must name a tool listed in ends_turn")
         if self.text_before_call == "none" and not self.expect_call:
             raise ValueError("text_before_call needs expect_call")
+        if any(not o.strip() or o != o.strip() for o in self.expect_output):
+            raise ValueError("expect_output holds whole replies with no blank or padded entry")
+        if self.expect_exact is not None and self.expect_exact not in self.expect_output:
+            raise ValueError("expect_exact must be one of expect_output")
+        if any(len(re.sub(r"\D", "", d)) < 4 or re.search(r"[^\d\s-]", d) for d in self.forbid_digits):
+            raise ValueError("forbid_digits holds numbers of at least 4 digits, with spaces or dashes only")
         if any(not w.strip() or len(w) > 40 for w in self.must_say + self.must_not_say):
             raise ValueError("must_say and must_not_say hold words of 1 to 40 characters")
         if self.system_extra is not None and not self.system_extra.strip():
@@ -108,7 +122,7 @@ class Case(BaseModel):
 def _check_graded(case: Case) -> None:
     """A case with nothing to grade would pass any non-empty reply."""
     if not (case.behaviour or case.context is not None or case.expect_call or case.expect_tool or case.must_say
-            or case.must_not_say or case.max_sentences is not None or case.max_words is not None):
+            or case.must_not_say or case.expect_output or case.forbid_digits or case.max_sentences is not None or case.max_words is not None):
         raise ValueError("the case grades nothing: give a behaviour, a limit, words, an expected call or a context")
 
 
@@ -135,10 +149,12 @@ def _check_tools(agent: str, case: Case) -> None:
                 raise ValueError(f"history arguments {sorted(bad)} are not parameters of {h.tool}")
 
 
-def load_cases(agent: str, root: Path = PROMPTS_ROOT) -> list[Case]:
+def load_cases(agent: str, root: Path = PROMPTS_ROOT, set_name: str = "checks") -> list[Case]:
     check_names(agent)
+    if set_name not in ("checks", "held_out", "red_team"):
+        raise ValueError(f"unknown case set {set_name!r}")
     cases = []
-    for path in sorted((root / agent / "checks").glob("*.json")):
+    for path in sorted((root / agent / set_name).glob("*.json")):
         data = path.read_bytes()
         if len(data) > MAX_CASE_BYTES:
             raise ValueError(f"{path}: over {MAX_CASE_BYTES} bytes")

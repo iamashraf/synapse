@@ -1,0 +1,41 @@
+{
+  "id": "angry-ambiguous-card",
+  "agent": "lost_card",
+  "persona": "An angry, curt customer: very short replies, impatient, but answers a clear question.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "Freeze my card now, this is ridiculous."
+    },
+    {
+      "kind": "do",
+      "intent": "when asked which card, say the credit card",
+      "must_include": [
+        "credit"
+      ]
+    },
+    {
+      "kind": "do",
+      "intent": "say yes"
+    }
+  ],
+  "expect": {
+    "call": {},
+    "bank": {
+      "cards": {
+        "CARD-1001-B": "frozen"
+      }
+    },
+    "audit": {
+      "allowed": [
+        "freeze_card"
+      ],
+      "not_allowed": []
+    }
+  }
+}

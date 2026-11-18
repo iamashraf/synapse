@@ -76,25 +76,36 @@ class ClaudeClient:
                 raise ClaudeUnavailable(type(e).__name__) from None
             raise  # 4xx: a harness bug or a bad request stops the run; it is never an outage
 
-    def create(self, case_id: str, **kwargs) -> Any:
+    @property
+    def remaining(self) -> int:
+        return self.budget_tokens - self.used
+
+    def reserve(self, max_tokens: int) -> None:
         # shortcut: the reserve uses the largest input seen so far (none before the first call), so the total can
         # overshoot the budget by up to one call's input; the live test asserts used <= budget and fails visibly if
         # so. Reserve with count_tokens per call if a run must never pass the budget
-        if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
+        if self.used + max_tokens + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
+
+    def record(self, case_id: str, input_tokens: int, output_tokens: int, cache_read: int = 0,
+               cache_creation: int = 0) -> None:
+        u = self.usage.setdefault(case_id, Usage())
+        u.input_tokens += input_tokens
+        u.cache_read_tokens += cache_read
+        u.cache_creation_tokens += cache_creation
+        u.output_tokens += output_tokens
+        total_in = input_tokens + cache_read + cache_creation
+        self.used += total_in + output_tokens
+        self._largest_input = max(self._largest_input, total_in)
+
+    def create(self, case_id: str, **kwargs) -> Any:
+        self.reserve(kwargs["max_tokens"])
         target = self._target(kwargs)
         r = self._call(target.messages.create, **{**kwargs, "model": self.model})
         self.ledger.record_sdk(self._label(kwargs), r.usage, getattr(getattr(target, "resolved", None), "model", self.model))
-        u = self.usage.setdefault(case_id, Usage())
-        read = getattr(r.usage, "cache_read_input_tokens", 0) or 0
-        created = getattr(r.usage, "cache_creation_input_tokens", 0) or 0
-        u.input_tokens += r.usage.input_tokens
-        u.cache_read_tokens += read
-        u.cache_creation_tokens += created
-        u.output_tokens += r.usage.output_tokens
-        total_in = r.usage.input_tokens + read + created
-        self.used += total_in + r.usage.output_tokens
-        self._largest_input = max(self._largest_input, total_in)
+        self.record(case_id, r.usage.input_tokens, r.usage.output_tokens,
+                    getattr(r.usage, "cache_read_input_tokens", 0) or 0,
+                    getattr(r.usage, "cache_creation_input_tokens", 0) or 0)
         return r
 
     def count_tokens(self, system: str, tools: list[dict]) -> int:

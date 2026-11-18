@@ -6,6 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
 
 from synapse.control import scores as sc
@@ -60,6 +61,7 @@ class Engine:
         return led
 
     async def handle(self, job: TurnJob) -> None:
+        token = otel_context.attach(extract(job.carrier))  # the posts to call-state continue the worker's trace
         try:
             tasks = []
             if job.caller_text:
@@ -72,6 +74,8 @@ class Engine:
                     log.warning("observer part failed: %s call=%s", type(r).__name__, job.call_id)
         except Exception as e:
             log.warning("turn failed: %s call=%s", type(e).__name__, job.call_id)
+        finally:
+            otel_context.detach(token)
 
     def end_call(self, call_id: str) -> None:
         """The call is over: log its cost by role once, tokens only. `final` is per agent line, so it must not log."""

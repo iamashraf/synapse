@@ -9,7 +9,7 @@ from tests.session_harness import fake_job_ctx, run_shutdown
 
 
 def message(role: str, text: str | None):
-    return SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content=text, metrics=None))
+    return SimpleNamespace(item=SimpleNamespace(id=f"{role}:{text}", type="message", role=role, text_content=text, metrics=None))
 
 
 def run(monkeypatch, send, post, *, hold=0.05):
@@ -29,7 +29,7 @@ def run(monkeypatch, send, post, *, hold=0.05):
 def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append((who, text))
         return True
 
@@ -44,7 +44,7 @@ def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
 def test_other_items_and_empty_text_are_not_posted(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append((who, text))
         return True
 
@@ -60,7 +60,7 @@ def test_other_items_and_empty_text_are_not_posted(monkeypatch):
 def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append(text)
         return True
     run(monkeypatch, lambda h: h(message("user", "x" * 2500)), post)
@@ -70,7 +70,7 @@ def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
 def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypatch, caplog):
     calls = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         calls.append(text)
         raise RuntimeError("boom with a secret text 4821")
 
@@ -85,7 +85,7 @@ def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypat
 
 
 def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         await asyncio.Event().wait()  # never returns
 
     ctx = run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(300)], post, hold=0.01)
@@ -93,8 +93,61 @@ def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
 
 
 def test_a_full_queue_drops_lines_and_logs_it(monkeypatch, caplog):
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         await asyncio.Event().wait()
     with caplog.at_level(logging.WARNING):
         run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(agent.TRANSCRIPT_QUEUE + 5)], post, hold=0.01)
     assert "transcript line dropped" in caplog.text
+
+
+def test_agent_cue_masks_split_pin_in_the_model_copy(monkeypatch):
+    """The agent asks for a PIN, the caller gives it in pieces: the model-bound text has no digits. Mutant: agent line not fed to cue state."""
+    from synapse.guard import cue_state
+    from synapse.workers.common import guard_turn
+
+    async def post(self, who, text, origin=None):
+        return True
+
+    def turn(text):
+        m = SimpleNamespace(text_content=text, content=[text])
+        guard_turn(m, "c1")
+        return m.content[0]
+    seen = []
+
+    def send(handler):
+        handler(message("assistant", "please say your PIN"))
+        seen.extend(turn(t) for t in ("four eight", "two one"))
+    cue_state.d.clear()
+    run(monkeypatch, send, post)
+    cue_state.d.clear()
+    assert seen == ["[number withheld]"] * 2
+
+
+def test_grounding_set_by_the_knowledge_agent_rides_the_next_agent_line_once(monkeypatch):
+    posted = []
+
+    async def post(self, who, text, origin=None, grounding=None):
+        posted.append((who, text, grounding))
+        return True
+
+    g = {"status": "refused_below_floor", "gate_score": 0.1, "sources": []}
+
+    ctx = fake_job_ctx(monkeypatch)
+    monkeypatch.setattr(agent.CallStateClient, "transcript", post, raising=False)
+    seen = {}
+    orig = agent.CallDeps
+
+    def spy(*a, **k):
+        seen["d"] = orig(*a, **k)
+        return seen["d"]
+    monkeypatch.setattr(agent, "CallDeps", spy)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        seen["d"].grounding = g
+        ctx.session.handlers["conversation_item_added"](message("assistant", "not in my sources"))
+        ctx.session.handlers["conversation_item_added"](message("assistant", "anything else"))
+        await asyncio.sleep(0.05)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert posted == [("agent", "not in my sources", g), ("agent", "anything else", None)]

@@ -1,0 +1,38 @@
+schema: 1
+flow: lost_card_line
+description: Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today. Callers can ask for a person.
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification]
+    max_turns: 500
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_lost_card: lost_card, timeout: bye, max_turns: bye}
+    lines: {handoff_lost_card: TRANSFER_LINE}
+  lost_card:
+    type: agent
+    agent: lost_card
+    tools: [list_cards, request_freeze, recall_memory]
+    max_turns: 500
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, confirm_request_freeze: freeze_confirm, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU, confirm_request_freeze: READBACK}
+  freeze_confirm:
+    type: confirm
+    action: request_freeze
+    timeout_s: 120
+    on: {yes: freeze, no: lost_card, unclear: lost_card, failed: lost_card, timeout: lost_card}
+    lines: {no: FREEZE_NOT_CONFIRMED, unclear: FREEZE_NOT_CONFIRMED, failed: FREEZE_FAILED, timeout: FREEZE_NOT_CONFIRMED}
+  freeze:
+    type: action
+    action: freeze_card
+    timeout_s: 30
+    on: {ok: lost_card, refused: lost_card, error: lost_card}
+    lines: {ok: FROZEN_LINE, refused: FREEZE_FAILED, error: FREEZE_UNKNOWN}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

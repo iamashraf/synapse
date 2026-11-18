@@ -1,0 +1,17 @@
+schema: 1
+flow: dispute_line
+description: Dispute a charge. No model tool opens disputes, so the front door hands the caller to a person (escalate step, live only with ESCALATION_HUMANS=1).
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, timeout: bye, max_turns: bye}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

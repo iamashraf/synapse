@@ -6,6 +6,7 @@ import sys
 import threading
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
+from functools import partial
 from urllib.parse import urlparse
 
 from livekit import rtc
@@ -13,22 +14,30 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
+from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio
-from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.tracing import emit_span
+from synapse.workers import fixed_audio, lines, pace
+from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
+from synapse.workers.chat_inbound import ChatReader
+from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
-                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
-                                    report_closed, retry_first_report, save_call_memory)
+                                    channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
+                                    report_closed, retry_first_report, save_call_memory, vad_min_silence, watch_finals)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
                                     load_fixed_audio)
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
+from synapse.livekit_grants import AGENT_PREFIX
+from synapse.workers.human import end_call_no_colleague, relay_staff_media, staff_audio_identity
+from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.knowledge import KnowledgeClient
+from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +51,7 @@ CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  
 # 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
 CLOSED_BUDGET = 2.0
 SAVE_BUDGET = 5.0
+ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 
 
 # The model call: the framework owns retries (the vendor client's are off, so they do not multiply). Slow turns seen in
@@ -67,27 +77,60 @@ SESSION_START = {"record": False, "session_host": False}
 AEC_WARMUP = 0.5
 
 
+def humans_enabled(env: Mapping[str, str]) -> bool:
+    """Callers may ask for a person (the request_human tool and the directive pump). Off unless ESCALATION_HUMANS=1."""
+    return env.get("ESCALATION_HUMANS") == "1"
+
+
+def fixed_line_say(session):
+    """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised."""
+    async def say(text: str) -> None:
+        try:
+            await session.say(text)
+        except Exception as e:
+            log.warning("could not speak a directive line: %s", type(e).__name__)
+    return say
+
+
 def turn_handling() -> TurnHandlingOptions:
-    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
+    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them. SPEECH_ENDPOINT* change
+    the delays and opt in to the library's dynamic mode; unset, the dict is exactly the fixed 0.3 / 2.5."""
+    s = pace.settings()
     return TurnHandlingOptions(
         # explicit v1-mini: the SDK's automatic choice is the cloud v1 under dev mode or LIVEKIT_REMOTE_EOT_URL
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
-        endpointing={"min_delay": 0.3, "max_delay": 2.5},
-        # tools run only after a generation is scheduled, never on a speculative one (agent_activity.py:3868)
-        preemptive_generation={"enabled": True, "preemptive_tts": True},
+        endpointing={**({"mode": "dynamic"} if s.endpointing == "dynamic" else {}),
+                     "min_delay": s.endpoint_min, "max_delay": s.endpoint_max},
+        # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
+        # masked-preemptive variant is a later option. Explicit: the library's default is on.
+        preemptive_generation={"enabled": False},
         # mode "vad": the SDK would choose the cloud adaptive detector under dev mode (agent_activity.py:5342-5357)
         interruption={"enabled": True, "mode": "vad", "min_duration": 0.25},
     )
 
 
-def room_options(call_id: str) -> room_io.RoomOptions:
+def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
-    default handler takes a buffer from any participant), no noise-cancellation service (the default is none)."""
+    default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
+    Chat calls get no room text input either: their text arrives through the inbound-chat reader, not the room's
+    text stream. Their audio input and output exist but entrypoint starts them disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
     return room_io.RoomOptions(
         text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+
+
+def switch_to_voice(session, deps: CallDeps, raw) -> None:
+    """Room metadata set by call-state's voice leg (server-side; a client cannot write it): only chat -> chat+voice is
+    honoured, once. It enables audio on the same session; anything else, and a repeat, does nothing. A bank action
+    still needs a fresh classified yes to its own read-back: nothing here touches that."""
+    if deps.channel != "chat" or channel_of(raw) != "chat+voice":
+        return
+    deps.channel = "chat+voice"
+    deps.lines = lines.for_channel(deps.channel)
+    session.input.set_audio_enabled(True)
+    session.output.set_audio_enabled(True)
 
 
 # The only hosts the worker may send its API key and signed tokens to: the LiveKit server of the compose stack
@@ -131,18 +174,33 @@ def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
                          f"which is not in {LIVEKIT_HOSTS_SETTING} ({', '.join(sorted(allowed))})")
 
 
+STT_MODEL_DEFAULT = "mlx-community/whisper-large-v3-turbo-asr-fp16"  # scripts/stack.sh warms the same default
+
+
+def stt_model() -> str:
+    """STT_MODEL, or the default. The speech server runs on the host, so only the shape is checked, not that it exists."""
+    model = os.environ.get("STT_MODEL", STT_MODEL_DEFAULT)
+    if not model or len(model) > 300 or any(c.isspace() or not c.isprintable() for c in model):
+        raise ValueError("STT_MODEL must be 1 to 300 characters with no whitespace or control characters")
+    return model
+
+
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
+    from livekit.agents import tts as tts_lib
     from livekit.plugins import openai
 
+    tts =fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local")
+    if fixed_audio.stream_settings()[1]:  # an explicit adapter, so the splitting matches the fixed-line keys
+        tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
     model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
-                       model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
+                       model=stt_model()),
         # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         # one voice for every agent so the caller hears no change at handoff
-        tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
+        tts=tts,
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
         conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
@@ -177,15 +235,21 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    channel = parse_channel(ctx)
     adopt_call_trace(ctx)  # the call's trace becomes the parent of every span this job starts
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
+    client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"))
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel,
+                    embedder=ctx.proc.userdata.get("embedder"))
+    # the page opens the PIN pad on this attribute (a voice call has no event stream); the value is "pin" or "", never text
+    deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
     failures = deps.failures
+    session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
 
@@ -198,11 +262,22 @@ async def entrypoint(ctx: JobContext):
     # Registered before anything can fail. Runs: report the call closed (frees its slot; the memory service accepts
     # a save for an ended call), save, close the clients, and last the trace flush, each step even when an earlier
     # one raised and each bounded so the report and the flush fit the supervisor's window.
+    async def flush_answer() -> None:
+        try:
+            agent = session.current_agent
+        except Exception:  # no session was started: no answer to post
+            return
+        if isinstance(agent, KnowledgeAgent):
+            await agent.flush_answer()
+
     async def finish():
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
+        await expect_input(deps, "")  # the call is over: leave no PIN pad asked for
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
+            after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)  # the call's cost, per agent label
             after.push_async_callback(knowledge.aclose)
+            after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
             if deps.engine is not None:
@@ -217,19 +292,24 @@ async def entrypoint(ctx: JobContext):
 
     # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
     # them in order; the call never waits for it (the client is bounded and returns False on failure).
-    transcript: asyncio.Queue[tuple[str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+    transcript: asyncio.Queue[tuple[str, str, str, dict | None]] = asyncio.Queue(TRANSCRIPT_QUEUE)
 
     async def post_transcript() -> None:
         while True:
-            who, text = await transcript.get()
+            who, text, origin, grounding = await transcript.get()  # the origin and grounding were fixed when the line was queued
             try:
-                await client.transcript(who, text)
+                await client.transcript(who, text, origin=origin, **({"grounding": grounding} if grounding else {}))
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
+    # A chat call is the exception: POST /calls mints it no room token, so nobody joins; its typed text needs only the room.
+    caller = None
     try:
-        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        if channel == "chat":
+            await ctx.connect()
+        else:
+            caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
@@ -242,7 +322,7 @@ async def entrypoint(ctx: JobContext):
         task.add_done_callback(background.discard)
         return task
 
-    reported = await report(caller.sid)  # the first join is recorded before anything else asks call-state
+    reported = caller is None or await report(caller.sid)  # the first join is recorded before anything else asks call-state
     # The fence (after the report: call-state's state read now needs the caller's sid), before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
     # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
     if not await owns_call(client):
@@ -255,9 +335,12 @@ async def entrypoint(ctx: JobContext):
         retry.add_done_callback(background.discard)
 
     @ctx.room.on("participant_connected")
-    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
-        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+    def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != client.caller_sid:  # on a chat call: the voice leg's joiner
             report(p.sid)
+    if caller is None:  # a voice leg's caller already in the room when this worker connected: no event comes for it
+        for p in list(ctx.room.remote_participants.values()):
+            joined(p)
 
     if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
@@ -268,14 +351,19 @@ async def entrypoint(ctx: JobContext):
             await deps.engine.aclose()
             deps.engine = None
 
-    first = FrontDoor()
+    humans = humans_enabled(os.environ)
+    kw = {"humans": True} if humans else {}  # off: construct exactly as before
+    first = FrontDoor(**kw)
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
+    consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
-            first = resumed_agent(record)
+            client.seed_seq(record)
+            first = resumed_agent(record, **kw)
+            consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))
             background.add(t)
@@ -285,14 +373,17 @@ async def entrypoint(ctx: JobContext):
             first = ResumeFailed()
     else:
         try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+            client.seed_seq(rec)
+            active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
-                    first = resolve(active)()
+                    first = resolve(active)(**kw)
         except Exception as e:  # the type only; the front door is the safe start
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    deps.digit_pace = pace.DigitPace(session, pace.settings())
     if deps.engine is not None:
         deps.engine.session = session
     poster = asyncio.create_task(post_transcript())
@@ -302,13 +393,14 @@ async def entrypoint(ctx: JobContext):
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
-        await save_call_memory(session, memory, **extra)
+        await save_call_memory(session, memory, ledger=evidence.ledger, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
     save = once(save_all)
 
     @session.on("close")
     def _(ev):
+        deps.digit_pace.release()  # the window timer must not outlive the call
         save()
 
     install_fault_handlers(session, fixed_frames())
@@ -322,14 +414,42 @@ async def entrypoint(ctx: JobContext):
         if deps.engine is not None:
             deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
 
+    watch_finals(session, client, background)  # every final transcript is screened, even when the agent's hook is skipped
+
+    heard = False  # a caller item was recorded since the last agent line
+
     @session.on("conversation_item_added")
     def _(ev):
+        nonlocal heard
         item = ev.item
+        if item.type == "agent_handoff":
+            deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
+        elif item.type == "message" and item.role == "assistant" and item.text_content in lines.DIGIT_PROMPTS:
+            deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
+            if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
+                origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
+                client.typed_ids.discard(item.id)  # a lost turn's id stays until its late item comes
+                # mixed or unknown is chat (a wrong purge is the safe side): audio makes agent lines voice only when no
+                # typed turn is in flight or unrecorded. shortcut: a typed item that never records keeps it chat for the call
+                if origin == "chat" or not client.typed_ids:
+                    client.origin = origin
+            elif deps.channel != "voice" and not heard:  # a turn the hook stopped recorded no caller item: unknown, so chat
+                origin = "chat"
+            heard = item.role == "user"
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS]))
+                grounding = None
+                if item.role == "assistant":  # the knowledge agent's evidence for this reply, taken once
+                    grounding, deps.grounding = deps.grounding, None
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
+            if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
+                try:
+                    cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
+                except Exception as e:
+                    log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
@@ -340,17 +460,64 @@ async def entrypoint(ctx: JobContext):
             c.add_done_callback(background.discard)
         if item.type == "message" and deps.engine is not None and item.role == "assistant":
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
+        if item.type == "message" and item.role == "user" and deps.expecting and _running():  # the keypad may have verified the caller
+            s = asyncio.create_task(settle_expect(deps))
+            background.add(s)
+            s.add_done_callback(background.discard)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
+            emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
+            e = asyncio.create_task(expect_input(deps, ""))  # a new agent: the old one's wait for a PIN is over
+            background.add(e)
+            e.add_done_callback(background.discard)
             background.add(t)
             t.add_done_callback(background.discard)
 
     down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
+        session.input.set_audio_enabled(False)
+        session.output.set_audio_enabled(False)
+        switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
+        ctx.room.on("room_metadata_changed", switch)
+        switch()  # a voice leg set the metadata before this listener existed: no event comes for it
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
-                        room_options=room_options(call_id), **SESSION_START)
+                        room_options=room_options(call_id, channel), **SESSION_START)
     if down:
         await say_unavailable_and_end(session, ctx)
+        return
+    if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
+        def on_mode(mode: str) -> None:
+            set_mode(deps, mode)
+        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
+        t = asyncio.create_task(deps.pump.run())
+        background.add(t)  # cancelled with the other background tasks at shutdown
+        t.add_done_callback(background.discard)
+        t.add_done_callback(on_pump_done(on_mode))
+
+        def relay(identity: str, event: str) -> None:  # the room is the witness of a staff voice join; call-state decides whether it counts
+            task = asyncio.create_task(relay_staff_media(client, identity, event))
+            background.add(task)
+            task.add_done_callback(background.discard)
+        def staff_audio(p, *_):  # (participant) or (publication, participant): the last argument is the participant
+            who = staff_audio_identity(p)
+            if who:
+                relay(who, "track_published")
+        ctx.room.on("participant_connected", staff_audio)
+        ctx.room.on("track_published", lambda pub, p: staff_audio(p))
+        ctx.room.on("participant_disconnected", lambda p: p.identity.startswith(AGENT_PREFIX) and relay(p.identity, "participant_left"))
+        for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)
+            staff_audio(p)
+
+    if channel != "voice":  # typed caller text is read for chat and chat+voice only
+        def post(who: str, text: str) -> bool:
+            try:
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat", None))
+                return True
+            except asyncio.QueueFull:
+                return False
+        deps.chat_gate = chat_verify_gate(channel, client, post)
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate).run()))
 
 
 def _running() -> bool:
@@ -381,13 +548,15 @@ def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
-    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
-        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    stt_model()  # a bad STT_MODEL stops the worker here too
+    vad_min_silence()  # a bad SPEECH_VAD_SILENCE stops the worker here too
+    pace.settings()  # a bad SPEECH_ENDPOINT*, SPEECH_DIGIT* or SPEECH_FILLER* value stops the worker here too
+    fixed_audio.stream_settings()  # a bad SPEECH_* value stops the worker here, not on the first call
     check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
     dependency_health.start()

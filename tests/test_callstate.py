@@ -82,7 +82,7 @@ def test_verify_success_and_state(env):
     call = mk(c)
     assert verify(c, call).status_code == 200
     s = c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()
-    assert s == {"state": "verified", "customer_id": "C1001"}
+    assert s == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
 
 
 def test_wrong_pin(env):
@@ -244,7 +244,7 @@ def test_create_call_dispatches_agent_without_leaking_token(env):
     name, room, meta = disp.calls[0]
     token = c.app.state.calls[call["call_id"]]["worker_token"]
     assert (name, room) == ("agent", call["room"])
-    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token, "resume": False}
+    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token, "resume": False, "channel": "voice"}
     assert token not in r.text
 
 
@@ -756,6 +756,7 @@ def test_a_new_sid_drops_verification_and_is_audited_with_the_call_id(tmp_path):
     assert stored["customer_id"] == "C1001" and stored["handles"]
     assert stored["record"].tier == "strong_verified"
     assert caller_joined(c, call, SID2).json() == {"joined": True, "reverify": True}
+    stored = c.app.state.calls[call["call_id"]]  # a write replaces the stored dict
     assert (stored["state"], stored["customer_id"], stored["handles"]) == ("unverified", None, {})
     assert stored["record"].tier == "unverified" and stored["pending"] is None and stored["pending_handoff"] is None
     mine = [r for r in rows(audit) if r["call_id"] == call["call_id"] and r["action"] == "caller_rejoined"]
@@ -838,7 +839,7 @@ def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
 def test_record_starts_at_front_door(env):
     c, _, _ = env
     assert record(c, mk(c)) == {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified",
-                                "active": "front_door", "hops": 0, "summary": ""}
+                                "active": "front_door", "hops": 0, "summary": "", "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0}
 
 
 def test_two_step_handoff_commits_on_join(env):
@@ -1105,7 +1106,7 @@ def test_tool_results_use_handles(env):
     to_specialist(c, call)
     cards = act(c, call, "list_cards").json()["cards"]
     assert [x["card"] for x in cards] == ["card-1", "card-2"] and cards[0]["last4"] == "1111"
-    assert cards[0] == {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}
+    assert cards[0] == {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active", "ordered": False}
     bodies = [act(c, call, n, "card-1").text for n in ("request_freeze", "confirm_freeze", "freeze_card")]
     assert not any("CARD-" in b for b in [*bodies, json.dumps(cards)])
     assert json.loads(bodies[0]) == {"card": "card-1", "kind": "debit", "last4": "1111"}
@@ -1178,7 +1179,7 @@ def test_handles_are_per_call(tmp_path):
     assert act(c, b, "request_freeze", "card-2").status_code == 403  # C1002 has one card
     assert act(c, b, "request_freeze", "card-1").json()["last4"] == "3333"  # "card-1" is C1002's own card here
     assert act(c, a, "request_freeze", "card-1").json()["last4"] == "1111"
-    assert act(c, b, "list_cards").json()["cards"] == [{"card": "card-1", "kind": "debit", "last4": "3333", "status": "active"}]
+    assert act(c, b, "list_cards").json()["cards"] == [{"card": "card-1", "kind": "debit", "last4": "3333", "status": "active", "ordered": False}]
 
 
 def test_another_customers_card_is_unreachable_even_with_a_forged_handle_map(env):
@@ -1316,7 +1317,7 @@ def test_state_with_the_right_sid_answers(tmp_path):
     c, _, _ = clocked(tmp_path)
     call = mk(c)
     assert verify(c, call).status_code == 200
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
 
 
 def test_verify_is_refused_until_the_first_caller_report_is_recorded(tmp_path):
@@ -1395,6 +1396,7 @@ def test_a_rejoin_clears_pending_freeze_and_pending_handoff(tmp_path):
     stored["pending_handoff"] = "front_door"  # and a handoff request
     assert stored["pending"] and stored["pending_handoff"]
     caller_joined(c, call, SID2)
+    stored = c.app.state.calls[call["call_id"]]  # a write replaces the stored dict
     assert stored["pending"] is None and stored["pending_handoff"] is None
 
 
@@ -1439,4 +1441,16 @@ def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route)
     assert (r.status_code, r.json()) == (403, {"detail": "caller sid mismatch"})
     assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
     assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
+
+
+def test_a_voice_only_handoff_is_refused_once_by_the_tier_gate(env):
+    # one tier check on the whole handoff path: the route answers the policy reason, nothing else adds or rewrites one
+    c, _, _ = env
+    call = mk(c)
+    from synapse.callmemory import CallMemory
+    from synapse.policy import calls
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified"), "lost_card", 6) == "tier too low: needs strong_verified"
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified", active="lost_card"), "front_door", 6) is None
+    r = handoff(c, call, "lost_card", verified=False)  # an unverified caller: refused with the same single reason, state unchanged
+    assert (r.status_code, r.json()["detail"]) == (403, "tier too low: needs strong_verified")

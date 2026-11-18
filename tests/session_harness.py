@@ -19,6 +19,7 @@ import httpx
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 
+from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
@@ -142,7 +143,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice"):
         self.providers = providers
         self.fail_on = fail_on
         self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
@@ -150,6 +151,7 @@ class Harness:
         self.tts = tts
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
+        self.channel = channel
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
                               flows_root=flows_root or main_line_flows())
@@ -203,10 +205,14 @@ class Harness:
                 return await plain(to)
             real.request_handoff = gated
         if self.engine_on:
-            from synapse.workers.flow_direct import DirectEngine
+            import os
+
+            from synapse.workers.flow_engine import make_engine
             from synapse.workers.flow_steps import StepRealiser
-            self.engine = DirectEngine(client or real, realiser=StepRealiser(client or real))
-        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine)
+            self.engine = make_engine(os.environ.get("FLOW_ENGINE", "direct"), client=client or real,
+                                      realiser=StepRealiser(client or real))  # FLOW_ENGINE=langgraph runs the same tests on it
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine,
+                         channel=self.channel)
         if self.providers is not None:  # the worker's start-up check, as prewarm stores it
             self.deps.provider_report = check_roles(self.providers)
             if self.llm is None:  # the session model comes from the registry, as build_session builds it
@@ -266,6 +272,10 @@ class Harness:
                 return
 
     def close(self):
+        if getattr(self, "_closed", False):   # a test may close its harness itself; the autouse close_all then finds it closed
+            return
+        self._closed = True
+
         async def go():
             if self.engine:
                 await self.engine.aclose()
@@ -413,7 +423,7 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice") -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
@@ -423,7 +433,7 @@ def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
                    stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine,
-                   flows_root=flows_root, providers=providers)
+                   flows_root=flows_root, providers=providers, channel=channel)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:
@@ -452,9 +462,20 @@ class FakeJobCtx:
         self.sids = []  # every sid the worker reported
         self.failing_sids = set()
         self.client = None  # the worker's call-state client (a fake)
-        self.room_handlers = {}
-        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
+        self.room = rtc.EventEmitter()  # the SDK's own emitter: a callback gets the args its arity takes, as in production
+        self.room.metadata, self.room.remote_participants = "", {}
         self.add_shutdown_callback = self.shutdown_callbacks.append
+
+    @property
+    def room_handlers(self) -> dict:
+        return {name: list(fns) for name, fns in self.room._events.items()}
+
+    async def connect(self) -> None:
+        self.events.append("connected")
+
+    def set_room_metadata(self, raw: str) -> None:  # as livekit.rtc.Room does on a metadata change
+        old, self.room.metadata = self.room.metadata, raw
+        self.room.emit("room_metadata_changed", old, raw)
 
     @property
     def llm_requests(self) -> int:
@@ -469,7 +490,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
                  metadata: dict | None = None, state: int | dict = {"state": "unverified"}, record: dict | Exception | None = None,
                  checkpoint_text: str | None = None, checkpoint_hangs: bool = False, active: str | None = None,
-                 flow: dict | None = None):
+                 flow: dict | None = None, consumed: int | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
@@ -484,7 +505,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
-    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled = [], {}, False
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -498,8 +519,10 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     class Client:
         call_id = "c1"
+        origin, caller_sid = "voice", None
 
         def __init__(self, *a, **kw):
+            self.typed_ids = set()
             ctx.client = ctx.client or self  # the first built is the call-state client
 
         async def caller_joined(self, sid):
@@ -526,7 +549,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if isinstance(record, Exception):
                 raise record
             if record is None and active is not None:
-                return {"active": active}
+                return {"active": active, **({} if consumed is None else {"chat_consumed": consumed})}
             return record
 
         async def checkpoint(self, text):
@@ -546,6 +569,12 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if aclose_raises:
                 raise RuntimeError("close failed")
 
+        async def transcript(self, who, text, final=True, origin=None):
+            ctx.lines.append((who, text, origin or self.origin))
+
+        def seed_seq(self, rec):
+            ctx.seeded.append(rec.get("transcript_next_seq"))
+
         def set_agent(self, label):
             pass
 
@@ -555,6 +584,8 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     class Session:
         def __init__(self):
             self.handlers = {}
+            self.input = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.input, "audio_enabled", v))
+            self.output = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.output, "audio_enabled", v))
 
         def on(self, name):
             def reg(fn):

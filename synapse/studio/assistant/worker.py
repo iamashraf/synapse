@@ -1,0 +1,284 @@
+"""The assistant's turn loop. One job is one turn of one session: forced-tool model calls over the stored history, each
+tool call made as the session's admin, until `say` or a cap. Everything the model reads back goes through
+render_tool_result. The worker holds no key, no report credential and no route to the money services, the gateway or call state."""
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
+from concurrent.futures import ThreadPoolExecutor
+
+from synapse.audit.chain import AuditUnavailable
+from synapse.policy.model import Subject
+from synapse.providers.capabilities import ASSISTANT_MODELS
+from synapse.providers.errors import ModelRejected, ModelUnavailable
+from synapse.studio.assistant import tools
+from synapse.studio.assistant.limits import AssistantLimits
+from synapse.studio.assistant.intake import intake, parse_message
+from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
+from synapse.studio.assistant.store import AssistantStore, Session
+from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
+
+IDENTITY = "studio-assistant"
+JOB_KIND = "assistant_turn"
+ALLOWED_MODELS = ASSISTANT_MODELS
+CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by hand."
+DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
+NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
+
+
+class NoKeyError(ModelUnavailable):
+    """No usable key: a model outage that is the operator's to fix, so the turn says so (code no_key)."""
+HISTORY_MESSAGES = 20
+MAX_ATTEMPTS = 2  # a lapsed turn is claimed again once
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    session: str
+    message_id: int  # the admin message this turn answers
+    attempt: int = 1
+
+
+@dataclass(frozen=True)
+class ModelReply:
+    tool: str  # a name from tools.TOOL_NAMES, or whatever the model invented
+    args: dict
+    tokens: int  # input and output of this call
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    status: str  # said, limit, unavailable, ended
+    tool_calls: int
+    tokens: int
+
+
+class ForcedModel(Protocol):
+    """A forced-tool call (tool_choice any). `model` is the model id, checked against ALLOWED_MODELS."""
+
+    model: str
+
+    def call(self, system: str, messages: list[dict], tools: list[dict], *, budget_tokens: int) -> ModelReply: ...
+
+
+class JobQueue(Protocol):
+    """Piece 37's job queue. Absent on this base; only these two calls are used."""
+
+    def claim(self, kind: str, *, identity: str) -> Job | None: ...
+
+    def report(self, job_id: str, status: str) -> None: ...
+
+
+class Port(Protocol):
+    """What the worker needs from the studio side: in-process here (LocalPort), over HTTP in the container."""
+
+    def session(self, sid: str) -> Session | None: ...
+    def history(self, sid: str) -> list[dict]: ...
+    def call_tool(self, sid: str, name: str, args: dict) -> ToolResult: ...
+    def add_message(self, sid: str, role: str, payload: dict) -> int: ...
+    def add_usage(self, sid: str, tokens: int, turns: int) -> Session: ...
+    def daily_tokens(self, user: str) -> int: ...
+    def set_status(self, sid: str, status: str) -> None: ...
+    def staged_since(self, sid: str, message_id: int) -> bool: ...
+    def answered_since(self, sid: str, message_id: int) -> bool: ...
+    def heartbeat(self) -> None: ...
+
+
+class LocalPort:
+    def __init__(self, studio, assistant: AssistantStore, chain, stager, *, roles: Callable[[str], str | None], **services: Any):
+        """`roles` gives a user's role now (the staff directory, piece 19); None when the user is no longer staff."""
+        self.studio, self.assistant, self.chain, self.stager, self.services = studio, assistant, chain, stager, services
+        self.roles = roles
+
+    def session(self, sid):
+        return self.assistant.session(sid)
+
+    def history(self, sid):
+        """The last messages of this session as API messages. Admin text is re-rendered (attachments quoted); a tool
+        round of an earlier turn is left out, the model can read again."""
+        out: list[dict] = []
+        for m in self.assistant.messages(sid, limit=100).items[-HISTORY_MESSAGES:]:
+            if m["role"] == "admin":
+                msg = parse_message(m["payload"])
+                role, blocks = "user", render_user_turn(msg, intake(msg))
+            elif m["role"] == "assistant":
+                role, blocks = "assistant", [{"type": "text", "text": m["payload"]["say"]}]
+            else:
+                continue
+            if out and out[-1]["role"] == role:  # the API alternates roles
+                out[-1]["content"] += blocks
+            else:
+                out.append({"role": role, "content": blocks})
+        return out
+
+    def call_tool(self, sid, name, args):
+        s = self.assistant.session(sid)
+        role = current_role(self.roles, s.user)
+        if role is None:
+            self.audit_denied(sid, name, args)
+            return ToolResult(False, code="forbidden")  # the admin is no longer staff: no tool runs
+        return tools.call_tool(self._ctx(s, role), name, args)
+
+    def _ctx(self, s, role):
+        # the call is the assistant's; its rights are the session admin's role as it is now, not as it was at session start
+        return ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=role), self.studio, self.assistant,
+                           self.chain, stager=self.stager, **self.services)
+
+    def audit_denied(self, sid, name, args):
+        try:
+            tools.audit_refused(self._ctx(self.assistant.session(sid), None), name, args)
+        except AuditUnavailable:
+            pass  # the call is refused either way
+
+    def add_message(self, sid, role, payload):
+        return self.assistant.add_message(sid, role, payload)
+
+    def add_usage(self, sid, tokens, turns):
+        return self.assistant.add_usage(sid, tokens, turns)
+
+    def daily_tokens(self, user):
+        return self.assistant.daily_tokens(user)
+
+    def set_status(self, sid, status):
+        self.assistant.set_status(sid, status)
+
+    def staged_since(self, sid, message_id):
+        return any(m["role"] == "tool" and m["payload"].get("staged")
+                   for m in self.assistant.messages(sid, after=message_id, limit=100).items)
+
+    def answered_since(self, sid, message_id):
+        return any(m["role"] == "assistant" for m in self.assistant.messages(sid, after=message_id, limit=100).items)
+
+    def heartbeat(self):
+        self.assistant.beat()
+
+    def spend(self):
+        return self.assistant.spend()
+
+    def add_spend(self, micro):
+        self.assistant.add_spend(micro)
+
+
+def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
+             prompt: str) -> TurnResult:
+    try:
+        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt)
+    except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
+        try:
+            if not port.answered_since(job.session, job.message_id):  # an answer already stored is the closing message
+                port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+
+
+def _timed(fn, timeout: float):
+    """fn with a time limit. A hung call is abandoned (its thread ends when the call does); the turn goes on without it."""
+    ex = ThreadPoolExecutor(max_workers=1)
+    try:
+        return ex.submit(fn).result(timeout=timeout)
+    finally:
+        ex.shutdown(wait=False)
+
+
+def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
+          prompt: str) -> TurnResult:
+    sid, start, calls, tokens = job.session, clock(), 0, 0
+    s = port.session(sid)
+    if s is None or s.status != "open":
+        return TurnResult("ended", 0, 0)
+
+    def stop(status: str, text: str, code: str) -> TurnResult:
+        port.add_message(sid, "assistant", {"say": text, "code": code})  # the words are code's, never the model's
+        if status == "limit":
+            port.set_status(sid, "limit")
+        return TurnResult(status, calls, tokens)
+
+    if s.turns >= limits.session_turns:
+        return stop("limit", CAP_MESSAGE, "limit")
+    port.add_usage(sid, 0, 1)
+    system, messages, schemas = system_preamble(prompt), port.history(sid), tools.wire_schemas()
+    while True:
+        s = port.session(sid)
+        if s.status != "open":
+            return TurnResult("ended", calls, tokens)
+        day = port.daily_tokens(s.user)
+        if (s.tokens >= limits.session_tokens or day >= limits.daily_tokens_per_admin or calls >= limits.turn_tool_calls
+                or clock() - start >= limits.wall_s):
+            return stop("limit", CAP_MESSAGE, "limit")
+        budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
+        try:
+            reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
+        except NoKeyError:
+            return stop("unavailable", NO_KEY_MESSAGE, "no_key")
+        except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
+            return stop("unavailable", DOWN_MESSAGE, "unavailable")  # nothing is retried; staged work from earlier calls stands
+        tokens += reply.tokens
+        port.add_usage(sid, reply.tokens, 0)
+        if clock() - start >= limits.wall_s:
+            return stop("limit", CAP_MESSAGE, "limit")  # out of time during the model call: its tool call is not made
+        res = port.call_tool(sid, reply.tool, reply.args)
+        if reply.tool == "say":
+            return TurnResult("said" if res.ok else "ended", calls, tokens)
+        calls += 1
+        staged = bool(res.ok and res.data and res.data.get("status") == "staged")
+        port.add_message(sid, "tool", {"tool": reply.tool[:40], "ok": res.ok, "code": res.code, "staged": staged})
+        text = render_tool_result(reply.tool, res.data) if res.ok else json.dumps({"error": res.code})
+        use_id = f"toolu_{job.id}_{calls}"
+        messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name(reply.tool)[:64],
+                                                           "input": reply.args}]})
+        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id, "content": text}]})
+
+
+class AssistantWorker:
+    def __init__(self, queue: JobQueue, port: Port, model: ForcedModel, *, prompt: str, limits: AssistantLimits,
+                 clock: Callable[[], float]):
+        if model.model not in ALLOWED_MODELS:
+            raise ValueError("the assistant runs on Sonnet 5.5 or Haiku 5.5 only")
+        self.queue, self.port, self.model, self.prompt, self.limits, self.clock = queue, port, model, prompt, limits, clock
+
+    def run_once(self) -> bool:
+        self.port.heartbeat()
+        job = self.queue.claim(JOB_KIND, identity=IDENTITY)
+        if job is None:
+            return False
+        if job.attempt > MAX_ATTEMPTS:
+            self.queue.report(job.id, "abandoned")
+        elif job.attempt > 1 and self.port.staged_since(job.session, job.message_id):
+            self.queue.report(job.id, "done")  # a proposal is already staged; running the turn again would stage a second
+        else:
+            r = run_turn(job, model=self.model, port=self.port, limits=self.limits, clock=self.clock, prompt=self.prompt)
+            self.queue.report(job.id, r.status)
+        return True
+
+
+class ClaudeForced:
+    """The forced-tool call over 5a's ClaudeClient (the role `builder`). Tool names go out with `_` for `.`."""
+
+    def __init__(self, sdk: Any = None):
+        from synapse.providers.factory import make_sdk  # lazy: building the SDK reads the provider config
+        self._sdk = sdk if sdk is not None else make_sdk("builder")
+
+    @property
+    def model(self) -> str | None:
+        resolved = getattr(self._sdk, "resolved", None)
+        return resolved.model if resolved else None
+
+    def call(self, system, messages, tools_, *, budget_tokens):
+        if self.model not in ALLOWED_MODELS:
+            raise ValueError("model not allowed")
+        client = ClaudeClient(budget_tokens, self._sdk, role="builder")
+        r = client.create("assistant", max_tokens=MAX_TOKENS, system=system, tools=tools_, tool_choice={"type": "any"},
+                          messages=messages)
+        block = next((b for b in r.content if b.type == "tool_use"), None)
+        if block is None:
+            raise ModelRejected("no tool call")
+        return ModelReply(tools.from_wire(block.name), dict(block.input), client.used)
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)

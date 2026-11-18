@@ -39,7 +39,7 @@ class Rows:
 class Env:
     """app, audit rows, event log, and a signed-in client per role (`env.admin`, `.sup`, `.agent`)."""
 
-    def __init__(self, tmp_path, seed=None, calls=None, **cfg):
+    def __init__(self, tmp_path, seed=None, calls=None, tools=None, retrieval=None, audit=None, answers=None, documents=None, **cfg):
         self.root, self.prompts = roots(tmp_path)
         if seed == "one":
             add(self.root, self.prompts)
@@ -50,10 +50,10 @@ class Env:
             add(self.root, self.prompts)
         if not cfg.pop("fail_closed", False):  # the test-only adopter; the real default refuses when call-state is absent
             cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
-        self.events, self.audit = [], Rows()
+        self.events, self.audit = [], audit or Rows()
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)
-        self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls)
+        self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls, tools=tools, retrieval=retrieval, answers=answers, documents=documents)
         self.clock = self.app.state.ctx.sessions.clock
         for name, role in (("alice", "admin"), ("sam", "supervisor"), ("ann", "agent")):
             self.app.state.ctx.users.add_user(name, PW, role)
@@ -114,6 +114,7 @@ class FakeCallState:
         self.gap_before = 0
         self.requests, self.traceparents = [], []
         self.verified, self.lines_map = True, {}
+        self.monitor_data = {"server_time": "2026-11-14T09:30:00Z", "members": [], "queues": [], "waiting": [], "alerts": [], "truncated": False}
 
     def _go(self, what):
         self.requests.append(what)
@@ -177,6 +178,10 @@ class FakeCallState:
             return {"items": [], "next": self.seq, "gap": True}
         items = [e for e in self.events_log if e["seq"] > after][:limit]
         return {"items": items, "next": items[-1]["seq"] if items else after, "gap": False}
+
+    async def monitor(self):
+        self._go(("monitor",))
+        return self.monitor_data
 
     def transport(self, secret=SECRET, status=None):
         """call-state's HTTP face over this fake: 401 without the right X-Staff-Token, `status` forces an answer."""

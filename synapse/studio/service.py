@@ -1,0 +1,159 @@
+"""The studio HTTP service: the route table of routes.py on a real store, audit chain and job queue.
+
+Staff routes take the staff identity from X-Synapse-Staff, trusted only from the mTLS peer `staff-gateway` (the console gateway,
+synapse/console/studio_api.py). The assistant tools judge the admin by the role the gateway last asserted for them. The machine routes
+(health, jobs, the worker's port) work now; they are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
+token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant); a second token, STUDIO_GATEWAY_TOKEN_FILE,
+is the console's and maps to staff-gateway only."""
+import hmac
+import json
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import FastAPI
+from pydantic import ValidationError
+
+from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.audit.keys import KeyRing
+from synapse.flow import lines
+from synapse.flow.loader import FlowFormatError, load_text
+from synapse.flow.validate import validate as flow_validate
+from synapse.providers.secrets import read_secret_file
+from synapse.studio import routes
+from synapse.studio.activeset import ActiveSet, builtin_activeset
+from synapse.studio.api.assistant import AssistantServices
+from synapse.studio.api.staff import GATEWAY, GatewayStaff, StaffContext
+from synapse.studio.assistant.staging import Staging
+from synapse.studio.assistant.store import AssistantStore
+from synapse.studio.assistant.worker import LocalPort
+from synapse.studio.audit import StudioAudit
+from synapse.studio.blocks.agent import AgentDef, validate_agent
+from synapse.studio.blocks.common import BlockIssue
+from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
+from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
+from synapse.studio.blocks.template import TemplateDef, validate_template
+from synapse.studio.blocks.tool import ToolDef, validate_tool
+from synapse.studio.jobs import JobStore
+from synapse.studio.ops import Studio
+from synapse.studio.store import Store
+
+WORKER = "studio-assistant"  # the identity a valid bearer token stands for
+
+
+def _validator(model, check, arg=None):
+    def run(body: dict, active: ActiveSet) -> list[BlockIssue]:
+        try:
+            m = model.model_validate(body)
+        except ValidationError as e:
+            return [BlockIssue("schema", ".".join(str(p) for p in e.errors()[0]["loc"])[:40], "does not match the block's schema")]
+        return list(check(m) if arg is None else check(m, arg(active)))
+    return run
+
+
+def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
+    """The flow loader and validator on the draft, against the catalogue the active tools make. Reads only."""
+    try:
+        doc = load_text(json.dumps(body), fmt="json")
+    except (FlowFormatError, ValueError, RecursionError):
+        return [BlockIssue("flow_format", "", "the flow does not load")]  # no parser text: it may quote the draft
+    return [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, active.to_flow_catalogue()).issues]
+
+
+def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
+    """A binding body is one entrypoints line: `line` plus the fields of flow.lines.Line. It may name only a flow version
+    the studio holds as active or retired (the rule lines.bind applies to the registry)."""
+    def run(body: dict, active: ActiveSet) -> list[BlockIssue]:
+        rest = {k: v for k, v in body.items() if k != "line"}
+        try:
+            lines._check(lines.Entrypoints(lines={body.get("line"): lines.Line.model_validate(rest)}))
+        except (ValidationError, ValueError, TypeError):
+            return [BlockIssue("schema", "", "does not match the binding shape")]
+        v = store.get_version("flow", rest["flow"], rest["version"])
+        if v is None:
+            return [BlockIssue("flow_unknown", "flow", "no such flow version")]
+        if v.state not in lines.BINDABLE:
+            return [BlockIssue("flow_not_bindable", "version", "only an active or retired flow version can be bound")]
+        return []
+    return run
+
+
+def make_validators(store: Store) -> dict:
+    return {**VALIDATORS, "binding": _binding(store)}
+
+
+VALIDATORS = {"tool": _validator(ToolDef, validate_tool), "guardrail": _validator(GuardrailDef, validate_guardrail),
+              "policy": _validator(PolicyDef, validate_policy_def),
+              "agent": _validator(AgentDef, validate_agent, lambda a: a.directory()),
+              "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}
+
+
+class TokenPeer:
+    """Pure ASGI. A request with no mTLS peer and a valid bearer token gets that token's identity: the worker token is
+    studio-assistant, the gateway token (the console's, plain http) is staff-gateway. Any other request keeps no peer, and the
+    decider answers 401."""
+
+    def __init__(self, app, token: str, gateway_token: str | None = None):
+        if gateway_token is not None and hmac.compare_digest(token.encode(), gateway_token.encode()):
+            raise ValueError("the worker token and the gateway token must differ")
+        self.app, self._tokens = app, [(token.encode(), WORKER)] + ([(gateway_token.encode(), GATEWAY)] if gateway_token else [])
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            state = scope.setdefault("state", {})
+            if state.get("peer") is None:
+                auth = dict(scope["headers"]).get(b"authorization", b"")
+                scheme, _, presented = auth.partition(b" ")
+                if scheme == b"Bearer" and presented:
+                    for token, peer in self._tokens:  # every token is compared, so the time does not say which matched
+                        if hmac.compare_digest(presented, token):
+                            state["peer"] = peer
+        await self.app(scope, receive, send)
+
+
+def tls_policy() -> dict[str, frozenset[str]]:
+    """Which peer may call which route, from the route table: staff routes only from the gateway, the queue and the worker's
+    routes only from studio-assistant, health from any CA-issued identity."""
+    who = {"studio.job_work": {WORKER}, "health.read": {"*"}}
+    return {f"{r.method} {r.path}": frozenset(who.get(r.action, {WORKER} if r.handler == "assistant_tool" else {"staff-gateway"}))
+            for r in routes.ROUTES}
+
+
+def _chain(env) -> Chain:
+    key_dir, audit_dir = env.get("AUDIT_KEY_DIR"), env.get("AUDIT_DIR")
+    if not (key_dir and audit_dir):
+        raise ValueError("AUDIT_DIR and AUDIT_KEY_DIR are required: the studio does not run without its audit chain")
+    chain = Chain("studio", Path(audit_dir), KeyRing(Path(key_dir)))
+    try:
+        chain.open()
+    except (AuditUnavailable, OSError):
+        raise ValueError("AUDIT_DIR cannot be locked or opened") from None
+    return chain
+
+
+def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = None,
+                  roles: Callable[[str], str | None] | None = None, port: int = 8804) -> FastAPI:
+    chain = chain or _chain(env)
+    gateway = GatewayStaff()
+    staff, roles = staff or gateway, roles or gateway.role
+    store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
+    assistant = AssistantStore(store)
+    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), builtin_activeset,
+                    owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None)
+    staging = Staging(studio, assistant, chain, roles=roles)
+    svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
+                            JobStore(store, chain), roles)
+    app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
+                           assistant=svc)
+    return app
+
+
+def with_token(app: FastAPI, env=os.environ) -> TokenPeer:
+    """For plain http: the app behind the bearer token. Without a token file there is nothing to authenticate with, so no start."""
+    path = env.get("STUDIO_SERVICE_TOKEN_FILE")
+    if not path:
+        raise ValueError("STUDIO_SERVICE_TOKEN_FILE is required on plain http")
+    gateway = env.get("STUDIO_GATEWAY_TOKEN_FILE")  # optional: without it the staff routes stay unreachable on plain http
+    return TokenPeer(app, read_secret_file(path, entry="studio-service-token").reveal(),
+                     read_secret_file(gateway, entry="studio-gateway-token").reveal() if gateway else None)
+

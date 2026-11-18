@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiQuery, endpoints, request, type FlowSummary, type Line } from '@/api';
+import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, useToast } from '@/ui';
+import { bindProblem, type BindProblem } from './bindProblem';
+import { messages } from './messages';
+
+const m = messages.dialog;
+const numeric = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+const E164 = /^\+[1-9][0-9]{6,14}$/;
+const target = (flow: string, version: string) => messages.runs(flow, formatVersion(version));
+
+interface Props {
+  readonly open: boolean;
+  readonly line: Line;
+  readonly flows: readonly FlowSummary[];
+  readonly onClose: () => void;
+}
+
+/** Pick a flow and version for one phone number, read exactly what changes, then confirm. A rollback is a bind to an earlier version. */
+export function BindDialog({ open, line, flows, onClose }: Props) {
+  const client = useQueryClient();
+  const { push } = useToast();
+  const [flow, setFlow] = useState(line.flow);
+  const [version, setVersion] = useState(line.version);
+  const [number, setNumber] = useState(line.number ?? '');
+  const [problem, setProblem] = useState<BindProblem | null>(null);
+  const versions = [...(flows.find((f) => f.name === flow)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version));
+  // The phone number may run a flow or version the list no longer has (retired, or a stale list): keep it choosable, labelled.
+  const known = versions.some((v) => v.version === line.version);
+  const typed = number.trim();
+  const numberChanged = typed !== (line.number ?? '');
+  const numberBad = numberChanged && typed !== '' && !E164.test(typed);
+  const unchanged = flow === line.flow && version === line.version && !numberChanged;
+  const numberOnly = numberChanged && flow === line.flow && version === line.version;
+  const rollback = flow === line.flow && numeric(version, line.version) < 0;
+  const refresh = () => Promise.all([
+    client.invalidateQueries({ queryKey: apiQuery(endpoints.lines).queryKey }),
+    client.invalidateQueries({ queryKey: apiQuery(endpoints.flows).queryKey }),
+  ]);
+  const bind = useMutation({
+    // `expected` is what this dialog showed: the server refuses if the phone number moved meanwhile.
+    mutationFn: () => request(endpoints.bindLine, { params: { id: line.id }, body: { flow, version, expected: { flow: line.flow, version: line.version }, ...(numberChanged ? { number: typed === '' ? null : typed } : {}) } }),
+    onSuccess: async () => {
+      await refresh();
+      push({ tone: 'success', ...messages.done(line.label, target(flow, version)) });
+      onClose();
+    },
+    onError: (error) => {
+      const found = bindProblem(error);
+      setProblem(found);
+      if (found.kind === 'stale' || found.kind === 'notFound') void refresh();
+    },
+  });
+  const pickFlow = (next: string) => {
+    setFlow(next);
+    const newest = [...(flows.find((f) => f.name === next)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version))[0];
+    setVersion(next === line.flow ? line.version : newest?.version ?? '');
+    setProblem(null);
+  };
+  return (
+    <ConfirmDialog
+      open={open}
+      title={rollback ? m.rollbackTitle(line.label) : m.changeTitle(line.label)}
+      consequence={
+        <>
+          {m.now(line.label, line.flow, formatVersion(line.version))}{' '}
+          {!unchanged && <>{m.change(line.label, target(line.flow, line.version), target(flow, version))} {rollback ? m.rollback : flow !== line.flow ? m.other : ''}</>}
+        </>
+      }
+      confirmLabel={numberOnly ? m.confirmNumber : rollback ? m.confirmRollback(target(flow, version)) : m.confirmChange(target(flow, version))}
+      busy={bind.isPending}
+      problem={
+        problem && (
+          <Banner tone="danger" title={problem.title}>
+            {problem.body}
+            {problem.reasons !== undefined && (
+              <ul>
+                {problem.reasons.length === 0 ? <li>{m.noReason}</li> : problem.reasons.map((r, i) => <li key={`${String(i)}-${r}`}>{refusalLabel(r)}</li>)}
+              </ul>
+            )}
+            {problem.ref !== undefined && <> {m.reference} <IdText value={problem.ref} label="reference" copy /></>}
+          </Banner>
+        )
+      }
+      {...(numberBad ? { disabledReason: m.numberBad } : unchanged ? { disabledReason: m.sameChoice } : {})}
+      onConfirm={() => { bind.mutate(); }}
+      onCancel={onClose}
+    >
+      <Field label={m.flow}>
+        {(control) => (
+          <Select {...control} value={flow} onChange={(event) => { pickFlow(event.target.value); }}>
+            {flows.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+            {!flows.some((f) => f.name === line.flow) && <option value={line.flow}>{`${line.flow} (${m.notListed})`}</option>}
+          </Select>
+        )}
+      </Field>
+      <Field label={m.version}>
+        {(control) => (
+          <Select {...control} value={version} onChange={(event) => { setVersion(event.target.value); setProblem(null); }}>
+            {versions.map((v) => (
+              <option key={v.version} value={v.version}>{m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version)}</option>
+            ))}
+            {flow === line.flow && !known && <option value={line.version}>{m.versionOption(formatVersion(line.version), m.notListed, true)}</option>}
+          </Select>
+        )}
+      </Field>
+      <Field label={m.number} {...(numberBad ? { error: m.numberBad } : { hint: m.numberHint })}>
+        {(control) => <Input {...control} value={number} onChange={(event) => { setNumber(event.target.value); setProblem(null); }} />}
+      </Field>
+    </ConfirmDialog>
+  );
+}

@@ -1,0 +1,180 @@
+# the cost routes: the agent worker appends one line per call (token counts and ids only, rotated at 5 MB) and the console reads it.
+# Demo file only: the default stack is unchanged. No control service exists in the compose stack, so there is no control writer.
+x-usage: &usage-env
+  USAGE_SUMMARY_FILE: /data/usage/usage.jsonl
+
+# demo stack only: docker/podman compose -f compose.yaml -f compose.demo.yaml (STACK_DEMO=1 in scripts/stack.sh); adds the caller page service `customer`
+services:
+  console:
+    environment:
+      <<: *usage-env
+      SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # the console writes the tools-only export the agent reads (no users, invites, sessions)
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
+      KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # the RAG parameters file; the same path on knowledge (read-only there)
+    depends_on:
+      retrieval-seed: {condition: service_completed_successfully}
+    volumes:
+      - retrieval_cfg:/data/retrieval  # the console writes the file (atomic replace in this folder)
+      - ../results/stack/connectors:/run/connectors:ro  # the owner's connectors.json (stack.sh up makes the folder)
+      - tools-export:/var/lib/synapse/tools-export  # the console writes the export here
+      - usage_summary:/data/usage:ro  # reader
+  # Writes the default RAG parameters file once. open(..., "x") fails when the file exists, so a file (and any edit made in the console) is never overwritten.
+  # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
+  retrieval-seed:
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command:
+      - python
+      - -c
+      - |
+        import json
+        d = {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
+        try:
+            with open("/data/retrieval/knowledge_settings.json", "x") as f:
+                json.dump({"general_help": d, "products_loans": d}, f)
+        except FileExistsError:
+            pass
+    volumes:
+      - retrieval_cfg:/data/retrieval
+  knowledge:
+    mem_limit: 1g  # index build peaks ~545 MB at startup; 512m OOMs (compose.yaml: 512m)
+    environment:
+      KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # read at start only: a change made in the console applies after knowledge restarts
+    depends_on:
+      retrieval-seed: {condition: service_completed_successfully}
+    volumes:
+      - retrieval_cfg:/data/retrieval:ro  # read-only: only the console writes it
+  callstate:
+    environment:
+      SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
+      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
+      ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+      CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
+      SYNAPSE_CHAT_VERIFY: "1"  # chat verification (B1): the caller page's /caller/chat/verify routes; demo layer only, the base stack leaves it off
+      SYNAPSE_SIMULATOR: "1"  # the demo phone: the caller page's /caller/demo-phone route (and the console's staff one); demo layer only
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
+  memory:
+    environment:
+      SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table
+  agent:
+    mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
+    memswap_limit: 3g
+    environment:
+      <<: *usage-env
+      SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
+      ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
+      TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call
+      TOOLS_AUDIT_JSONL: "1"  # demo only: plain JSONL until the audit key folder is mounted here (then drop this; the default is the HMAC chain)
+      VOICEPRINT_MODEL: /app/models/wespeaker-resnet34-lm.onnx  # voice authentication is on where this file exists (CC-BY-4.0, see synapse/voiceprint/__init__.py); absent: keypad PIN only
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the agent sees the export only, never the console database
+      - tools-audit:/var/lib/synapse/tools-audit  # the audit JSONL; the image makes the folder 0700 and owned by app
+      - usage_summary:/data/usage  # writer
+      - ../models/wespeaker-resnet34-lm.onnx:/app/models/wespeaker-resnet34-lm.onnx:ro  # the one model file, read-only (git-ignored models/, fetched per deploy/manifest.toml)
+  tts:
+    cpus: 2  # Kokoro synthesis is CPU-bound; a second core cuts per-utterance latency (compose.yaml: 1)
+    mem_limit: 8g  # OOMKilled repeatedly at 4g (long lines + concurrency; 2.5 GB seen live); VM has 36 GiB (compose.yaml: 2g)
+  langfuse-clickhouse:
+    mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
+  # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).
+  # Holds no secret, no provider key, no providers.toml: it only calls call-state's customer routes, whose limits are call-state's.
+  customer:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 256m
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.customer", "serve", "--port", "8901"]
+    environment:
+      CUSTOMER_CALLSTATE_URL: http://callstate:8800
+      CUSTOMER_ORIGIN: http://help.localhost:8901
+      CUSTOMER_WEB_DIR: /app/customer-web
+      CUSTOMER_DATA_DIR: /data/customer
+      CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
+      CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
+      CUSTOMER_DEMO_PHONE: "1"  # the gateway serves the demo phone; demo layer only
+    volumes:
+      - customer_data:/data/customer
+      - ../synapse/console/web/dist-customer:/app/customer-web:ro  # built on the host by scripts/stack.sh up
+    ports:
+      - "127.0.0.1:8901:8901/tcp"
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8901/customer/lines', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+  # Local mock connector for the demo tools path (no internet): demo-crm answers fixed JSON on GET; egress is the real proxy,
+  # allowed to reach exactly demo-crm:8080. The owner copies deploy/demo-connectors.json to results/stack/connectors/connectors.json.
+  # The module is mounted, so the app image needs no rebuild. Neither service publishes a host port.
+  demo-crm:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.demo_connector", "mock"]
+    volumes:
+      - ../synapse/demo_connector.py:/app/synapse/demo_connector.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/branch/AAA', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+  egress:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.demo_connector", "egress"]
+    environment:
+      EGRESS_ALLOW: demo-crm:8080  # exactly the mock; nothing else is reachable through this proxy
+    volumes:
+      - ../synapse/demo_connector.py:/app/synapse/demo_connector.py:ro
+    depends_on:
+      demo-crm: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+volumes:
+  tools-export:
+  tools-audit:
+  customer_data: {}
+  usage_summary:
+  retrieval_cfg:

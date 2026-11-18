@@ -2,6 +2,7 @@
 audience: public
 approved_by: customer-operations
 effective_date: 2026-01-01
+tags: service
 ---
 # Setting up the Synapse Bank app
 

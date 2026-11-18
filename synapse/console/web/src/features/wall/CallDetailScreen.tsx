@@ -1,13 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
 import { useLiveState } from '@/live';
 import {
   Banner,
-  Button,
   EmptyState,
+  ExternalLink,
   ErrorState,
   ForbiddenState,
-  Icon,
   IconButton,
   Panel,
   PanelErrorBoundary,
@@ -15,20 +14,20 @@ import {
   SkeletonRows,
   Tabs,
   Timer,
+  Transcript,
   UntrustedText,
   cx,
+  formatClock as clock,
+  timeMs,
   useParams,
   useRouter,
   useToast,
-  type IconName,
 } from '@/ui';
-import { formatClock as clock, timeMs } from './clock';
+import { ChannelPill } from './ChannelPill';
 import { detailMessages as m, endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
 import './detail.css';
-
-type Turn = CallDetail['transcript'][number];
 
 /** What app/ gives the slot: the flow, the version, the current step and the path taken. */
 export interface FlowViewProps {
@@ -42,6 +41,10 @@ export interface FlowViewProps {
 interface CallDetailScreenProps {
   /** app/ passes the read-only flow view here. Absent, the screen lists the steps. */
   readonly flowView?: (props: FlowViewProps) => ReactNode;
+  /** app/ passes the cost panel here (features may not import each other). */
+  readonly costPanel?: (callId: string) => ReactNode;
+  /** app/ passes the supervisor's listen-in and whisper panel here; it decides who sees it. */
+  readonly monitorPanel?: (callId: string, ended: boolean) => ReactNode;
 }
 
 /** Below this width the three panels share one tab strip (design language 5). */
@@ -86,79 +89,6 @@ function Trace({ label, what, value }: { readonly label: string; readonly what: 
   );
 }
 
-type Who = NonNullable<Turn['who']> | 'unknown';
-const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', system: 'info', unknown: 'info' };
-const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid, unknown: m.systemSaid };
-
-function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
-  const log = useRef<HTMLDivElement>(null);
-  const scrolledUp = useRef(false);
-  const previous = useRef<number | null>(null);
-  const [unseen, setUnseen] = useState(0);
-
-  const toBottom = () => {
-    const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-
-  useLayoutEffect(() => {
-    const added = previous.current === null ? 0 : turns.length - previous.current;
-    const first = previous.current === null;
-    previous.current = turns.length;
-    if (first) toBottom();
-    else if (added > 0) {
-      if (scrolledUp.current) setUnseen((n) => n + added);
-      else toBottom();
-    }
-  }, [turns.length]);
-
-  return (
-    <>
-      {unseen > 0 && (
-        <div className="detail-newturns">
-          <Button size="sm" onClick={() => { toBottom(); scrolledUp.current = false; setUnseen(0); }}>
-            {m.newTurns(unseen)}
-          </Button>
-        </div>
-      )}
-      <div
-        ref={log}
-        role="log"
-        aria-live="off"
-        aria-label={m.transcriptLabel}
-        tabIndex={0}
-        className="detail-log"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          scrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
-          if (!scrolledUp.current) setUnseen(0);
-        }}
-      >
-        {turns.length === 0 ? (
-          <span className="muted">{m.noTranscript}</span>
-        ) : (
-          <ol className="detail-turns">
-            {turns.map((turn, index) => {
-              const who: Who = turn.who ?? 'unknown'; // a null speaker is shown as an Unknown system line
-              return (
-                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailTurn} data-who={who} className={cx('detail-turn', who === 'agent' ? 'ai' : who !== 'caller' && 'system')}>
-                  <header>
-                    <Icon name={turnIcon[who]} size="sm" />
-                    <b>{m.who[who]}</b>
-                    {turn.at !== null && timeMs(turn.at) !== null && <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>}
-                    <span className="xs muted">{turnSource[who]}</span>
-                  </header>
-                  {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </div>
-    </>
-  );
-}
-
 function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <>
@@ -168,7 +98,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
+function Detail({ call, flowView, costPanel, monitorPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
@@ -185,14 +115,18 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         <Fact label={m.facts.verification}>
           {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
         </Fact>
+        <Fact label={m.facts.channel}><ChannelPill channel={call.channel} /></Fact>
         <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>
         <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
+        <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
+        {call.traceUrl != null && /^https?:\/\//.test(call.traceUrl) && (
+          <><dt>{m.facts.trace}</dt><dd><ExternalLink href={call.traceUrl}>{m.openTrace}</ExternalLink> <span className="xs muted">{m.newTab}</span></dd></>
+        )}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
       </dl>
     </Panel>
@@ -205,7 +139,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         {call.path.map((entry, index) => (
           <li key={`${entry.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
             {entry.at !== null && timeMs(entry.at) !== null && <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>}
-            <span className="detail-step mono">{entry.step ?? m.unknownStep}</span>
+            <span className="detail-step mono" title={entry.step ?? undefined}>{entry.step ?? m.unknownStep}</span>
             <span className="xs muted">{entry.event}</span>
             {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
           </li>
@@ -246,6 +180,8 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         </div>
       )}
       {facts}
+      {costPanel?.(call.id)}
+      {monitorPanel?.(call.id, ended)}
       {narrow ? (
         <Tabs
           label={m.tabsLabel}
@@ -268,7 +204,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
   );
 }
 
-export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
+export default function CallDetailScreen({ flowView, costPanel, monitorPanel }: CallDetailScreenProps) {
   const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
@@ -289,7 +225,7 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
       </div>
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} />
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>

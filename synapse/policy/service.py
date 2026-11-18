@@ -23,6 +23,7 @@ from synapse.policy.rules import ACTIONS, RULES
 log = logging.getLogger("synapse.policy")
 
 _AUDIENCE_IDENTITY = {"capability": "agent", "memory": "memory", "knowledge": "knowledge", "caller": "browser"}
+PEER_ONLY = frozenset({"retention"})  # identities only a real peer certificate gives: plain HTTP never stands in for them
 
 
 def route_key(app, scope) -> str | None:
@@ -187,21 +188,32 @@ class Decider:
 
     def decide(self, request: Request, subject: Subject, action: str, resource: Resource, ctx: Context, *,
                call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None,
-               on_deny: Callable[[Decision], int | None] | None = None) -> Decision:
+               on_deny: Callable[[Decision], int | None] | None = None, defer: bool = False) -> Decision:
         """`on_deny` runs once for a refusal (chain or not) and returns the suppressed count the row carries, or None
-        when the row is folded into an earlier one and none is written."""
-        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny)
+        when the row is folded into an earlier one and none is written. `defer` holds back an allow's row: the caller
+        writes it with attempt() before the act, or writes none when the act is refused first. A deny is written as ever."""
+        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny, defer)
 
     def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None,
-                on_deny=None) -> Decision:
+                on_deny=None, defer=False) -> Decision:
         d = authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions)
-        spec = self.actions.get(action)
         suppressed = 0
         if on_deny is not None and not d.allow:
             folded = on_deny(d)
             if folded is None:  # folded into an earlier row: write none
                 return d
             suppressed = folded
+        if not (d.allow and defer):
+            self.attempt(subject, d, call_id=call_id, customer=customer, resource_ref=resource_ref, suppressed=suppressed)
+        if d.allow:
+            state = scope.setdefault("state", {})
+            state["decided"], state["decision"], state["subject"] = True, d, subject  # the outcome row names the same subject
+        return d
+
+    def attempt(self, subject: Subject, d: Decision, *, call_id: str | None = None, customer: str | None = None,
+                resource_ref: str | None = None, suppressed: int = 0) -> None:
+        """The decision's row; for an allow it is written before the act, so a failed write blocks the act (503)."""
+        spec = self.actions.get(d.action)
         if self.chain is not None and not (d.allow and spec is not None and not spec.audit_allow):
             kind = "attempt" if d.allow and spec is not None and spec.state_changing else "decision"
             try:
@@ -211,10 +223,6 @@ class Decider:
                 self._degrade(e)
                 if d.allow:  # nothing runs that could not be recorded
                     raise HTTPException(503, "audit unavailable") from None
-        if d.allow:
-            state = scope.setdefault("state", {})
-            state["decided"], state["decision"] = True, d
-        return d
 
     def outcome(self, request: Request, subject: Subject, action: str, *, ok: bool, reason: str = "",
                 call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None) -> None:
@@ -238,7 +246,9 @@ class Decider:
         if listener is None:
             routed = state.get("route_listeners") or frozenset()
             listener = listener_of_peer(peer) if peer is not None else next(iter(routed)) if len(routed) == 1 else "public"
-        if peer is None and not self.strict:  # lenient, as subject(): no peer is a test client, so the listener names the identity
-            peer = ("browser" if listener == "public" else "e2e" if action == "test.reset_bank"
+        # lenient, as subject(): no peer is a test client, so the listener names the identity; never for an action a
+        # peer-only identity may take (the destructive staff acts): no peer stays no identity, and the rule denies it
+        if peer is None and not self.strict and not any(action in r.actions and r.identities & PEER_ONLY for r in self.rules):
+            peer = ("browser" if listener == "public" else "e2e" if action in ("test.reset_bank", "staff.bank_counts")
                     else "console" if action.startswith("staff.") else "agent")
         return self._decide(scope, Subject(identity=peer, listener=listener, audience=None), action, Resource("page"), self.ctx())

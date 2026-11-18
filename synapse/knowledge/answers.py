@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from synapse.knowledge.citations import MARKER
+from synapse.knowledge.idtokens import canon, id_tokens
 from synapse.knowledge.quote import Formatted, format_passages
 
 WORTH_SEARCHING_WORDS = 3
@@ -28,6 +29,17 @@ _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # shortcut: a run such as 1500 is re
 
 def worth_searching(text: str) -> bool:
     return len(_WORD.findall(text)) >= WORTH_SEARCHING_WORDS
+
+
+_ROUTING = re.compile(r"^\W*(?:(?:please|can you|could you)\s+)?(?:connect|put|transfer)\s+me\s+(?:through\s+)?(?:to|with)\s+(?:the\s+)?"
+                      r"(?:general help|[\w ]{0,20}\b(?:team|department|desk|staff|someone|somebody|person|agent|human)\b)", re.I)
+MAX_ROUTING_WORDS = 10
+
+
+def is_routing(text: str) -> bool:
+    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer.
+    shortcut: English phrasings only, anchored at the start; a miss searches on the routing words as before, widen on a real miss."""
+    return len(_WORD.findall(text)) <= MAX_ROUTING_WORDS and bool(_ROUTING.search(text))
 
 
 def search_query(text: str) -> str:
@@ -123,6 +135,14 @@ def numeric_claims(text: str) -> set[str]:
 
 def figures_supported(sentence: str, passages: Sequence[str]) -> bool:
     return numeric_claims(sentence) <= set().union(*(numeric_claims(p) for p in passages))
+
+
+def ids_registered(sentence: str, passages: Sequence[Mapping]) -> bool:
+    """Every identifier-shaped token in the sentence must be (after normalisation) inside a cited passage's passage_id or document,
+    which come from the file name. Never the body, and never the headings: a poisoned document writes both itself.
+    Missing or non-string metadata is empty, so the check fails closed."""
+    trusted = "|".join(canon(p[k]) for p in passages if isinstance(p, Mapping) for k in ("document", "passage_id") if isinstance(p.get(k), str))
+    return all(canon(i) in trusted for i in id_tokens(MARKER.sub(" ", sentence)))
 
 
 ADVICE = tuple(re.compile(p, re.I) for p in (

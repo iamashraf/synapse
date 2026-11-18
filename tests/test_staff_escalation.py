@@ -1,0 +1,490 @@
+"""Call-state /staff escalation routes (piece 22, T7): agent presence, offers, accept, decline, wrap-up."""
+import json
+import os
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from livekit import api
+
+from synapse.callstate.app import create_app
+from synapse.escalation.model import DISPOSITIONS
+
+ORIGIN = "http://127.0.0.1:8800"
+STAFF = "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"
+CALL = "c" * 32
+
+
+class Dispatcher:
+    def __init__(self):
+        self.removed, self.fail, self.rooms = [], False, {}
+
+    def dispatch(self, agent_name, room, metadata):
+        pass
+
+    def remove_participant(self, room, identity):
+        if self.fail:
+            raise RuntimeError("livekit down")
+        self.removed.append((room, identity))
+        self.rooms.get(room, set()).discard(identity)
+
+    def list_participants(self, room):
+        if self.fail:
+            raise RuntimeError("livekit down")
+        return sorted(self.rooms.get(room, set()))
+
+
+class World:
+    def __init__(self, tmp_path, monkeypatch, humans=True, **app_kw):
+        f = tmp_path / "staff"
+        f.write_text(STAFF + "\n")
+        os.chmod(f, 0o600)
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+        if humans:
+            monkeypatch.setenv("ESCALATION_HUMANS", "1")
+        self.t = 2_000_000_000.0
+        monkeypatch.setattr(time, "time", lambda: self.t)
+        self.audit_path = tmp_path / "audit.jsonl"
+        self.lk = Dispatcher()
+        self.app = create_app(dispatcher=self.lk, audit_path=str(self.audit_path), **app_kw)
+        self.c = TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+    def h(self, user="ann", token=STAFF):
+        return {"X-Staff-Token": token, "X-Staff-User": user}
+
+    def ready(self, user="ann"):
+        r = self.c.put("/staff/presence", json={"state": "ready", "display_name": user.title()}, headers=self.h(user))
+        assert r.status_code == 200, r.text
+
+    def offer(self, user="ann", call=CALL):
+        self.ready(user)
+        eng = self.app.state.escalation
+        eng.trigger(call, "front_door", "caller_request", "asked_for_person",
+                    attachment={"summary": "card 4111 1111 1111 1111 lost"})
+        eng.tick()
+        return eng.store.open_escalation_of(call).eid
+
+    def rows(self):
+        return [json.loads(x) for x in self.audit_path.read_text().splitlines()] if self.audit_path.exists() else []
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    return World(tmp_path, monkeypatch)
+
+
+def err(r, status, code):
+    assert r.status_code == status, r.text
+    e = r.json()["error"]
+    assert e["code"] == code and e["message"] and e["ref"]
+
+
+def test_off_unless_the_flag_is_set(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, humans=False)
+    assert w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h()).status_code in (404, 405)
+
+
+@pytest.mark.parametrize("method,path", [("PUT", "/staff/presence"), ("POST", "/staff/heartbeat"),
+                                         ("GET", "/staff/escalations/offers"), ("POST", "/staff/escalations/x/accept"),
+                                         ("POST", "/staff/escalations/x/decline"), ("POST", "/staff/wrapup")])
+def test_wrong_or_missing_staff_token_is_403(w, method, path):
+    for headers in ({}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}):
+        assert w.c.request(method, path, json={}, headers=headers).status_code == 403
+
+
+def test_missing_or_bad_user_header_is_refused(w):
+    err(w.c.post("/staff/heartbeat", headers={"X-Staff-Token": STAFF}), 400, "bad_request")
+    err(w.c.post("/staff/heartbeat", headers={"X-Staff-Token": STAFF, "X-Staff-User": "caller-x"}), 400, "bad_request")
+
+
+def test_presence_move_validated_and_heartbeat(w):
+    w.ready()
+    err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")
+    err(w.c.put("/staff/presence", json={"state": "not_ready"}, headers=w.h()), 422, "move_not_allowed")
+    assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h()).status_code == 200
+    assert w.c.post("/staff/heartbeat", headers=w.h()).status_code == 200
+
+
+def test_offers_list_is_for_that_agent_and_summary_is_masked(w):
+    eid = w.offer("ann")
+    w.ready("bob")
+    mine = w.c.get("/staff/escalations/offers", headers=w.h("ann")).json()["offers"]
+    assert [o["eid"] for o in mine] == [eid]
+    assert "4111" not in json.dumps(mine) and mine[0]["call_id"] == CALL
+    assert w.c.get("/staff/escalations/offers", headers=w.h("bob")).json()["offers"] == []
+
+
+def test_accept_returns_a_60s_agent_token_for_the_call_room(w):
+    eid = w.offer()
+    r = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["state"] == "connecting" and body["room"] == f"call-{CALL}"
+    claims = api.TokenVerifier("test-key", "t" * 32).verify(body["token"])
+    assert claims.identity == "agent-human-ann" and claims.video.room == f"call-{CALL}"
+    import jwt
+    d = jwt.decode(body["token"], options={"verify_signature": False})
+    assert d["exp"] - d["nbf"] <= 60
+
+
+def test_voice_accept_names_the_livekit_server_from_the_environment(w, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://call.example.test:9980")
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).json()["ws_url"] == "ws://call.example.test:9980"
+
+
+def test_accept_by_another_agent_is_refused(w):
+    eid = w.offer("ann")
+    w.ready("bob")
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("bob")), 403, "not_offered_to_you")
+
+
+def test_two_agents_accept_at_once_exactly_one_wins(w):
+    eid = w.offer("ann")
+    codes = []
+    go = threading.Barrier(2)
+
+    def acc(user):
+        go.wait()
+        codes.append(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h(user)).status_code)
+    w.ready("bob")
+    ts = [threading.Thread(target=acc, args=(u,)) for u in ("ann", "bob")]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes)[0] == 200 and 200 not in sorted(codes)[1:]
+
+
+def test_same_agent_accepting_twice_at_once_only_one_token(w):
+    eid = w.offer()
+    codes = []
+    go = threading.Barrier(2)
+
+    def acc():
+        go.wait()
+        codes.append(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code)
+    ts = [threading.Thread(target=acc) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert codes.count(200) == 1
+
+
+def test_accept_after_offer_timeout_is_refused(w):
+    eid = w.offer()
+    w.t += 21  # ring_s is 20
+    w.app.state.escalation.tick()
+    assert w.app.state.escalation.store.get(eid).state == "queued"
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 403, "not_offered_to_you")
+
+
+def test_accept_after_decline_is_refused(w):
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h()).json()["state"] == "queued"
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 403, "not_offered_to_you")
+
+
+def test_stale_presence_cannot_accept(w):
+    eid = w.offer()
+    w.t += 46  # heartbeat ttl 45, ring 20 not yet ticked
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
+    assert w.app.state.escalation.store.get(eid).state == "offered"
+
+
+def test_media_unavailable_is_503_and_changes_nothing(w, monkeypatch):
+    eid = w.offer()
+    from synapse.escalation.model import MediaUnavailable
+    def boom(*a, **k):
+        raise MediaUnavailable("x")
+    monkeypatch.setattr(w.app.state.escalation.hooks, "mint_token", boom)
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 503, "media_unavailable")
+    assert w.app.state.escalation.store.get(eid).state == "offered"
+
+
+def _live_and_back(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    return eid, eng
+
+
+def test_wrapup_stores_disposition_and_agent_returns_to_ready(w):
+    eid, eng = _live_and_back(w)
+    eng.hand_back(CALL)
+    r = w.c.post("/staff/wrapup", json={"disposition": "callback_needed"}, headers=w.h())
+    assert r.status_code == 200, r.text
+    assert eng.store.get(eid).outcome == "callback_needed"
+    assert eng.store.presence("ann").state == "ready"
+
+
+def test_disposition_outside_the_enum_is_refused(w):
+    _, eng = _live_and_back(w)
+    eng.hand_back(CALL)
+    err(w.c.post("/staff/wrapup", json={"disposition": "banana"}, headers=w.h()), 422, "invalid_disposition")
+    assert eng.store.presence("ann").state == "wrap_up"
+    assert DISPOSITIONS == ("resolved", "callback_needed", "transferred", "no_answer")
+
+
+def test_wrapup_when_not_wrapping_up_is_409(w):
+    w.ready()
+    err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")
+
+
+def test_media_lost_returns_the_call_to_the_ai(w):
+    eid, eng = _live_and_back(w)
+    eng.media_lost(CALL, w.t)
+    w.t += 21
+    eng.tick()
+    e = eng.store.get(eid)
+    assert e.state == "returned" and e.outcome == "media_lost"
+
+
+def test_audit_rows_have_the_fixed_reasons_the_esc_resource_and_no_pii(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    eng.hand_back(CALL)
+    w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h())
+    rows = [r for r in w.rows() if r.get("resource") == f"esc:{eid}"]
+    reasons = {r["reason"] for r in rows}
+    assert {"escalation offer accepted", "escalation wrap-up saved"} <= reasons
+    assert "4111" not in w.audit_path.read_text()
+
+
+def test_a_failed_database_write_is_503(w, monkeypatch):
+    eid = w.offer()
+    from synapse.escalation.store import EscalationUnavailable
+    def boom(*a, **k):
+        raise EscalationUnavailable("OperationalError")
+    monkeypatch.setattr(w.app.state.escalation, "decline", boom)
+    err(w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h()), 503, "unavailable")
+
+
+def _wait(cond, secs=3.0):
+    end = time.monotonic() + secs
+    while time.monotonic() < end and not cond():
+        time.sleep(0.01)
+    return cond()
+
+
+def test_ticker_moves_an_unanswered_offer_without_any_route_call(w):
+    from synapse.callstate.staff_escalation import start_ticker
+    eid = w.offer()
+    eng = w.app.state.escalation
+    stop = start_ticker(eng, 0.01)
+    try:
+        w.t += 3600
+        assert _wait(lambda: eng.store.get(eid).state != "offered")
+    finally:
+        stop()
+
+
+def test_ticker_survives_a_tick_exception_and_stops(w, caplog):
+    from synapse.callstate.staff_escalation import start_ticker
+    calls = []
+    class Eng:
+        def tick(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("card 4111 1111 1111 1111")
+    stop = start_ticker(Eng(), 0.01)
+    assert _wait(lambda: len(calls) >= 3)
+    stop()
+    n = len(calls)
+    time.sleep(0.05)
+    assert len(calls) == n
+    assert "RuntimeError" in caplog.text and "4111" not in caplog.text
+
+
+def test_app_starts_the_ticker_at_startup_and_stops_it_at_shutdown(w):
+    assert not hasattr(w.app.state, "stop_ticker")
+    with TestClient(w.app, base_url=ORIGIN):
+        assert any(t.name == "escalation-tick" for t in threading.enumerate())
+    assert not any(t.name == "escalation-tick" for t in threading.enumerate())
+
+
+def test_the_console_identity_route_that_forced_live_is_gone(w):
+    r = w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "agent-human-ann", "event": "track_published"},
+                 headers={"X-Staff-Token": STAFF})
+    assert r.status_code in (404, 405)
+
+
+def _real_call(w):
+    return w.c.post("/calls").json()
+
+
+def test_ending_a_live_escalated_call_puts_the_agent_in_wrap_up(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng.track_seen(cid)
+    assert eng.store.get(eid).state == "live"
+    r = w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    assert r.status_code == 200, r.text
+    assert eng.store.presence("ann").state == "wrap_up"
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+
+
+def test_closing_a_call_with_a_queued_escalation_closes_it(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eid = eng.store.open_escalation_of(cid).eid
+    token = w.app.state.calls[cid]["worker_token"]
+    assert w.c.post(f"/calls/{cid}/closed", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert eng.store.open_escalation_of(cid) is None
+    assert eng.store.get(eid).state == "closed"
+
+
+def _say(w, eid, text, user="ann"):
+    return w.c.post(f"/staff/escalations/{eid}/say", json={"text": text}, headers=w.h(user))
+
+
+def _transcript_rows(w):
+    return w.app.state.escalation.store.conn.execute("SELECT COUNT(*) FROM call_events WHERE kind LIKE '%transcript%'").fetchone()[0]
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_owner_say_in_connecting_and_live_reaches_the_worker_poll_masked(w, live):
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    eng = w.app.state.escalation
+    if live:
+        eng.track_seen(CALL)
+    assert eng.store.get(eid).state == ("live" if live else "connecting")
+    before = _transcript_rows(w)
+    assert _say(w, eid, "your card 4111 1111 1111 1111 pin 123456 ok").status_code == 200
+    (d,) = [x for x in eng.directive_json(CALL, 0) if x["key"] == "person_say"]
+    assert d["display_name"] == "Ann" and "4111 1111 1111 1111" not in d["text"] and "123456" not in d["text"]
+    assert all(set(x) == {"seq", "key", "display_name"} for x in eng.directive_json(CALL, 0) if x["key"] != "person_say")
+    assert _transcript_rows(w) == before
+    assert "4111" not in w.audit_path.read_text() and "123456" not in w.audit_path.read_text()
+    assert {"escalation person turn"} <= {r["reason"] for r in w.rows() if r.get("resource") == f"esc:{eid}"}
+
+
+def test_say_by_a_non_owner_or_unknown_escalation_is_409(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    w.ready("bob")
+    err(_say(w, eid, "hi", "bob"), 409, "conflict")
+    err(_say(w, "nope", "hi"), 409, "conflict")
+
+
+def test_say_is_refused_in_queued_offered_and_wrap_up(w):
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # no free agent in this test's queue? then queued/offered
+    e = eng.store.open_escalation_of(CALL)
+    err(_say(w, e.eid, "hi"), 409, "conflict")  # queued or offered, never owned
+    eng.tick()
+    e = eng.store.open_escalation_of(CALL)
+    assert e.state == "offered"
+    err(_say(w, e.eid, "hi"), 409, "conflict")
+    w.c.post(f"/staff/escalations/{e.eid}/accept", headers=w.h())
+    eng.track_seen(CALL)
+    eng.hand_back(CALL)
+    assert eng.store.get(e.eid).state != "live"
+    err(_say(w, e.eid, "hi"), 409, "conflict")
+
+
+def test_say_text_must_be_1_to_1000_chars_and_nothing_else(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert _say(w, eid, "").status_code == 422
+    assert _say(w, eid, "x" * 1001).status_code == 422
+    assert _say(w, eid, "x" * 1000).status_code == 200
+    r = w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi", "extra": 1}, headers=w.h())
+    assert r.status_code == 422
+    assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-User": "ann"}).status_code == 403
+
+
+def _hand_back(w, eid, user="ann"):
+    return w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(user))
+
+
+def test_owner_hand_back_returns_the_call_and_moves_the_agent_to_wrap_up(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    r = _hand_back(w, eid)
+    assert r.status_code == 200 and r.json() == {"eid": eid, "state": "returned"}
+    assert eng.store.presence("ann").state == "wrap_up" and eng.mode(CALL) == "active"
+    assert {"escalation handed back"} <= {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+    err(_hand_back(w, eid), 409, "conflict")  # already returned
+
+
+def test_hand_back_by_a_non_owner_unknown_or_not_live_is_409(w):
+    eid = w.offer()
+    err(_hand_back(w, eid), 409, "conflict")  # offered, not yet owned
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng = w.app.state.escalation
+    w.ready("bob")
+    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    err(_hand_back(w, "nope"), 409, "conflict")
+    assert eng.store.get(eid).state == "connecting"
+    err(_hand_back(w, eid), 409, "conflict")  # connecting: no person is live yet
+    eng.track_seen(CALL)
+    err(_hand_back(w, eid, "bob"), 409, "conflict")
+    assert eng.store.get(eid).state == "live"
+
+
+def test_hand_back_needs_the_staff_token_and_a_user(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers={"X-Staff-User": "ann"}).status_code == 403
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h(token="wrong" * 8)).status_code == 403
+    assert w.app.state.escalation.store.get(eid).state == "connecting"
+
+
+def test_staff_refusals_are_logged_as_refusals_not_ok(w):
+    w.ready()
+    err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")
+    assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"]) == ("refused", "move not allowed")
+    eid = w.offer()
+    w.t += 46  # heartbeat ttl 45: the session expired
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
+    assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"], w.rows()[-1]["resource"]) == ("refused", "expired", f"esc:{eid}")
+
+
+def test_every_staff_attempt_gets_one_terminal_row_under_P4D_and_the_legacy_log_agrees(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import all_text, chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    w.ready()  # ok
+    w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h())  # refused in the handler
+    w.c.put("/staff/presence", json={"state": "ready"}, headers={"X-Staff-Token": STAFF})  # no user: refused
+    w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h(token="wrong" * 8))  # bad staff token
+    w.c.put("/staff/presence", json={"state": "ready", "x": 1}, headers=w.h())  # bad body
+    eid = w.offer()
+    w.t += 46
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())  # session expired
+    w.c.post("/staff/heartbeat", headers=w.h())
+    w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h())
+    w.c.post("/staff/wrapup", json={"disposition": "banana"}, headers=w.h())
+    staff = [r for r in chain_rows(chain) if r["action"].startswith("staff.")]
+    by = {}
+    for r in staff:
+        by.setdefault(r["action"], []).append((r["kind"], r["decision"], r["reason"]))
+        assert r["rule_id"] == "P4D" and r["subject"]["identity"] == "console"
+    kinds = {a: [k for k, _, _ in rows] for a, rows in by.items()}
+    for a in ("staff.presence_set", "staff.escalation_accept", "staff.escalation_decline", "staff.wrapup"):
+        assert kinds[a] == ["attempt", "outcome"] * (len(kinds[a]) // 2) and kinds[a], (a, by[a])
+    assert [o for k, *o in by["staff.presence_set"] if k == "outcome"] == [
+        ["ok", "ok"], ["error", "move not allowed"], ["error", "invalid request"], ["error", "forbidden"], ["error", "invalid request"],
+        ["ok", "ok"]]  # the offer's own ready
+    assert [o for k, *o in by["staff.escalation_accept"] if k == "outcome"] == [["error", "expired"]]
+    assert "staff.heartbeat" not in by
+    legacy = {(r["action"], r["outcome"], r["reason"]) for r in w.rows() if "action" in r and r["action"].startswith(("staff.", "presence.", "escalation."))}
+    assert {a for a, _, _ in legacy} <= {"staff.presence_set", "staff.escalation_accept", "staff.escalation_decline", "staff.wrapup"}
+    assert ("staff.presence_set", "refused", "move not allowed") in legacy and ("staff.escalation_accept", "refused", "expired") in legacy
+    assert "P-ESC-STF" not in all_text(chain) and "staff-gateway" not in all_text(chain) and not chain.degraded

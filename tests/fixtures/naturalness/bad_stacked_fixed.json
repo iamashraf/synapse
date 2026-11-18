@@ -26,7 +26,7 @@
   {
    "at": "2026-01-01T10:00:11.00Z",
    "who": "agent",
-   "text": "First I need to check who you are. Please enter your details on the on-screen keypad, then say when you're done."
+   "text": "First I need to check who you are. Tap Enter PIN on the page, then type your customer ID, your card's last four digits and your PIN, press Send PIN, then tell me when you're done. Don't say them aloud."
   },
   {
    "at": "2026-01-01T10:00:20.00Z",

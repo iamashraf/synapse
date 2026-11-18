@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import { initial, reduce, type Action, type State } from './machine';
+import type { TransportEvent } from '../transport/types';
+
+const run = (...actions: Action[]): State => actions.reduce(reduce, initial);
+const started = (channel: 'call' | 'chat' = 'chat'): Action => ({ type: 'started', ref: 'ab12cd34', channel });
+const say = (id: string, from: 'assistant' | 'you', text: string): Action => ({ type: 'message', id, from, text });
+
+describe('call phases', () => {
+  it('walks first -> perm -> connecting -> live -> hold -> agent -> reconnecting -> ended', () => {
+    let s = run({ type: 'call_requested' });
+    expect(s.call).toBe('perm');
+    const steps: Action[] = [started('call'), { type: 'mic', status: 'prompt' }, { type: 'call', state: 'connecting' }];
+    s = steps.reduce(reduce, s);
+    expect(s.call).toBe('connecting');
+    s = reduce(s, { type: 'call', state: 'live' });
+    expect(s.call).toBe('live');
+    s = reduce(s, { type: 'queue', position: 2, etaMinutes: 1 });
+    expect(s.call).toBe('hold');
+    expect(s.queue).toEqual({ position: 2, etaMinutes: 1 });
+    s = reduce(s, { type: 'agent', state: 'joined', name: 'Sam' });
+    expect(s.call).toBe('agent');
+    expect(s.agent).toBe('Sam');
+    s = reduce(s, { type: 'call', state: 'reconnecting' });
+    expect(s.call).toBe('recon');
+    s = reduce(s, { type: 'call', state: 'live' });
+    expect(s.call).toBe('agent'); // the face before the drop comes back
+    s = reduce(s, { type: 'ended' });
+    expect(s.call).toBe('ended');
+  });
+  it('mic denied shows the denied state and Try again restarts the prompt', () => {
+    const s = run({ type: 'call_requested' }, started('call'), { type: 'mic', status: 'denied' });
+    expect(s.call).toBe('denied');
+    expect(reduce(s, { type: 'call_requested' }).call).toBe('perm');
+  });
+  it('the timer only runs while on a live call', () => {
+    const live = run(started('call'), { type: 'call', state: 'live' }, { type: 'tick' }, { type: 'tick' });
+    expect(live.seconds).toBe(2);
+    expect(reduce({ ...live, call: 'recon' }, { type: 'tick' }).seconds).toBe(2);
+  });
+  it('feedback is sent once the call ended', () => {
+    const s = run(started('call'), { type: 'ended' }, { type: 'feedback_sent' });
+    expect(s.feedback).toBe('sent');
+  });
+});
+
+describe('chat phases', () => {
+  it('follows the expect event through id, dob, code, pin and back to none', () => {
+    const kinds = ['id', 'dob', 'code', 'pin', null] as const;
+    let s = run(started());
+    for (const kind of kinds) {
+      s = reduce(s, { type: 'expect', kind });
+      expect(s.expect).toBe(kind);
+    }
+  });
+  it('typing, queue, agent joined, warn and error each set and clear', () => {
+    let s = run(started(), { type: 'typing', on: true });
+    expect(s.typing).toBe(true);
+    s = reduce(s, { type: 'typing', on: false });
+    expect(s.typing).toBe(false);
+    s = reduce(s, { type: 'queue', position: 2 });
+    expect(s.queue?.position).toBe(2);
+    s = reduce(s, { type: 'agent', state: 'joined', name: 'Sam' });
+    expect(s.queue).toBeNull();
+    expect(s.items.at(-1)).toMatchObject({ from: 'system', text: 'Sam has joined the chat' });
+    s = reduce(s, { type: 'idle_warning', on: true });
+    expect(s.warn).toBe(true);
+    s = reduce(s, { type: 'dismiss_warn' });
+    expect(s.warn).toBe(false);
+    s = reduce(s, { type: 'failed', code: 'rate' });
+    expect(s.error).toBe('rate');
+    expect(reduce(s, { type: 'dismiss_error' }).error).toBeNull();
+  });
+  it('a chat ends: chatEnded is set and later session events are ignored', () => {
+    const s = run(started(), say('1', 'assistant', 'hi'), { type: 'ended' }, say('2', 'assistant', 'late'), { type: 'typing', on: true });
+    expect(s.chatEnded).toBe(true);
+    expect(s.items).toHaveLength(1);
+    expect(s.typing).toBe(false);
+  });
+  it('wrong and dead code notes come from the transport and clear on the next expect', () => {
+    let s = run(started(), { type: 'expect', kind: 'code' }, { type: 'secret_error', reason: 'wrong', attemptsLeft: 2 });
+    expect(s.secretNote).toEqual({ reason: 'wrong', attemptsLeft: 2 });
+    s = reduce(s, { type: 'secret_error', reason: 'dead' });
+    expect(s.secretNote).toEqual({ reason: 'dead' });
+    expect(reduce(s, { type: 'expect', kind: 'pin' }).secretNote).toBeNull();
+  });
+  it('a repeated agent joined frame (a resumed stream) adds no second line', () => {
+    const s = run(started(), { type: 'agent', state: 'joined', name: 'Sam' }, { type: 'agent', state: 'joined', name: 'Sam' });
+    expect(s.items.filter((i) => i.from === 'system')).toHaveLength(1);
+  });
+  it('drops a repeated message id (a replayed stream)', () => {
+    expect(run(started(), say('1', 'assistant', 'hi'), say('1', 'assistant', 'hi')).items).toHaveLength(1);
+  });
+});
+
+describe('illegal transitions are ignored', () => {
+  it.each<TransportEvent>([
+    { type: 'call', state: 'live' },
+    { type: 'queue', position: 1 },
+    { type: 'agent', state: 'joined', name: 'Sam' },
+    { type: 'message', id: '1', from: 'assistant', text: 'x' },
+    { type: 'verification', tier: 'strong_verified' },
+    { type: 'expect', kind: 'id' },
+    { type: 'ended' },
+  ])('%o before a session starts changes nothing', (event) => {
+    expect(reduce(initial, event)).toEqual(initial);
+  });
+  it('a second started event does not replace the session', () => {
+    const s = run(started(), { type: 'started', ref: 'zzzzzzzz', channel: 'chat' });
+    expect(s.ref).toBe('ab12cd34');
+  });
+});
+
+describe('switching channel', () => {
+  it('keeps ref, tier and the thread; chat to call, then back', () => {
+    let s = run(started(), { type: 'verification', tier: 'strong_verified' }, say('1', 'assistant', 'hello'));
+    s = reduce(s, { type: 'switched', to: 'call' });
+    expect(s).toMatchObject({ ref: 'ab12cd34', tier: 'strong_verified', tab: 'call', call: 'connecting', ctx: true });
+    expect(s.items).toHaveLength(1);
+    s = reduce(s, { type: 'switched', to: 'chat' });
+    expect(s).toMatchObject({ ref: 'ab12cd34', tier: 'strong_verified', tab: 'chat', call: 'idle' });
+    expect(s.items.at(-1)).toMatchObject({ from: 'system', text: 'You moved from the call to chat. Your details are kept.' });
+  });
+});
+
+describe('verification tier', () => {
+  it('comes only from the verification event', () => {
+    expect(run(started()).tier).toBe('none');
+    expect(run(started(), { type: 'verification', tier: 'voice_verified' }).tier).toBe('voice_verified');
+    expect(run(started(), { type: 'verification', tier: 'strong_verified' }).tier).toBe('strong_verified');
+  });
+  it('no other action can raise it', () => {
+    const others: Action[] = [
+      { type: 'line', key: 'main' }, { type: 'tab', tab: 'chat' }, { type: 'call_requested' }, { type: 'muted', on: true }, { type: 'tick' },
+      { type: 'dismiss_error' }, { type: 'dismiss_warn' }, { type: 'dismiss_queue' }, { type: 'voice_forgotten' }, { type: 'feedback_sent' },
+      { type: 'expect', kind: 'dob' }, { type: 'switched', to: 'call' }, { type: 'agent', state: 'joined', name: 'Sam' }, { type: 'ended' },
+    ];
+    for (const action of others) expect(reduce(run(started()), action).tier).toBe('none');
+  });
+  it('an expired session drops the tier', () => {
+    expect(run(started(), { type: 'verification', tier: 'strong_verified' }, { type: 'failed', code: 'expired' }).tier).toBe('none');
+  });
+});
+
+describe('page states', () => {
+  it('expired shows the expired page and clears the session', () => {
+    const s = run(started(), say('1', 'assistant', 'hi'), { type: 'failed', code: 'expired' });
+    expect(s).toMatchObject({ page: 'expired', ref: null, items: [], expect: null });
+  });
+  it('expired after a normal end keeps the ended screen', () => {
+    const ended = run(started(), say('1', 'assistant', 'hi'), { type: 'ended' });
+    expect(ended.done).toBe(true);
+    expect(reduce(ended, { type: 'failed', code: 'expired' })).toBe(ended);
+  });
+  it('unavailable on start shows the down page; elsewhere it is a chat error', () => {
+    expect(run({ type: 'failed', code: 'unavailable', start: true }).page).toBe('down');
+    expect(run(started(), { type: 'failed', code: 'unavailable' })).toMatchObject({ page: 'ok', error: 'unavailable' });
+  });
+  it('Check again and Start again return to a fresh page and keep the line', () => {
+    const down = run({ type: 'line', key: 'lost_card' }, { type: 'failed', code: 'unavailable', start: true });
+    expect(reduce(down, { type: 'new_session' })).toMatchObject({ page: 'ok', line: 'lost_card', ref: null });
+  });
+});
+
+describe('privacy', () => {
+  it('voice_forgotten sets done', () => {
+    expect(run({ type: 'voice_forgotten' }).forgot).toBe(true);
+  });
+});
+
+describe('secrets never reach the state', () => {
+  it('only the placeholder the transport echoed is stored', () => {
+    const s = run(started(), { type: 'message', id: '1', from: 'you', text: '[date of birth withheld]', secret: true });
+    expect(JSON.stringify(s)).toContain('[date of birth withheld]');
+    expect(JSON.stringify(s)).not.toMatch(/1990|C1234|482913/);
+  });
+});

@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from synapse.knowledge.answers import figures_supported, is_advice, numeric_claims
+from synapse.knowledge.answers import figures_supported, ids_registered, is_advice, numeric_claims
 from synapse.knowledge.citations import MARKER, strip_markers
 
 _PARTIAL_TAIL = re.compile(r"\[[\d,\s]{0,12}$")
@@ -27,7 +27,8 @@ class AnswerOutcome:
 
 class KnowledgeCheck:
     def __init__(self, visible: Mapping[int, dict], *, refusal: str, partial: str, disclosure: str,
-                 source: Callable[[Sequence[dict]], str], after_answer: str | None = None) -> None:
+                 source: Callable[[Sequence[dict]], str], after_answer: str | None = None, citation_required: bool = True) -> None:
+        self.citation_required = citation_required   # False: a sentence with no figure may be released uncited
         self.visible = visible  # read at check time, never copied or changed: tools add passages during the reply
         self.refusal, self.partial, self.disclosure, self.source, self.after_answer = refusal, partial, disclosure, source, after_answer
         self._held: str | None = None  # a sentence with no valid marker yet: one may follow the full stop
@@ -85,10 +86,12 @@ class KnowledgeCheck:
                 return [text + trailing]
             self._waiting.append(text + trailing)
             return []
-        if not passages:
+        if not passages and (self.citation_required or claims):   # figures are never released without a passage that holds them
             return self._fail("uncited", after_release, bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):
             return self._fail("figures", after_release, True)
+        if not ids_registered(text, passages):
+            return self._fail("source", after_release, True)
         out = [*self._waiting, text + trailing]
         self._waiting = []
         self._released += out
@@ -124,11 +127,13 @@ class KnowledgeCheck:
                 return out
             line = self.disclosure if "advice" in self._failures else self.refusal
             return [*out, line]
-        tail = [self.source(self._unique(self._passages))]
+        tail = [self.source(self._unique(self._passages))] if self._passages else []
         if self._stopped:
             tail.append(self.disclosure if "advice" in self._failures else self.partial)
         if self.after_answer:
             tail.append(self.after_answer)
+        if not tail:
+            return out
         spoken = self._spoken + "".join(out)
         lead = "" if spoken[-1:].isspace() else " "
         return [*out, lead + " ".join(tail)]
@@ -136,6 +141,11 @@ class KnowledgeCheck:
     @staticmethod
     def _unique(passages: list[dict]) -> list[dict]:
         return list({p["passage_id"]: p for p in passages}.values())
+
+    @property
+    def released(self) -> list[str]:
+        """The model's own sentences that were released, without the fixed lines code adds (the evals judge these)."""
+        return list(self._released)
 
     @property
     def outcome(self) -> AnswerOutcome:

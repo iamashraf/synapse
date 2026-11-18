@@ -1,0 +1,75 @@
+// Shared by the demo capture specs: URLs, roster sign-in, per-case artifact dir, agent-audio recorder.
+import { test as base, expect } from '@playwright/test';
+import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { ROLES, parseRoster } from './roles.mjs';
+import { resolve } from 'node:path';
+
+export { expect };
+const REPO = resolve(import.meta.dirname, '../..');
+export const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
+export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
+export const ARTIFACTS = `${REPO}/docs/demo/artifacts`;
+export { ROLES };
+// secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
+const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
+const roster = () => parseRoster(readFileSync(ROSTER, 'utf8'));
+
+// Hooks the remote WebRTC audio (the agent's voice) and records it with MediaRecorder; window.__agentAudio = { chunks, mime }.
+// Chromium decodes remote audio only while something consumes it, which the caller page's livekit attach() does.
+export const AGENT_AUDIO_INIT = `(() => {
+  const P = window.RTCPeerConnection; if (!P) return;
+  window.__agentAudio = { chunks: [], mime: '', tracks: 0 };
+  window.RTCPeerConnection = class extends P {
+    constructor(...a) { super(...a);
+      this.addEventListener('track', (e) => { if (e.track.kind !== 'audio') return;
+        const rec = new MediaRecorder(new MediaStream([e.track]), { mimeType: 'audio/webm;codecs=opus' });
+        window.__agentAudio.mime = rec.mimeType; window.__agentAudio.tracks++;
+        rec.ondataavailable = (d) => { if (d.data.size) d.data.arrayBuffer().then((b) => window.__agentAudio.chunks.push(Array.from(new Uint8Array(b)))); };
+        rec.start(1000);
+      });
+    }
+  };
+})();`;
+
+// Saves what the page recorded of the agent's voice to <dir>/agent-audio.webm; returns bytes (0 if nothing was heard).
+export async function saveAgentAudio(page, dir, name = 'agent-audio.webm') {
+  const chunks = await page.evaluate(() => window.__agentAudio?.chunks ?? []);
+  const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  if (buf.length) writeFileSync(`${dir}/${name}`, buf);
+  return buf.length;
+}
+
+// Console sign-in over the API (login returns 204, CSRF comes from GET /api/me) for the browser context, so the UI opens signed in.
+export async function signIn(context, role) {
+  const user = ROLES[role], pw = roster()[user];
+  if (!pw) throw new Error(`no roster password for ${user} (set DEMO_ROSTER)`);
+  const r = await context.request.post(`${CONSOLE}/api/login`, { data: { username: user, password: pw }, headers: { origin: new URL(CONSOLE).origin } });
+  expect(r.status(), `sign in as ${role}`).toBe(204);
+  return (await (await context.request.get(`${CONSOLE}/api/me`)).json()).csrf;
+}
+
+// `kase` -> { id, dir, open(label), shot(page, name) }: open() gives a fresh signed-out browser context with video on (no trace: traces embed session cookies) and a page;
+// at teardown each label gets <label>.webm in docs/demo/artifacts/<case-id>/ (the case id is the title's first word).
+export const test = base.extend({
+  kase: async ({ browser }, use, testInfo) => {
+    const id = testInfo.title.split(/[ :]/)[0];
+    const dir = `${ARTIFACTS}/${id}`;
+    const tmp = `${dir}/.video-tmp`;
+    mkdirSync(dir, { recursive: true });
+    const size = testInfo.config.metadata.size, opened = [];
+    const open = async (label, { initScript } = {}) => {
+      const context = await browser.newContext({ viewport: size, recordVideo: { dir: tmp, size } });
+      if (initScript) await context.addInitScript(initScript);
+      const page = await context.newPage();
+      opened.push({ label, context, page });
+      return { context, page };
+    };
+    await use({ id, dir, open, shot: (page, name) => page.screenshot({ path: `${dir}/${name}.png` }) });
+    for (const { label, context, page } of opened) {
+      const video = page.video();
+      await context.close(); // flushes the video
+      await video.saveAs(`${dir}/${label}.webm`);
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  },
+});

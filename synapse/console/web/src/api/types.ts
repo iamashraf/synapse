@@ -2,6 +2,7 @@
  * Domain types for the console API. Each one is INFERRED from the validator that checks it at the
  * boundary (schemas.ts), so a type and its runtime check cannot drift apart.
  */
+import type { parseAcceptResult, parseChatMessages, parseChatSession, parseProposals } from './assistantSchemas';
 import type { Infer } from './validate';
 import type {
   FlowNode,
@@ -16,7 +17,15 @@ import type {
   parseIssue,
   parseLine,
   parseLineList,
+  parseRetrievalList,
   parseLoginResult,
+  parseAcceptHandoff,
+  parseAgentPresenceAck,
+  parseRestore,
+  parseDeclineAck,
+  parseOffer,
+  parseOfferList,
+  parseWrapupAck,
   parsePublishResult,
   parseValidation,
   parseCallList,
@@ -35,24 +44,52 @@ export type { FlowNode };
 export type Role = Infer<typeof parseMe>['role'];
 
 /**
- * Permission names. The first seven are the slice contract's (v1.2). The rest are routes from spec
- * 4.2 that the slice does not cover: no fixture role holds them, so those screens stay forbidden.
+ * Permission names. The server's (routes_table.py ROLE_PERMISSIONS) are canonical: it enforces them, and
+ * the web must send and test the same strings. The last four are routes from spec 4.2 that the gateway
+ * does not serve yet: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
-export type Permission =
-  | 'calls.read'
-  | 'calls.watch'
-  | 'flows.read'
-  | 'flows.draft'
-  | 'flows.publish'
-  | 'lines.read'
-  | 'lines.bind'
-  | 'review.read'
-  | 'answer.read'
-  | 'document.approve'
-  | 'admin.users.manage'
-  | 'admin.erasure.run'
-  | 'audit.read';
+export const PERMISSIONS = [
+  'calls.read',
+  'calls.watch',
+  'calls.monitor',
+  'cost.read',
+  'desk.handle',
+  'flows.read',
+  'flows.draft',
+  'flows.publish',
+  'lines.read',
+  'lines.bind',
+  'retrieval.read',
+  'retrieval.write',
+  'users.read',
+  'users.create',
+  'users.disable',
+  'users.reset',
+  'users.manage',
+  'teams.manage',
+  'routing.mode',
+  'reviews.read',
+  'reviews.score',
+  'answer.read',
+  'document.read',
+  'document.approve',
+  'erasure.run',
+  'audit.read',
+  'tools.read',
+  'tools.draft',
+  'tools.transition',
+  'studio.chat',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+/** PUT /api/retrieval/settings/{scope}: wire names, every value validated by the server. */
+export interface RetrievalBody {
+  readonly top_k: number;
+  readonly temperature: number | null;
+  readonly top_p: number | null;
+  readonly citation_required: boolean;
+}
 
 export type Me = Infer<typeof parseMe>;
 export type NavEntry = Infer<typeof parseNavEntry>;
@@ -66,6 +103,21 @@ export type QueueList = Infer<typeof parseQueueList>;
 export type Team = Infer<typeof parseTeam>;
 
 export type Presence = PresenceAck['presence'];
+
+export type Offer = Infer<typeof parseOffer>;
+export type OfferList = Infer<typeof parseOfferList>;
+export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
+export type Restore = Infer<typeof parseRestore>;
+export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
+export type DeclineAck = Infer<typeof parseDeclineAck>;
+export type WrapupAck = Infer<typeof parseWrapupAck>;
+/** A person's typed turn to the caller. The server cleans and caps it (1000 characters). */
+export interface SayBody {
+  readonly text: string;
+}
+export interface WrapupBody {
+  readonly disposition: WrapupAck['disposition'];
+}
 
 export type LoginResult = Infer<typeof parseLoginResult>;
 export type Catalogue = Infer<typeof parseCatalogue>;
@@ -85,6 +137,7 @@ export type DraftAck = Infer<typeof parseDraftAck>;
 export type PublishResult = Infer<typeof parsePublishResult>;
 export type Line = Infer<typeof parseLine>;
 export type LineList = Infer<typeof parseLineList>;
+export type RetrievalItem = Infer<typeof parseRetrievalList>['items'][number];
 
 /** Request bodies. Top-level keys are snake_cased on the way out; graph and layout inner data are sent as they are. */
 export interface LoginBody { readonly username: string; readonly password: string }
@@ -97,4 +150,21 @@ export interface BindBody {
   readonly flow: string;
   readonly version: string;
   readonly expected: { readonly flow: string; readonly version: string };
+  /** Absent keeps the number, null removes it. */
+  readonly number?: string | null;
+}
+
+export type ChatSession = Infer<typeof parseChatSession>;
+export type ChatMessages = Infer<typeof parseChatMessages>;
+export type ChatMessage = ChatMessages['items'][number];
+export type Proposal = Infer<typeof parseProposals>['items'][number];
+export type ProposalChange = Proposal['diff']['changes'][number];
+export type AcceptResult = Infer<typeof parseAcceptResult>;
+export interface ChatMessageBody {
+  readonly text: string;
+  readonly attachments?: readonly { readonly name: string; readonly text: string }[];
+}
+export interface AcceptBody {
+  readonly change_ids: readonly string[];
+  readonly if_match_rev: number;
 }

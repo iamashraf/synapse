@@ -29,7 +29,7 @@ class CardsWithNumber:
         pass
 
     async def get_record(self):
-        return {"tier": "verified"}
+        return {"tier": "strong_verified"}
 
     async def list_cards(self):
         return {"cards": [{"card": "card-1", "kind": f"debit {self.said}", "last4": "1111", "status": "active"}]}
@@ -88,7 +88,7 @@ def test_spoken_card_number_is_withheld_whole():
     assert mask_text(f"card {CARD[3]} now") == "card [number withheld] now"
 
 
-@pytest.mark.parametrize("text", ["code 12", "pin one two", "call me in 2 days about 3 cards", "ten", "one two three"])
+@pytest.mark.parametrize("text", ["code 12", "step one two", "call me in 2 days about 3 cards", "ten", "one two three"])
 def test_short_runs_survive(text):
     assert mask_text(text) == text
 
@@ -102,7 +102,7 @@ def test_card_last_four_after_ending_is_masked_in_both_forms(text, masked):
     assert mask_text(text) == masked
 
 
-@pytest.mark.parametrize("text", ["on 13 November at 11", "pin one two", "ending soon, one two three", "ending 12 units"])
+@pytest.mark.parametrize("text", ["on 13 November at 11", "step one two", "ending soon, one two three", "ending 12 units"])
 def test_other_numbers_and_words_near_ending_survive(text):
     assert mask_text(text) == text
 
@@ -160,8 +160,13 @@ def test_a_pin_under_an_unknown_attribute_key_is_masked():
 def test_non_content_keys_pass_unchanged_and_the_call_id_is_not_rewritten():
     attrs = {"langfuse.session.id": CALL_ID, "gen_ai.conversation.id": CALL_ID, "langfuse.observation.metadata.agent": "lost_card",
              "gen_ai.request.model": "claude-haiku-5-5", "synapse.knowledge.passages": "fees-cards#3,fees-intl#2",
-             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": "12345.6", "gen_ai.usage.input_tokens": 12345}
+             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": 12345.6, "gen_ai.usage.input_tokens": 12345}
     assert dict(export_one(attrs).attributes) == attrs
+
+
+@pytest.mark.parametrize("val", ["4821", "12345.6"])
+def test_digit_only_string_on_an_unlisted_synapse_key_stays_masked(val):
+    assert val not in str(export_one({"synapse.some.unlisted_ms": val}).attributes)
 
 
 def test_exception_text_is_always_masked():
@@ -283,3 +288,108 @@ def test_tokens_and_keys_are_withheld_by_mask_text_and_in_exported_attributes(te
 def test_the_call_id_attribute_is_untouched_but_the_same_id_in_content_is_withheld():
     s = export_one({"langfuse.session.id": CALL_ID, "gen_ai.input.messages": f"the call is {CALL_ID}"})
     assert s.attributes["langfuse.session.id"] == CALL_ID and CALL_ID not in s.attributes["gen_ai.input.messages"]
+
+
+# --- a JSON key is the cue for its value: {"cvv": "482"} masks like "cvv: 482" does as text
+@pytest.mark.parametrize("value", [
+    {"cvv": "482"}, {"pin": 482}, {"otp": "482"}, {"security_code": "482"}, {"securityCode": 482}, {"card": {"cvv2": 482}},
+    {"pin": [4, 8, 2]}, {"verification-code": ["4", "8", "2"]}, {"items": [{"pin": "four eight two"}]}, {"PIN": "4 8 2"}])
+def test_a_json_key_is_the_cue_for_its_value(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert "[number withheld]" in out and not re.search(r"482|\b4\b|four|eight", out), out
+    assert _json.loads(out) is not None
+
+
+@pytest.mark.parametrize("value", [{"count": 482}, {"step": 2, "items": 3}, {"spin": 482}, {"pin": "wrong"}, {"note": "press 1"}])
+def test_json_values_under_other_keys_keep_short_numbers(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert _json.loads(out) == value
+
+
+def test_pre_guard_livekit_attributes_user_transcript_and_chat_ctx_export_masked():
+    # audio_recognition records these before guard_turn runs: the exporter is what keeps the digits out
+    chat = _json.dumps([{"role": "user", "content": ["my pin is 4821 and card 4111 1111 1111 1111"]},
+                        {"role": "user", "content": ["I lost my card"]}])
+    s = export_one({"lk.pii.user_transcript": "my pin is 4821 and card 4111 1111 1111 1111", "lk.pii.chat_ctx": chat})
+    for k in ("lk.pii.user_transcript", "lk.pii.chat_ctx"):
+        assert not re.search(r"4821|4111", s.attributes[k]), s.attributes[k]
+    assert "I lost my card" in s.attributes["lk.pii.chat_ctx"]
+    assert export_one({"lk.pii.user_transcript": "I lost my card"}).attributes["lk.pii.user_transcript"] == "I lost my card"
+
+
+# trace-mask-r: the exporter masks with the span's call id, as the transcript does (cue window)
+def _export_spans(spans):  # spans: [(call_id, attrs)] in order
+    from synapse.tracing import trace_cues
+    trace_cues.d.clear()
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    for cid, attrs in spans:
+        with p.get_tracer("t").start_as_current_span("s", attributes={"langfuse.session.id": cid, **attrs}):
+            pass
+    p.force_flush()
+    return [dict(s.attributes) for s in inner.get_finished_spans()]
+
+
+def test_pin_in_pieces_after_an_agent_cue_is_masked_in_exported_attributes():
+    out = _export_spans([(CALL_ID, {"gen_ai.output.messages": "please say your PIN"}),
+                         (CALL_ID, {"x.note": "four eight"}), (CALL_ID, {"x.note": "two one"})])
+    assert "PIN" in out[0]["gen_ai.output.messages"]
+    assert not re.search(r"four|eight|two|one", out[1]["x.note"] + out[2]["x.note"]), out
+
+
+def test_pieces_without_a_cue_or_on_another_call_are_not_over_masked():
+    other = "0" * 32
+    out = _export_spans([(CALL_ID, {"gen_ai.output.messages": "your PIN"}), (other, {"x.note": "four eight"}),
+                         ("1" * 32, {"x.note": "two one"})])
+    assert "four" in out[1]["x.note"] and "two" in out[2]["x.note"]
+
+
+def test_integer_on_an_unlisted_key_is_checked():
+    s = export_one({"x_notes": 4821, "gen_ai.usage.input_tokens": 4821, "synapse.outcome": "refused"})
+    assert "4821" not in str(s.attributes["x_notes"])
+    assert s.attributes["gen_ai.usage.input_tokens"] == 4821
+
+
+@pytest.mark.parametrize("key", ["synapse.some.free_text", "synapse.call.note", "synapse.observer.error"])
+def test_free_text_under_the_removed_synapse_prefix_is_masked(key):
+    assert "four eight two one" not in str(export_one({key: "my pin is four eight two one"}).attributes)
+
+
+def test_listed_synapse_keys_still_export_as_written():
+    attrs = {"synapse.outcome": "refused", "synapse.refusal_reason": "not_verified", "synapse.knowledge.tag": "fees",
+             "synapse.knowledge.gate_score": 0.5, "synapse.llm_fallback": "a->b"}
+    assert dict(export_one(attrs).attributes) == attrs
+
+
+def test_the_eou_chat_context_attribute_is_masked():
+    ctx = _json.dumps([{"role": "user", "content": "my pin is 4821, four eight two one"}])
+    s = export_one({"lk.pii.chat_ctx": ctx, "lk.eou.probability": 0.9})
+    assert "4821" not in str(s.attributes) and "four eight" not in str(s.attributes)
+    assert s.attributes["lk.eou.probability"] == 0.9
+
+
+def _batch_export(spans, order=lambda s: s):  # spans: [attrs] started in order; one export() call, handed over as `order` says
+    from synapse.tracing import trace_cues
+    trace_cues.d.clear()
+    raw, out = InMemorySpanExporter(), InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(raw))
+    for attrs in spans:
+        with p.get_tracer("t").start_as_current_span("s", attributes=attrs):
+            pass
+    MaskingExporter(out).export(order(list(raw.get_finished_spans())))
+    return {s.attributes["x.n"]: dict(s.attributes) for s in out.get_finished_spans() if "x.n" in s.attributes}
+
+
+def test_a_batch_handed_over_out_of_start_order_still_reads_the_cue_first():
+    ids = {"langfuse.session.id": CALL_ID}
+    out = _batch_export([{**ids, "gen_ai.output.messages": "please say your PIN"}, {**ids, "x.n": "p", "x.note": "four eight"}],
+                        order=lambda s: s[::-1])
+    assert not re.search(r"four|eight", out["p"]["x.note"]), out
+
+
+def test_the_conversation_id_is_the_call_id_when_there_is_no_session_id():
+    ids = {"gen_ai.conversation.id": CALL_ID}
+    out = _batch_export([{**ids, "gen_ai.output.messages": "please say your PIN"}, {**ids, "x.n": "p", "x.note": "four eight"}])
+    assert not re.search(r"four|eight", out["p"]["x.note"]), out

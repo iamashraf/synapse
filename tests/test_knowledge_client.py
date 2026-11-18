@@ -69,3 +69,40 @@ def test_request_carries_the_call_id_agent_token_tier_and_the_trace(mem):
     client.set_agent("general_help")
     asyncio.run(client.search("fees"))
     assert seen[1].headers["x-synapse-agent"] == "general_help"
+
+
+def test_caller_sid_is_sent_on_every_request_when_there_is_one():  # call-state refuses /state without the right sid
+    seen, sid = [], {"v": ""}
+
+    def handle(request):
+        seen.append(request.headers.get("x-caller-sid"))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="products_loans", base_url="http://k", transport=httpx.MockTransport(handle),
+                             caller_sid=lambda: sid["v"])
+    asyncio.run(client.search("fees"))
+    sid["v"] = "PA_x1"
+    asyncio.run(client.search("fees"))
+    assert seen == [None, "PA_x1"]
+
+
+def test_search_carries_the_tag_only_when_given():
+    seen = []
+
+    def handle(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
+    asyncio.run(client.search("fees"))
+    asyncio.run(client.search("fees", tag="cards"))
+    assert "tag" not in seen[0] and seen[1]["tag"] == "cards"
+
+
+def test_search_carries_a_tag_set_as_tags():
+    seen = []
+
+    def handle(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
+    asyncio.run(client.search("fees", tags=("cards", "savings")))
+    assert seen[0]["tags"] == ["cards", "savings"] and "tag" not in seen[0]

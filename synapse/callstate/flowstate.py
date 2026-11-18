@@ -86,6 +86,18 @@ def enter(part: dict, event: str, now: float, wall: float, audit: Audit) -> Posi
     return pos
 
 
+def resume(part: dict, now: float, wall: float, audit: Audit) -> None:
+    """The escalation is over: a position left on the terminal escalate step goes back to the step it left, so the agent's
+    tools and edges work again. The flow schema is unchanged; the saved position is call-state's own note (`resume`)."""
+    saved = part.pop("resume", None)
+    if saved is not None and step_of(part).type == "escalate":
+        before = position(part)
+        # the count goes forward, never back: a stale event for the saved (step, seq) is refused and the loop bound never resets
+        pos = replace(machine.rearm(doc_of(part), Position(**saved), now), transitions=before.transitions + 1)
+        _record(part, pos, "resume", before.step, before.transitions, wall)
+        audit("enter", pos.step)
+
+
 def due_event(part: dict, now: float) -> str | None:
     """The event the clock owes the position: `timeout` where the step has one, `error` for an action step that has
     not run in its time (it has no timeout edge)."""

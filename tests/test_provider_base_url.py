@@ -94,6 +94,7 @@ def test_the_promote_command_refuses_before_any_call(monkeypatch, capsys):
 def test_the_voice_session_refuses_a_hostile_base_url(monkeypatch):
     from synapse.workers import agent
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")  # build_session reads it before it builds the model
     with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL") as e:
         agent.build_session(None, None)
     assert "evil" not in str(e.value)

@@ -1,0 +1,64 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { renderApp } from '@/test/helpers';
+import { toBody } from './problem';
+
+const panel = async (name: string) => within(await screen.findByRole('region', { name }));
+const d = { topK: '3', temperature: '', topP: '', citation: true };
+
+describe('policy settings form checks', () => {
+  it.each([
+    [{ topK: '0' }, /whole number from 1 to 6/], [{ topK: '7' }, /whole number/], [{ topK: '2.5' }, /whole number/], [{ topK: '' }, /whole number/],
+    [{ temperature: '1.1' }, /Temperature/], [{ temperature: '-1' }, /Temperature/], [{ topP: '0' }, /Top-p/], [{ topP: '2' }, /Top-p/],
+    [{ temperature: '0.5', topP: '0.5' }, /not both/],
+  ])('refuses %j', (over, text) => {
+    const out = toBody({ ...d, ...over });
+    expect('problem' in out && out.problem).toMatch(text);
+  });
+  it('accepts the edges', () => {
+    expect('body' in toBody({ ...d, topK: '6', temperature: '1' })).toBe(true);
+    expect('body' in toBody({ ...d, topK: '1', temperature: '0' })).toBe(true);
+    expect('body' in toBody({ ...d, topP: '1' })).toBe(true);
+  });
+});
+
+describe('policies page', () => {
+  it('shows each scope with its values and saves a change', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    await screen.findByRole('heading', { level: 1, name: 'Policies' });
+    const p = await panel('General help');
+    await userEvent.clear(p.getByRole('textbox', { name: /Passages per answer/ }));
+    await userEvent.type(p.getByRole('textbox', { name: /Passages per answer/ }), '5');
+    await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
+    expect(await screen.findByText('General help settings saved.')).toBeTruthy();
+    await waitFor(async () => { expect((await panel('General help')).getByRole<HTMLInputElement>('textbox', { name: /Passages per answer/ }).value).toBe('5'); });
+  });
+
+  it('says what is wrong before sending an out-of-range value', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const p = await panel('General help');
+    await userEvent.clear(p.getByRole('textbox', { name: /Passages per answer/ }));
+    await userEvent.type(p.getByRole('textbox', { name: /Passages per answer/ }), '9');
+    await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
+    expect((await p.findByRole('alert')).textContent).toMatch(/must be a whole number from 1 to 6/);
+  });
+
+  it('locks citations on for the financial scope', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const p = await panel('Products and loans');
+    expect((p.getByRole<HTMLSelectElement>('combobox', { name: 'Citations' })).disabled).toBe(true);
+    expect(p.getByText(/Always required here/)).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: 'General help' })).getByRole('combobox', { name: 'Citations' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('is not offered to a supervisor', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/policies');
+    await waitFor(() => { expect(screen.queryByRole('region', { name: 'General help' })).toBeNull(); });
+  });
+});

@@ -1,10 +1,11 @@
-"""Local certificate engine CLI: init, renew, check, status, watch. Prints names, paths and dates; never key material.
+"""Local certificate engine CLI: init, new-ca, renew, check, status, watch. Prints names, paths and dates; never key material.
 
 Run with the project environment: .venv/bin/python scripts/pki.py renew   (needs `uv sync --locked --group pki`).
 The root is $SYNAPSE_PKI_DIR, default <repo>/.pki: ca/ holds the CA, live/<identity>-<role>/ the tls.key, tls.crt, ca.crt a service mounts.
 """
 import argparse
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.pki.local_ca import CAExistsError, LocalCA  # noqa: E402
 from synapse.pki.spec import CA_ROLL_BEFORE, IDENTITIES  # noqa: E402
-from synapse.pki.store import expiry, issuer_key_id, needs_renewal, write_identity  # noqa: E402
+from synapse.pki.store import expiry, issuer_key_id, make_private_dir, needs_renewal, write_identity  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 PHASE_TWO_DEADLINE_DAYS = 7
@@ -47,6 +48,15 @@ def init(root: Path, now: datetime, if_absent: bool) -> int:
         return 1
     print(f"created CA at {root / 'ca'}")
     return 0
+
+
+def new_ca(root: Path, now: datetime) -> int:
+    """CA rotation, step 1: a new name-constrained CA and every leaf in a NEW root. Refuses a root that already holds anything."""
+    if root.exists() and any(root.iterdir()):
+        print(f"{root} is not empty; new-ca needs a fresh SYNAPSE_PKI_DIR (it never touches an existing PKI)")
+        return 1
+    make_private_dir(root)
+    return init(root, now, False) or renew(root, now)
 
 
 def renew(root: Path, now: datetime, *, force: bool = False, switch: bool = False) -> int:
@@ -116,7 +126,7 @@ def status(root: Path, now: datetime, min_hours: float = 1) -> int:
 
 
 def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_fn: Callable[[float], None] = time.sleep,
-          iterations: int | None = None) -> None:
+          iterations: int | None = None, on_renew: str | None = None) -> None:
     """Wake every minute and renew by the wall clock, so a Mac waking from sleep renews within a minute. Never switches issuer."""
     last: datetime | None = None
     n = 0
@@ -125,8 +135,12 @@ def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_
         due = last is None or (now - last).total_seconds() >= interval or any(
             needs_renewal(root / "live", f, now) for f, _, _ in folders())
         if due:
+            before = expiry(root / "live")
             renew(root, now)
             last = now
+            if on_renew and expiry(root / "live") != before:  # shortcut: runs the command as is, no retry; a failure shows in the watch log
+                print(f"certificates renewed; running {on_renew}", flush=True)
+                subprocess.run([on_renew], check=False)
         sleep_fn(WATCH_WAKE_SECONDS)
         n += 1
 
@@ -134,17 +148,22 @@ def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     p = argparse.ArgumentParser(prog="pki.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("new-ca")
     sub.add_parser("init").add_argument("--if-absent", action="store_true")
     r = sub.add_parser("renew")
     r.add_argument("--force", action="store_true")
     r.add_argument("--switch-issuer", action="store_true")
     for name in ("check", "status"):
         sub.add_parser(name).add_argument("--min-hours", type=float, default=1)
-    sub.add_parser("watch").add_argument("--interval", type=float, required=True)
+    w = sub.add_parser("watch")
+    w.add_argument("--interval", type=float, required=True)
+    w.add_argument("--on-renew", help="program run (no arguments) after a pass that renewed certificates: for processes that read them once")
     a = p.parse_args(argv)
     root = pki_root()
     clock = (lambda: now) if now else (lambda: datetime.now(timezone.utc))
     match a.cmd:
+        case "new-ca":
+            return new_ca(root, clock())
         case "init":
             return init(root, clock(), a.if_absent)
         case "renew":
@@ -155,7 +174,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             return status(root, clock(), a.min_hours)
         case _:
             try:
-                watch(root, a.interval, now_fn=clock)
+                watch(root, a.interval, now_fn=clock, on_renew=a.on_renew)
             except KeyboardInterrupt:
                 pass
             return 0

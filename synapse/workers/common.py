@@ -16,7 +16,10 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
+from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.evals.client import MODEL
+from synapse.tracing import emit_span
+from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -27,6 +30,49 @@ log = logging.getLogger(__name__)
 # the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
+
+def _mask_value(v):
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_mask_value(x) for x in v]
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return mask_display(v if isinstance(v, str) else str(v))  # the JSON encoder would str() it anyway
+
+
+class MaskPiiExtras(logging.Filter):
+    """livekit logs raw caller text as `lk.pii.*` extras (WARNING: lk.pii.user_input); mask each with the house masker
+    before any handler formats it. Never raises and never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+                try:
+                    record.__dict__[k] = _mask_value(record.__dict__[k])
+                except Exception:
+                    record.__dict__[k] = "[withheld]"
+        except Exception:
+            pass
+        return True
+
+
+_PII_FILTER = MaskPiiExtras()
+
+
+def install_pii_filter() -> None:
+    """Attach to the loggers livekit logs through (a logger's filter runs only for records logged on it, and `start` adds its
+    root handler later, so the logger is the stable point) and to any root handler already present. Idempotent."""
+    for name in ("livekit.agents", "dtmf-inputs"):
+        lg = logging.getLogger(name)
+        if _PII_FILTER not in lg.filters:
+            lg.addFilter(_PII_FILTER)
+    for h in logging.getLogger().handlers:
+        if _PII_FILTER not in h.filters:
+            h.addFilter(_PII_FILTER)
+
+
+install_pii_filter()  # at import: the job processes import this module too, and they log the caller's turns
 
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
@@ -66,6 +112,8 @@ class TurnEvidence:
     MAX = 8  # entries kept per list; a longer turn is counted in `*_more`
 
     def __init__(self) -> None:
+        self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
+        self.model = MODEL
         self.reset()
 
     def reset(self) -> None:
@@ -80,7 +128,10 @@ class TurnEvidence:
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
-        for part in (getattr(session, name, None) for name in ("llm", "stt", "tts")):
+        for name in ("llm", "stt", "tts"):
+            part = getattr(session, name, None)
+            if name == "llm" and part is not None:
+                self.model = getattr(part, "model", MODEL)
             if part is not None and hasattr(part, "on"):
                 part.on("metrics_collected", self._metric)
 
@@ -88,11 +139,22 @@ class TurnEvidence:
         kind = getattr(ev, "type", "")
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
+            if hasattr(ev, "prompt_tokens"):
+                before = self._cost()
+                self.ledger.record_llm_metrics("voice", ev, self.model)
+                if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
+                    emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
         elif kind == "stt_metrics":
             self._add(self.stt_seconds, ev.duration)
+
+    def _cost(self) -> float | None:
+        try:
+            return self.ledger.cost_usd()
+        except KeyError:
+            return None
 
     def _add(self, items: list, seconds: float) -> None:
         if len(items) < self.MAX:
@@ -150,8 +212,14 @@ class CallStateClient:
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
+        self.guard_unsent = False  # a flagged turn whose report to call-state failed
+        self._posting: dict[str, asyncio.Future] = {}
+        self.flagged: set[str] = set()  # the kinds call-state has recorded for this call (guard_flag posts each once)
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
+        self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
+        self.origin = "voice"  # "chat" | "voice": agent lines' origin, set by agent.py and by the chat reader at a typed turn
+        self.typed_ids: set[str] = set()  # ids of typed turns fed and not yet recorded; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -198,6 +266,8 @@ class CallStateClient:
             raise
 
     async def _action(self, name, *, flow=False, **body):
+        if self.guard_unsent and not await self.guard_flag():  # a flag not yet recorded: refuse here, retry the post
+            return {"refused": "call locked"}
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
         if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
             return {"refused": "state is unverified"}
@@ -205,6 +275,35 @@ class CallStateClient:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
+
+    async def guard_flag(self, kind: str = "other") -> bool:
+        """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
+        `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed. One post per
+        kind per call: a turn reaches the guard by several paths (the session's final transcript, the agent's hook), so
+        a kind already recorded, or being posted now, is not posted again (call-state keeps one lock and one escalation
+        per call anyway)."""
+        if kind in self.flagged and not self.guard_unsent:
+            return True
+        self.guard_unsent = True
+        if (t := self._posting.get(kind)) is None:
+            t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind))
+            t.add_done_callback(lambda _: self._posting.pop(kind, None))
+        return await asyncio.shield(t)
+
+    async def _post_flag(self, kind: str) -> bool:
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"kind": kind})
+            ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
+            self.guard_unsent = not (r.status_code in (202, 204) or ended)  # any other 409 (reverify, not joined) is not recorded
+            if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag of this kind retries it
+                self.flagged.add(kind)
+        except Exception:
+            log.error("call_id=%s event=guard_flag_failed", self.call_id)
+        return not self.guard_unsent
+
+    async def connector_call(self, tool: str, need: str):
+        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
+        return await self._action("connector_call", tool=tool, need=need)
 
     async def get_state(self):
         try:
@@ -214,11 +313,38 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
+        self._last_seq[who] = seq
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq},
+            r = await self._http.post(f"/calls/{self.call_id}/transcript",
+                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final,
+                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {})},
                                       headers=self._sid())
+        except Exception:
+            return None
+        return seq if r.status_code == 204 else None  # 0 is a valid seq: callers test `is not None`
+
+    async def transcript_update(self, seq, text, final=False) -> bool:  # grow a non-final line; never raises, no retry
+        try:
+            r = await self._http.patch(f"/calls/{self.call_id}/transcript/{seq}", json={"text": text[:2000], "final": final},
+                                         headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def speaking(self, who, on) -> bool:  # who started or stopped speaking; never raises, no retry
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/speaking", json={"who": who, "on": on}, headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def transcript_cut(self, who) -> bool:  # mark that speaker's last line as cut off; never raises
+        if (seq := self._last_seq.get(who)) is None:
+            return False
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript/{seq}/cut", headers=self._sid())
         except Exception:
             return False
         return r.status_code == 204
@@ -231,7 +357,9 @@ class CallStateClient:
         return r.status_code == 204
 
     async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid(), **kw)
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant took the call: not verified, whatever was sent
+            return {"refused": "reverify"}
         if r.status_code == 403:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -246,8 +374,37 @@ class CallStateClient:
     async def reset_verification(self) -> dict:
         return await self._voice_call("POST", "reset_verification")
 
+    async def voice_enrol(self, consent: bool, embeddings: list[list[float]]) -> dict:  # {"enrolled": bool} or {"refused": reason}
+        return await self._voice_call("POST", "voice/enrol", json={"consent": consent, "embeddings": embeddings})
+
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
+
+    async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
+        return await self._voice_call("POST", "forget")
+
+    async def chat_expect(self, kind: str) -> None:  # the caller's next typed message is a secret of this kind ("none": stop); raises on any refusal
+        r = await self._http.post(f"/calls/{self.call_id}/chat/expect", json={"kind": kind})
+        r.raise_for_status()
+
+    async def chat_verify_start(self, customer_id: str, dob_iso: str) -> dict:  # {"sent": True}, {"verified": False, "attempts_left": n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/start", json={"customer_id": customer_id, "dob": dob_iso})
+
+    async def chat_verify_code(self, code: str) -> dict:  # {"verified": bool, "attempts_left"?: n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/code", json={"code": code})
+
+    async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
+        r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
+                                 timeout=wait + 5.0)  # above the server's wait
+        r.raise_for_status()
+        return r.json()
+
+    async def ack_chat(self, upto: int) -> None:  # the id whose transcript line is queued; monotonic and idempotent server-side
+        r = await self._http.post(f"/calls/{self.call_id}/chat/inbound/ack", json={"upto": upto})
+        if r.status_code in (404, 409):  # unknown or ended call: the reader carries on
+            log.warning("chat ack %s: status %s", upto, r.status_code)
+            return
+        r.raise_for_status()
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
@@ -258,6 +415,12 @@ class CallStateClient:
 
     async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
         return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
+
+    def seed_seq(self, record) -> None:  # continue the stored transcript's numbering after a restart; call before any line is sent
+        try:
+            self._line_seq = max(0, int(record.get("transcript_next_seq") or 0))
+        except (TypeError, ValueError, AttributeError):
+            self._line_seq = 0
 
     async def get_record(self):
         try:
@@ -271,7 +434,21 @@ class CallStateClient:
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        cue_state.end(self.call_id)
         return await self._call("POST", "closed")
+
+    async def directives(self, after: int, wait: float, mode: str | None = None):  # long poll: returns on a new directive or when the call's mode differs from `mode`
+        params = {"after": after, "wait": wait} | ({"mode": mode} if mode else {})
+        return await self._call("GET", "directives", params=params, timeout=wait + 5)
+
+    async def cancel_escalation(self):  # no retry: the caller said it once
+        return await self._call("POST", "escalation/cancel", json={})
+
+    async def staff_media(self, identity, event):  # the room's witness: a staff participant's audio track appeared or the participant left
+        return await self._call("POST", "escalation/media", json={"identity": identity, "event": event})
+
+    async def escalate(self, trigger, reason, attachment=None):  # the whole answer: eid, state, mode, directives
+        return await self._call("POST", "escalate", json={"trigger": trigger, "reason": reason, "attachment": attachment})
 
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
     async def list_cards(self, flow=False):
@@ -285,6 +462,24 @@ class CallStateClient:
 
     async def freeze_card(self, card, flow=False):
         return await self._action("freeze_card", card=card, flow=flow)
+
+    async def get_balance(self):
+        return await self._action("get_balance")
+
+    async def list_transactions(self):
+        return await self._action("list_transactions")
+
+    async def open_dispute(self, txn, reason=""):  # worker code only, after a spoken yes
+        return await self._action("open_dispute", txn=txn, reason=reason)
+
+    async def request_order_card(self, card, flow=False):  # as request_freeze: call-state records what the caller is asked
+        return await self._action("request_order_card", card=card, flow=flow)
+
+    async def confirm_order_card(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_order_card", card=card, flow=flow)
+
+    async def order_card(self, card, flow=False):  # call-state runs it only on the recorded yes, once
+        return await self._action("order_card", card=card, flow=flow)
 
     # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
     # event was not due, so the engine re-reads it
@@ -433,11 +628,44 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message):
-    """Caller speech reaches the model as quoted data when the screen flags it."""
+def guard_turn(message, call_id: str | None = None) -> bool:
+    """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
+    number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
+    them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    if screen(text).flagged:
-        message.content = [quote_untrusted(text, "caller_speech")]
+    masked = mask_display(text, call_id)
+    flagged = screen(text).flagged
+    if flagged:
+        message.content = [quote_untrusted(masked, "caller_speech")]
+    elif masked != text:
+        message.content = [masked]
+    return flagged
+
+
+def watch_finals(session, client, background: set) -> None:
+    """Screen every final transcript the session hears, whatever the agent does with the turn: the library skips the
+    agent's on_user_turn_completed while speech scheduling is paused (a handoff) and in some talk-over cases, but this
+    event always fires. Reads the previous final too, so an injection split across two finals still flags. Only the
+    class enum leaves here (client.guard_flag posts each kind once, so the agent's own hook adds nothing)."""
+    prev = ""
+
+    @session.on("user_input_transcribed")
+    def _(ev):
+        nonlocal prev
+        if not ev.is_final or not ev.transcript:
+            return
+        r = screen(f"{prev} {ev.transcript}")
+        prev = ev.transcript
+        if r.flagged:
+            t = asyncio.create_task(client.guard_flag(r.kind))
+            background.add(t)
+            t.add_done_callback(background.discard)
+
+
+def guard_kind(text: str) -> str:
+    """The class of a flagged turn, "injection" or "other": an enum for call-state, never the text."""
+    return screen(text).kind
 
 
 def _spoken_date(ts: str) -> str:
@@ -459,14 +687,16 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory, prefix: str = ""):
+async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
+    if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
+        return
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
     # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
-    transcript = mask_output(redact_keypad("\n".join([prefix, *lines] if prefix else lines)))
+    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
     try:
         await memory.save("transcript", transcript)
     except Exception:
@@ -491,13 +721,15 @@ async def save_call_memory(session, memory, prefix: str = ""):
                 raise
             # no prompt or summary text on the span: usage only
             if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+                if ledger is not None:
+                    ledger.record_sdk("summariser", usage, sdk.resolved.model)
                 span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                      "gen_ai.usage.output_tokens": usage.output_tokens})
         text = next((b.text for b in r.content if b.type == "text"), None)
         if text is None:
             log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
             return
-        await memory.save("summary", mask_output(redact_keypad(text)))
+        await memory.save("summary", mask_display(text))
     except Exception as e:  # the transcript is already saved; log the type only, never content
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
@@ -560,6 +792,24 @@ def adopt_call_trace(ctx) -> None:
         otel_context.attach(propagate.extract({"traceparent": tp}))
 
 
+CHANNELS = ("voice", "chat", "chat+voice")
+
+
+def channel_of(raw) -> str:
+    """The channel named by a metadata JSON string; voice when it is missing, malformed or not one of CHANNELS."""
+    try:
+        channel = json.loads(raw)["channel"]
+    except (ValueError, KeyError, TypeError):
+        return "voice"
+    return channel if channel in CHANNELS else "voice"
+
+
+def parse_channel(ctx) -> str:
+    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
+    missing or not one of CHANNELS."""
+    return channel_of(ctx.job.metadata)
+
+
 def job_call(ctx) -> tuple[str, str] | None:
     """(call_id, active agent) for the span processor. Reads the call ID only; never returns the worker token.
 
@@ -603,6 +853,20 @@ VAD_PREFIX_PADDING = 0.5  # seconds; the silero detector's own default, set here
 # caller talks again. Not 0.35 s, which leaves less margin for a caller who pauses; 7c checks a paused sentence live.
 # The confirmation's grace window uses VAD_PREFIX_PADDING above, not this.
 VAD_MIN_SILENCE = 0.40
+
+
+def vad_min_silence() -> float:
+    """SPEECH_VAD_SILENCE (seconds, 0.2 to 0.6) or VAD_MIN_SILENCE. A bad value stops the worker at start."""
+    raw = os.environ.get("SPEECH_VAD_SILENCE")
+    if raw is None:
+        return VAD_MIN_SILENCE
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not 0.2 <= value <= 0.6:  # nan fails this too
+        raise ValueError(f"SPEECH_VAD_SILENCE must be a number from 0.2 to 0.6, not {raw!r}")
+    return value
 
 TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",
                     "tts_node_ttfb", "e2e_latency")
@@ -667,15 +931,35 @@ def load_prompts() -> None:
             raise
 
 
+def load_voice_embedder():
+    """Voice authentication is on where the model file exists. Then a missing kaldi_native_fbank stops the worker at start
+    (health red), never one call at a time. Off: nothing is imported and verification says the keypad line."""
+    from synapse.voiceprint import model_path
+    if not model_path().is_file():
+        log.warning("voiceprint model not found: voice authentication is off")
+        return None
+    try:
+        from synapse.voiceprint.embedder import load_embedder
+    except ImportError as e:
+        raise RuntimeError(f"voice authentication is on (model present) but a dependency is missing: {e.name}") from None
+    return load_embedder()  # None when the model is unusable (bad hash): voice verification is then unavailable
+
+
 def prewarm(proc):
     from livekit import local_inference
-    from livekit.plugins import silero
+    from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
+
+    import anthropic as anthropic_sdk  # noqa: F401
+    import httpcore  # noqa: F401  # first-use imports that blocked the loop 120-580 ms on a call's first turn
+    import ssl  # noqa: F401
+    from synapse.workers import connector_tools  # noqa: F401  # on_enter imports it per agent: synapse.audit.*, hashing, keys
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     load_prompts()
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
-    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
+    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
+    proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

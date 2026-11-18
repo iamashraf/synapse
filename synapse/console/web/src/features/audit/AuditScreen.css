@@ -1,0 +1,5 @@
+.audit-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--s-3); align-items: end; margin-bottom: var(--s-4); }
+.audit-filters .audit-buttons { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.audit-nowrap { white-space: nowrap; }
+.audit-pager { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin-top: var(--s-3); }
+.audit-verify { margin-bottom: var(--s-3); }

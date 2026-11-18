@@ -335,12 +335,12 @@ def test_the_save_at_close_has_the_checkpoint_the_marker_and_its_own_lines(monke
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.save_kwargs == {"prefix": f"user: before the drop\n{MARKER}"}
+    assert ctx.save_kwargs == {"prefix": f"user: before the drop\n{MARKER}", "ledger": ctx.save_kwargs["ledger"]}
 
 
 def test_a_first_start_saves_without_a_prefix(monkeypatch):
     ctx = run_entry(monkeypatch)
-    assert ctx.save_kwargs == {}
+    assert set(ctx.save_kwargs) == {"ledger"}
 
 
 def test_save_call_memory_puts_the_prefix_first_and_masks_all_of_it():
@@ -444,3 +444,31 @@ def test_a_freeze_done_before_the_crash_is_in_the_note_and_is_not_repeated(tmp_p
     sent = " ".join(i.text_content for i in llm.requests[-1].items if i.type == "message")
     assert all(d in sent for d in done)
     assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}  # nothing is called twice
+
+
+def test_no_checkpoint_is_written_once_the_call_is_forgotten():
+    client, memory = Client(done=["a"]), Memory()
+    session = session_with(("user", "x"))
+    session.userdata = SimpleNamespace(forgotten=False)
+    cp = Checkpointer(client, memory, session)
+
+    async def go():
+        await cp.maybe()
+        session.userdata.forgotten = True
+        client.record["done"].append("b")
+        await cp.maybe()
+    asyncio.run(go())
+    assert len(memory.written) == 1  # the one before the forget; the late write is refused
+
+
+def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_reading():  # the second check, before the write
+    memory, session = Memory(), session_with(("user", "x"))
+    session.userdata = SimpleNamespace(forgotten=False)
+
+    async def go():
+        async def slow_prefix():
+            session.userdata.forgotten = True  # the forget lands after the first check, before the write
+            return "before the drop"
+        await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
+    asyncio.run(go())
+    assert memory.written == []

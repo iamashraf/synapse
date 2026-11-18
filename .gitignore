@@ -1,11 +1,12 @@
 results/
 __pycache__/
+.venv
 .venv/
 *.pyc
 .env
 models/
 .venv-stt/
-e2e/node_modules/
+e2e/node_modules
 synapse/console/web/node_modules/
 synapse/console/web/dist/
 .DS_Store
@@ -13,3 +14,14 @@ synapse/console/web/dist/
 .secrets/
 data/console/
 flows/.lock
+secrets/
+synapse/console/web/dist-customer/
+
+# Playwright traces embed session cookies and csrf tokens
+*-trace.zip
+trace.zip
+*.trace
+results/e2e/
+*.zip
+*.har
+synapse/console/node_modules/

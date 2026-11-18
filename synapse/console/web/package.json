@@ -4,11 +4,15 @@
   "version": "0.0.0",
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.22.0"
   },
   "scripts": {
     "dev": "vite",
+    "dev:customer": "VITE_FIXTURES=1 vite --config vite.customer.config.ts",
+    "build:customer": "vite build --config vite.customer.config.ts && node scripts/write-csp-customer.mjs && node scripts/check-dist-customer.mjs",
+    "test:customer": "vitest run --config vitest.customer.config.ts",
     "build": "vite build && node scripts/write-csp.mjs && node scripts/check-dist.mjs",
+    "test:shell360": "node pw/shell-360.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
@@ -17,6 +21,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.105.0",
     "@xyflow/react": "12.12.0",
+    "livekit-client": "2.23.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -35,5 +40,9 @@
     "typescript-eslint": "8.72.1",
     "vite": "8.3.5",
     "vitest": "5.0.5"
+  },
+  "overrides": {
+    "jose": "6.2.14",
+    "sdp": "3.2.2"
   }
 }

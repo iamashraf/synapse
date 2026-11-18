@@ -43,11 +43,11 @@ async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
             await asyncio.sleep(delay)
 
 
-def resumed_agent(record: dict) -> SynapseAgent:
+def resumed_agent(record: dict, **kw) -> SynapseAgent:
     """The record's active agent, with a note built from the record and no earlier turns. dst is the active agent, so the
     (empty) history has no other team's lines to tag."""
     ctx = handoff_context(llm.ChatContext.empty(), record, RESUME_REASON, record["active"])
-    return resolve(record["active"])(chat_ctx=ctx, resumed=True)
+    return resolve(record["active"])(chat_ctx=ctx, resumed=True, **kw)
 
 
 class ResumeFailed(Agent):
@@ -70,8 +70,13 @@ class Checkpointer:
         self._client, self._memory, self._session, self._prefix = client, memory, session, prefix
         self._done: list[str] = []  # the done list the last written checkpoint had
 
+    def _forgotten(self) -> bool:
+        return getattr(getattr(self._session, "userdata", None), "forgotten", False)
+
     async def maybe(self) -> None:
         try:
+            if self._forgotten():  # the caller's data was deleted: a late checkpoint would write it back
+                return
             record = await self._client.get_record()
             done = list(record["done"])
             if done == self._done:  # compared by content: a full list drops its oldest entry and keeps its length
@@ -81,6 +86,8 @@ class Checkpointer:
             state = "\n".join([*(f"done: {d}" for d in record["done"]), *(f"pending: {p}" for p in record["pending"])])
             # as save_call_memory masks the transcript: keypad factors first, then card numbers
             text = mask_output(redact_keypad("\n".join(filter(None, (before, own, state)))))
+            if self._forgotten():  # a forget may have finished while this turn was reading
+                return
             await self._memory.checkpoint(text[-MAX_CHECKPOINT:])
             self._done = done
         except Exception as e:  # the type only: an exception text can quote the caller

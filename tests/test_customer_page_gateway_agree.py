@@ -1,0 +1,30 @@
+"""The caller page's download copy and the gateway agree (card caller-download-r, acc 7)."""
+import re
+from pathlib import Path
+
+from synapse.callstate.app import CALLER_ENDED_TOKEN_SECONDS_DEFAULT
+from tests.test_customer_gateway import H, Env
+
+SRC = Path(__file__).resolve().parent.parent / "synapse/console/web/customer/src"
+
+
+def test_gateway_serves_after_end_and_the_ended_page_offers_the_button(tmp_path):
+    """M1, M8: the gateway answers 200 after End, and the ended branch of ChatPanel renders the download button."""
+    env = Env(tmp_path)
+    env.start()
+    env.c.post("/customer/end", json={}, headers=H)
+    assert env.c.get("/customer/transcript").status_code == 200
+    panel = (SRC / "features/chat/ChatPanel.tsx").read_text()
+    ended = panel[panel.index("else if (ended)"):panel.index("else if (onCall)")]
+    assert "t('menu_dl')" in ended and "download()" in ended
+
+
+def test_page_copy_never_says_the_transcript_is_gone_after_the_end():
+    msgs = (SRC / "messages.ts").read_text()
+    assert "not available after" not in msgs and "no longer available" not in msgs
+
+
+def test_page_window_equals_the_call_state_default():
+    """M9: the minutes in the copy are the call-state window (CALLER_ENDED_TOKEN_SECONDS default)."""
+    minutes = int(re.search(r"export const DL_WINDOW_MIN = (\d+);", (SRC / "messages.ts").read_text()).group(1))
+    assert minutes * 60 == int(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)

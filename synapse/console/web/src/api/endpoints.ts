@@ -1,8 +1,13 @@
 import {
+  parseAcceptHandoff, parseAgentPresenceAck, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
-  parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
+  parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
-import type { BindBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import {
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
+} from './assistantSchemas';
+import type { RetrievalBody } from './types';
+import type { AcceptBody, AgentPresenceAck, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -69,8 +74,41 @@ export const endpoints = {
   rejectVersion: endpoint<'/api/flows/{name}/versions/{version}/reject', undefined, { readonly reason: string }>(
     'rejectVersion', 'POST', '/api/flows/{name}/versions/{version}/reject', nothing,
   ),
+  assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
+  assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
+    'assistantMessagePost', 'POST', '/api/studio/chat/sessions/{s}/messages', parseMessageAck,
+  ),
+  // The first page only: the client has no per-call query string, so there is no cursor (see the report).
+  assistantMessages: endpoint('assistantMessages', 'GET', '/api/studio/chat/sessions/{s}/messages', parseChatMessages, 'limit=100'),
+  assistantProposals: endpoint('assistantProposals', 'GET', '/api/studio/chat/sessions/{s}/proposals', parseProposals),
+  assistantAccept: endpoint<'/api/studio/chat/sessions/{s}/proposals/{p}/accept', ReturnType<typeof parseAcceptResult>, AcceptBody>(
+    'assistantAccept', 'POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', parseAcceptResult,
+  ),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
+  retrieval: endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList),
+  saveRetrieval: endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
+    'saveRetrieval', 'PUT', '/api/retrieval/settings/{scope}', parseRetrievalSaved,
+  ),
+  agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state']; readonly reason?: string }>(
+    'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
+  ),
+  agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),
+  agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
+  agentMine: endpoint('agentMine', 'GET', '/api/agent/escalations/mine', parseRestore),
+  agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
+  agentDecline: endpoint('agentDecline', 'POST', '/api/agent/escalations/{eid}/decline', parseDeclineAck),
+  agentSay: endpoint<'/api/agent/escalations/{eid}/say', ReturnType<typeof parseSayAck>, SayBody>(
+    'agentSay', 'POST', '/api/agent/escalations/{eid}/say', parseSayAck,
+  ),
+  agentAside: endpoint('agentAside', 'GET', '/api/agent/aside', parseAside),
+  monitorStart: endpoint<'/api/calls/{id}/monitor', ReturnType<typeof parseMonitorStart>, { readonly mode: 'listen' | 'whisper' }>(
+    'monitorStart', 'POST', '/api/calls/{id}/monitor', parseMonitorStart,
+  ),
+  monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
+  monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
+  agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
+  agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
 
 export interface Route {
@@ -112,4 +150,40 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/queue'),
   contractRoute('GET', '/api/team'),
   contractRoute('GET', '/api/health'),
+  // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
+  contractRoute('PUT', '/api/agent/presence'),
+  contractRoute('POST', '/api/agent/heartbeat'),
+  contractRoute('GET', '/api/agent/escalations/offers'),
+  contractRoute('GET', '/api/agent/escalations/mine'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/say'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/end'),
+  contractRoute('POST', '/api/agent/wrapup'),
+  contractRoute('GET', '/api/agent/aside'),
+];
+
+/** Supervisor listen-in and whisper (gateway agent_api.py, permission calls.monitor). Only features/monitor may call them. */
+export const monitorRoutes: readonly Route[] = [
+  contractRoute('POST', '/api/calls/{id}/monitor'),
+  contractRoute('DELETE', '/api/calls/{id}/monitor'),
+  contractRoute('POST', '/api/calls/{id}/monitor/renew'),
+];
+
+/** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */
+export const retrievalRoutes: readonly Route[] = [
+  contractRoute('GET', '/api/retrieval/settings'),
+  contractRoute('PUT', '/api/retrieval/settings/{scope}'),
+];
+
+/**
+ * The builder assistant's admin routes (console gateway studio_api.py, action studio.chat). Not in the slice contract; only features/builder may call them.
+ * Not served by the gateway: end chat, reject, status.
+ */
+export const assistantRoutes: readonly Route[] = [
+  contractRoute('POST', '/api/studio/chat/sessions'),
+  contractRoute('POST', '/api/studio/chat/sessions/{s}/messages'),
+  contractRoute('GET', '/api/studio/chat/sessions/{s}/messages'),
+  contractRoute('GET', '/api/studio/chat/sessions/{s}/proposals'),
+  contractRoute('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept'),
 ];

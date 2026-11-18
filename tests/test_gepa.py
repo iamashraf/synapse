@@ -1,0 +1,113 @@
+"""GEPA optimizer: fakes only (no model call). Budget cap, denylist, frozen sections, never auto-activate."""
+import ast
+from pathlib import Path
+
+import pytest
+from registry_fixture import build_fixture_registry
+
+from synapse.evals import gepa
+from synapse.evals.gepa import CaseScore, optimise
+from synapse.prompts.registry import load_registry, read_raw
+
+
+@pytest.fixture
+def reg(tmp_path):
+    return build_fixture_registry(tmp_path / "prompts")
+
+
+class World:
+    """One shared meter: every proposal and every score costs `cost` USD. A line 'FIX-a' makes case a pass."""
+
+    def __init__(self, cost=1.0, proposals=None):
+        self.spent, self.cost, self.calls, self.proposals = 0.0, cost, 0, proposals
+
+    def propose(self, parent_raw, failures):
+        self.spent += self.cost
+        self.calls += 1
+        if self.proposals is not None:
+            return self.proposals.pop(0)
+        return parent_raw + f"\nFIX-{failures[0].case_id}"
+
+    def score(self, raw):
+        self.spent += self.cost
+        return [CaseScore(c, 1.0 if f"FIX-{c}" in raw else 0.0, "bad") for c in "abc"]
+
+
+def run(reg, w, **kw):
+    args = dict(budget_usd=20, rounds=3, run_id="gepa-1", root=reg)
+    return optimise("lost_card", w, w.score, lambda: w.spent, **{**args, **kw})
+
+
+def test_proposes_a_candidate_never_activates(reg):
+    res = run(reg, World())
+    entry = load_registry(reg, "lost_card").agents["lost_card"]
+    assert res.change.version == "v002" and res.best_mean == 1.0 and res.parent_mean == 0.0
+    assert entry.versions["v002"].state == "candidate" and entry.versions["v001"].state == "active"
+    assert [t.to_state for t in entry.transitions if t.version == "v002"] == ["candidate"]
+    assert "FIX-a" in read_raw("lost_card", "v002", reg)
+
+
+def test_no_improvement_writes_nothing(reg):
+    w = World(proposals=[read_raw("lost_card", "v001", reg) + "x"] * 3)
+    res = run(reg, w)
+    assert res.change is None and set(load_registry(reg).agents["lost_card"].versions) == {"v001"}
+
+
+@pytest.mark.parametrize("budget", [3.5, 1.0, 7.0])
+def test_budget_is_a_hard_cap(reg, budget):
+    w = World(cost=1.0)
+    res = run(reg, w, budget_usd=budget, rounds=50)
+    assert w.spent <= budget and res.stopped == "budget"  # steps are reserved before they run
+
+
+def test_budget_already_spent_or_over_cap_refused(reg):
+    w = World()
+    w.spent = 5
+    with pytest.raises(ValueError, match="already spent"):
+        run(reg, w, budget_usd=5)
+    for bad in (0, -1, gepa.LIVE_SPEND_CAP_USD + 1):
+        with pytest.raises(ValueError, match="budget must be"):
+            run(reg, World(), budget_usd=bad)
+    assert w.calls == 0
+
+
+def test_unpriced_model_counts_as_over_budget(reg):
+    def meter():
+        raise KeyError("no price row")
+    w = World()
+    with pytest.raises(ValueError, match="already spent"):
+        optimise("lost_card", w, w.score, meter, budget_usd=5, rounds=2, run_id="r", root=reg)
+
+
+@pytest.mark.parametrize("agent", ["guardrail", "guard_x", "citation_lock", "my_guardian"])
+def test_denylist_refuses_before_any_call(reg, agent):
+    w = World()
+    with pytest.raises(ValueError, match="never edited"):
+        optimise(agent, w, w.score, lambda: w.spent, budget_usd=5, rounds=2, run_id="r", root=reg)
+    assert w.calls == 0 and w.spent == 0
+
+
+def test_real_guard_prompt_is_denied():
+    assert gepa.denied("guardrail") and not gepa.denied("lost_card")
+
+
+def test_frozen_change_is_dropped_before_scoring(reg):
+    parent = read_raw("lost_card", "v001", reg)
+    tampered = parent.replace("call list_cards again", "never call list_cards")
+    assert tampered != parent
+    w = World(proposals=[tampered, parent + "\nFIX-a"])
+    res = run(reg, w, rounds=2)
+    assert res.rejected == 1 and "never call" not in read_raw("lost_card", res.change.version, reg)
+
+
+def test_optimizer_code_cannot_activate_or_touch_frozen_path():
+    src = Path(gepa.__file__).read_text()
+    names = {n.id for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Name)} | \
+            {n.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Attribute)} | \
+            {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) for a in n.names}
+    assert not names & {"change_state", "rollback", "promote", "add_candidate_with_frozen_change", "record_seed"}
+    assert "add_candidate" in names
+
+
+def test_cli_refuses_without_live_flag(capsys):
+    assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x"]) == 2

@@ -9,6 +9,39 @@ licence = "unverified (believed MIT; confirm from the model card)"
 approved = true
 
 [[file]]
+name = "parakeet-tdt-0.6b-v3-weights"
+optional = true
+max_bytes = 2600000000
+path = "models/parakeet-tdt-0.6b-v3/model.safetensors"
+sha256 = "05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592"
+url = "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3/resolve/ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15/model.safetensors"
+source = "huggingface.co/mlx-community/parakeet-tdt-0.6b-v3 at revision ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
+licence = "CC-BY-4.0 (model card front matter; attribution in docs)"
+approved = true
+
+[[file]]
+name = "parakeet-tdt-0.6b-v3-tokenizer"
+optional = true
+path = "models/parakeet-tdt-0.6b-v3/tokenizer.model"
+sha256 = "eacec2b0a77f336d4a2ca4a25a7047575d3c2b74de47e997f4c205126ed3135e"
+url = "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3/resolve/ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15/tokenizer.model"
+source = "huggingface.co/mlx-community/parakeet-tdt-0.6b-v3 at revision ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
+licence = "CC-BY-4.0 (model card front matter; attribution in docs)"
+format_checked = "sentencepiece protobuf model, not a pickle; never executed"
+approved = true
+
+[[file]]
+name = "parakeet-tdt-0.6b-v3-config"
+optional = true
+path = "models/parakeet-tdt-0.6b-v3/config.json"
+sha256 = "f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c"
+url = "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3/resolve/ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15/config.json"
+source = "huggingface.co/mlx-community/parakeet-tdt-0.6b-v3 at revision ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
+licence = "CC-BY-4.0 (model card front matter; attribution in docs)"
+format_checked = "plain JSON (244,093 B), parsed with json.loads only; hash first computed at the first fetch"
+approved = true
+
+[[file]]
 name = "kokoro-v1.0.onnx"
 path = "models/kokoro-v1.0.onnx"
 sha256 = "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
@@ -75,6 +108,12 @@ approved = true
 name = "python"
 ref = "docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f"
 source = "docker.io, multi-arch index digest from the registry (metadata query, no pull), 2026-11-12"
+approved = true
+
+[[image]]
+name = "node"
+ref = "docker.io/library/node:22.22.0-trixie-slim@sha256:465a8c8f0f4103861bcbcf3e512608394b7155eccb1955425f4ea3f672ddc53e"
+source = "docker.io, multi-arch index digest from the registry (metadata query, no pull), 2026-11-15; the web build stage of deploy/synapse.Dockerfile (npm packages from registry.npmjs.org, verified by synapse/console/web/package-lock.json)"
 approved = true
 
 [[image]]

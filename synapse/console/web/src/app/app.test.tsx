@@ -19,13 +19,13 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Agent desk', 'Panel states', 'Settings']);
-    expect(screen.getByRole('link', { name: 'Agent desk' }).getAttribute('aria-current')).toBe('page');
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
+    expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('sends "/" to the first navigation entry', async () => {
     renderApp('/');
-    await screen.findByText('This screen is not built yet');
+    await screen.findByRole('heading', { name: 'Agent desk' });
     expect(window.location.pathname).toBe('/desk');
   });
 
@@ -33,14 +33,14 @@ describe('shell', () => {
     renderApp('/desk');
     await screen.findByRole('main');
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#main');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Work / Agent desk');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('My work / Desk');
   });
 
   it('lets Alt+2 jump to the second navigation entry', async () => {
     renderApp('/desk');
     await screen.findByRole('main');
     await userEvent.keyboard('{Alt>}2{/Alt}');
-    expect(window.location.pathname).toBe('/states');
+    expect(window.location.pathname).toBe('/desk/calls');
   });
 
   it('shows a not-found page for an unknown path', async () => {
@@ -51,7 +51,7 @@ describe('shell', () => {
   it('shows "Not available" and loads no data for a route the role lacks', async () => {
     const spy = vi.fn(fixtureTransport);
     setTransport(spy);
-    renderApp('/admin/users');
+    renderApp('/users');
     expect(await screen.findByText('Not available')).toBeTruthy();
     await screen.findByRole('main');
     expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me']);
@@ -76,6 +76,15 @@ describe('shell', () => {
     await screen.findByRole('main');
     act(() => { listeners.get('error')?.(new MessageEvent('error')); });
     expect(await screen.findByText('Live updates paused.')).toBeTruthy();
+  });
+
+  // /api/events needs calls.read (routes_table.py); admins hold no calls.* permission, so opening it only logs a 403.
+  it.each([['admin', 0], ['supervisor', 1], ['agent', 1]] as const)('opens the event stream for %s: %i source(s)', async (user, opened) => {
+    setFixtureUser(user);
+    const createSource = vi.fn((): EventSourceLike => ({ addEventListener: () => undefined, close: () => undefined }));
+    renderApp(user === 'admin' ? '/flows' : '/desk', { createSource });
+    await screen.findByRole('main');
+    expect(createSource).toHaveBeenCalledTimes(opened);
   });
 });
 
@@ -168,14 +177,14 @@ describe('fixture user switcher', () => {
     await userEvent.selectOptions(switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
-    expect(navLinks()).not.toContain('Agent desk');
+    expect(navLinks()).not.toContain('Desk');
   });
 });
 
 describe('route table', () => {
-  it('has a guard on every route except settings and the fixture screen', () => {
+  it('has a guard on every route except settings, activate and the fixture screen', () => {
     const open = routes.filter((route) => route.permission === null).map((route) => route.path);
-    expect(open.sort()).toEqual(['/settings', '/states']);
+    expect(open.sort()).toEqual(['/activate', '/settings', '/states']);
   });
 
   it('has no two routes that match the same path', () => {
@@ -189,7 +198,7 @@ describe('route table', () => {
     const expected = [
       '/desk', '/desk/call/:cid', '/desk/wrapup/:cid', '/wall', '/wall/:cid', '/team', '/quality', '/quality/:cid',
       '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc',
-      '/admin/users', '/admin/users/:uid', '/admin/privacy', '/audit', '/settings', '/flows', '/flows/:name', '/lines',
+      '/users', '/users/:uid', '/admin/privacy', '/audit', '/settings', '/flows', '/flows/:name', '/lines',
     ];
     const have = routes.map((route) => route.path);
     expect(expected.filter((path) => !have.includes(path))).toEqual([]);
@@ -197,7 +206,7 @@ describe('route table', () => {
 
   it('guards the slice routes with the contract permissions', () => {
     const needs = (path: string) => routes.find((route) => route.path === path)?.permission;
-    expect([needs('/wall'), needs('/flows'), needs('/lines'), needs('/desk')]).toEqual(['calls.watch', 'flows.read', 'lines.read', 'calls.read']);
+    expect([needs('/wall'), needs('/flows'), needs('/lines'), needs('/desk')]).toEqual(['calls.watch', 'flows.read', 'lines.read', 'desk.handle']);
     expect(routes.map((route) => route.permission)).not.toContain('admin.view');
   });
 

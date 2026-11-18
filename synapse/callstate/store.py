@@ -5,28 +5,72 @@ the caller again (fails closed). The call dict's plain tokens, handles and clock
 rebuilt from the customer's cards, the clock restarts."""
 import json
 import os
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from synapse.callmemory import CallMemory
+from synapse.callstate.transcript import MAX_TEXT, mask
+
+MAX_INBOUND = 500  # chat_inbound rows per call
 
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, caller_sid TEXT,
     flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT,
     ended_reason TEXT, ended_at REAL,
-    client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0)"""
+    client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0, trace_span TEXT, channel TEXT NOT NULL DEFAULT 'voice',
+    chat_consumed INT NOT NULL DEFAULT 0, connector_calls INT NOT NULL DEFAULT 0, guard_locked INT NOT NULL DEFAULT 0)"""
+CHAT_INBOUND = """CREATE TABLE IF NOT EXISTS chat_inbound(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'chat',
+    ts TEXT NOT NULL)"""
 EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
     seq INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, trace_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
     data TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
-           "client, caller_joined, voice_attempts")
+           "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked")
+CHANNELS = ("voice", "chat", "chat+voice")
 END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
+REPLACES = {  # an event row may name one data key: older rows of the same call and kind with that value go
+    "seq": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.seq')=?",
+    "who": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.who')=?",
+    "name": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.name')=?"}
 EVENT_CAP = 20000  # newest rows kept
+
+
+def cutoff_of(now: datetime, days: int) -> str:
+    return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+VALID_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")  # [0-9] not \d: \d also matches other scripts' digits, the SQL GLOB does not; anything else never compares as old
+
+
+AT_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z"  # the same shape as VALID_AT, for SQL
+
+
+def valid_at(at) -> bool:
+    return isinstance(at, str) and VALID_AT.fullmatch(at) is not None
+
+
+def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
+    """Blank the text of transcript lines older than cutoff whose channel is chat: the line's own, else its call's (a
+    chat+voice call stamps its earlier lines "chat" at the switch, so an untagged line there is voice-era and stays)."""
+    chat = [l for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat"]
+    old = [l for l in chat if valid_at(l.get("at")) and l["at"] < cutoff]
+    for l in old:
+        l["text"] = ""
+        l.pop("grounding", None)  # the cited sources' titles and the gate score go with the text
+    return len(old)
+
+
+def malformed_chat(lines: list[dict], call_channel: str | None) -> int:
+    """Chat lines with text whose `at` is missing, null or not a valid timestamp: never purged, so counted (visible, not silent)."""
+    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat" and not valid_at(l.get("at")))
 
 
 class Store:
@@ -35,17 +79,27 @@ class Store:
         p.parent.mkdir(parents=True, exist_ok=True)
         os.close(os.open(p, os.O_RDWR | os.O_CREAT, 0o600))  # owner only; SQLite gives its journal the same mode
         os.chmod(p, 0o600)
+        self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
         self.conn = sqlite3.connect(p, isolation_level=None, check_same_thread=False)
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
+        self.conn.execute("BEGIN IMMEDIATE")  # the column check and the ALTERs under one write lock: a second starter waits and then sees them
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
         for col, ddl in (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
                          ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
-                         ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0")):
+                         ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0"), ("trace_span", "TEXT"),
+                         ("channel", "TEXT NOT NULL DEFAULT 'voice'"), ("chat_consumed", "INT NOT NULL DEFAULT 0"), ("connector_calls", "INT NOT NULL DEFAULT 0"),
+                         ("guard_locked", "INT NOT NULL DEFAULT 0")):
             if col not in have:  # a file from before this column
                 self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
+        self.conn.execute("COMMIT")
         self.conn.execute(EVENTS)
+        self.conn.execute(CHAT_INBOUND)
+        self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_ts ON chat_inbound(ts)")  # the retention purge reads by age
+        self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
+        self._wlock = threading.Lock()
         self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
 
     @contextmanager
@@ -63,29 +117,33 @@ class Store:
     def save_call(self, call: dict) -> None:
         pending = call.get("pending")
         if pending:
-            pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
+            pending = {**pending, "confirmed_at": None}  # card_id and action; ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
         reason = call.get("ended_reason")
         if reason is not None and reason not in END_REASONS:
             raise ValueError("ended_reason must be one of " + ", ".join(END_REASONS))
         self.conn.execute(
-            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
              int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
-             call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0)))
+             call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span"),
+             call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated")))))
 
     def add_events(self, rows: list[dict]) -> None:
         """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
         for r in rows:
-            if set(r) != EVENT_KEYS:
+            if set(r) - {"replaces"} != EVENT_KEYS or r.get("replaces", "seq") not in REPLACES:
                 raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
-        args = [(r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])) for r in rows]
 
         def write():
-            self.conn.executemany("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)", args)
+            for r in rows:  # delete-then-insert in one transaction: the replacement gets a larger seq, so a cursor on the old row skips nothing
+                if key := r.get("replaces"):
+                    self.conn.execute(REPLACES[key], (r["call_id"], r["kind"], r["data"][key]))
+                self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)",
+                                  (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])))
             self.conn.execute("DELETE FROM call_events WHERE seq <= "
                               "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
         if self.conn.in_transaction:
@@ -104,18 +162,120 @@ class Store:
                  for a, b, c, d, e, f in rows]
         return items, items[-1]["seq"] if items else seq, gap
 
+    def latest_signals(self) -> list[tuple[str, str, str, str]]:
+        """(call_id, name, value, at) of the observer's newest signal per call and name (an older one is replaced on write)."""
+        return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
+                                 "WHERE kind='call.signal'").fetchall()
+
     def last_seq(self) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]
 
+    def add_inbound_chat(self, call_id: str, text: str) -> dict:
+        """Store one chat message from the caller, masked like a transcript line (only the masked text is kept), and wake
+        the call's long-polls. ValueError for an unknown or ended call, or past MAX_INBOUND rows. The call's tokens are masked
+        only while they are in memory (secrets_of), so after a restart only the house masker applies, as with add_line."""
+        row = self.conn.execute("SELECT state FROM calls WHERE id=?", (call_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown call")
+        if row[0] == "ended":
+            raise ValueError("call ended")
+        text = mask(text, self.secrets_of(call_id), call_id=call_id)[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def write():  # the cap is counted inside the insert's transaction so two writers cannot both pass it
+            if self.conn.execute("SELECT COUNT(*) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_INBOUND:
+                raise ValueError("too many messages")
+            return self.conn.execute("INSERT INTO chat_inbound(call_id, text, channel, ts) VALUES(?,?,'chat',?)",
+                                     (call_id, text, ts)).lastrowid
+        if self.conn.in_transaction:
+            rid = write()
+        else:
+            with self.tx():
+                rid = write()
+        with self._wlock:
+            for loop, ev in self._waiters.get(call_id, ()):
+                loop.call_soon_threadsafe(ev.set)
+        return {"id": rid, "ts": ts}
+
+    def inbound_after(self, call_id: str, after: int, limit: int = 100) -> list[dict]:
+        return [{"id": i, "text": t, "ts": ts, "channel": ch} for i, t, ts, ch in self.conn.execute(
+            "SELECT id, text, ts, channel FROM chat_inbound WHERE call_id=? AND id>? ORDER BY id LIMIT ?", (call_id, after, limit))]
+
+    def last_inbound(self, call_id: str) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0]
+
+    def watch_inbound(self, call_id: str, waiter: tuple) -> None:
+        with self._wlock:
+            self._waiters.setdefault(call_id, set()).add(waiter)
+
+    def unwatch_inbound(self, call_id: str, waiter: tuple) -> None:
+        with self._wlock:
+            if (w := self._waiters.get(call_id)) is not None:
+                w.discard(waiter)
+                if not w:
+                    del self._waiters[call_id]
+
     def delete_call(self, call_id: str) -> None:
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
+        self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
+
+    def call_ids(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT id FROM calls")]
+
+    def purge_old_inbound(self, now: datetime, days: int = 30) -> int:
+        """Delete every chat_inbound row older than the cutoff, orphans included (the batched purge cannot reach a row
+        whose call row is gone). SSE replay buffers: none exist for this text, so none are purged."""
+        self.conn.execute("PRAGMA secure_delete=ON")
+        with self.tx():
+            return self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff_of(now, days),)).rowcount
+
+    def purge_chat_text(self, now: datetime, days: int = 30, call_ids: list[str] | None = None) -> dict:
+        """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of
+        call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every
+        timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0.
+        `call_ids` limits the purge to those calls (a batch); None is every call.
+        SSE replay buffers: none exist for this text, so none are purged.
+        Not purged: the CallMemory copy of a transcript kept by the worker (workers/common.py).
+        Known limits: a call that switched to chat+voice before the switch stamped its lines keeps them (untagged, so
+        they read as voice-era); chat typed after the switch is purged only once the worker sends each turn's channel."""
+        cutoff = cutoff_of(now, days)
+        marks = ",".join("?" * len(call_ids or ()))  # placeholders only: ids are always bound
+        args = tuple(call_ids or ())
+        own, ev, inbound = ("", "", "") if call_ids is None else (f" WHERE id IN ({marks})", f" AND e.call_id IN ({marks})", f" AND call_id IN ({marks})")
+        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}  # malformed: chat text whose `at` is not a timestamp, kept
+        # secure_delete zeroes freed pages in the main db file only. journal_mode=DELETE leaves the old page images (plaintext)
+        # in the -journal file until it is unlinked, and unlinking does not erase them. Copies (backups, disk) may remain.
+        self.conn.execute("PRAGMA secure_delete=ON")
+        with self.tx():
+            n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?" + inbound, (cutoff, *args)).rowcount
+            for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls" + own, args).fetchall():
+                lines = json.loads(raw)
+                if done := blank_chat(lines, chan, cutoff):
+                    self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
+                    n["transcript_lines"] += done
+                n["malformed"] += malformed_chat(lines, chan)
+            for seq, raw, chan in self.conn.execute(
+                    "SELECT e.seq, e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
+                    "WHERE e.at < ? AND e.at GLOB ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (cutoff, AT_GLOB, *args)).fetchall():
+                data = json.loads(raw)
+                if data.get("text") and (data.get("channel") or chan) == "chat":
+                    data["text"] = ""
+                    self.conn.execute("UPDATE call_events SET data=? WHERE seq=?", (json.dumps(data), seq))
+                    n["events"] += 1
+            for raw, chan in self.conn.execute(
+                    "SELECT e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
+                    "WHERE e.at IS NOT NULL AND e.at NOT GLOB ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (AT_GLOB, *args)).fetchall():
+                data = json.loads(raw)
+                if data.get("text") and (data.get("channel") or chan) == "chat":
+                    n["malformed"] += 1
+        return n
 
     def _calls(self, tail: str, args: tuple = ()) -> list[dict]:
         """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""
         out = []
         for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
-             ended_reason, ended_at, client, joined, va) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
+             ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
@@ -127,7 +287,8 @@ class Store:
                         "created_at": created, "caller_sid": sid, "flow": json.loads(flow) if flow else None,
                         "transcript": json.loads(transcript), "trace_id": trace_id,
                         "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
-                        "caller_joined": bool(joined), "voice_attempts": va or 0})
+                        "caller_joined": bool(joined), "voice_attempts": va or 0, "trace_span": trace_span,
+                        "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl), "guard_escalated": (gl or 0) >= 2})
         return out
 
     def load_calls(self) -> dict[str, dict]:
@@ -136,6 +297,10 @@ class Store:
     def load_ended(self, limit: int = 200) -> list[dict]:
         return self._calls("WHERE state = 'ended' ORDER BY ended_at DESC, created_at DESC LIMIT ?",
                            (max(1, min(limit, 1000)),))
+
+    def trace_of(self, call_id: str) -> tuple[str | None, str | None] | None:
+        """(trace_id, trace_span) of one call, ended or not: one primary-key probe, no row decoded."""
+        return self.conn.execute("SELECT trace_id, trace_span FROM calls WHERE id=?", (call_id,)).fetchone()
 
     def get_ended(self, call_id: str) -> dict | None:
         return next(iter(self._calls("WHERE state = 'ended' AND id = ?", (call_id,))), None)

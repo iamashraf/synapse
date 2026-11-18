@@ -1,0 +1,258 @@
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isApiError, request, type Scenario } from '@/api';
+import { Can, roleName, rolesFor, useMe } from '@/auth';
+import { isLiveStale, useLiveState } from '@/live';
+import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
+import ToolDetail from './ToolDetail';
+import { messages } from './messages';
+import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
+import './ToolsScreen.css';
+
+type Verb = keyof typeof messages.verbs;
+const VERBS = Object.keys(messages.verbs) as Verb[];
+interface Entry { readonly id: number; readonly text: string }
+
+/** `scenario` is for tests and the fixture demo only; the route renders it with none. */
+export default function ToolsScreen({ scenario }: { readonly scenario?: Scenario }) {
+  const [trail, setTrail] = useState<readonly Entry[]>([]);
+  const log = (text: string) => { setTrail((t) => [{ id: t.length, text }, ...t]); };
+  return (
+    <>
+      <PageHeader title={messages.title}>{messages.intro}</PageHeader>
+      <div className="tools-grid">
+        <PanelErrorBoundary what="tools"><ToolsPanel log={log} {...(scenario === undefined ? {} : { scenario })} /></PanelErrorBoundary>
+        <Can action="tools.draft"><PanelErrorBoundary what="the ground check"><GroundPanel log={log} /></PanelErrorBoundary></Can>
+        <PanelErrorBoundary what="connectors"><ConnectorsPanel log={log} /></PanelErrorBoundary>
+        <Panel title={messages.trail.title}>
+          <p className="tools-note">{messages.trail.note}</p>
+          {trail.length === 0 ? <p>{messages.trail.empty}</p> : (
+            <ul className="tools-trail" aria-label={messages.trail.label}>{trail.map((e) => <li key={e.id}>{e.text}</li>)}</ul>
+          )}
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly log: (t: string) => void }) {
+  const query = useTools(scenario);
+  const me = useMe();
+  const stale = isLiveStale(useLiveState().status);
+  const [dialog, setDialog] = useState<{ readonly name: string; readonly verb: Verb; readonly open: boolean; readonly n: number } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const refetch = () => { void query.refetch(); };
+
+  if (query.isError) {
+    const error = query.error;
+    if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.role)} />;
+    return <ErrorState title={messages.error.title} onRetry={refetch} reference={isApiError(error) ? error.ref : undefined}>{messages.error.body}</ErrorState>;
+  }
+  if (!query.data) return <SkeletonRows label={messages.loading} />;
+  const tools = query.data.items;
+  const custom = tools.filter((t) => !t.builtin);
+  const columns: readonly Column<Tool>[] = [
+    { id: 'tool', header: messages.columns.tool, cell: (t) => <span className="tools-nowrap"><b>{t.title}</b> <span className="mono">{t.name}</span></span>, sortValue: (t) => t.title },
+    { id: 'connector', header: messages.columns.connector, cell: (t) => (t.connector === null ? messages.noConnector : <span className="mono tools-nowrap">{t.connector}</span>) },
+    { id: 'state', header: messages.columns.state, cell: (t) => (t.builtin ? <Pill tone="verified">{messages.builtIn}</Pill> : <Pill tone={messages.stateTone[t.state]}>{messages.states[t.state]}</Pill>) },
+    {
+      id: 'details', header: messages.columns.details,
+      cell: (t) => (t.builtin ? null : <Button size="sm" aria-label={messages.detail.open(t.title)} onClick={() => { setSelected(t.name); }}>{messages.columns.details}</Button>),
+    },
+    {
+      id: 'actions', header: messages.columns.actions,
+      cell: (t) => (t.builtin ? null : (
+        <Can action="tools.transition">
+          <div className="tools-steps">
+            {VERBS.map((verb) => {
+              const v = messages.verbs[verb];
+              const at = STATES.indexOf(t.state);
+              const here = STATES.indexOf(v.from);
+              return (
+                <Button key={verb} size="sm" aria-label={messages.stepLabel(v.label, t.title)}
+                  {...(at === here ? {} : { disabledReason: at > here ? messages.already : messages.first(v.from) })}
+                  onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
+                  {v.label}
+                </Button>
+              );
+            })}
+          </div>
+        </Can>
+      )),
+    },
+  ];
+  const picked = tools.find((t) => t.name === selected);
+  const chosen = dialog && tools.find((t) => t.name === dialog.name);
+  return (
+    <>
+      {custom.length === 0 && (
+        <EmptyState title={messages.empty.title} action={<Button size="sm" onClick={refetch}>{messages.empty.again}</Button>}>{messages.empty.body}</EmptyState>
+      )}
+      <Panel title={messages.title} body="flat">
+        <Table label={messages.tableLabel} columns={columns} rows={tools} getRowId={(t) => t.name} stale={stale} />
+      </Panel>
+      {picked && (
+        <ToolDetail key={picked.name} tool={picked} onClose={() => { setSelected(null); }} />
+      )}
+      {dialog && chosen && (
+        <MoveDialog key={dialog.n} open={dialog.open} tool={chosen} verb={dialog.verb} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />
+      )}
+    </>
+  );
+}
+
+function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean; readonly tool: Tool; readonly verb: Verb; readonly log: (t: string) => void; readonly onClose: () => void }) {
+  const client = useQueryClient();
+  const { push } = useToast();
+  const v = messages.verbs[verb];
+  const [problem, setProblem] = useState<{ title: string; body: string; ref?: string } | null>(null);
+  const refresh = () => client.invalidateQueries({ queryKey: toolsKey() });
+  const move = useMutation({
+    mutationFn: () => request(toolsEndpoints[verb], { params: { name: tool.name } }),
+    onSuccess: async () => {
+      await refresh();
+      push({ tone: 'success', ...messages.done(tool.title, v.to) });
+      log(messages.trail.row(tool.title, messages.trail.moved(v.to)));
+      onClose();
+    },
+    onError: (error) => {
+      const status = isApiError(error) ? error.status : undefined;
+      const p = status === 409 ? messages.problem.illegal : status === 403 ? messages.problem.forbidden : status === 404 ? messages.problem.notFound : messages.problem.other;
+      setProblem({ ...p, ...(isApiError(error) && error.ref !== undefined ? { ref: error.ref } : {}) });
+      log(messages.trail.row(tool.title, messages.trail.refused(v.label)));
+      if (status === 409 || status === 404) void refresh();
+    },
+  });
+  const m = messages.dialog;
+  return (
+    <ConfirmDialog
+      open={open}
+      title={m.title(v.label, tool.title)}
+      consequence={m.consequence(tool.title, v.from, v.to, v.effect)}
+      confirmLabel={messages.stepLabel(v.label, tool.title)}
+      busy={move.isPending}
+      problem={problem && (
+        <Banner tone="danger" title={problem.title}>
+          {problem.body}{problem.ref !== undefined && <> {m.reference} <IdText value={problem.ref} label="reference" copy /></>}
+        </Banner>
+      )}
+      onConfirm={() => { move.mutate(); }}
+      onCancel={onClose}
+    />
+  );
+}
+
+function GroundPanel({ log }: { readonly log: (t: string) => void }) {
+  const g = messages.ground;
+  const [kind, setKind] = useState<'tool' | 'agent'>('tool');
+  const [name, setName] = useState('');
+  const [connector, setConnector] = useState('');
+  const [tools, setTools] = useState('');
+  const [policy, setPolicy] = useState('');
+  const check = useMutation({
+    mutationFn: () => request(toolsEndpoints.groundCheck, {
+      body: { kind, name: name.trim(), ...(connector.trim() === '' ? {} : { connector: connector.trim() }), tools: kind === 'agent' ? tools.split(',').map((s) => s.trim()).filter(Boolean) : [], policy_text: policy },
+    }),
+    onSuccess: (r) => { log(messages.trail.row(name.trim(), messages.trail.checked(r.ok))); },
+  });
+  return (
+    <Panel title={g.title}>
+      <form className="tools-form" onSubmit={(e) => { e.preventDefault(); check.mutate(); }}>
+        <p className="tools-note">{g.intro}</p>
+        <Field label={g.kind}>{(c) => <Select {...c} value={kind} onChange={(e) => { setKind(e.target.value === 'agent' ? 'agent' : 'tool'); }}><option value="tool">{g.tool}</option><option value="agent">{g.agent}</option></Select>}</Field>
+        <Field label={g.name}>{(c) => <Input {...c} value={name} maxLength={40} required onChange={(e) => { setName(e.target.value); }} />}</Field>
+        {kind === 'tool'
+          ? <Field label={g.connector} hint={g.connectorHint}>{(c) => <Input {...c} value={connector} maxLength={40} onChange={(e) => { setConnector(e.target.value); }} />}</Field>
+          : <Field label={g.tools} hint={g.toolsHint}>{(c) => <Input {...c} value={tools} onChange={(e) => { setTools(e.target.value); }} />}</Field>}
+        <Field label={g.policy} hint={g.policyHint}>{(c) => <textarea {...c} value={policy} maxLength={8000} onChange={(e) => { setPolicy(e.target.value); }} />}</Field>
+        <div><Button type="submit" variant="primary" loading={check.isPending} {...(name.trim() === '' ? { disabledReason: 'Enter a name first' } : {})}>{g.run}</Button></div>
+        {check.isError && <Banner tone="danger" title={g.didNotRun.title}>{g.didNotRun.body}</Banner>}
+        {check.data && <GroundResultView result={check.data} />}
+      </form>
+    </Panel>
+  );
+}
+
+/** A pass is information. It is never an approval, so nothing here calls a lifecycle route. */
+function GroundResultView({ result }: { readonly result: GroundResult }) {
+  const g = messages.ground;
+  return (
+    <div role="status" aria-label={g.result}>
+      <Pill tone={result.ok ? 'verified' : 'danger'}>{result.ok ? g.pass : g.fail}</Pill>{' '}<span>{g.noEffect}</span>
+      {result.ok ? <p>{g.noReasons}</p> : (
+        <ul className="tools-reasons">
+          {result.reasons.map((r, i) => (
+            <li key={`${String(i)}-${r.code}-${r.subject}`}>
+              {g.subject(r.subject)}{g.codes[r.code] ?? g.unknownCode}.{r.line !== '' && <> <UntrustedText text={r.line} /></>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ConnectorsPanel({ log }: { readonly log: (t: string) => void }) {
+  const c = messages.connectors;
+  const query = useConnectors();
+  const [dialog, setDialog] = useState<{ readonly open: boolean; readonly n: number } | null>(null);
+  let body: ReactNode;
+  if (query.isError) body = <ErrorState title={c.error.title} onRetry={() => { void query.refetch(); }}>{c.error.body}</ErrorState>;
+  else if (!query.data) body = <SkeletonRows label={messages.loading} />;
+  else if (query.data.items.length === 0) body = <p>{c.empty}</p>;
+  else {
+    const columns: readonly Column<Connector>[] = [
+      { id: 'id', header: c.columns.id, cell: (x) => <span className="mono">{x.id}</span> },
+      { id: 'host', header: c.columns.host, cell: (x) => <span className="mono">{x.host}</span> },
+      { id: 'port', header: c.columns.port, cell: (x) => <span className="mono">{x.port}</span> },
+    ];
+    body = <Table label={c.tableLabel} columns={columns} rows={query.data.items} getRowId={(x) => x.id} />;
+  }
+  return (
+    <Panel title={c.title} body="flat" actions={<Can action="tools.draft"><Button size="sm" onClick={() => { setDialog((d) => ({ open: true, n: (d?.n ?? 0) + 1 })); }}>{c.add}</Button></Can>}>
+      <p className="tools-note">{c.owner}</p>
+      {body}
+      {dialog && <AddHostDialog key={dialog.n} open={dialog.open} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />}
+    </Panel>
+  );
+}
+
+/** Exists to show the owner-only refusal: the server always answers 403 and writes an audit row. */
+function AddHostDialog({ open, log, onClose }: { readonly open: boolean; readonly log: (t: string) => void; readonly onClose: () => void }) {
+  const c = messages.connectors;
+  const [id, setId] = useState('');
+  const [host, setHost] = useState('');
+  const [port, setPort] = useState('443');
+  const [problem, setProblem] = useState<{ title: string; body: string; code?: string; ref?: string } | null>(null);
+  const portNum = Number(port);
+  const portOk = Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535;
+  const add = useMutation({
+    mutationFn: () => request(toolsEndpoints.addConnector, { body: { id: id.trim(), host: host.trim(), port: portNum } }),
+    onError: (error) => {
+      const refused = isApiError(error) && error.status === 403;
+      setProblem({ ...(refused ? c.refused : c.other), ...(isApiError(error) && error.code !== undefined ? { code: error.code } : {}), ...(isApiError(error) && error.ref !== undefined ? { ref: error.ref } : {}) });
+      log(messages.trail.row(id.trim(), messages.trail.refused('Adding a host')));
+    },
+  });
+  return (
+    <ConfirmDialog
+      open={open}
+      title={c.addTitle}
+      consequence={c.addNote}
+      confirmLabel={c.confirm}
+      busy={add.isPending}
+      {...(id.trim() === '' || host.trim() === '' ? { disabledReason: 'Enter a name and a host' } : !portOk ? { disabledReason: c.badPort } : {})}
+      problem={problem && (
+        <Banner tone="danger" title={problem.title}>
+          {problem.body}{problem.code !== undefined && <> <span className="mono">{problem.code}</span></>}{problem.ref !== undefined && <> {messages.dialog.reference} <IdText value={problem.ref} label="reference" copy /></>}
+        </Banner>
+      )}
+      onConfirm={() => { add.mutate(); }}
+      onCancel={onClose}
+    >
+      <Field label={c.id}>{(f) => <Input {...f} value={id} maxLength={40} onChange={(e) => { setId(e.target.value); }} />}</Field>
+      <Field label={c.host}>{(f) => <Input {...f} value={host} maxLength={253} onChange={(e) => { setHost(e.target.value); }} />}</Field>
+      <Field label={c.port}>{(f) => <Input {...f} inputMode="numeric" value={port} onChange={(e) => { setPort(e.target.value); }} />}</Field>
+    </ConfirmDialog>
+  );
+}

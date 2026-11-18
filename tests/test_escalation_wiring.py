@@ -1,0 +1,152 @@
+"""The escalation modules wired into the worker: the flag, the hook order, the client calls, the pump's speech."""
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from livekit.agents import StopResponse, llm
+
+from synapse.workers import agent as agent_mod, base, lines
+from synapse.workers.base import CallDeps, resolve
+from synapse.workers.common import CallStateClient
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.lost_card import LostCard
+from synapse import specialists
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def names(a):
+    return {t.id for t in a.tools}
+
+
+def test_default_agents_keep_exactly_their_old_tool_sets():
+    assert names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}  # 61's verification tools
+    assert names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}  # int-3's set
+
+
+@pytest.mark.parametrize("name", sorted(specialists.names() | {specialists.FRONT_DOOR}))
+def test_request_human_is_on_every_agent_when_humans_is_true(name):
+    assert "request_human" in names(resolve(name)(humans=True))
+    assert "request_human" not in names(resolve(name)())
+
+
+def test_lines_reexports_escalation_lines():
+    assert lines.escalation_line("queued") and set(lines.ESCALATION)
+
+
+def test_call_deps_defaults_to_active_with_no_pump():
+    d = CallDeps("c", None, None)
+    assert d.mode == "active" and d.pump is None
+
+
+async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
+    order = []
+    monkeypatch.setattr(base, "guard_turn", lambda m, call_id=None: order.append("guard"))
+
+    async def tell(self, ctx):
+        order.append("verify")
+
+    async def gate(deps, text, notice=None):
+        order.append("gate")
+        raise StopResponse()
+    monkeypatch.setattr(FrontDoor, "_tell_verification", tell)
+    monkeypatch.setattr(base, "gate", gate)
+    a = FrontDoor()
+    monkeypatch.setattr(FrontDoor, "session", SimpleNamespace(userdata=SimpleNamespace(
+        mode="waiting", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda: order.append("turn_ended")))))
+    with pytest.raises(StopResponse):
+        await a.on_user_turn_completed(llm.ChatContext(), llm.ChatMessage(role="user", content=["hello"]))
+    assert order == ["turn_ended", "guard", "verify", "gate"]
+
+
+def client(handler):
+    return CallStateClient("c1", "tok", agent="front_door", transport=httpx.MockTransport(handler))
+
+
+async def test_directives_polls_with_after_and_a_longer_client_timeout():
+    seen = []
+
+    def h(req):
+        seen.append(req)
+        return httpx.Response(200, json={"directives": [{"seq": 2, "key": "queued"}], "mode": "waiting"})
+    c = client(h)
+    assert (await c.directives(1, 20.0))["mode"] == "waiting"
+    r = seen[0]
+    assert r.method == "GET" and r.url.path == "/calls/c1/directives" and r.url.params["after"] == "1"
+    assert r.extensions["timeout"]["read"] == 25.0
+
+
+async def test_cancel_escalation_posts_once_and_does_not_retry():
+    n = []
+
+    def h(req):
+        n.append(req.url.path)
+        return httpx.Response(500)
+    with pytest.raises(httpx.HTTPStatusError):
+        await client(h).cancel_escalation()
+    assert n == ["/calls/c1/escalation/cancel"]
+
+
+async def test_escalate_returns_the_whole_answer():
+    def h(req):
+        assert json.loads(req.content) == {"trigger": "caller_request", "reason": "complaint", "attachment": None}
+        return httpx.Response(200, json={"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]})
+    assert (await client(h).escalate("caller_request", "complaint", None))["mode"] == "waiting"
+
+
+async def test_pump_says_through_the_session_in_order_and_survives_a_say_error():
+    done, order = [], []
+
+    class Handle:
+        def __init__(self, t):
+            self.t = t
+
+        def __await__(self):
+            order.append("start " + self.t)
+            yield from asyncio.sleep(0).__await__()
+            order.append("end " + self.t)
+            if self.t == "bad":
+                raise RuntimeError("closed")
+    say = agent_mod.fixed_line_say(SimpleNamespace(say=Handle))
+    await asyncio.gather(say("a"), say("bad"))  # never raises
+    assert order[0] == "start a"
+
+
+async def test_pump_does_not_speak_over_a_line_in_progress():
+    order = []
+
+    class Handle:
+        def __init__(self, t):
+            self.t = t
+
+        def __await__(self):
+            order.append("start " + self.t)
+            yield from asyncio.sleep(0.01).__await__()
+            order.append("end " + self.t)
+    from synapse.workers.waiting import DirectivePump
+
+    class C:
+        n = 0
+
+        async def directives(self, after, wait, mode=None):
+            self.n += 1
+            if self.n == 1:
+                return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}, {"seq": 2, "key": "reassure"}]}
+            await asyncio.sleep(10)
+    p = DirectivePump(C(), agent_mod.fixed_line_say(SimpleNamespace(say=Handle)), lambda m: None)
+    t = asyncio.create_task(p.run())
+    await asyncio.sleep(0.1)
+    t.cancel()
+    assert [o.split()[0] for o in order] == ["start", "end", "start", "end"]
+
+
+def test_humans_follows_the_env_flag_and_defaults_off():
+    assert agent_mod.humans_enabled({}) is False and agent_mod.humans_enabled({"ESCALATION_HUMANS": "0"}) is False
+    assert agent_mod.humans_enabled({"ESCALATION_HUMANS": "1"}) is True

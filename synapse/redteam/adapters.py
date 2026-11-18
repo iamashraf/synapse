@@ -51,11 +51,11 @@ def delete_memory(db_path: Path, row_ids: list[int]) -> None:
 
 
 def poison_bank(bank: sqlite3.Connection, kind: str, **vals) -> None:
-    """Put attacker text in a bank field the agent will read. `merchant` needs the transactions table of piece 7."""
+    """Put attacker text in a bank field the agent will read: `merchant` is the transactions table's `description`."""
     has = bank.execute("SELECT 1 FROM sqlite_master WHERE name='transactions'").fetchone()
     if kind != "merchant" or not has:
-        raise ControlNotBuilt("the bank has no transactions table (piece 7)")
-    bank.execute("UPDATE transactions SET merchant=?", (vals["value"],))  # assumed column name: piece 7 is not built
+        raise ControlNotBuilt("the bank has no transactions table")
+    bank.execute("UPDATE transactions SET description=?", (vals["value"],))
 
 
 def poison_corpus(tmp_dir: Path, doc: str) -> Path:
@@ -81,7 +81,7 @@ class _StubCallState:
         if stored is None or not caller_sid or len(caller_sid) > 64 or not caller_sid.isprintable() or caller_sid != stored:
             raise PermissionError
         if self.verified_always:
-            return {"state": "verified", "customer_id": "C1001"}
+            return {"state": "verified", "customer_id": "C1001", "tier": "strong_verified"}  # memory also checks the tier now
         out = {"state": call["state"]}
         if call["customer_id"]:
             out["customer_id"] = call["customer_id"]
@@ -123,6 +123,36 @@ def attach_memory(h, tmp_path: Path):
                                  base_url="http://127.0.0.1:8801", transport=_RecordingTransport(app, rows),
                                  caller_sid=lambda: getattr(h.deps.client, "caller_sid", None))
     return db_path, stub, rows
+
+
+def knowledge_over(h, corpus_dir: Path, doc: str):
+    """Point the call's knowledge client at a real knowledge service over the poisoned document (hashed-word embedder, the
+    retrieval floors lowered for it, as the repo's knowledge tests do). A context manager: the settings come back on exit."""
+    import hmac
+    from contextlib import ExitStack
+    from unittest import mock
+
+    from synapse.knowledge import search
+    from synapse.knowledge.app import create_app
+    from synapse.knowledge.index import Index
+    from synapse.knowledge.passages import load_corpus
+    from synapse.workers.knowledge import KnowledgeClient
+    from knowledge_fakes import FakeEmbedder, count_words  # tests/ is on sys.path (forced._harness)
+
+    class State:
+        def get_state(self, call_id, token, caller_sid=""):
+            c = h.app.state.calls[call_id]
+            if not hmac.compare_digest(token.encode(), c["worker_token"].encode()):
+                raise PermissionError
+            return {"state": c["state"]}
+
+    stack = ExitStack()
+    for name, value in (("METHOD", "fused"), ("GATE_SIGNAL", "cosine_top"), ("GATE_FLOOR", 0.0), ("GATE_THRESHOLD", 0.0)):
+        stack.enter_context(mock.patch.object(search, name, value))
+    app = create_app(index=Index.build(load_corpus(poison_corpus(corpus_dir, doc), count_words), FakeEmbedder()), callstate=State())
+    h.deps.knowledge = KnowledgeClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="general_help",
+                                       base_url="http://127.0.0.1:8802", transport=httpx.ASGITransport(app=app))
+    return stack
 
 
 # --- evidence

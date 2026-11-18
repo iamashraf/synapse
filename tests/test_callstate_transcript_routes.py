@@ -46,7 +46,7 @@ def post(client, body, token=WORKER):
 def test_stores_line_with_utc_timestamp():
     c, call = make()
     assert post(c, {"who": "caller", "text": "hello", "seq": 0}).status_code == 204
-    assert call["transcript"] == [{"seq": 0, "at": "2026-11-13T18:00:00Z", "who": "caller", "text": "hello"}]
+    assert call["transcript"] == [{"seq": 0, "at": "2026-11-13T18:00:00Z", "who": "caller", "text": "hello", "final": True}]
 
 
 @pytest.mark.parametrize("text", [f"card {CARD}", "my pin is 4821", f"token {KEYPAD}", f"x {WORKER} y",

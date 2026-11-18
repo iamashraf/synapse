@@ -4,7 +4,22 @@ import {
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
-export const ROLES = ['agent', 'supervisor', 'admin'] as const;
+/** A transcript line's sequence number: a non-negative safe integer. */
+export const seqNum: Parser<number> = (value, path = '$') => {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new ShapeError(path, 'non-negative integer');
+};
+
+/** A line's seq off the wire (REST or live): a bad one reads as missing, so the line is never lost for it. The cut event's seq stays strict (`seqNum`). */
+export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
+  try {
+    return optional(seqNum)(value, path);
+  } catch {
+    return undefined;
+  }
+};
+
+export const ROLES = ['agent', 'supervisor', 'admin', 'superuser'] as const;
 
 export const parseNavEntry = object({
   id: str,
@@ -21,6 +36,10 @@ const parseMeWire = object({
   user: object({ id: str, name: str, role: literal(...ROLES) }),
   permissions: arrayOf(str),
   nav: arrayOf(parseNavEntry),
+  /** Every role the person holds (v1.6); `user.role` is the highest. Absent from an older server. */
+  roles: optional(arrayOf(literal(...ROLES))),
+  /** Where to land after sign-in (v1.6d), decided by the server. Absent from an older server. */
+  home: optional(str),
   /** Held in memory only (spec 6.4). */
   csrf: str,
   /** False when the server sends this user no event stream. */
@@ -29,8 +48,10 @@ const parseMeWire = object({
 
 /** The UI's flat, camelCase session: the wire's `user` fields beside the rest. */
 export const parseMe = (value: unknown, path?: string) => {
-  const { user, ...rest } = parseMeWire(value, path);
-  return { ...user, ...rest };
+  const { user, roles, home, ...rest } = parseMeWire(value, path);
+  // A home that is not an app path ("/x") is ignored: the console computes one from the nav instead.
+  const safeHome = home !== undefined && /^\/(?!\/)/.test(home) ? home : null;
+  return { ...user, roles: (roles?.length ? roles : [user.role]) as readonly (typeof ROLES)[number][], home: safeHome, ...rest };
 };
 
 export const parseMyStats = object({
@@ -49,10 +70,20 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
   return text;
 };
 
+/** A speaker this console does not know shows as 'other' and never fails the parse; a non-string still does. */
+export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'> = (value, path = '$') => {
+  const s = str(value, path);
+  return s === 'caller' || s === 'agent' || s === 'system' || s === 'person' ? s : 'other';
+};
+
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
+/** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
+const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
+
 const callFields = {
+  channel,
   id: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
   line: nullable(str),
@@ -90,7 +121,8 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  traceUrl: field('trace_url', optional(nullable(str))),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });
@@ -156,6 +188,8 @@ export const parseFlowList = object({
       versions: arrayOf(
         object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
       ),
+      /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+      bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
       can: arrayOf(str),
     }),
   ),
@@ -213,8 +247,10 @@ export const parseValidation = object({
 export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
 
 export const parsePublishResult = object({
-  state: literal('active'),
-  gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
+  // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.
+  state: optional(literal('active')),
+  reload: optional(str),
+  gate: optional(object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) })),
 });
 
 export const parseLine = object({
@@ -229,4 +265,86 @@ export const parseLine = object({
   can: arrayOf(str),
 });
 
+/* Retrieval settings (synapse/console/retrieval_api.py). */
+export const parseRetrievalSettings = object({
+  topK: field('top_k', num),
+  temperature: nullable(num),
+  topP: field('top_p', nullable(num)),
+  citationRequired: field('citation_required', bool),
+});
+export const parseRetrievalList = object({
+  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings, citationLocked: field('citation_locked', bool) })),
+});
+export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });
+
 export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
+
+/* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
+const parseHandoffKind = literal('voice', 'chat');
+
+export const parseOffer = object({
+  eid: str,
+  callId: field('call_id', str),
+  priority: str,
+  trigger: str,
+  reason: str,
+  offerExpires: field('offer_expires', num),
+  summary: str,
+  kind: parseHandoffKind,
+});
+
+/** One bad row is dropped, not the list, so a single odd offer never blanks the desk. */
+export const parseOfferList: Parser<{ offers: Infer<typeof parseOffer>[] }> = (value, path = '$') => {
+  const { rows } = object({ rows: field('offers', arrayOf((row: unknown) => row)) })(value, path);
+  return {
+    offers: rows.flatMap((row, index) => {
+      try {
+        return [parseOffer(row, `${path}.offers[${String(index)}]`)];
+      } catch (error) {
+        if (error instanceof ShapeError) return [];
+        throw error;
+      }
+    }),
+  };
+};
+
+const parseHandoffBase = { eid: str, state: str, room: str, identity: str };
+const parseHistoryLine = object({ seq: num, role: literal('caller', 'agent', 'person'), text: str, ts: str });
+const parseVoiceHandoff = object({ ...parseHandoffBase, kind: literal('voice'), token: str, wsUrl: field('ws_url', optional(str)) });
+const parseChatHandoff = object({ ...parseHandoffBase, kind: literal('chat'), history: arrayOf(parseHistoryLine),
+  historyDropped: field('history_dropped', (value, path = '$') => (value === undefined || value === null ? 0 : seqNum(value, path))),
+});
+
+/** Accept's answer. `kind` decides the shape: voice needs the LiveKit token and ignores history; chat needs history (text only) and has no token. */
+export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<typeof parseChatHandoff>> = (value, path = '$') => {
+  const { kind } = object({ kind: parseHandoffKind })(value, path);
+  return kind === 'voice' ? parseVoiceHandoff(value, path) : parseChatHandoff(value, path);
+};
+
+/** GET /api/agent/escalations/mine: the agent's own open escalation, to restore the desk after a reload. `wrapUp` has no token or history to join. */
+const parseOpenEscalation = object({
+  ...parseHandoffBase, callId: field('call_id', str), kind: parseHandoffKind,
+  token: nullable(str), wsUrl: field('ws_url', optional(nullable(str))),
+  history: arrayOf(parseHistoryLine), historyDropped: field('history_dropped', seqNum),
+});
+export const parseRestore: Parser<{
+  open: { callId: string; wrapUp: boolean; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null;
+}> = (value, path = '$') => {
+  const { open, presence } = object({ open: nullable(parseOpenEscalation), presence: nullable(str) })(value, path);
+  if (!open) return { open: null, presence };
+  const wrapUp = open.state === 'wrap_up';
+  if (open.kind === 'voice' && !wrapUp && !open.token) throw new ShapeError(`${path}.open.token`, 'string');
+  const { callId, token, wsUrl, history, historyDropped, ...base } = open;
+  const handoff = open.kind === 'voice'
+    ? { ...base, kind: 'voice' as const, token: token ?? '', ...(wsUrl ? { wsUrl } : {}) }
+    : { ...base, kind: 'chat' as const, history, historyDropped };
+  return { open: { callId, wrapUp, handoff }, presence };
+};
+export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
+export const parseSayAck = object({ ok: bool });
+// LiveKit tokens: parsed to strings for the join and never rendered, logged or stored.
+export const parseMonitorStart = object({ mode: literal('listen', 'whisper'), wsUrl: field('ws_url', str), listen: str, aside: nullable(str) });
+export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: field('ws_url', str) })) });
+export const parseDeclineAck = object({ eid: str, state: str });
+export const parseEndAck = object({ eid: str, state: str });
+export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });

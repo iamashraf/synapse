@@ -1,9 +1,11 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: thirteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
+# Usage: scripts/stack.sh up [--test] | down | reset [--yes]  (down and reset need STACK_CONFIRM_DESTROY=1) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
+case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
@@ -11,7 +13,7 @@ PIDFILE="$OUT/stt.pid"
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Secrets for Langfuse, generated into .env when absent. LIVEKIT_API_KEY and LIVEKIT_API_SECRET come from make_env.
-LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD"
+LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD LANGFUSE_VIEWER_PASSWORD"
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
@@ -19,33 +21,80 @@ G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
 
-compose() { command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"; }
+# STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
+# STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
+compose() {
+  # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
+  unset TOOLS_CONNECTORS_FILE
+  if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
+  [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
+  [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
+  # demo only, opt in: the studio assistant uses the host `ant` login (read-only mount) instead of its own key file
+  [ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.studio-ant-login.yaml" "$@"
+  command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
+}
+
+demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
+
+# demo only: whether the owner's connector file is in place. Absent is NOT YET (connector tools off), never a failure.
+connectors_line() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  if [ -f "$OUT/connectors/connectors.json" ]; then echo "connectors  ready ($OUT/connectors/connectors.json)"
+  else echo "connectors  NOT YET: owner file $OUT/connectors/connectors.json absent; connector tools are off"; fi
+}
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
+[ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit }"
+PKI_PIDFILE="$OUT/pki-watch.pid"
+
+# mTLS (STACK_MTLS=1 only): issue short-lived certificates from the local CA, check them, keep a renewer running.
+mtls_prepare() {
+  echo "MTLS MODE: STACK_MTLS=1, compose.mtls.yaml layered; call page is https://127.0.0.1:8800/ (trust the local CA, .pki/ca/ca.crt)" >&2
+  py="$ROOT/.venv/bin/python"
+  "$py" "$ROOT/scripts/pki.py" init --if-absent && "$py" "$ROOT/scripts/pki.py" renew \
+    && "$py" "$ROOT/scripts/pki.py" check --min-hours 1 || { echo "certificates not ready (above); nothing started" >&2; exit 1; }
+  if ! { [ -f "$PKI_PIDFILE" ] && ps -p "$(cat "$PKI_PIDFILE")" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch'; }; then
+    mkdir -p "$OUT"
+    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 --on-renew "$ROOT/scripts/restart_langfuse.sh" < /dev/null > "$OUT/pki-watch.log" 2>&1 &
+    echo "$!" > "$PKI_PIDFILE"
+    echo "started the certificate renewer (pid $!, log $OUT/pki-watch.log)"
+  fi
+}
 
 stt_pid() {
   # prints the Whisper pid only if the recorded process is alive and is the Whisper server
   [ -f "$PIDFILE" ] || return 1
   pid="$(cat "$PIDFILE")"
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
-  ps -p "$pid" -o command= 2>/dev/null | grep -q 'mlx_audio[.]server' || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'mlx_audio[.]server|synapse[.]tls[.]serve_stt' || return 1
   echo "$pid"
 }
 
-stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
+stt_healthy() { stt_curl ops -s -o /dev/null -m 2 "$(stt_scheme)://127.0.0.1:8711/v1/models"; }
+stt_scheme() { if [ "${STACK_MTLS:-0}" = 1 ]; then echo https; else echo http; fi; }
 
 # Whisper loads its model on the first request, and one first caller turn took about 5 s for it (the Task 7 analysis).
 # So after it reports healthy, one short synthetic clip goes through the route the worker uses (the OpenAI
 # transcription route, this model, a WAV file) and the first caller turn is not the cold one. Bounded by -m; a failure
 # is reported and never fails the start. The clip is made on the spot; nothing is downloaded.
 STT_BASE="${STT_BASE:-http://127.0.0.1:8711/v1}"
-STT_MODEL="mlx-community/whisper-large-v3-turbo-asr-fp16"  # the model synapse/workers/agent.py asks for (a test compares)
+[ "${STACK_MTLS:-0}" = 1 ] && STT_BASE="https://${STT_BASE#http://}"
+# STACK_MTLS=1: Whisper is synapse.tls.serve_stt (mTLS); the host's own calls present the ops (health) or agent (warm-up) certificate
+live_pki="${SYNAPSE_PKI_DIR:-$ROOT/.pki}/live"
+stt_curl() {  # stt_curl IDENTITY curl-args...
+  if [ "${STACK_MTLS:-0}" = 1 ]; then
+    id="$1"; shift
+    curl --cacert "$live_pki/$id-client/ca.crt" --cert "$live_pki/$id-client/tls.crt" --key "$live_pki/$id-client/tls.key" "$@"
+  else shift; curl "$@"; fi
+}
+STT_MODEL="${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}"  # the model synapse/workers/agent.py asks for (a test compares the default)
 warm_stt() {
   clip="$OUT/warm-stt.wav"
   if "$ROOT/.venv/bin/python" -c 'import math, struct, sys, wave
 w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
 w.writeframes(b"".join(struct.pack("<h", int(2000 * math.sin(2 * math.pi * 220 * i / 16000))) for i in range(16000)))' "$clip" \
-    && curl -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
+    && stt_curl agent -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
     echo "warmed Whisper with one synthetic clip"
   else
     echo "could not warm Whisper (the first caller turn may be slow); the start goes on" >&2
@@ -118,7 +167,7 @@ lf_volumes_exist() {
 
 # The only values that are safe to generate anew when Langfuse data exists: both are read from .env at every start.
 # Everything else is fixed at first start (store passwords, the project and admin login) or protects stored data (SALT, ENCRYPTION_KEY).
-lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH) return 0 ;; *) return 1 ;; esac; }
+lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH | LANGFUSE_VIEWER_PASSWORD) return 0 ;; *) return 1 ;; esac; }
 
 lf_refuse() {
   cat >&2 <<MSG
@@ -193,7 +242,11 @@ placeholders_for_missing() {
 # while the container is healthy, so a healthy container is not enough.
 langfuse_port_ok() {
   for t in 1 2 3; do
-    curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    if [ "${STACK_MTLS:-0}" = 1 ]; then  # langfuse-tls serves the page over TLS (server-only)
+      curl -s -o /dev/null -m 5 --fail --cacert "$live_pki/ops-client/ca.crt" https://127.0.0.1:3000/api/public/health && return 0
+    else
+      curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    fi
     [ "$t" -lt 3 ] && sleep 2
   done
   return 1
@@ -214,6 +267,14 @@ build_console_web() {
   command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { echo "node and npm are needed to build the console web app (synapse/console/web); install them and run scripts/stack.sh up again" >&2; exit 1; }
   echo "building the console web app"
   (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
+}
+
+# STACK_DEMO=1 only: the caller page bundle (second Vite root) the customer service mounts. Same rebuild rule as the console bundle.
+build_customer_web() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  if [ -d "$WEB/dist-customer" ] && [ -z "$(find "$WEB/customer" "$WEB/package-lock.json" -newer "$WEB/dist-customer" 2>/dev/null | head -1)" ]; then return 0; fi
+  echo "building the caller page"
+  (cd "$WEB" && npm ci --ignore-scripts && npm run build:customer) || { echo "caller page build failed" >&2; exit 1; }
 }
 
 # The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
@@ -241,8 +302,11 @@ check_console_cookies() {
 }
 
 up() {
+  demo_banner
+  [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
+  [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
     command podman machine start
@@ -250,8 +314,12 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # the console's Open trace link (Langfuse on the host)
   ensure_audit_key
   ensure_staff_token
+  ensure_studio_secrets  # the console mounts the studio gateway token on every up
+  ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
+  ensure_knowledge_write_token  # and the documents write token
   ensure_flows_lock
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
@@ -263,7 +331,7 @@ up() {
     # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
     app_image_ids
     if app_image_stale "$have" "$want"; then
-      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2
       exit 1
     fi
     # compose recreates call-state only if its posture changed
@@ -271,16 +339,18 @@ up() {
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0
   fi
-  # leftovers of an earlier up that failed partway hold our own ports; clear them before checking for strangers
+  # a partly-up stack is completed, never torn down: its containers hold our own ports, and the final compose up is --no-recreate
+  partial=0
   if [ "$(project_containers)" -gt 0 ] && [ -f "$ENV_FILE" ]; then
-    echo "removing containers left by an incomplete start"
-    compose down
+    echo "stack partly up; starting only the missing services (nothing is removed or recreated)"
+    partial=1
   fi
   for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp 3000/tcp; do
+    [ "$partial" = 1 ] && [ "$p" != 8711/tcp ] && continue
     # our own Whisper may already be serving 8711; reuse it
     [ "$p" = 8711/tcp ] && stt_pid >/dev/null && continue
     if port_busy "${p%/*}" "${p#*/}"; then
-      echo "port ${p} is in use by something else; free it (or run scripts/stack.sh down) and retry" >&2
+      echo "port ${p} is in use by something else; free it (or run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down) and retry" >&2
       exit 1
     fi
   done
@@ -302,6 +372,7 @@ up() {
 
   mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
   build_console_web
+  build_customer_web
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }
@@ -311,9 +382,15 @@ up() {
 
   if ! stt_pid >/dev/null; then
     # a simple command, so $! is the server's own pid (nohup execs it)
-    HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
-      "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
-      < /dev/null > "$OUT/stt.log" 2>&1 &
+    if [ "${STACK_MTLS:-0}" = 1 ]; then
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m synapse.tls.serve_stt --folder "$live_pki/stt-server" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    else
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    fi
     echo "$!" > "$PIDFILE"
     echo "started Whisper (pid $(cat "$PIDFILE"), log $OUT/stt.log)"
   fi
@@ -325,17 +402,36 @@ up() {
   done
   warm_stt
 
-  compose up -d --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
+  if [ "$partial" = 1 ]; then up_flags=--no-recreate; else up_flags=; fi
+  compose up -d $up_flags --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
   report || { echo "not every service is healthy" >&2; exit 1; }
   langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
   ready
 }
 
+# Langfuse has no headless way to add a second user (signup is off, the user API is Enterprise-only), so the read-only demo
+# login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs from its pnpm store; a bare require fails there), shown to
+# neither the log nor the process list. Safe to rerun: it only inserts or refreshes this one user (viewer@synapse.local).
+seed_langfuse_viewer() {
+  pw="$(sed -n 's/^LANGFUSE_VIEWER_PASSWORD=//p' "$ENV_FILE" | head -1)"
+  [ -n "$pw" ] || return 0
+  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
+  case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
+  # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
+  printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
+    "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
+    | PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
+    || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }
+  echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in .env (LANGFUSE_VIEWER_PASSWORD)"
+}
+
 ready() {
-  echo "Call page: http://127.0.0.1:8800/"
+  if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
-    echo "Langfuse:  http://127.0.0.1:3000/"
-    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+    echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
+    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)"
+    seed_langfuse_viewer
+    echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
@@ -356,6 +452,11 @@ down() {
     echo "stopped Whisper (pid $pid)"
   fi
   rm -f "$PIDFILE"
+  if [ -f "$PKI_PIDFILE" ]; then
+    pid="$(cat "$PKI_PIDFILE")"
+    case "$pid" in '' | *[!0-9]*) ;; *) ps -p "$pid" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch' && { kill "$pid"; echo "stopped the certificate renewer (pid $pid)"; } ;; esac
+    rm -f "$PKI_PIDFILE"
+  fi
 
   # done only when the six ports are free and no Synapse Whisper is left (gvproxy may take a moment to let go)
   i=0
@@ -405,7 +506,7 @@ reset() {
   echo "reset done"
 }
 
-status() { report; }
+status() { demo_banner; rc=0; report || rc=$?; connectors_line; return "$rc"; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi
@@ -422,15 +523,146 @@ logs() {
   esac
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+# seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
+# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
+seed_ready() {
+  case "$1" in
+    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
+    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
+    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
+  esac
+}
+
+seed() {
+  rotate="${1:-}"  # "" or --rotate (the dispatcher checks); read first, the body reuses the positional parameters
+  # the same switch that makes `up` layer compose.demo.yaml; checked first, before any podman call
+  [ "${STACK_DEMO:-}" = 1 ] || { echo "seed FAILED: STACK_DEMO=1 is not set (the demo stack is started with STACK_DEMO=1)"; exit 1; }
+  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
+  for s in callstate console memory knowledge tts; do
+    until seed_ready "$s"; do
+      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
+      sleep 1
+    done
+  done
+  # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
+  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
+  code="$(printf '%s\n' "$out" | tail -n 1)"
+  case "$code" in
+    200) ;;
+    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
+    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
+    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
+  esac
+  set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
+  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
+  echo "bank: already present $1 customers, $2 cards"
+  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
+  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
+  echo "knowledge: already present $docs"
+  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
+  [ -z "$p" ] || echo "knowledge: passages $p"
+  mkdir -m 700 -p "$ROOT/secrets" && chmod 700 "$ROOT/secrets"  # mkdir -m leaves an existing directory as it was
+  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
+  # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
+  # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
+  c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
+  [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
+  trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
+  # stdout is discarded; stderr (refusals and hints such as "run seed --rotate": no secrets, only messages and exception type names) is shown on a failure
+  rc=0
+  if [ -n "$rotate" ]; then
+    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --rotate --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
+  else
+    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
+  fi
+  [ "$rc" -eq 0 ] || { [ -z "$err" ] || printf '%s\n' "$err" >&2; echo "seed FAILED: roster seed exited $rc"; exit 1; }
+  # a rerun: the users exist, seed wrote no roster. Keep the host roster as it is; with none there, only --rotate can make one.
+  if ! command podman exec "$c" test -f "$rf" >/dev/null 2>&1; then
+    [ -f "$host" ] || { echo "seed FAILED: users exist but no roster file: run seed --rotate"; exit 1; }
+    echo "roster: unchanged (users exist, credentials not rewritten)"; echo "seed ok"; return 0
+  fi
+  # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
+  (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
+  [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
+  chmod 600 "$host" || { rm -f "$host"; echo "seed FAILED: roster file chmod failed"; exit 1; }
+  mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
+  [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  echo "roster: ok (counts are not reported: the command's output is discarded)"
+  echo "seed ok"
+}
+
+# The studio profile (compose profile studio-assistant): its bearer token and audit key are made once, owner-only, git-ignored
+# (.secrets/), mounted read-only. An existing token is kept, never rotated, never printed.
+ensure_studio_secrets() {
+  for name in token gateway_token; do  # the worker's bearer, and the console's (a different value: the studio refuses equal ones)
+    f="$ROOT/.secrets/studio/$name"
+    if [ ! -f "$f" ]; then
+      mkdir -p -m 700 "$ROOT/.secrets/studio"
+      t="$(openssl rand -hex 24)" || t=""
+      [ "${#t}" -eq 48 ] || { echo "could not generate the studio $name (openssl failed)" >&2; exit 1; }
+      (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+    fi
+    chmod 600 "$f"
+  done
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/studio" --if-absent >/dev/null \
+    || { echo "could not create the studio audit key" >&2; exit 1; }
+}
+
+# The answers read token (knowledge GET /answers, the console's bearer): made once, owner-only, git-ignored, mounted into knowledge and
+# console only. An existing token is kept, never rotated, never printed.
+ensure_knowledge_read_token() {
+  f="$ROOT/.secrets/knowledge/read_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/knowledge"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the knowledge read token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
+# The documents write token (knowledge /documents, the console's bearer): same rules as the read token, its own file.
+ensure_knowledge_write_token() {
+  f="$ROOT/.secrets/knowledge/write_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/knowledge"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the knowledge write token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
+# Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
+# down and reset remove containers (reset also data): they run only when the caller says so on purpose
+confirm_destroy() {
+  [ "${STACK_CONFIRM_DESTROY:-0}" = 1 ] || { echo "refusing '$1': it removes containers. Re-run with STACK_CONFIRM_DESTROY=1 to confirm" >&2; exit 2; }
+}
+
+studio() {
+  placeholders_for_missing
+  [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+  ensure_studio_secrets
+  compose --profile studio-assistant up -d --no-deps studio studio-assistant
+}
+
+usage() {
+  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed [--rotate] | studio" >&2
+  echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
+  exit 64
+}
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) placeholders_for_missing; ensure_staff_token; down ;;
-  reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down ;;
+  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
   status) status ;;
-  logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
+  seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
+  studio) studio ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

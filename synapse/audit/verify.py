@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -12,6 +13,7 @@ from synapse.audit.row import AuditRow
 
 ZERO = "0" * 64
 HEAD = "chain.head"
+WORKER_DIR = re.compile(r"w-\d+-[0-9a-f]+")
 
 
 def canonical(obj: dict) -> bytes:
@@ -53,14 +55,24 @@ class Last(NamedTuple):
     resource: str | None
 
 
-def walk_segment(path: Path, keys: KeyRing, last: Last | None) -> tuple[Last | None, int, ChainError | None]:
+def chain_dirs(root: Path) -> list[Path]:
+    """The chain directories under `root`: root itself (a single-writer dir) and each real per-process subdirectory (w-<pid>-<hex>)."""
+    root = Path(root)
+    has_chain = lambda d: bool(segments(d)) or (d / HEAD).exists()  # a head without segments is a wiped chain: verify reports it
+    return ([root] if has_chain(root) else []) + sorted(
+        d for d in root.iterdir() if WORKER_DIR.match(d.name) and d.is_dir() and not d.is_symlink() and has_chain(d))
+
+
+def walk_segment(path: Path, keys: KeyRing, last: Last | None,
+                 tolerate_tail: bool = False) -> tuple[Last | None, int, ChainError | None]:
     """Check every row of one segment against `last` (None: this segment starts a chain). Returns the new last row,
-    the number of rows checked, and the first error."""
+    the number of rows checked, and the first error. `tolerate_tail`: an unterminated last line is a write in flight
+    (never acknowledged, the writer cuts it on open), so a live reader skips it; chain.head still catches a cut tail."""
     def err(line: int, seq: int, code: str):
         return ChainError(path.name, line, seq, code)
 
     lines = path.read_bytes().split(b"\n")
-    if lines and lines[-1] == b"":
+    if lines and (lines[-1] == b"" or tolerate_tail):
         lines.pop()
     parsed = []
     for raw in lines:  # first pass: parse, so a reordered row can be told from a deleted one
@@ -117,9 +129,10 @@ def read_head(log_dir: Path) -> dict | None:
         return {"seq": -1, "mac": ""}  # unreadable: reported as malformed by the caller
 
 
-def head_error(log_dir: Path, last: Last | None) -> str | None:
-    """A code if chain.head disagrees with the last row (tail removed, or the head file damaged)."""
-    h = read_head(log_dir)
+def head_error(log_dir: Path, last: Last | None, h=...) -> str | None:
+    """A code if chain.head disagrees with the last row (tail removed, or the head file damaged). `h`: a head read earlier."""
+    if h is ...:
+        h = read_head(log_dir)
     if last is None:
         return None if h is None else "truncated"
     if h is None:
@@ -129,17 +142,21 @@ def head_error(log_dir: Path, last: Last | None) -> str | None:
     return None if (h["seq"], h["mac"]) == (last.seq, last.mac) or h["seq"] < last.seq else "truncated"
 
 
-def verify_dir(log_dir: Path, keys: KeyRing) -> VerifyReport:
+def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False) -> VerifyReport:
     log_dir = Path(log_dir)
     rep = VerifyReport(ok=True, broken_files=sorted(p.name for p in log_dir.glob("audit-*.jsonl.broken")))
     last = None
-    for seg in segments(log_dir):
-        last, n, error = walk_segment(seg, keys, last)
+    head = read_head(log_dir) if tolerate_tail else ...  # a live reader reads the head first: the log is then never behind it
+    segs = segments(log_dir)
+    for seg in segs:
+        last, n, error = walk_segment(seg, keys, last, tolerate_tail and seg == segs[-1])
         rep.rows += n
         rep.segments += 1
         if error:
             rep.ok, rep.error = False, error
             return rep
-    if code := head_error(log_dir, last):
+    # a new dir: Chain writes row 0 before chain.head, so a live reader may see seq 0 without a head. Only the reader tolerates it, only at seq 0.
+    new_dir = tolerate_tail and head is None and last is not None and last.seq == 0
+    if not new_dir and (code := head_error(log_dir, last, head)):
         rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
     return rep

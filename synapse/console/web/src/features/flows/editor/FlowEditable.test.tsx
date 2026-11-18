@@ -32,7 +32,7 @@ describe('flow editing', () => {
     await open('supervisor');
     expect(screen.queryByRole('toolbar', { name: 'Editing' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    expect(screen.getByText('View only. Editing flows needs an administrator.')).toBeTruthy();
+    expect(screen.getByText('View only. Editing flows needs an administrator or a superuser.')).toBeTruthy();
   });
 
   it('is read only on an older version', async () => {
@@ -167,7 +167,7 @@ describe('flow editing', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
-    expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator.').length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });

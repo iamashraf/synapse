@@ -3,7 +3,7 @@
 Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
 `Resource.attrs`; call facts come from `Context.call`. The reasons are the text call-state has always answered with.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
-from synapse.specialists import FRONT_DOOR, names
+from synapse.specialists import FRONT_DOOR, TIERS, names, tier_ok
 
 from . import calls
 from .engine import condition
@@ -18,6 +18,12 @@ def _call(ctx: Context) -> CallFacts:
 
 def _legacy_call(c: CallFacts) -> dict:
     return {"state": c.state, "customer_id": c.customer_id, "pending_handoff": c.pending_handoff}
+
+
+@condition("guard_unlocked")
+def guard_unlocked(s: Subject, r: Resource, ctx: Context) -> str | None:
+    """A caller turn the guard flagged locks the call until it ends: no bank action, recall or connector call."""
+    return "call locked" if _call(ctx).guard_locked else None
 
 
 @condition("origin_allowed")
@@ -85,31 +91,52 @@ def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     return calls.action_refusal(_call(ctx).record, r.attrs["name"])
 
 
+CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}  # actions that name no card; open_dispute names a transaction, which call-state checks
+
+
+OFF = {"open_dispute"}  # registry actions refused for every caller until they have a confirmation of their own
+
+
+@condition("action_available")
+def action_available(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return "not available" if r.attrs["name"] in OFF else None
+
+
 @condition("card_known")
 def card_known(s: Subject, r: Resource, ctx: Context) -> str | None:
-    if r.attrs["name"] == "list_cards":
+    if r.attrs["name"] in CARDLESS:
         return None
     return "unknown card" if r.attrs["card_real"] is None else None
 
 
 @condition("card_owned")
 def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
-    if r.attrs["name"] == "list_cards":
+    if r.attrs["name"] in CARDLESS:
         return None
     owner = r.attrs["card_owner"]
     return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"
 
 
+RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card"}  # what a confirm stamps the yes for
+
+
+def _pending_for(pending, card_real, run) -> bool:
+    """The call's one pending record is for this card and this action (a record from before `action` is a freeze)."""
+    return bool(pending) and pending["card_id"] == card_real and pending.get("action", "freeze_card") == run
+
+
 @condition("pending_for_card")
 def pending_for_card(s: Subject, r: Resource, ctx: Context) -> str | None:
-    pending = _call(ctx).pending
-    return None if pending and pending["card_id"] == r.attrs["card_real"] else "no pending freeze for this card"
+    run = RUN_OF[r.attrs["name"]]
+    if _pending_for(_call(ctx).pending, r.attrs["card_real"], run):
+        return None
+    return "no pending freeze for this card" if run == "freeze_card" else "no pending order for this card"
 
 
 @condition("confirmed_in_window")
 def confirmed_in_window(s: Subject, r: Resource, ctx: Context) -> str | None:
     pending = _call(ctx).pending
-    ok = (pending and pending["card_id"] == r.attrs["card_real"] and pending["confirmed_at"] is not None
+    ok = (_pending_for(pending, r.attrs["card_real"], r.attrs["name"]) and pending["confirmed_at"] is not None
           and ctx.now - pending["confirmed_at"] <= ctx.limits["confirm_ttl"])
     return None if ok else "not confirmed"
 
@@ -119,6 +146,19 @@ def caller_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
     c = _call(ctx)
     ok_states = ("verified", "ended") if r.attrs.get("allow_ended") else ("verified",)  # a summary is saved at hang-up
     return None if c.state in ok_states and c.customer_id else "caller not verified"
+
+
+@condition("caller_strong")
+def caller_strong(s: Subject, r: Resource, ctx: Context) -> str | None:
+    c = _call(ctx)
+    return None if c.state == "verified" and c.customer_id and tier_ok(c.record.tier, "memory.recall") else "caller not verified"
+
+
+@condition("connector_tier")
+def connector_tier(s: Subject, r: Resource, ctx: Context) -> str | None:
+    """The owner's tier for the connector; an unknown or missing one is the table's (strong_verified): fail closed."""
+    need = r.attrs.get("need")
+    return None if tier_ok(_call(ctx).record.tier, "tool.connector_call", need if need in TIERS else None) else "tier too low"
 
 
 @condition("call_not_ended")

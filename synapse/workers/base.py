@@ -5,26 +5,33 @@ on_enter commits the move, and when it cannot, the session goes back to the prev
 a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
 that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
 import asyncio
+import contextlib
 import functools
 import importlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
-from synapse.workers import lines
-from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
+from synapse.guard import screen
+from synapse.workers import lines, pace
+from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.human import make_request_human_tool
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
+from synapse.workers.waiting import gate
 
 if TYPE_CHECKING:
     from synapse.workers.knowledge import KnowledgeClient
+
+if TYPE_CHECKING:
+    from synapse.voiceprint.embedder import Embedder
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -48,9 +55,55 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
+    waiting_told: bool = False  # the one WAITING_NOTICE of this call has been said
+    pump: object | None = None  # the DirectivePump, when one runs
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
+    forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
+    embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
+    enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
+    grounding: dict | None = None  # the last knowledge reply's grounding, until the agent line it belongs to is posted (agent.py)
+    channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
+    filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
+    chat_gate: Any = None  # the chat verification gate (workers/chat_verify.py) on a chat call with SYNAPSE_CHAT_VERIFY=1
+    expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
+    expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
+    publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
+    lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
+
+    def __post_init__(self):
+        self.lines = lines.for_channel(self.channel)
+
+
+EXPECT_KINDS = ("pin", "")  # the only values synapse.expect ever carries: a fixed enum, never text or digits
+
+
+async def expect_input(deps: CallDeps, kind: str) -> None:
+    """Tell the page which input the agent waits for (a voice call has no event stream); anything but "pin" clears it."""
+    kind = kind if kind in EXPECT_KINDS else ""
+    if deps.publish_expect is None or deps.expecting == kind:
+        return
+    try:
+        await deps.publish_expect(kind)
+        deps.expecting = kind
+    except Exception as e:
+        log.warning("could not publish the expected input: %s", type(e).__name__)
+
+
+async def settle_expect(deps: CallDeps) -> None:
+    """The keypad posts to the gateway, not to the worker: once call-state holds the tier the pad was asked for, clear the ask."""
+    if not deps.expecting:
+        return
+    try:
+        have = (await deps.client.get_record())["tier"]
+    except Exception as e:
+        log.warning("could not read the call record: %s", type(e).__name__)
+        return
+    if specialists.tier_ok(have, "verify", deps.expect_need):
+        await expect_input(deps, "")
 
 
 def timed_tool(fn):
@@ -85,31 +138,62 @@ def resolve(name: str) -> type["SynapseAgent"]:
     return getattr(importlib.import_module(module), cls)
 
 
+def nullable_enums(node, path: str = "") -> list[str]:
+    """Paths of enums in a strict tool schema that allow null or whose type does not admit every value. Anthropic answers 400 to these."""
+    bad = []
+    if isinstance(node, dict):
+        if "enum" in node:
+            t = node.get("type")
+            types = set(t) if isinstance(t, list) else {t} if t else set()
+            kinds = {str: "string", int: "integer", float: "number", bool: "boolean"}
+            if None in node["enum"] or "null" in types or (types and any(kinds.get(type(v)) not in types for v in node["enum"])):
+                bad.append(path)
+        for k, v in node.items():
+            bad += nullable_enums(v, f"{path}/{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            bad += nullable_enums(v, f"{path}/{i}")
+    return bad
+
+
+def assert_strict_schemas(tools: list) -> None:
+    """A tool whose strict schema carries a nullable enum (a parameter with a default) fails every model call: refuse it at registration."""
+    bad = {s["name"]: p for s in llm.ToolContext(tools).parse_function_tools("anthropic", strict=True) if (p := nullable_enums(s))}
+    if bad:
+        raise ValueError(f"tool schema is invalid for strict mode (a default on an enum parameter?): {bad}")
+
+
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR  # the registry name; subclasses set their own
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None):
+                 rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None,
+                 humans: bool = False):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
         tier: the caller's verification tier in call-state's record at the handoff.
         resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record.
-        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge)."""
+        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge).
+        humans: add the request_human tool (a caller can ask for a person); off by default."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
+        humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
-        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
+        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
+                         tools=[make_request_human_tool()] if humans else None)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
         self._step, self._all_tools = step, list(self._tools)
+        assert_strict_schemas(self._all_tools)
         if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
             self._tools = self._step_tools(step)
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     def _step_tools(self, step: AgentStep) -> list:
-        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
         return [t for t in self._all_tools if t.id in keep] + [step_refused]
 
     async def use_step(self, step: AgentStep) -> None:
@@ -129,19 +213,30 @@ class SynapseAgent(Agent):
         finally:
             await stream.aclose()
 
-    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck]):
+    async def _sampled_node(self, chat_ctx, tools, model_settings, sampling: dict):
+        """Agent.default.llm_node with temperature or top_p added to the request (the default node has no way to pass them)."""
+        activity = self._get_activity_or_raise()
+        tool_choice = model_settings.tool_choice if model_settings else NOT_GIVEN
+        async with activity.llm.chat(chat_ctx=chat_ctx, tools=tools, tool_choice=tool_choice, extra_kwargs={"extra_body": dict(sampling)},
+                                     conn_options=activity.session.conn_options.llm_conn_options) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
         `max_unrecoverable_errors`, which it applies by closing the session without a word) and the caller hears
         MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
         streak is what applies the limit."""
-        failures: LlmFailures = self.session.userdata.failures
+        deps = self.session.userdata
+        failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
-        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), checks).__aiter__()
+        node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        it = checked_text(node, checks).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:
@@ -149,20 +244,23 @@ class SynapseAgent(Agent):
             if not first.done():
                 told = True
                 failures.deadlines += 1
-                yield lines.MODEL_TROUBLE + " "  # the model's answer, if it comes, follows in the same reply
+                yield deps.lines.MODEL_TROUBLE + " "  # the model's answer, if it comes, follows in the same reply
             try:
                 chunk = await first
             except StopAsyncIteration:
                 return
             except Exception as e:  # the type only
                 failures.streak += 1
-                log.warning("call %s: model call failed before any token (%d in a row): %s",
-                            self.session.userdata.call_id, failures.streak, type(e).__name__)
+                # status and the allow-list from the provider's error (type, request id, model), read before its body was blanked; never its text
+                facts = getattr(e, "facts", None) or {}
+                log.warning("call %s: model call failed before any token (%d in a row): %s status=%s type=%s req_id=%s model=%s",
+                            self.session.userdata.call_id, failures.streak, type(e).__name__, getattr(e, "status_code", None),
+                            facts.get("type"), facts.get("req_id"), facts.get("model"))
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
-                    yield lines.MODEL_CLOSING
+                    yield deps.lines.MODEL_CLOSING
                     self.session.shutdown(drain=True)  # drains: the closing line is heard first
                 elif not told:
-                    yield lines.MODEL_TROUBLE
+                    yield deps.lines.MODEL_TROUBLE
                 return
             failures.streak = 0
             yield chunk
@@ -184,10 +282,28 @@ class SynapseAgent(Agent):
                 taken = engine.turn_completed(new_message.text_content)
         except Exception:  # no session (a hook run alone): nothing to time
             pass
-        if taken:
-            raise StopResponse()  # the answer was for a flow step, not for the model
-        guard_turn(new_message)
+        if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call
+            raw = new_message.text_content or ""
+            if screen(raw).flagged:
+                await self.session.userdata.client.guard_flag(guard_kind(raw))
+            raise StopResponse()
+        raw = new_message.text_content or ""
+        try:
+            call_id = getattr(self.session.userdata, "call_id", None)
+        except RuntimeError:  # no session (a hook run alone): no cue state, plain masking as before
+            call_id = None
+        flagged = guard_turn(new_message, call_id)
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # no session (a hook run alone): no mode to gate on
+            await self._tell_verification(turn_ctx)
+            return
+        if flagged:  # the lock lands in call-state before the model can call a tool
+            await deps.client.guard_flag(guard_kind(raw))
         await self._tell_verification(turn_ctx)
+        if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
+            deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
+        await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
@@ -230,8 +346,12 @@ class SynapseAgent(Agent):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never
         model text, never a promise). The scheduler waits for the session to be idle, so it never talks over a fixed
         line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted."""
-        return context.with_filler(lines.filler, delay=lines.FILLER_DELAY, interval=lines.FILLER_INTERVAL,
-                                   max_steps=len(lines.FILLER))
+        deps = context.session.userdata
+        if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
+            return contextlib.nullcontext()
+        s = pace.settings()
+        return context.with_filler(lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
+                                   interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:
         """False when the other kind holds this turn. Synchronous, so tools running at once cannot both win."""
@@ -274,19 +394,19 @@ class SynapseAgent(Agent):
         if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
             self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
             return
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the tier was read before the old agent's speech drained and before this line plays (seconds): the caller
             # may have verified since. Say the line out first, then read the record again, so the keypad line is never
             # said to a caller who has just entered their details
             await line
             self._tier = await self._tier_now(deps)
-            if specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+            if specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
                 # the handoff note and instructions still say "not verified": say what is true before the model replies
                 await self._tell_verification(llm.ChatContext.empty())
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
             # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
-            self.session.say(lines.KEYPAD_ENTRY)
+            self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
             # the model's first reply here is the one that acts: it must carry what the services know (the cards) too
             await self._tell_verification(llm.ChatContext.empty())
@@ -302,6 +422,14 @@ class SynapseAgent(Agent):
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
+        from synapse.workers import connector_tools  # lazy: it imports workers.common
+        if extra := connector_tools.for_call(deps.call_id, deps.client):  # registered connector tools this call may use; none when unconfigured
+            self._all_tools += extra
+            if self._step is None:
+                await self.update_tools(list(self._tools) + extra)
+        if deps.channel == "chat" and lines.CHAT.PROMPT_NOTE not in self._base_instructions:  # code adds it; the registry prompt is unchanged
+            self._base_instructions += "\n\n" + lines.CHAT.PROMPT_NOTE
+            await self.update_instructions(self._base_instructions)
         for c in (deps.client, deps.memory, deps.knowledge):  # later requests carry this agent's name
             if c is not None:
                 c.set_agent(self.label)
@@ -338,7 +466,17 @@ class SynapseAgent(Agent):
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
         step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, **({"step": step} if step else {})))
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
+
+    async def _no_edge(self, deps: CallDeps, target: str) -> bool:
+        """With no local step (no flow engine) call-state's own position says whether the step has a handoff edge to `target`.
+        Only an agent step that lacks it answers yes; anything else (a confirmation, no flow, an unreadable position) is call-state's
+        decision as before. The check is advisory, never a gate: call-state refuses every handoff its own step does not list."""
+        try:
+            pos = await deps.client.get_flow()
+        except Exception:  # unreadable: call-state decides on the handoff itself
+            return False
+        return pos.get("type") == "agent" and target not in (pos.get("body") or {}).get("handoffs", (target,))
 
     @function_tool
     @timed_tool
@@ -360,9 +498,19 @@ class SynapseAgent(Agent):
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
+        if self._step is None and await self._no_edge(context.userdata, target):  # after the claim: the await must not let a bank request in first
+            self._claim = None
+            return NO_SUCH_AGENT
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
+                if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
+                    self._claim = None
+                    if "verify_caller" in {t.id for t in self.tools}:
+                        return lines.verify_first(target)
+                    if self._step is None or "handoff_front_door" in self._step.on:  # a specialist cannot verify: the front door can
+                        return lines.verify_via_front_door()
+                    return lines.verify_unavailable()
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()
@@ -371,7 +519,7 @@ class SynapseAgent(Agent):
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"], **({"step": step} if step else {}))
+                                                 tier=record["tier"], humans=self._humans, **({"step": step} if step else {}))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

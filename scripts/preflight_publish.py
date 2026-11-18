@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-FLOW, LINE = "lost_card_line", "main"
+LINE = "main"  # the flow is read from GET /api/lines: main is bound to whatever the live stack pins
 OWNER_GW, OWNER_CS = "gateway synapse-42", "call-live synapse-d1"
 
 
@@ -75,10 +75,10 @@ def open_call(cs: httpx.Client, base: str, handoff: Path, hdr: dict) -> dict | N
     return {"id": cid, "auth": auth, "staff": d.json() if d.status_code == 200 else {}}
 
 
-def shows(body, version: str, step: str | None = None) -> bool:
+def shows(body, flow: str, version: str, step: str | None = None) -> bool:
     body = body or {}
     ref = body.get("graph_ref") or {}
-    return (body.get("flow"), body.get("version")) == (FLOW, version) and ref.get("version") == version and (step is None or body.get("step") == step)
+    return (body.get("flow"), body.get("version")) == (flow, version) and ref.get("version") == version and (step is None or body.get("step") == step)
 
 
 def publish_and_bind(gw: httpx.Client, wh: dict, cs: httpx.Client, cs_base: str, hdr: dict, handoff: Path, flows_dir: Path, report, wire=None) -> None:
@@ -89,8 +89,12 @@ def publish_and_bind(gw: httpx.Client, wh: dict, cs: httpx.Client, cs_base: str,
     lines_r = gw.get("/api/lines")
     pin = next((e for e in (lines_r.json().get("items", []) if lines_r.status_code == 200 else []) if e.get("id") == LINE), None)
     cur = {"flow": pin["flow"], "version": pin["version"]} if pin else None
+    FLOW = cur["flow"] if cur else None
     flows_r = gw.get("/api/flows")
-    item = next((i for i in (flows_r.json().get("items", []) if flows_r.status_code == 200 else []) if i.get("name") == FLOW), None)
+    item = next((i for i in (flows_r.json().get("items", []) if flows_r.status_code == 200 else []) if FLOW and i.get("name") == FLOW), None)
+    if lines_r.status_code == 200 and cur is None:
+        report.add("publish-and-bind setup (GET /api/lines)", "FAIL", f"no line {LINE} in GET /api/lines, so the flow and pin are unknown")
+        return
     if cur is None or item is None or not item.get("versions"):
         report.add("publish-and-bind setup (GET /api/lines, GET /api/flows)", "NOT YET" if 404 in (lines_r.status_code, flows_r.status_code) else "FAIL",
                    f"owner {OWNER_GW}" if 404 in (lines_r.status_code, flows_r.status_code) else f"status {lines_r.status_code}/{flows_r.status_code}")
@@ -144,11 +148,11 @@ def publish_and_bind(gw: httpx.Client, wh: dict, cs: httpx.Client, cs_base: str,
         report.add("call B on line main after the bind", "FAIL", "the call could not be played")
     else:
         report.add("call B on line main after the bind: staff body shows the new version and first step lost_card",
-                   "PASS" if shows(b["staff"], new, "lost_card") else "FAIL", "" if shows(b["staff"], new, "lost_card") else "version or step is not the new one")
-        judge(report, "call B on line main: gateway body shows the new version (GET /api/calls/{id})", gw.get(f"/api/calls/{b['id']}"), lambda x: shows(x, new, "lost_card"), why="not the new version")
+                   "PASS" if shows(b["staff"], FLOW, new, "lost_card") else "FAIL", "" if shows(b["staff"], FLOW, new, "lost_card") else "version or step is not the new one")
+        judge(report, "call B on line main: gateway body shows the new version (GET /api/calls/{id})", gw.get(f"/api/calls/{b['id']}"), lambda x: shows(x, FLOW, new, "lost_card"), why="not the new version")
     a_staff = cs.get(f"/staff/calls/{a['id']}", headers=hdr)
-    judge(report, "call A still reports the old version, pinned at creation (GET /staff/calls/{id})", a_staff, lambda x: shows(x, old), OWNER_CS, why="the live call moved")
-    judge(report, "call A still reports the old version on the gateway (GET /api/calls/{id})", gw.get(f"/api/calls/{a['id']}"), lambda x: shows(x, old), why="the live call moved")
+    judge(report, "call A still reports the old version, pinned at creation (GET /staff/calls/{id})", a_staff, lambda x: shows(x, FLOW, old), OWNER_CS, why="the live call moved")
+    judge(report, "call A still reports the old version on the gateway (GET /api/calls/{id})", gw.get(f"/api/calls/{a['id']}"), lambda x: shows(x, FLOW, old), why="the live call moved")
 
     stale = post(f"/api/lines/{LINE}/bind", {"flow": FLOW, "version": new, "expected": cur})  # cur is the pin before the bind: stale now
     judge(report, "bind with a stale expected pin is refused (409 stale_binding)", stale, lambda x: x["error"]["code"] == "stale_binding", want=409)

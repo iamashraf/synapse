@@ -92,6 +92,7 @@ x-worker-env: &worker-env
   LIVEKIT_URL: ws://livekit:9980
   CALLSTATE_URL: http://callstate:8800
   MEMORY_URL: http://memory:8801
+  KNOWLEDGE_URL: http://knowledge:8802
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
   WORKER_HOST: 0.0.0.0
@@ -104,6 +105,8 @@ x-worker-env: &worker-env
 services:
   livekit:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-livekit:latest
     command: ["--config", "/etc/livekit.yaml"]
@@ -124,10 +127,13 @@ services:
 
   tts:
     <<: *hardened
+    cpus: 1
+    mem_limit: 2g
     networks: [offline]
     image: localhost/synapse-tts:latest
     environment:
       TTS_HOST: 0.0.0.0
+      TTS_STREAM: ${TTS_STREAM:-}  # "1" answers pcm as chunked batches; empty is off
       ORT_DISABLE_TELEMETRY: "1"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8712/healthz', timeout=3)"]
@@ -138,6 +144,8 @@ services:
 
   callstate:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
@@ -145,7 +153,7 @@ services:
       <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
       LIVEKIT_URL: http://livekit:9980
-      LIVEKIT_WS_URL: ws://127.0.0.1:9980
+      LIVEKIT_WS_URL: ws://call.localhost:9980
       CALLER_TRANSPORT: webrtc
       CALL_RATE_LIMIT: "20"  # admitted calls per client per window
       CALL_RATE_WINDOW: "60"  # seconds
@@ -161,6 +169,7 @@ services:
       AUDIT_LOG: /data/audit.jsonl
       AUDIT_DIR: /audit  # the hash-chained audit log, call-state's own named volume (it writes /audit/callstate)
       AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
+      TEST_READ_DELAY: ${TEST_READ_DELAY:-}  # seconds a bank read answers late; only with SYNAPSE_TEST_POSTURE=1 (measuring the filler), else refused
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
       TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
@@ -194,6 +203,8 @@ services:
   # Keep it on the callstate network only (not the agent's egress, not the Langfuse stores').
   console:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
@@ -202,10 +213,18 @@ services:
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_WEB_DIR: /app/web
+      CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
-    secrets: [staff_token]
+      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/demo-runbook.md); the bearer is the staff-gateway identity
+      CONSOLE_STUDIO_URL: http://studio:8804
+      CONSOLE_STUDIO_TOKEN_FILE: /run/secrets/studio_gateway_token
+      # the answers page reads knowledge's answer log: plain http inside the compose network (https under the mtls overlay), with its own bearer
+      CONSOLE_KNOWLEDGE_URL: http://knowledge:8802
+      CONSOLE_KNOWLEDGE_TOKEN_FILE: /run/secrets/knowledge_read_token
+      CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the documents page's bearer: a separate secret from the read token
+    secrets: [staff_token, studio_gateway_token, knowledge_read_token, knowledge_write_token]
     volumes:
       - ../flows:/app/flows
       - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
@@ -224,6 +243,8 @@ services:
 
   memory:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
@@ -233,6 +254,8 @@ services:
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
+      STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
+    secrets: [staff_token]
     volumes:
       - ../results/stack/memory:/data
     depends_on:
@@ -246,6 +269,8 @@ services:
 
   knowledge:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -255,12 +280,17 @@ services:
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
+      KNOWLEDGE_DB: /data/answers.db
+      KNOWLEDGE_READ_TOKEN_FILE: /run/secrets/knowledge_read_token  # the bearer for GET /answers (the console's); mounted here and in console only
+      KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the bearer for /documents (upload, approve); drafts and approved files live in /data
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
+    secrets: [knowledge_read_token, knowledge_write_token]
     volumes:
       - ../knowledge/docs:/app/knowledge/docs:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
+      - knowledge-data:/data
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
@@ -273,11 +303,29 @@ services:
   # one worker, two replicas: each call is one voice session (front door and specialists inside it)
   agent:
     <<: *worker
+    cpus: 0.5
+    mem_limit: 1g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
     environment:
       <<: *worker-env
       WORKER_PORT: "8821"
+      SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
+      SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
+      SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}
+      SPEECH_ENDPOINT_MAX: ${SPEECH_ENDPOINT_MAX:-2.5}
+      SPEECH_DIGIT_PACE: ${SPEECH_DIGIT_PACE:-0}
+      SPEECH_DIGIT_MIN: ${SPEECH_DIGIT_MIN:-1.2}
+      SPEECH_DIGIT_MAX: ${SPEECH_DIGIT_MAX:-4.0}
+      SPEECH_DIGIT_WINDOW: ${SPEECH_DIGIT_WINDOW:-20}
+      SPEECH_FILLER_VARIANTS: ${SPEECH_FILLER_VARIANTS:-0}
+      SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
+      SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
+      SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
+      FLOW_ENGINE: ${FLOW_ENGINE:-direct}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
+      # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -286,10 +334,83 @@ services:
       retries: 5
       start_period: 60s
 
+  # The builder assistant (piece 41): two services behind the profile `studio-assistant`, so `stack.sh up` does not start them.
+  # Needs, made by hand before `compose --profile studio-assistant up` (git-ignored under .secrets/): the studio's audit key
+  # folder .secrets/audit/studio (scripts/audit_verify.py keygen), and a bearer token file .secrets/studio/token (mode 600) that
+  # both services mount read-only, and a second one, .secrets/studio/gateway_token, for the console (see `secrets:`). Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
+  # the assistant starts and refuses every model call. STUDIO_SPEND_CAP_USD caps live-call spend (default 20).
+  studio:
+    <<: *hardened
+    profiles: [studio-assistant]
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline]
+    command: ["python", "-m", "synapse.studio"]
+    environment:
+      STUDIO_HOST: 0.0.0.0
+      STUDIO_PORT: "8804"
+      STUDIO_DB: /data/studio.db
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      STUDIO_GATEWAY_TOKEN_FILE: /run/secrets/studio_gateway_token  # the console's bearer (staff-gateway); mounted here and in console only
+      AUDIT_DIR: /audit
+      AUDIT_KEY_DIR: /run/audit-keys
+    secrets: [studio_gateway_token]
+    volumes:
+      - studio-data:/data
+      - studio-audit:/audit
+      - ../.secrets/audit/studio:/run/audit-keys:ro
+      - ../.secrets/studio/token:/run/studio/token:ro
+    healthcheck:  # health needs the token too
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  studio-assistant:
+    <<: *hardened
+    profiles: [studio-assistant]
+    restart: unless-stopped  # it exits 0 only when stopped; the studio being down is retried inside it
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.studio.assistant"]
+    environment:
+      STUDIO_URL: http://studio:8804
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
+      STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
+    volumes:
+      - ../.secrets/studio/token:/run/studio/token:ro
+      # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
+      - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
+
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
+  # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.
+  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
+  observer:
+    <<: *hardened
+    profiles: [observer]
+    restart: unless-stopped
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 256m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.control"]
+    environment:
+      CALLSTATE_URL: http://callstate:8800
+      STAFF_TOKEN_FILE: /run/observer/staff
+      OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}
+    volumes:
+      - ../results/stack/staff_token:/run/observer/staff:ro
+
   langfuse-web:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 3g  # 1g was a Node heap OOM crash loop
     image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
     networks: [offline, lfdata]
     environment:
@@ -298,6 +419,7 @@ services:
       # Next.js binds to $HOSTNAME, which is the container's name, so it listens on one network's address only, and which network is eth0
       # changes between starts: the published port and the other services then reach a closed address. 0.0.0.0 listens on both.
       HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=2304  # 75% of mem_limit
       AUTH_DISABLE_SIGNUP: "true"  # POST /api/auth/signup answers 422; the one account comes from LANGFUSE_INIT_*
       # headless setup: the org, project, its keys and the admin account exist on first start
       LANGFUSE_INIT_ORG_ID: synapse
@@ -321,9 +443,13 @@ services:
   # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
   langfuse-worker:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 768m
     image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
     networks: [offline, lfdata]
-    environment: *langfuse-env
+    environment:
+      <<: *langfuse-env
+      NODE_OPTIONS: --max-old-space-size=576  # 75% of mem_limit
     depends_on:
       <<: *langfuse-stores
       langfuse-web: {condition: service_healthy}
@@ -338,6 +464,8 @@ services:
 
   langfuse-postgres:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 256m
     image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
     networks: [lfdata]
     user: "70:70"
@@ -359,6 +487,8 @@ services:
 
   langfuse-clickhouse:
     <<: *hardened
+    cpus: 1
+    mem_limit: 1536m
     image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     networks: [lfdata]
     user: "101:101"
@@ -381,6 +511,8 @@ services:
 
   langfuse-minio:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 384m
     image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
     networks: [lfdata]
     user: "65532:65532"
@@ -401,6 +533,8 @@ services:
 
   langfuse-redis:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 192m
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"
@@ -420,10 +554,22 @@ secrets:
   # a random mode-600 file made by scripts/stack.sh up when absent; compose mounts it read-only at /run/secrets/staff_token
   staff_token:
     file: ../results/stack/staff_token
+  # made by scripts/stack.sh (ensure_studio_secrets) next to the worker token; mounted into console and studio only, never studio-assistant
+  studio_gateway_token:
+    file: ../.secrets/studio/gateway_token
+  # made by scripts/stack.sh (ensure_knowledge_read_token); mounted into knowledge and console only
+  knowledge_read_token:
+    file: ../.secrets/knowledge/read_token
+  # made by scripts/stack.sh (ensure_knowledge_write_token); mounted into knowledge and console only, never the same file as the read token
+  knowledge_write_token:
+    file: ../.secrets/knowledge/write_token
 
 volumes:
   callstate_state:
+  knowledge-data:
   callstate-audit:
+  studio-data:
+  studio-audit:
   console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:

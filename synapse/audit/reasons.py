@@ -12,27 +12,61 @@ class AuditRefused(ValueError):
     own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
 
 
-SLOTS = {"state": "unverified|verified|ended", "agent": "[a-z_]{1,40}"}
+SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}"}
 
 _TEMPLATES = [
     "", "ok", "unregistered",
     # call-state today
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
-    "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
-    "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
-    "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify",
+    "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
+    "no pending freeze for this card", "no pending order for this card", "card not eligible", "already ordered", "not available",
+    "not confirmed", "call cap reached", "already verified", "not found", "too few samples", "already enrolled", "store unavailable", "bad credentials", "account locked",
+    "verification failed", "dispatch failed", "call ended", "line is final", "no such line", "too many requests", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify", "not a chat call", "too many open streams", "voice unavailable", "chat unavailable", "call not ended", "already sent",
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
     "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
-    "invalid request", "call state unavailable", "search unavailable", "state unavailable", "no checkpoint",
+    "partial: memory", "partial: voiceprint", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "forgotten",
+    "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
+    # escalation: one fixed reason per state, and the staff steps
+    "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
+    "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
+    "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
+    "escalation wrap-up saved", "escalation person turn", "escalation handed back", "monitor started", "monitor stopped", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
+    # call-state body limit and flow line
+    "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",
     # edge limits
     "origin", "rate_limit", "client_cap", "concurrent_cap",
+    # chat message refusals (call.chat_send)
+    "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended",
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
     "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+    # routing
+    "route skill match", "route skill fallback", "route no skill needed", "route no agent",
+    "route scored skill match", "route scored skill fallback", "route scored no skill needed",
+    "route history short skill match", "route history short skill fallback", "route history short no skill needed",
+    # studio store and lifecycle
+    "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "approved", "rejected",
+    "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on", "kill switch off", "published",
+    "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
+    "cosign required", "stale hash", "stale revision", "step-up required", "not permitted",
+    # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    # studio permission conditions (synapse/studio/conditions.py)
+    "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
+    "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
+    # knowledge document ingest (synapse/knowledge/docparse.py)
+    "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
+    # studio assistant tool calls (synapse/studio/assistant/tools.py)
+    "refused", "off list", "misuse",
+    # connector tool calls (synapse/workers/connector_tools.py)
+    "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
+    "tool_config_invalid",
+    # studio job queue (synapse/studio/jobs.py): one row per transition
+    "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]
 
 

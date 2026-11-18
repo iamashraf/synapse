@@ -38,9 +38,10 @@ def two_published(root: Path, prompts: Path) -> None:
 
 
 def v002_flows(tmp: Path) -> Path:
-    """A temp copy of the committed flows/ with `main` bound to v002 (the committed `main` is rolled back to v001)."""
+    """A temp copy of the committed flows/ with `main` bound to lost_card_line v002 (the committed `main` is main_line v001)."""
     root = tmp / "flows"
     if not root.exists():
         shutil.copytree(store.FLOWS_ROOT, root)
-        lines.rebind("lost_card_line", "v001", "v002", actor=ACTOR, channel=CHANNEL, reason="test", root=root)
+        lines.bind("main", "lost_card_line", "v002", number=None, label="Main line", exposure="public", approval=None,
+                   actor=ACTOR, channel=CHANNEL, root=root)
     return root

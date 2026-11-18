@@ -158,7 +158,7 @@ test('demo-1 preflight pages', async () => {
           evidence: 'flows-older', apis: evApis(versions[0]) });
         else add(older, 'NOT YET', 'needs two versions');
         await check(context, admin, `/flows/${f.name}?version=${latest}`, {
-          owner: UI, viaList: f.name, evidence: 'flows-latest', apis: evApis(latest), needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
+          owner: UI, viaList: f.name, evidence: 'flows-latest', apis: evApis(latest), needs: async (pg) => (await appears('Flow canvas')(pg)) && (await pg.getByRole('button', { name: 'Add step' }).isVisible()) });
       }
     }
     await check(context, 'page /lines', '/lines', { owner: UI });

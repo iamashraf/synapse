@@ -3,8 +3,10 @@ import asyncio
 import base64
 import json
 import os
+import math
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
@@ -18,14 +20,16 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import SpanKind, Status
+from opentelemetry.trace import Link, SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
+from synapse.guard import _CUE, _ITEM_RE, _RUN, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
-_AGENT_RE = re.compile(r"[a-z_]{1,32}")
+_CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
+_TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
+CALL_AUTHED = "synapse.call_authed"  # scope key: the call id a valid credential bound to, set by the service once it matched
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
 # exception text can quote what the model or a caller said.
@@ -65,12 +69,13 @@ _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
-def mask_text(text: str) -> str:
-    """The house chain, mask_output(redact_keypad(text)): any run of 4 or more digits, number words, doubles or dashes
-    and spaces of any kind, in any mix, is withheld (a PIN, a card's last four, a card number), so no PIN is exported as
-    text. It also withholds a year or an amount in content text: failing safe costs a masked year. The older rules stay
-    on top: a card's last four after "ending" and a long run of digit words."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(redact_secrets(text))))
+def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
+    """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
+    doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
+    mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
+    (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
+    year or an amount in content text is withheld too: failing safe costs a masked year."""
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare, dates=dates)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -99,22 +104,61 @@ PLAIN_KEYS = frozenset({
     "lk.interrupted", "lk.participant_id", "lk.room_sid", "lk.track_sid", "lk.room_name", "lk.job_id",
     "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
     "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
-    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count"})
-PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
+    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count",
+    # our own span attributes, by exact key (ids, codes, scores); any other synapse.* key is masked. No synapse.call.* key is
+    # emitted today: add one here when it is.
+    "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
+    "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
+    "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
+# synapse.turn.*: the worker's turn_metrics span (timings, counts, status codes, role), written by one function
+PLAIN_PREFIXES = ("synapse.turn.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
                   "lk.amd.", "lk.speech.")
+
+
+# Demo-moment spans (escalation, handoff, filler): exact keys only. These namespaces are NOT covered by the "synapse." prefix
+# above, so a key added here by mistake or by a later change is masked on export, and emit_span drops it before that.
+SPAN_KEYS = frozenset({
+    "synapse.esc.id", "synapse.esc.event", "synapse.esc.state", "synapse.esc.mode", "synapse.esc.routing_mode",
+    "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
+    "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
+    "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s"})
+STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.")
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
+# value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
+_SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
+          "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None,
+          "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
+          "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+          "synapse.tool.outcome": re.compile(r"success|refused|error")}
+_NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
+                      "synapse.cost.call_usd", "synapse.tool.latency_s"})
+_DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\s.\-/]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
+
+
+def _span_value_ok(key: str, v) -> bool:
+    if isinstance(v, bool | int | float):
+        return key in _NUMERIC and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    if not isinstance(v, str) or key not in _SHAPE:
+        return False
+    if (shape := _SHAPE[key]) is None:
+        from synapse.audit.reasons import registered
+        return bool(registered(v))
+    return bool(shape.fullmatch(v))
 
 
 def _is_content(key: str) -> bool:
     if key in CONTENT_KEYS or is_pii_attribute(key):
         return True
+    if key.startswith(STRICT_PREFIXES):
+        return key not in SPAN_KEYS
     return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
-def _mask_status(status: Status) -> Status:
+def _mask_status(status: Status, call_id: str = "") -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, _mask_value(status.description))
+    return Status(status.status_code, _mask_value(status.description, call_id))
 
 
 WITHHELD = "[content withheld]"
@@ -159,37 +203,72 @@ def _digit_scalars(node: list) -> list[str] | None:
     return out
 
 
-def _mask_leaves(node):
+def _key_words(key: str) -> str:
+    """A JSON key as words, so the guard's cue list applies: "security_code" and "securityCode" read as "security code"."""
+    return re.sub(r"[_.\-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key))
+
+
+def _cued(text: str) -> str:
+    """A leaf under a cue key: masked as the line "pin <text>" is, so every number in it goes."""
+    return mask_text("pin " + text, dates=True)[4:]
+
+
+def _mask_leaves(node, cue=False):
+    """`cue`: an enclosing key (pin, cvv, otp, ...) names a secret, so every number below it is withheld, as in text."""
     if isinstance(node, str):
-        return _mask_json_or_text(node)
+        out = _mask_json_or_text(node)
+        return _cued(out) if cue else out
     if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
         text = str(node)
-        masked = mask_text(text)
+        masked = _cued(text) if cue else mask_text(text, bare=False)
         return masked if masked != text else node
     if isinstance(node, list):
-        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
+        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits), bare=False)) != joined:
             return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
-        return [_mask_leaves(n) for n in node]
+        return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
-        return {mask_text(k) if isinstance(k, str) else k: _mask_leaves(v) for k, v in node.items()}
+        return {mask_text(k) if isinstance(k, str) else k:
+                _mask_leaves(v, cue or (isinstance(k, str) and bool(_CUE.search(_key_words(k))))) for k, v in node.items()}
     return node
 
 
-def _mask_value(v):
+# The exporter's own cue windows (not the transcript's): a PIN said in pieces across spans of one call is masked piece by piece.
+trace_cues = _CueState()
+
+
+def _strict(call_id: str, text: str) -> bool:
+    return bool(call_id) and trace_cues.step(call_id, _unescape(text))
+
+
+def _mask_value(v, call_id: str = ""):
     try:
         if isinstance(v, str):
-            return _mask_json_or_text(v)
+            strict = _strict(call_id, v)
+            return _cued(_mask_json_or_text(v)) if strict else _mask_json_or_text(v)
         if isinstance(v, bytes):
-            return mask_text(_unescape(v.decode("utf-8", "replace")))
+            text = v.decode("utf-8", "replace")
+            return mask_text(_unescape(text), bare=not _strict(call_id, text))
         if isinstance(v, list | tuple):
-            return type(v)(_mask_value(i) for i in v)
+            return type(v)(_mask_value(i, call_id) for i in v)
+        if _is_number(v):  # an integer or float on an unlisted key can be a PIN or a card's last four
+            text = str(v)
+            masked = _cued(text) if _strict(call_id, text) else mask_text(text, bare=False)
+            return masked if masked != text else v
     except Exception:  # never export the raw value and never lose the batch: this one value is withheld
         return WITHHELD
     return v
 
 
-def _mask(attrs: Mapping | None) -> dict:
-    return {k: _mask_value(v) if _is_content(k) else v for k, v in (attrs or {}).items()}
+def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
+    out = {}
+    for k, v in (attrs or {}).items():
+        if k in SPAN_KEYS:  # exact keys export only a value of their shape
+            out[k] = v if _span_value_ok(k, v) else WITHHELD
+        elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
+            out[k] = _mask_value(v, call_id) if _is_content(k) else WITHHELD
+        else:
+            out[k] = v
+    return out
 
 
 class MaskingExporter(SpanExporter):
@@ -201,14 +280,16 @@ class MaskingExporter(SpanExporter):
         self._inner = inner
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        return self._inner.export([self._copy(s) for s in spans])
+        # start order, so a cue span is read before the spans that follow it
+        return self._inner.export([self._copy(s) for s in sorted(spans, key=lambda s: s.start_time or 0)])
 
     @staticmethod
     def _copy(s: ReadableSpan) -> ReadableSpan:
-        events = tuple(Event(e.name, _mask(e.attributes), e.timestamp) for e in s.events)
+        call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
+        events = tuple(Event(e.name, _mask(e.attributes, call_id), e.timestamp) for e in s.events)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
-                            attributes=_mask(s.attributes), events=events, links=s.links, kind=s.kind,
-                            status=_mask_status(s.status), start_time=s.start_time, end_time=s.end_time,
+                            attributes=_mask(s.attributes, call_id), events=events, links=s.links, kind=s.kind,
+                            status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,
                             instrumentation_scope=s.instrumentation_scope)
 
     def shutdown(self) -> None:
@@ -267,41 +348,71 @@ def set_outcome(outcome: Literal["allowed", "refused", "error"], reason: str = "
         span.set_attribute("synapse.refusal_reason", reason)
 
 
+def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
+    """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
+    reason), never free text. Never raises: tracing must not fail the call."""
+    try:
+        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
+        if call_id:
+            safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
+        with trace.get_tracer("synapse.moments").start_as_current_span(name, attributes=safe):
+            pass
+    except Exception:
+        pass
+
+
 def set_call(call_id: str) -> None:
     span = trace.get_current_span()
     agent = (getattr(span, "attributes", None) or {}).get(AGENT_KEY, "caller")
     span.set_attributes(call_attributes(call_id, agent))
 
 
-def _agent(scope) -> str:
-    for k, v in scope["headers"]:
-        if k == AGENT_HEADER.lower().encode():
-            value = v.decode("latin-1")
-            return value if _AGENT_RE.fullmatch(value) else "unknown"
-    return "caller"
-
-
-def _has_bearer(scope) -> bool:
-    return any(k == b"authorization" and v[:7].lower() == b"bearer " for k, v in scope["headers"])
-
-
 class _TraceRequests:
-    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies.
+    """Pure ASGI middleware: one SERVER span per call request. Never records headers, queries or bodies.
 
-    Only a request with a bearer token (service to service) may name an agent or join a trace; anyone else is
-    `caller` on a fresh root span, so an anonymous client cannot forge a label or switch sampling off.
-    """
+    The span is a fresh root (call-state: under the call's stored trace). An incoming traceparent is a link, and the
+    X-Synapse-Agent header never labels a span: both are forgeable before any credential is checked."""
 
-    def __init__(self, app, service: str, provider: TracerProvider):
+    def __init__(self, app, service: str, provider: TracerProvider,
+                 stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+        self.scratch = TracerProvider().get_tracer("synapse.scratch")  # no processor, no exporter: nothing here is ever sent
+        self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
+
+    def _parent(self, path: str, method: str) -> otel_context.Context:
+        """Every request span is a fresh root, except a call's own requests on a service with the stored-trace hook
+        (call-state), which hang under the call's stored trace. A header is never a parent: see _claimed_link."""
+        if self.stored_trace and not (method == "POST" and path == "/calls") and (m := _CALL_PATH.match(path)):
+            return self._stored_context(m.group(1)) or otel_context.Context()
+        return otel_context.Context()
+
+    @staticmethod
+    def _claimed_link(scope) -> list[Link]:
+        """A syntactically valid traceparent is only a claim: it becomes a link, never the parent."""
+        try:
+            carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
+            sc = trace.get_current_span(extract(carrier)).get_span_context()
+            return [Link(sc)] if sc.is_valid else []
+        except Exception:
+            return []
+
+    def _stored_context(self, call_id: str) -> otel_context.Context | None:
+        try:  # tracing must never fail a request: a bad stored value or a store error means no stored trace
+            trace_id, span_id = self.stored_trace(call_id) or (None, None)
+            if not (trace_id and _TRACE_ID_RE.fullmatch(trace_id) and int(trace_id, 16)):
+                return None
+            # shortcut: an old row has no span id, so its spans hang under a fresh one; the trace is still the call's
+            span = int(span_id, 16) if span_id and _SPAN_ID_RE.fullmatch(span_id) else int.from_bytes(os.urandom(8), "big")
+            sc = trace.SpanContext(int(trace_id, 16), span or 1, is_remote=True, trace_flags=trace.TraceFlags(1))
+            return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+        except Exception:
+            return None
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
-        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/")):
+        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
-        trusted = _has_bearer(scope)
-        carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
-        agent = _agent(scope) if trusted else "caller"
+        attrs = {AGENT_KEY: "console"} if path.startswith("/staff/") else {}  # never a label taken from a request header
         status = 500
 
         async def send_wrapper(message):
@@ -310,10 +421,17 @@ class _TraceRequests:
                 status = message["status"]
             await send(message)
 
-        with self.tracer.start_as_current_span(
+        parent = self._parent(path, scope["method"])
+        stored = trace.get_current_span(parent).get_span_context().is_valid
+        # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
+        # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an
+        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root.
+        tracer = self.scratch if stored else self.tracer
+        started = time.time_ns()
+        with tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=extract(carrier) if trusted else otel_context.Context(),
-                attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
+                context=otel_context.Context() if stored else parent, links=self._claimed_link(scope),
+                attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
                 await self.app(scope, receive, send_wrapper)
@@ -322,11 +440,20 @@ class _TraceRequests:
                 raise
             finally:
                 try:  # tracing must never fail a request or replace the handler's own exception
-                    self._finish(span, scope, agent, status, failed)
+                    self._finish(span, scope, status, failed)
+                    if stored:
+                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1) or (  # staff reads have no call-bound credential: success only
+                            path.startswith("/staff/") and status < 400 and not failed)
+                        self._export_scratch(span, parent if joined else otel_context.Context(), started)
                 except Exception:
                     pass
 
-    def _finish(self, span, scope, agent: str, status: int, failed: bool) -> None:
+    def _export_scratch(self, scratch, context, started: int) -> None:
+        real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context, links=scratch.links,
+                                      attributes=dict(scratch.attributes), start_time=started)
+        real.end()
+
+    def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():
             return
         route = getattr(scope.get("route"), "path", "unmatched")  # never the raw caller-controlled path
@@ -335,7 +462,7 @@ class _TraceRequests:
                              "http.response.status_code": status})
         call_id = scope.get("path_params", {}).get("call_id")
         if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
-            span.set_attributes(call_attributes(call_id, agent))
+            span.set_attributes({k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY})
         if "synapse.outcome" not in span.attributes:
             outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
             span.set_attribute("synapse.outcome", outcome)
@@ -343,8 +470,8 @@ class _TraceRequests:
                 span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
-def trace_requests(app, service: str, provider: TracerProvider) -> None:
-    app.add_middleware(_TraceRequests, service=service, provider=provider)
+def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None) -> None:
+    app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace)
     inner = app.router.lifespan_context
 
     @asynccontextmanager

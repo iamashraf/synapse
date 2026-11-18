@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections import deque
 from typing import NamedTuple
 
@@ -21,7 +22,9 @@ from . import masking
 
 log = logging.getLogger("synapse.console")
 CALL_ID = re.compile(r"[0-9a-f]{32}")
-CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.ended")
+WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
+ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
+CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")
 
 
 class Event(NamedTuple):
@@ -62,6 +65,8 @@ def visible(user, kind: str, data: dict) -> bool:
         if authorize(user, "calls.watch").allowed:
             return True
         return data.get("owner_id") is not None and data.get("owner_id") == user.id
+    if kind in WATCH_KINDS:
+        return authorize(user, "calls.watch").allowed
     if kind == "flow.published":
         return authorize(user, "flows.read").allowed
     if kind == "line.bound":
@@ -93,6 +98,8 @@ class EventHub:
         # why live calls are unavailable, None while fine: "missing" or "rejected" (staff secret) or "down"
         self.cause = None if client is not None and getattr(client, "configured", True) else "missing"
         self.subs: set[Subscriber] = set()
+        self.alert_ids: set[str] | None = None  # None until the first look; that look publishes nothing
+        self.alert_at = float("-inf")
         self.streams: dict[str, int] = {}
         self.lock = threading.Lock()
         self.loop, self.task = None, None
@@ -196,10 +203,43 @@ class EventHub:
             for item in items:
                 await self._relay(item)
         self.cursor = nxt
+        await self.check_alerts()
+
+    def _relay_staff(self, kind: str, d: dict) -> None:
+        """Call-state's presence and queue events become the SPA's: ids, a state name and a count, nothing else."""
+        if kind == "presence":
+            state = "on_call" if d["state"] == "reserved" else d["state"]
+            if state in ("ready", "not_ready", "on_call", "offline"):  # wrap_up has no live value: the poll shows it
+                self.publish("presence", {"userId": d["user"], "presence": state})
+        else:
+            self.publish("queue.counts", {"queue": d["qid"], "waiting": d["queued"]})
+
+    async def check_alerts(self) -> None:
+        """Diff the alert ids since the last look and publish what was raised and cleared. Cheap by design: one read
+        every ALERT_EVERY seconds, and none while nobody is streaming."""
+        now = time.monotonic()
+        if not self.subs or now - self.alert_at < ALERT_EVERY or not hasattr(self.client, "monitor"):
+            return
+        self.alert_at = now
+        try:
+            ids = {a["id"] for a in (await self.client.monitor())["alerts"]}
+        except Exception as e:
+            log.warning(json.dumps({"event": "alert_poll_failed", "error_type": type(e).__name__}))
+            return
+        old, self.alert_ids = self.alert_ids, ids
+        if old is not None:
+            for i in sorted(ids - old):
+                self.publish("alert.raised", {"id": i})
+            for i in sorted(old - ids):
+                self.publish("alert.cleared", {"id": i})
 
     async def _relay(self, item) -> None:
         try:
             id, kind, d = item["id"], item["kind"], item["data"]
+            if kind in ("presence", "queue"):
+                if not isinstance(d, dict):
+                    raise ValueError("event")
+                return self._relay_staff(kind, d)
             if not CALL_ID.fullmatch(id) or kind not in CALL_KINDS or not isinstance(d, dict):
                 raise ValueError("event")
             at = item["at"]
@@ -217,7 +257,15 @@ class EventHub:
             elif kind == "call.step":
                 payload = self.m.StepEvent.model_validate({"id": id, "at": at, "step": d["step"], "event": d["event"]}, context={"call_id": id})
             elif kind == "call.transcript":
-                payload = self.m.TranscriptEvent.model_validate({"id": id, "at": at, "who": d["who"], "text": d["text"]}, context={"call_id": id})
+                seq, final = d.get("seq"), d.get("final")  # a bad seq or final is dropped, the line still shows
+                payload = self.m.TranscriptEvent.model_validate({
+                    "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
+                    "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None},
+                    context={"call_id": id})
+            elif kind == "call.transcript_cut":
+                payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})
+            elif kind == "escalation":
+                payload = self.m.EscalationEvent.model_validate({"id": id, "at": at, **{k: d.get(k) for k in ("qid", "state", "priority", "trigger")}}, context={"call_id": id})
             else:
                 payload = self.m.EndedEvent.model_validate({"id": id, "at": at, "reason": d["reason"]}, context={"call_id": id})
         except (KeyError, TypeError, ValueError, ValidationError) as e:

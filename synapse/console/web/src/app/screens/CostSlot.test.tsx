@@ -1,0 +1,35 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { setTransport, type TransportRequest } from '@/api';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
+import { AuthProvider, useSession } from '@/auth';
+import { testQueryClient } from '@/test/helpers';
+import { RouterProvider, ToastProvider } from '@/ui';
+import { CostSlot } from './CallDetailRoute';
+
+const Ready = () => (useSession().status === 'ready' ? <CostSlot callId={'a'.repeat(32)} /> : <span>loading</span>);
+
+async function open(as: FixtureUserKey) {
+  setFixtureUser(as);
+  const seen: TransportRequest[] = [];
+  setTransport((r) => { seen.push(r); return fixtureTransport(r); });
+  render(<QueryClientProvider client={testQueryClient()}><AuthProvider><RouterProvider><ToastProvider><Ready /></ToastProvider></RouterProvider></AuthProvider></QueryClientProvider>);
+  await waitFor(() => { expect(seen.some((r) => r.url === '/api/me')).toBe(true); });
+  return seen;
+}
+
+describe('call cost slot', () => {
+  it('shows the cost panel to a session with calls.watch', async () => {
+    await open('supervisor');
+    expect(await screen.findByText('LLM cost')).toBeTruthy();
+  });
+
+  it('renders nothing and asks for nothing without calls.watch (mutant: no can() gate)', async () => {  // admin holds no calls.*
+    const seen = await open('admin');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText('LLM cost')).toBeNull();
+    expect(seen.some((r) => r.url.includes('/cost'))).toBe(false);
+  });
+});

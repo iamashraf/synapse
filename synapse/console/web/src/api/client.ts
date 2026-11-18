@@ -1,6 +1,6 @@
 import { ApiError } from './errors';
 import type { Endpoint, PathParams } from './endpoints';
-import { fetchTransport, type Scenario, type Transport } from './transport';
+import { fetchTransport, type Scenario, type Transport, type TransportRequest } from './transport';
 import { ShapeError } from './validate';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -25,12 +25,25 @@ export function setTransport(next: Transport | undefined): void {
   transport = next;
 }
 
+/** A feature's fake routes. Answers its own paths, returns undefined for the rest. Features add one only behind the VITE_FIXTURES check. */
+export type FixtureLayer = (request: TransportRequest) => Promise<Response | undefined>;
+const fixtureLayers: FixtureLayer[] = [];
+export function addFixtureLayer(layer: FixtureLayer): void {
+  fixtureLayers.push(layer);
+}
+
 async function activeTransport(): Promise<Transport> {
   if (transport) return transport;
   // The check is spelled out here so a normal build drops the fixture import entirely.
   if (import.meta.env.VITE_FIXTURES === '1') {
     const { fixtureTransport } = await import('./fixtures/transport');
-    transport = fixtureTransport;
+    transport = async (request) => {
+      for (const layer of fixtureLayers) {
+        const answer = await layer(request);
+        if (answer) return answer;
+      }
+      return fixtureTransport(request);
+    };
   } else {
     transport = fetchTransport;
   }
@@ -85,14 +98,16 @@ function parseJson(text: string): unknown {
 /** The contract's error body: `{"error": {code, message, ref, details?}}`. */
 export function httpError(describe: string, status: number, payload: unknown): ApiError {
   const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
-  const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : {};
+  // The flows API may name a 409 by `reason` (contract v1.6h) rather than `code`, inside `error` or at the top: read both.
+  const top = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+  const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : top;
   const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);
   const details = fields['details'];
   return new ApiError(
     'http',
     `${describe} failed with ${String(status)}`,
     status,
-    text('code'),
+    text('code') ?? text('reason'),
     text('ref'),
     typeof details === 'object' && details !== null && !Array.isArray(details) ? (details as Record<string, unknown>) : undefined,
     text('message'),

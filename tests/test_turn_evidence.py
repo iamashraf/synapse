@@ -2,12 +2,14 @@
 import json
 import logging
 import re
+
+import pytest
 from types import SimpleNamespace
 
 from fake_llm import call, say
 from session_harness import harness, lost_card_harness
 
-from synapse.guard import quote_untrusted
+from synapse.guard import mask_display, quote_untrusted
 from synapse.workers.common import TurnEvidence, log_turn_metrics
 from synapse.workers.lines import CONTINUE
 
@@ -44,7 +46,7 @@ def test_a_tool_turn_carries_every_request_each_ones_first_output_the_tool_time_
 
 def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):
     secret = "my PIN is 4821 and my cards please"
-    h = lost_card_harness(tmp_path, audio=0.1, responses=[call(secret, "list_cards"), say(LIST_OUTPUT, "You have two cards.")])
+    h = lost_card_harness(tmp_path, audio=0.1, responses=[call(mask_display(secret), "list_cards"), say(LIST_OUTPUT, "You have two cards.")])
     with caplog.at_level(logging.INFO):
         record(h, caplog)
         h.run(secret)
@@ -93,6 +95,18 @@ def test_the_library_metrics_are_read_by_type_and_a_cancelled_request_is_counted
     assert out["model_ttft"] == [0.623, -1.0] and out["model_cancelled"] == 1 and out["stt_s"] == [0.31] and out["tts_ttfb_s"] == [0.4]
 
 
+def test_each_model_request_is_costed_by_its_model_and_the_summary_is_logged(caplog):
+    from synapse.usage import log_usage_summary
+    e = TurnEvidence()
+    llm = SimpleNamespace(model="claude-sonnet-5-5", on=lambda *a: None)
+    e.attach(SimpleNamespace(llm=llm))
+    e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1_000_000,
+                              prompt_cached_tokens=0, cache_creation_tokens=0, completion_tokens=1_000_000))
+    assert e.ledger.cost_usd("voice") == pytest.approx(12.0)  # sonnet: 2 in + 10 out per million
+    with caplog.at_level(logging.INFO):
+        assert log_usage_summary(e.ledger, "c1", None, logging.getLogger("t"), service="agent")["total"]["cost_usd"] == pytest.approx(12.0)
+
+
 def test_the_lists_are_bounded_and_the_rest_counted():
     e = TurnEvidence()
     for _ in range(TurnEvidence.MAX + 3):
@@ -116,7 +130,7 @@ def test_the_entrypoint_adds_the_evidence_to_assistant_lines_only(monkeypatch, c
     ctx = fake_job_ctx(monkeypatch)
     asyncio.run(agent.entrypoint(ctx))
     h = ctx.session.handlers
-    item = lambda role: SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
+    item = lambda role: SimpleNamespace(item=SimpleNamespace(id=f"item_{role}", type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
     with caplog.at_level(logging.INFO):
         h["conversation_item_added"](item("user"))
         h["conversation_item_added"](item("assistant"))
@@ -132,7 +146,9 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     from synapse.workers.lost_card import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
                           for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}
-    assert got["FrontDoor"] == {"check_verification": ("Check whether the caller has verified on the keypad. Returns only verified or unverified.", []),
-                                "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"])}
+    assert got["FrontDoor"] == {"check_verification": ("Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified.", []),
+                                "forget_me": ('Call when the caller asks to delete their saved data or their voice profile. Use scope voice for "forget my voice", "delete my voiceprint", "stop recognising my voice" (deletes only the voice profile and the consent to it). Use scope everything for "forget me" (deletes the saved data from earlier calls and the voice profile). Both ask for a spoken yes first.', ["scope"]),
+                                "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"]),
+                                "verify_caller": ("Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice", ["level"])}
     assert got["LostCard"]["list_cards"] == ("List the caller's cards.", []) and got["LostCard"]["request_freeze"][1] == ["card"]
     assert got["LostCard"]["recall_memory"][1] == ["query"] and got["LostCard"]["transfer"][1] == ["target"]

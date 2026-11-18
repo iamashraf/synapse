@@ -2,6 +2,7 @@
 audience: public
 approved_by: product-governance
 effective_date: 2026-01-01
+tags: accounts
 ---
 # Everyday Current Account
 

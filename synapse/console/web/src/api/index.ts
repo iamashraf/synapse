@@ -1,20 +1,28 @@
 /** The public surface of api/. */
-export { request, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type RequestOptions } from './client';
+export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type FixtureLayer, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
-export { endpoints, foundationRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
+export { assistantRoutes, endpoints, foundationRoutes, monitorRoutes, retrievalRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';
-export { parseCall, parseCallDetail } from './schemas';
+export { lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
 export { arrayOf, bool, literal, nullable, num, object, optional, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {
+  AcceptBody,
+  AcceptHandoff,
+  AgentPresenceAck,
+  AcceptResult,
   BindBody,
+  ChatMessage,
+  ChatMessages,
+  ChatSession,
   CallDetail,
   CallList,
   CallSummary,
   Catalogue,
   DraftAck,
+  DeclineAck,
   DraftBody,
   FlowEdge,
   FlowGraph,
@@ -34,13 +42,22 @@ export type {
   Me,
   MyStats,
   NavEntry,
+  Offer,
+  OfferList,
   Permission,
   Presence,
+  Proposal,
+  ProposalChange,
   PublishResult,
   QueueList,
+  RetrievalBody,
+  RetrievalItem,
   Role,
   StepField,
   StepType,
   Team,
   Validation,
+  WrapupAck,
+  SayBody,
+  WrapupBody,
 } from './types';

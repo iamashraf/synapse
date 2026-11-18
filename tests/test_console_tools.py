@@ -1,0 +1,117 @@
+"""Tool lifecycle through the real routes: owner-registered connectors, the state machine, the ground-check."""
+import json
+
+import pytest
+
+from console_fixtures import Env
+from synapse.console.tools_api import ToolsConfig, load_connectors
+
+
+@pytest.fixture
+def env(tmp_path):
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
+    return Env(tmp_path, tools=ToolsConfig(load_connectors(f)))
+
+
+def rows(env, action=None):
+    return [r for r in env.audit.rows if r["action"].startswith(action or "tools.")]
+
+
+def mk(c, name="lookup_crm", connector="crm"):
+    return c.post("/api/tools", json={"name": name, "title": "CRM lookup", "connector": connector}, headers=c.h)
+
+
+def test_registry_loaded_from_owner_file_and_listed(env):
+    items = env.admin.get("/api/connectors").json()["items"]
+    assert items == [{"id": "crm", "host": "crm.example.com", "port": 443}]
+
+
+def test_bad_owner_file_stops_load(tmp_path):
+    f = tmp_path / "c.json"
+    f.write_text(json.dumps({"connectors": [{"id": "x", "host": "127.0.0.1", "port": 80}]}))
+    with pytest.raises(ValueError):
+        load_connectors(f)
+
+
+def test_admin_cannot_add_an_egress_host_and_it_is_audited(env):
+    r = env.admin.post("/api/connectors", json={"id": "evil", "host": "evil.example.com", "port": 443}, headers=env.admin.h)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "egress_owner_only"
+    assert env.admin.get("/api/connectors").json()["items"][0]["id"] == "crm" and len(env.admin.get("/api/connectors").json()["items"]) == 1
+    assert [(x["action"], x["outcome"], x["reason"]) for x in rows(env, "connectors.")] == [("connectors.add", "refused", "egress_refused")]
+
+
+def test_tool_with_unregistered_connector_refused_and_audited(env):
+    r = mk(env.admin, connector="evil")
+    assert r.status_code == 403
+    assert env.admin.get("/api/tools").json()["items"][-1]["builtin"] is True  # nothing stored
+    assert rows(env)[-1]["reason"] == "egress_refused"
+    assert env.admin.post("/api/tools", json={"name": "t", "title": "t", "host": "evil.com"}, headers=env.admin.h).status_code in (400, 422)
+
+
+def test_roles_only_admin(env):
+    for c in (env.sup, env.agent):
+        assert mk(c).status_code == 403
+        assert c.get("/api/tools").status_code == 403
+        assert c.post("/api/ground-check", json={"kind": "tool", "name": "a", "policy_text": ""}, headers=c.h).status_code == 403
+    assert mk(env.admin).status_code == 201
+    for c in (env.sup, env.agent):
+        assert c.post("/api/tools/lookup_crm/approve", headers=c.h).status_code == 403
+
+
+def test_state_machine_one_audited_step_at_a_time(env):
+    mk(env.admin)
+    a = env.admin
+    for verb in ("canary", "activate"):  # jumps from draft
+        assert a.post(f"/api/tools/lookup_crm/{verb}", headers=a.h).status_code == 409
+    state = lambda: next(t for t in a.get("/api/tools").json()["items"] if t["name"] == "lookup_crm")["state"]
+    assert state() == "draft"
+    for verb, to in (("approve", "approved"), ("canary", "canary"), ("activate", "active")):
+        assert a.post(f"/api/tools/lookup_crm/{verb}", headers=a.h).json()["state"] == to
+        assert state() == to
+    assert a.post("/api/tools/lookup_crm/approve", headers=a.h).status_code == 409  # no going back
+    assert a.post("/api/tools/lookup_crm/activate", headers=a.h).status_code == 409
+    acts = [(x["action"], x["outcome"]) for x in rows(env) if x["action"] != "tools.create"]
+    assert ("tools.activate", "success") in acts and ("tools.canary", "refused") in acts
+    assert a.post("/api/tools/nope/approve", headers=a.h).status_code == 404
+
+
+def test_ground_check_reasons_and_never_activates(env):
+    mk(env.admin)
+    a = env.admin
+    g = lambda **k: a.post("/api/ground-check", json={"kind": "tool", "name": "lookup_crm", **k}, headers=a.h).json()
+    assert g(policy_text="deny connector crm") == {"ok": False, "reasons": [
+        {"code": "denied_connector", "subject": "lookup_crm", "line": "deny connector crm"}]}
+    assert g(policy_text="deny tool other\nsomething else")["ok"] is True
+    ag = a.post("/api/ground-check", json={"kind": "agent", "name": "ag", "tools": ["lookup_crm"], "policy_text": "deny tool lookup_crm"}, headers=a.h).json()
+    assert ag["ok"] is False
+    unknown = a.post("/api/ground-check", json={"kind": "tool", "name": "x", "connector": "evil", "policy_text": ""}, headers=a.h).json()
+    assert unknown["reasons"][0]["code"] == "connector_unregistered"
+    assert next(t for t in a.get("/api/tools").json()["items"] if t["name"] == "lookup_crm")["state"] == "draft"
+    assert [x["reason"] for x in rows(env, "tools.ground")][:2] == ["ground_fail", "ground_pass"]
+
+
+def test_builtin_tools_unchanged_and_listed_active(env):
+    items = env.admin.get("/api/tools").json()["items"]
+    assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True} in items
+    assert mk(env.admin, name="list_cards").status_code == 422  # cannot shadow a built-in
+
+
+def test_ui_contract_canary_body_and_audit_fields(tmp_path):
+    """The console page sends exactly {share: int, calls: [str]} and reads exactly these audit fields; openapi.json (the vitest schema source) says the same."""
+    import time
+    from pathlib import Path
+    from synapse.console.audit import JsonlAudit
+    spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]["CanaryIn"]
+    assert set(spec["properties"]) == {"share", "calls"} and spec["required"] == ["share"] and spec["additionalProperties"] is False
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
+    e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), audit_files=(tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
+    mk(e.admin)
+    body = {"share": 25, "calls": ["c-9", "c-10"]}
+    r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)
+    assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}  # the route stores the ids sorted and unique
+    assert e.admin.get("/api/tools/lookup_crm/canary").json() == r.json()
+    items = e.admin.get("/api/tools/lookup_crm/audit").json()["items"]
+    assert any(i["action"] == "tools.canary_set" and isinstance(i["actor"], int) and i["reason"] == "ok" and i["ts"].endswith("Z") for i in items)
+    assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)

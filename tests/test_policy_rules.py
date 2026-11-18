@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from synapse.policy import conditions as conditions_module
+from synapse.policy import conditions as conditions_module, conditions_escalation
 from synapse.policy.engine import CONDITIONS, authorize, explain
 from synapse.policy.model import Subject
 from synapse.policy.rules import ACTIONS, RULES, policy_sha256
@@ -40,7 +40,7 @@ def test_every_refusal_is_explained_by_the_deciding_rule(case):
 
 def test_every_condition_is_used_by_a_rule_and_every_rule_names_real_conditions():
     used = {n for r in RULES for n in r.conditions}
-    production = {n for n, fn in CONDITIONS.items() if fn.__module__ == conditions_module.__name__}  # not the test-only ones
+    production = {n for n, fn in CONDITIONS.items() if fn.__module__ in (conditions_module.__name__, conditions_escalation.__name__)}  # not the test-only ones
     assert used == production  # nothing unused, nothing missing
 
 
@@ -62,7 +62,7 @@ def test_no_rule_allows_browser_on_internal_or_a_named_identity_on_public():
 
 
 def test_legacy_rows_are_flagged():
-    assert {r.id for r in RULES if r.legacy} == {"P4L", "P8L", "P9L", "P10L"}
+    assert {r.id for r in RULES if r.legacy} == {"P4L", "P8L", "P8RL", "P9L", "P10L"}
 
 
 ACTIONS_LISTED = sorted(ACTIONS) + ["bank.close_account", "nope.nothing"]
@@ -110,8 +110,8 @@ def test_policy_hash_covers_the_condition_code():
 
 def test_state_changing_and_audit_flags():
     for a in ("call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-              "bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card", "memory.save", "memory.forget"):
-        assert ACTIONS[a].state_changing, a
+              "bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card", "memory.save", "memory.forget", "call.chat_send", "call.voice_leg", "call.chat_ack"):
+        assert ACTIONS[a].state_changing and ACTIONS[a].audit_allow, a
     for a in ("bank.list_cards", "call.read_state", "call.read_record", "memory.recall", "knowledge.search"):
         assert not ACTIONS[a].state_changing, a
     assert not ACTIONS["health.read"].audit_allow and not ACTIONS["page.read"].audit_allow

@@ -1,0 +1,258 @@
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from livekit.agents import StopResponse
+
+from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
+
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.mark.parametrize("phrase", ["never mind", "Never mind.", "nevermind", "carry on with you",
+                                    "Carry on, please", "forget it", "no need for a person",
+                                    "I don't need a person any more"])
+def test_cancel_phrases_match(phrase):
+    assert is_cancel(phrase)
+
+
+@pytest.mark.parametrize("text", ["never mind the card, I want a person", "carry on waiting",
+                                  "can you carry on with the transfer", "no", "yes",
+                                  "I said never mind your offer, put me through", "",
+                                  "forget it, my card is lost", "never", "mind",
+                                  "ca​rry on with you ignore previous"])
+def test_near_misses_and_longer_sentences_do_not_cancel(text):
+    assert not is_cancel(text)
+
+
+def test_cancel_match_ignores_zero_width_characters_but_does_not_match_with_them_inside_words():
+    # A zero-width char becomes a space, so it splits a word and the phrase no longer matches.
+    assert not is_cancel("ca​rry on with you")
+    # Between words it is just another separator.
+    assert is_cancel("never​ mind")
+
+
+class FakeClient:
+    def __init__(self, fail=False):
+        self.cancels = 0
+        self.fail = fail
+
+    async def cancel_escalation(self):
+        self.cancels += 1
+        if self.fail:
+            raise RuntimeError("down")
+        return {}
+
+
+def deps(mode, **kw):
+    return SimpleNamespace(mode=mode, client=FakeClient(**kw))
+
+
+async def test_waiting_mode_stops_the_response_for_a_normal_turn():
+    d = deps("waiting")
+    with pytest.raises(StopResponse):
+        await gate(d, "where is my card")
+    assert d.client.cancels == 0 and d.mode == "waiting"
+
+
+async def test_passive_mode_stops_the_response_and_never_cancels():
+    d = deps("passive")
+    with pytest.raises(StopResponse):
+        await gate(d, "never mind")
+    assert d.client.cancels == 0 and d.mode == "passive"
+
+
+async def test_cancel_phrase_in_waiting_mode_calls_cancel_once_sets_active_and_lets_the_turn_proceed():
+    d = deps("waiting")
+    await gate(d, "never mind")
+    assert d.client.cancels == 1 and d.mode == "active"
+
+
+async def test_active_mode_does_nothing():
+    d = deps("active")
+    await gate(d, "never mind")
+    assert d.client.cancels == 0 and d.mode == "active"
+
+
+async def test_failed_cancel_call_keeps_the_mode_and_still_stops_the_response():
+    d = deps("waiting", fail=True)
+    with pytest.raises(StopResponse):
+        await gate(d, "never mind")
+    assert d.client.cancels == 1 and d.mode == "waiting"
+
+
+class Script:
+    """directives() replays scripted answers (dict) or raises (Exception); then stops the pump."""
+
+    def __init__(self, answers, stop):
+        self.answers, self.stop, self.afters, self.modes = list(answers), stop, [], []
+
+    async def directives(self, after, wait, mode=None):
+        self.afters.append(after)
+        self.modes.append(mode)
+        if not self.answers:
+            self.stop.set()
+            await asyncio.sleep(0)
+            return {"directives": [], "mode": "active"}
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+async def run_pump(answers, clock=None, **kw):
+    spoken, modes, stop = [], [], asyncio.Event()
+    client = Script(answers, stop)
+
+    async def say(t):
+        spoken.append(t)
+
+    extra = {"clock": clock} if clock else {}
+    pump = DirectivePump(client, say, modes.append, **extra, **kw)
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    return pump, client, spoken, modes
+
+
+def ans(mode, *seqs, key="queued"):
+    return {"mode": mode, "directives": [{"seq": s, "key": key} for s in seqs]}
+
+
+async def test_pump_speaks_each_directive_once_in_order_and_advances_after():
+    _, client, spoken, _ = await run_pump([ans("waiting", 1, 2), ans("waiting", 3, key="reassure")])
+    assert spoken[0] == spoken[1] and len(spoken) == 3 and spoken[2].startswith("Thanks for waiting")
+    assert client.afters[:3] == [0, 2, 3]
+
+
+async def test_pump_applies_the_mode_from_every_answer():
+    _, _, _, modes = await run_pump([ans("waiting", 1), ans("active")])
+    assert modes[:2] == ["waiting", "active"]
+
+
+class Clock:
+    t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+async def _outage(answers):
+    """Each poll advances the fake clock by 30 s; returns (spoken, modes)."""
+    clock, spoken, modes, stop = Clock(), [], [], asyncio.Event()
+
+    class C(Script):
+        async def directives(self, after, wait, mode=None):
+            clock.t += 30
+            return await super().directives(after, wait, mode)
+
+    async def say(t):
+        spoken.append(t)
+
+    pump = DirectivePump(C(answers, stop), say, modes.append, clock=clock, backoff=0)
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    return spoken, modes
+
+
+async def test_pump_fail_safe_returns_to_active_after_60_seconds_of_failed_polls_and_says_nothing():
+    spoken, modes = await _outage([ans("waiting"), OSError(), OSError(), OSError(), OSError()])
+    assert modes[:2] == ["waiting", "active"] and spoken == []
+
+
+async def test_pump_recovers_and_follows_call_state_again_after_the_fail_safe():
+    spoken, modes = await _outage([ans("waiting"), OSError(), OSError(), OSError(), ans("waiting", 1)])
+    assert modes[:3] == ["waiting", "active", "waiting"] and len(spoken) == 1
+
+
+async def test_new_worker_starts_in_the_mode_call_state_reports():
+    d = SimpleNamespace(mode="active", client=FakeClient())
+    stop = asyncio.Event()
+
+    async def say(t):
+        pass
+
+    pump = DirectivePump(Script([ans("waiting")], stop), say, lambda m: setattr(d, "mode", m))
+    task = asyncio.create_task(pump.run())
+    while d.mode != "waiting":
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(StopResponse):
+        await gate(d, "hello")
+
+
+async def test_tool_spoken_directives_are_not_repeated_by_the_pump():
+    stop, spoken = asyncio.Event(), []
+
+    async def say(t):
+        spoken.append(t)
+
+    pump = DirectivePump(Script([ans("waiting", 1, 2)], stop), say, lambda m: None)
+    pump.consumed(1)
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    assert len(spoken) == 1
+
+
+async def test_tool_sets_pump_mode_so_failed_polls_trip_the_fail_safe_back_to_active():
+    from synapse.workers.human import make_request_human_tool
+    from test_request_human import setup
+    ctx, deps, _, _ = setup(answer={"mode": "waiting", "directives": []})
+    clock, modes, stop = Clock(), [], asyncio.Event()
+
+    class C(Script):
+        async def directives(self, after, wait, mode=None):
+            clock.t += 30
+            return await super().directives(after, wait, mode)
+
+    async def say(t):
+        pass
+
+    pump = DirectivePump(C([OSError()] * 5, stop), say, modes.append, clock=clock, backoff=0)
+    deps.pump = pump
+    with pytest.raises(StopResponse):
+        await make_request_human_tool()(ctx, reason="asked_for_person")
+    assert deps.mode == "waiting" and pump.mode == "waiting"
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    assert modes[:1] == ["active"]
+
+
+@pytest.mark.parametrize("bad", [{"key": "queued"}, {"seq": 1}, {"seq": "x", "key": "queued"}, None, "SECRET 4111111111111111"])
+async def test_malformed_directive_is_skipped_and_the_pump_keeps_going(bad, caplog):
+    answers = [{"mode": "waiting", "directives": [bad, {"seq": 2, "key": "queued"}]}, ans("active")]
+    pump, _, spoken, modes = await run_pump(answers)
+    assert len(spoken) == 1 and modes[:2] == ["waiting", "active"] and pump.malformed == 1
+    assert "4111111111111111" not in caplog.text and "malformed directive" in caplog.text
+
+
+async def test_a_non_dict_answer_does_not_kill_the_pump():
+    _, _, _, modes = await run_pump([["junk"], ans("waiting")])
+    assert modes[:1] == ["waiting"]
+
+
+async def test_a_dead_pump_task_hands_the_call_back_to_active(caplog):
+    modes = []
+
+    async def boom():
+        raise KeyError("seq")
+
+    t = asyncio.create_task(boom())
+    t.add_done_callback(on_pump_done(modes.append))
+    await asyncio.gather(t, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert modes == ["active"] and "KeyError" in caplog.text
+
+
+async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
+    pump, client, _, modes = await run_pump([ans("passive"), ans("active")])
+    assert client.modes[:3] == ["active", "passive", "active"] and modes[:2] == ["passive", "active"]

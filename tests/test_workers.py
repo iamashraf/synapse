@@ -278,7 +278,7 @@ def test_client_handoff_methods_and_record(tmp_path):
         return refused, allowed, rec, await c.get_record()
     refused, allowed, rec, got = run_call(tmp_path, s)
     assert refused == {"refused": "unknown target"} and allowed == {"allowed": True}
-    assert rec == got and got["active"] == "lost_card" and got["hops"] == 1
+    assert {**rec, "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
 
 
 def tool_names(a):
@@ -286,8 +286,8 @@ def tool_names(a):
 
 
 def test_agents_expose_only_their_tools():
-    assert tool_names(FrontDoor()) == {"check_verification", "transfer"}
-    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer"}
+    assert tool_names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}
+    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
 
 
 def test_agent_server_defaults_to_loopback():
@@ -362,7 +362,7 @@ def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
     async def go():
         gate = asyncio.Event()
 
-        async def slow_save(session, memory):
+        async def slow_save(session, memory, ledger=None, **extra):
             gate_events.append("save started")
             await gate.wait()
             gate_events.append("save done")
@@ -403,7 +403,7 @@ def test_a_later_join_of_the_caller_identity_reports_its_new_sid(monkeypatch):
     async def go():
         await agent.entrypoint(ctx)
         await asyncio.sleep(0.01)
-        (handler,) = ctx.room_handlers["participant_connected"]
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="intruder", sid="PA_other"))  # not the caller: nothing reported
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         await asyncio.sleep(0.01)
@@ -534,7 +534,8 @@ def _recall(handler):
     from synapse.workers.lost_card import LostCard
 
     memory = MemoryClient("c1", "tok", agent="lost_card", transport=httpx.MockTransport(handler))
-    ctx = SimpleNamespace(userdata=SimpleNamespace(memory=memory, call_id="c1"), with_filler=lambda *a, **k: contextlib.nullcontext())
+    deps = SimpleNamespace(memory=memory, call_id="c1", lines=None, client=SimpleNamespace(guard_unsent=False))  # checking() reads context.session.userdata.lines
+    ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
     return asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "bakery"))
 
 
@@ -616,7 +617,7 @@ def test_a_new_participant_sid_is_used_by_the_next_request_even_when_the_report_
     async def go():
         await agent.entrypoint(ctx)
         assert ctx.client.caller_sid == "PA_first"
-        (handler,) = ctx.room_handlers["participant_connected"]
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         assert ctx.client.caller_sid == "PA_second"  # set before the report ran
         await real_sleep(0.01)
@@ -789,7 +790,7 @@ def test_a_lost_takeover_report_is_made_up_by_the_mismatch_read(tmp_path):
         client.caller_sid = "PA_thief"  # the intruder joined and the worker's report was lost
         assert await client.get_state() == {"state": "unverified"}  # the read fails closed
         await asyncio.sleep(0.1)  # the background report lands
-        assert await client.get_state() == {"state": "unverified"}  # now bound to the thief, unverified
+        assert await client.get_state() == {"state": "unverified", "tier": "unverified"}  # now bound to the thief, unverified
     run_call(tmp_path, scenario)
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["action"] for r in rows].count("caller_rejoined") == 1
@@ -878,8 +879,30 @@ def test_transcript_seq_increments_only_on_send():
             return [await c.transcript("caller", "a"), await c.transcript("agent", "b" * 2500)]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [True, True]
-    assert seen == [{"who": "caller", "text": "a", "seq": 0}, {"who": "agent", "text": "b" * 2000, "seq": 1}]
+    assert asyncio.run(go()) == [0, 1]  # the seq used; 0 is a valid result
+    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True, "channel": "voice"},
+                    {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True, "channel": "voice"}]
+
+
+def test_transcript_line_carries_client_origin_or_the_queued_one():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            c.origin = "chat"
+            await c.transcript("caller", "a")
+            c.origin = "voice"
+            await c.transcript("agent", "b")
+            await c.transcript("caller", "c", origin="chat")  # the poster passes the origin fixed when the line was queued
+        finally:
+            await c.aclose()
+    asyncio.run(go())
+    assert [m["channel"] for m in seen] == ["chat", "voice", "chat"]
 
 
 def test_transcript_false_on_failure_and_never_raises():
@@ -894,7 +917,7 @@ def test_transcript_false_on_failure_and_never_raises():
             return [await c.transcript("caller", "x"), await c.transcript("caller", "slow")]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [False, False]
+    assert asyncio.run(go()) == [None, None]
 
 
 def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not turn the next line into a repeat
@@ -910,4 +933,15 @@ def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not
             return [await c.transcript("caller", "a"), await c.transcript("caller", "b")]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [False, True] and seen == [0, 1]
+    assert asyncio.run(go()) == [None, 1] and seen == [0, 1]
+
+
+def test_shutdown_logs_the_calls_cost_summary_once_with_the_service(monkeypatch, caplog):
+    ctx = fake_job_ctx(monkeypatch)
+    with caplog.at_level("INFO"):
+        async def go():
+            await agent.entrypoint(ctx)
+            await run_shutdown(ctx)
+        asyncio.run(go())
+    rows = [json.loads(r.getMessage()) for r in caplog.records if '"usage_summary"' in r.getMessage()]
+    assert len(rows) == 1 and rows[0]["service"] == "agent" and rows[0]["call_id"]

@@ -7,9 +7,15 @@ from synapse.console.authz import ACTIONS, authorize, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read"},
-    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read"},
-    "admin": {"calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"},
+    "agent": {"calls.read", "desk.handle"},
+    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read"},
+    "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
+              "document.read", "document.approve"},   # admin ONLY: no other role holds either
+    "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"},
 }
 
 
@@ -80,4 +86,4 @@ def test_require_refuses_an_action_not_in_the_table():
 
 def test_me_permissions_come_from_the_table():
     from synapse.console.routes_table import ROLE_PERMISSIONS
-    assert permissions("admin") == list(ROLE_PERMISSIONS["admin"])
+    assert set(permissions("admin")) == set(ROLE_PERMISSIONS["admin"])

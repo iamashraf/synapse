@@ -123,8 +123,9 @@ describe('security in the browser (spec 6.4)', () => {
     expect(filesContaining(/\beval\s*\(|new Function\s*\(/)).toEqual([]);
   });
 
-  it('keeps localStorage to the theme and nothing else in storage', () => {
-    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx']);
+  it('keeps localStorage to the theme and recent usernames and nothing else in storage', () => {
+    // The second file holds usernames only, never a password or token (owner decision 2026-11-14).
+    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts']);
     expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
   });
 
@@ -153,6 +154,10 @@ describe('security in the browser (spec 6.4)', () => {
     expect(cspMeta).not.toContain('frame-ancestors');
   });
 
+  it('names the caller endpoint paths only in callerEndpoints.ts', () => {
+    expect(filesContaining(/['"`]\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
+  });
+
   it('renders caller and model text only through UntrustedText (it is the only <span class="untrusted">)', () => {
     expect(filesContaining(/className="untrusted"/)).toEqual(['/src/ui/UntrustedText.tsx']);
   });
@@ -163,6 +168,9 @@ describe('security in the browser (spec 6.4)', () => {
 const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
 
+/** The one console file that may import livekit-client (the customer page has its own). */
+const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts'];
+
 describe('hand-rolled by decision', () => {
   it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
     const allowed = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']);
@@ -170,10 +178,15 @@ describe('hand-rolled by decision', () => {
       .filter(([path]) => !path.endsWith('.css'))
       .flatMap(([path, source]) =>
         importsOf(source)
-          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)))
+          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)) && !(LIVEKIT_FILES.includes(path) && s === 'livekit-client'))
           .map((s) => `${path}: ${s}`),
       );
     expect(external).toEqual([]);
+  });
+
+  it('lets only the desk and monitor transport files import livekit-client', () => {
+    const outside = Object.entries(sources).filter(([path, source]) => !LIVEKIT_FILES.includes(path) && importsOf(source).includes('livekit-client')).map(([path]) => path);
+    expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
   });
 
   it('lets only the flow canvas folder import @xyflow/react, code or CSS', () => {

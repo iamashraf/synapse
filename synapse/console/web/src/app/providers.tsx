@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createQueryClient, setUnauthenticatedHandler } from '@/api';
-import { AuthProvider, useMe } from '@/auth';
+import { AuthProvider, useCan, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
 import { RouterProvider, ToastProvider } from '@/ui';
 import { SessionGate } from './SessionGate';
@@ -25,9 +25,12 @@ function useDefaultSource(skip: boolean): { readonly ready: boolean; readonly so
 
 function SignedIn({ createSource, children }: { readonly createSource: SourceFactory | undefined; readonly children: ReactNode }) {
   const me = useMe();
+  // The server sends live_updates for everyone, but GET /api/events needs calls.read (admins have none): a stream for them is only a 403.
+  const can = useCan();
+  const live = me.liveUpdates && can('calls.read');
   return (
     <ThemeProvider userId={me.id}>
-      <LiveProvider enabled={me.liveUpdates} {...(createSource ? { createSource } : {})}>
+      <LiveProvider enabled={live} {...(createSource ? { createSource } : {})}>
         {children}
       </LiveProvider>
     </ThemeProvider>
@@ -44,6 +47,9 @@ export function markSessionEnding(): void {
 export function clearSessionEnding(): void {
   ended.current = false;
 }
+
+/** Set when the sign-in form succeeds; the route guard reads it once to send the person home if the page they asked for is not one of their views. */
+export const signedInNow = { current: false };
 
 interface AppProvidersProps {
   readonly children: ReactNode;
@@ -74,7 +80,7 @@ export function AppProviders({ children, queryClient, createSource }: AppProvide
       <RouterProvider>
         <ToastProvider>
           <AuthProvider>
-            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { ended.current = false; setSessionEnded(false); }}>
+            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { signedInNow.current = true; ended.current = false; setSessionEnded(false); }}>
               <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
             </SessionGate>
           </AuthProvider>

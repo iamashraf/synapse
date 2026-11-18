@@ -1,0 +1,23 @@
+import { t, type MsgKey } from '../../messages';
+import type { LineInfo } from '../../transport/types';
+
+/** The hint under each line, from the catalogue. A line the catalogue does not know shows its label only. */
+const hint = (key: string): string => (`line_${key}` in { line_main: 1, line_lost_card: 1, line_product: 1, line_person: 1, line_chat_to_call: 1 } ? t(`line_${key}` as MsgKey) : '');
+
+export function LineChooser({ lines, value, onChange }: { lines: readonly LineInfo[]; value: string; onChange: (key: string) => void }) {
+  return (
+    <fieldset className="lines">
+      <legend className="sr">{t('line_legend')}</legend>
+      <p className="lines-q" aria-hidden="true">{t('line_legend')}</p>
+      {lines.map((line) => (
+        <label key={line.key}>
+          <input type="radio" name="line" value={line.key} checked={line.key === value} onChange={() => { onChange(line.key); }} />
+          <span>
+            {line.label}
+            {hint(line.key) ? <small>{hint(line.key)}</small> : null}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}

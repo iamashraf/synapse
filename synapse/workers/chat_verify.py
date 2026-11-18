@@ -1,0 +1,113 @@
+"""Chat verification by code: the caller types a customer ID, a date of birth and a one-time code, and the model never
+sees any of them. The reader hands each typed secret row to the gate before it builds a model message; the gate reads the
+raw text once, calls call-state's verify routes, and posts only fixed lines to the page. It never sets a tier: the
+verify_caller tool re-reads it from call-state. Nothing here logs a caller's text, a body or a response."""
+import asyncio
+import logging
+import os
+import re
+from collections.abc import Callable
+
+from synapse.workers import lines
+from synapse.workers.secret import parse_spoken_dob
+from synapse.workers.verify import parse_customer_id
+
+log = logging.getLogger("synapse.workers.chat_verify")
+V = lines.CHAT.VERIFY
+LIFETIME = 360.0  # seconds one verification may take (call-state's ask also lives 360 s)
+MISSES = 3  # unreadable or wrong answers per step
+ASK = {"id": V.ASK_ID, "dob": V.ASK_DOB, "code": V.ASK_CODE}
+RETRY = {"id": V.ID_RETRY, "dob": V.DOB_RETRY, "code": V.CODE_RETRY}
+
+
+def chat_verify_gate(channel: str, client, post: Callable[[str, str], bool]) -> "ChatVerifyGate | None":
+    """Only a pure chat call with SYNAPSE_CHAT_VERIFY=1; voice and chat+voice keep the voice steps."""
+    return ChatVerifyGate(client, post) if channel == "chat" and os.environ.get("SYNAPSE_CHAT_VERIFY") == "1" else None
+
+
+class ChatVerifyGate:
+    def __init__(self, client, post: Callable[[str, str], bool]):
+        self._client, self._post, self._lock = client, post, asyncio.Lock()
+        self.step: str | None = None  # id, dob, code; None: no verification is running
+        self._cid: str | None = None  # the customer ID, held here (RAM) only until the call-state route has the date
+        self._misses, self._reissued = 0, False
+        self._done: asyncio.Future | None = None
+
+    async def run(self) -> None:
+        """The verify_caller tool awaits this; it returns when the verification ended either way."""
+        self._cid, self._misses, self._reissued = None, 0, False
+        self._done = asyncio.get_running_loop().create_future()
+        try:
+            await self._ask("id")
+            await asyncio.wait_for(self._done, LIFETIME)
+        except TimeoutError:
+            pass
+        except Exception as e:  # the type only
+            log.warning("chat verify could not start: %s", type(e).__name__)
+        finally:
+            self.step, self._cid = None, None
+            try:
+                await self._client.chat_expect("none")
+            except Exception as e:
+                log.warning("chat verify could not close the ask: %s", type(e).__name__)
+
+    @staticmethod
+    def kind_of(ev: dict) -> str | None:
+        """The secret kind of a row: call-state's `secret`, or (the raw text lost to a restart) the placeholder it stored."""
+        return ev.get("secret") or next((k for k, v in V.HELD.items() if v == ev.get("text")), None)
+
+    async def take(self, ev: dict) -> None:
+        """One typed secret row from the reader. The caller's line is the fixed placeholder, whatever was typed."""
+        kind, raw = self.kind_of(ev), ev.pop("raw", None) or ""
+        self._post("caller", V.HELD[kind])
+        async with self._lock:
+            if self.step is None or kind != self.step:  # a late or stray row: nothing is waiting for it
+                return
+            try:
+                await self._answer(kind, raw)
+            except Exception as e:  # the type only: a message could carry the text
+                log.warning("chat verify step failed: %s", type(e).__name__)
+                self._end(V.DOWN)
+
+    async def _answer(self, kind: str, raw: str) -> None:
+        if kind == "id" and (cid := parse_customer_id(raw)):
+            self._cid, self._misses = cid, 0
+            return await self._ask("dob")
+        if kind == "dob" and (d := parse_spoken_dob(raw)):
+            r = await self._client.chat_verify_start(self._cid, d.isoformat())
+            if r.get("sent"):
+                self._misses = 0
+                return await self._ask("code")
+            if "refused" in r or r.get("attempts_left", 0) <= 0:
+                return self._end(V.REFUSED)
+        if kind == "code" and re.fullmatch(r"[\d \-]{6,8}", raw.strip()) and len(digits := re.sub(r"\D", "", raw)) == 6:
+            tried = self._misses
+            r = await self._client.chat_verify_code(digits)
+            if r.get("verified"):
+                return self._end()
+            if "refused" in r:
+                return self._end(V.REFUSED)
+            if r.get("attempts_left", 0) <= 0:  # used up by wrong tries: refuse. Dead before a try (expired): one new code
+                if tried or self._reissued:
+                    return self._end(V.REFUSED)
+                self._reissued, self._misses = True, 0
+                self._post("agent", V.CODE_DEAD)
+                return await self._ask("dob", say=False)
+        self._misses += 1  # unreadable, or the server said try again
+        if self._misses >= MISSES:
+            return self._end(V.REFUSED)
+        self._post("agent", RETRY[kind])
+        await self._client.chat_expect(kind)
+
+    async def _ask(self, kind: str, say: bool = True) -> None:
+        await self._client.chat_expect(kind)  # before the line: only then can the caller's answer be taken as a secret
+        self.step = kind
+        if say:
+            self._post("agent", ASK[kind])
+
+    def _end(self, line: str | None = None) -> None:
+        if line:
+            self._post("agent", line)
+        self.step = None
+        if self._done and not self._done.done():
+            self._done.set_result(None)

@@ -2,6 +2,7 @@
 
 Served over mutual TLS: a client needs a certificate from the local CA, and its identity must be allowed for the route.
 """
+import asyncio
 import io
 import json
 import logging
@@ -26,6 +27,7 @@ DEFAULT_VOICE = "af_heart"
 MAX_CHARS, MAX_BODY = 4096, 65536
 synth_lock = threading.Lock()  # one synthesis at a time: the phonemizer is not safe to run concurrently
 HANDSHAKE_TIMEOUT = 10.0
+STREAM = os.environ.get("TTS_STREAM") == "1"  # PCM answers go out one phoneme batch at a time
 kokoro = None  # set by load_model(); importing this module never loads it
 log = logging.getLogger("tts")
 
@@ -123,6 +125,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "invalid request")
         if kokoro is None:
             return self._error(503, "model not loaded")
+        if STREAM and fmt == "pcm":
+            return self._stream(text, voice, speed)
+        log.info("speech chars=%d", len(text))
         try:
             with synth_lock:
                 samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
@@ -131,6 +136,44 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(500, "synthesis failed")
         self._send(200, audio, ctype)
 
+    def _stream(self, text: str, voice: str, speed: float) -> None:
+        """Chunked PCM, one HTTP chunk per batch, written as soon as the batch exists. The lock is held throughout."""
+        sent = False
+
+        def start() -> None:
+            self.protocol_version = "HTTP/1.1"  # chunked framing needs it; the connection closes after
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/pcm")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+
+        async def run() -> None:
+            nonlocal sent
+            async for samples, rate in kokoro.create_stream(text, voice=voice, speed=speed, lang="en-us"):
+                audio, _ = encode(samples, rate, "pcm")
+                if not sent:
+                    start()
+                    sent = True
+                self.wfile.write(b"%x\r\n%b\r\n" % (len(audio), audio))
+
+        self.close_connection = True
+        log.info("speech chars=%d", len(text))
+        try:
+            with synth_lock:
+                asyncio.run(run())
+        except Exception as e:
+            if not sent:
+                return self._error(500, "synthesis failed")
+            if isinstance(e, OSError):  # the client went away: stop quietly
+                return
+            log.warning("tts stream failed: %s", type(e).__name__)
+        try:
+            if not sent:  # a stream that produced nothing
+                start()
+            self.wfile.write(b"0\r\n\r\n")
+        except OSError:
+            pass
+
     def log_message(self, format: str, *args) -> None:
         pass
 
@@ -138,8 +181,10 @@ class Handler(BaseHTTPRequestHandler):
 def load_model() -> None:
     global kokoro
     from kokoro_onnx import EspeakConfig, Kokoro
-    kokoro = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin",
-                    espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
+    model = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin",
+                   espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
+    model.create("Hello.", voice=DEFAULT_VOICE, speed=1.0, lang="en-us")  # first-use set-up happens here, before /healthz says ok
+    kokoro = model
 
 
 class _Accepted:
@@ -194,6 +239,7 @@ class TlsServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     tls_dir = os.environ.get("TLS_SERVER_DIR")
     if not tls_dir:
         raise SystemExit("TLS_SERVER_DIR is required")

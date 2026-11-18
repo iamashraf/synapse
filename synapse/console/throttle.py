@@ -53,7 +53,7 @@ class Throttle:
     def unlock(self, user_id: int) -> None:
         """Clear every bucket of one user (the `users unlock` command)."""
         with tx(self.path) as c:
-            c.execute("DELETE FROM lockout WHERE user=?", (str(user_id),))
+            c.execute("DELETE FROM lockout WHERE user IN (?,?)", (str(user_id), "inv:" + str(user_id)))  # sign-in and activation buckets
 
     # device cookies: only the hash is stored
     def new_device(self, user_id: int, old: str = "") -> str:

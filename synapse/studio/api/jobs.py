@@ -1,0 +1,131 @@
+"""Routes of the job queue and the worker's port (piece 37). All are machine routes: the peer identity is the subject.
+`studio.job_work` (submit, status, claim, report, port) is for studio-assistant only; staff submit through the message route.
+The worker is untrusted: a port call is refused unless it holds a running job for that session, and what it may write is narrowed here (no admin messages, no negative usage, one status)."""
+from dataclasses import asdict, is_dataclass
+
+from synapse.audit.chain import AuditUnavailable
+from synapse.studio.api.errors import ApiError
+from synapse.studio.assistant.store import ok_spend
+from synapse.studio.blocks.common import Strict
+from synapse.studio.jobs import KIND
+from synapse.studio.store import StoreError
+
+
+class SubmitBody(Strict):
+    session: str
+    message_id: int
+
+
+class ClaimBody(Strict):
+    kind: str
+
+
+class ReportBody(Strict):
+    status: str
+    attempt: int | None = None
+
+
+class PortBody(Strict):
+    args: list = []
+
+
+def _turns(call):
+    if call.s.assistant is None:
+        raise ApiError(503, "assistant_unavailable")
+    return call.s.assistant.turns
+
+
+def _guard(fn):
+    try:
+        return fn()
+    except AuditUnavailable:
+        raise ApiError(503, "studio_unavailable") from None  # nothing changed: the row is written first
+    except StoreError as e:
+        raise ApiError({"not_found": 404, "state": 409}.get(e.code, 422), {"not_found": "not_found", "state": "state_conflict"}.get(e.code, "bad_request")) from None
+
+
+_STATE = {"queued": "queued", "running": "running", "unavailable": "failed", "abandoned": "failed"}  # any other final status: done
+
+
+def _view(j) -> dict:
+    return {"id": j.id, "session": j.session, "message_id": j.message_id, "status": j.status, "attempt": j.attempt,
+            "state": _STATE.get(j.status, "done")}
+
+
+def submit(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    svc, b = call.s.assistant, call.body
+    if svc is None:
+        raise ApiError(503, "assistant_unavailable")
+    s = svc.store.session(b.session)
+    page = svc.store.messages(b.session, after=b.message_id - 1, limit=1) if s else None
+    if s is None or s.status != "open" or not page.items or page.items[0]["id"] != b.message_id or page.items[0]["role"] != "admin":
+        raise ApiError(404, "not_found")  # a turn answers one admin message of an open session
+    jid = _guard(lambda: svc.turns.enqueue(b.session, b.message_id, identity=call.subject.identity))
+    return Reply({"id": jid}, 202)
+
+
+def status(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    j = _turns(call).get(call.path["jid"])
+    if j is None:
+        raise ApiError(404, "not_found")
+    return Reply(_view(j))
+
+
+def claim(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    if call.body.kind != KIND:
+        raise ApiError(422, "bad_request")
+    j = _guard(lambda: _turns(call).claim(call.body.kind, identity=call.subject.identity))
+    return Reply({"job": None if j is None else _view(j)})
+
+
+def report(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity,
+                                          attempt=call.body.attempt))
+    return Reply(_view(j))
+
+
+# op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
+_OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
+        "answered_since": 2, "heartbeat": 0, "spend": 0, "add_spend": 1}
+_NO_JOB = {"daily_tokens", "heartbeat", "spend", "add_spend"}
+
+
+def _ok_args(op: str, a: list) -> bool:
+    if len(a) != _OPS[op]:
+        return False
+    if op == "add_message":
+        return a[1] in ("assistant", "tool") and isinstance(a[2], dict)
+    if op == "add_usage":
+        return all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in a[1:])
+    if op == "set_status":
+        return a[1] == "limit"  # the worker closes a session only at a cap
+    if op == "add_spend":
+        return ok_spend(a[0])
+    if op in ("staged_since", "answered_since"):
+        return isinstance(a[1], int)
+    return True
+
+
+def port(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    svc, op, a = call.s.assistant, call.path["op"], call.body.args
+    if svc is None:
+        raise ApiError(503, "assistant_unavailable")
+    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and op != "add_spend" and not isinstance(a[0], str)):
+        raise ApiError(422, "bad_request")
+    if op not in _NO_JOB and not svc.turns.running(a[0]):
+        raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call
+    out = _guard(lambda: getattr(svc.port, op)(*a))
+    return Reply({"result": asdict(out) if is_dataclass(out) else out})
+
+
+HANDLERS = {"job_submit": submit, "job_status": status, "job_claim": claim, "job_report": report, "port_call": port}

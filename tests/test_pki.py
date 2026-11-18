@@ -52,7 +52,7 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e"]
+                                "control", "egress", "optimiser", "e2e", "staff-gateway", "observer"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
@@ -104,7 +104,7 @@ def test_spec_identities_control_egress_optimiser_e2e_are_reserved():
     for name in ("egress", "optimiser", "e2e"):
         s = IDENTITIES[name]
         assert (s.dns, s.server, s.client) == ((), False, True), name
-    assert "staff-gateway" not in IDENTITIES and "staff.localhost" not in {d for s in IDENTITIES.values() for d in s.dns}
+    assert "staff.localhost" not in {d for s in IDENTITIES.values() for d in s.dns}
     assert spiffe_id("control") == "spiffe://synapse.internal/control"
 
 
@@ -304,6 +304,36 @@ def test_watch_renews_by_wall_clock(root, capsys):
     assert sum(l.startswith("renewed ") for l in out) == 2 * len(FOLDERS)  # at start, then once on waking
 
 
+def test_watch_runs_the_on_renew_program_only_after_a_pass_that_renewed(root, tmp_path):
+    pki_main(["init"], now=NOW)
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f'#!/bin/sh\necho x >> {tmp_path}/ran\n')
+    hook.chmod(0o755)
+    clock = [NOW]
+    steps = iter([60, 17 * 3600, 60, 60])
+
+    def sleep(_: float) -> None:
+        clock[0] += timedelta(seconds=next(steps))
+
+    pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4, on_renew=str(hook))
+    assert (tmp_path / "ran").read_text().count("x") == 2  # the first pass issues leaves, the wake after 17 h renews them; the idle passes run nothing
+
+
+def test_watch_hook_does_not_run_on_a_pass_due_by_interval_that_renewed_nothing(root, tmp_path):
+    pki_main(["init"], now=NOW)
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f'#!/bin/sh\necho x >> {tmp_path}/ran\n')
+    hook.chmod(0o755)
+    clock = [NOW]
+    steps = iter([60, 2 * 3600, 60])  # the third pass is due by the 1 h interval; the leaves are far from expiry, so nothing renews
+
+    def sleep(_: float) -> None:
+        clock[0] += timedelta(seconds=next(steps))
+
+    pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=3, on_renew=str(hook))
+    assert (tmp_path / "ran").read_text().count("x") == 1  # only the first pass (it issued the leaves) runs the hook
+
+
 def test_cli_never_prints_keys(root, capsys):
     for args in (["init"], ["renew"], ["status"], ["check"]):
         pki_main(args, now=NOW)
@@ -328,3 +358,156 @@ def test_spec_module_does_not_import_cryptography():
     r = subprocess.run([sys.executable, "-S", "-c", "import synapse.pki.spec, sys; assert 'cryptography' not in sys.modules"], cwd=ROOT,
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_leaf_lifetime_knob_defaults_to_24h_and_is_bounded():
+    from synapse.pki.spec import leaf_lifetime
+    assert leaf_lifetime(None) == leaf_lifetime("") == timedelta(hours=24) == LEAF_LIFETIME
+    assert leaf_lifetime("336") == timedelta(days=14)
+    assert leaf_lifetime("9") == timedelta(hours=9) and leaf_lifetime("720") == timedelta(days=30)
+    for bad in ("0", "1", "8", "721", "-5", "abc"):
+        with pytest.raises(ValueError):
+            leaf_lifetime(bad)
+
+
+def test_leaf_lifetime_env_reaches_issued_leaf(tmp_path):
+    code = ("import sys; from datetime import datetime, timezone; from synapse.pki.local_ca import LocalCA; from synapse.pki.spec import IDENTITIES; "
+            "from cryptography import x509; now=datetime.now(timezone.utc); ca=LocalCA.create(__import__('pathlib').Path(sys.argv[1]), now); "
+            "c=x509.load_pem_x509_certificate(ca.issue(IDENTITIES['tts'],'client',now).cert_pem); print(round((c.not_valid_after_utc-now).total_seconds()/3600))")
+    import os
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "ca")], capture_output=True, text=True, cwd=ROOT,
+                         env={**os.environ, "SYNAPSE_PKI_LEAF_HOURS": "336"}, timeout=60)
+    assert out.stdout.strip() == "336", out.stderr
+
+
+# --- name constraints: the permitted list, the issuer's refusal, and real chain validation with openssl ---
+def _openssl_verify(tmp_path, ca, issued):
+    (tmp_path / "ca.pem").write_bytes(ca.bundle_pem(NOW))
+    (tmp_path / "leaf.pem").write_bytes(issued.cert_pem)
+    r = subprocess.run(["openssl", "verify", "-no_check_time", "-CAfile", str(tmp_path / "ca.pem"), str(tmp_path / "leaf.pem")], capture_output=True, text=True, timeout=30)
+    return r.returncode, r.stdout + r.stderr
+
+
+def _nc(ca):
+    return x509.load_pem_x509_certificate(ca.bundle_pem(NOW)).extensions.get_extension_for_class(x509.NameConstraints)
+
+
+def test_permitted_list_is_exactly_the_spec(ca):
+    nc = _nc(ca)
+    want_dns = {d for s in IDENTITIES.values() for d in s.dns}
+    want_ip = {ipaddress.ip_network(a) for s in IDENTITIES.values() for a in s.ip}
+    got = nc.value.permitted_subtrees
+    assert {n.value for n in got if isinstance(n, x509.DNSName)} == want_dns
+    assert {n.value for n in got if isinstance(n, x509.IPAddress)} == want_ip
+    assert [n.value for n in got if isinstance(n, x509.UniformResourceIdentifier)] == ["synapse.internal"]
+    assert len(got) == len(want_dns) + len(want_ip) + 1
+    assert nc.critical and not nc.value.excluded_subtrees
+    assert not any(d.startswith("*") or d in ("", ".") or d.count(".") == 0 and d in ("localhost", "internal", "com") for d in want_dns)
+
+
+def test_every_identity_issues_inside_the_constraints(ca, tmp_path):
+    for s in IDENTITIES.values():
+        for role in ("server", "client"):
+            if getattr(s, role):
+                code, out = _openssl_verify(tmp_path, ca, ca.issue(s, role, NOW))
+                assert code == 0, (s.name, role, out)
+
+
+def test_issuer_refuses_out_of_constraint_name(ca, monkeypatch):
+    bad = IdentitySpec("memory", dns=("memory", "example.com"), server=True, client=True)
+    monkeypatch.setitem(IDENTITIES, "memory", bad)  # a spec edited after the CA was cut: the CA certificate is the authority
+    with pytest.raises(ValueError, match=r"example\.com.*outside the CA's name constraints"):
+        ca.issue(bad, "server", NOW)
+    badip = IdentitySpec("memory", dns=("memory",), ip=("10.0.0.5",), server=True, client=True)
+    monkeypatch.setitem(IDENTITIES, "memory", badip)
+    with pytest.raises(ValueError, match=r"10\.0\.0\.5.*outside"):
+        ca.issue(badip, "server", NOW)
+
+
+def test_openssl_rejects_out_of_constraint_leaf_and_accepts_in_constraint(ca, tmp_path):
+    code, out = _openssl_verify(tmp_path, ca, issue_unchecked(ca, dns="example.com"))
+    assert code != 0 and "permitted subtree violation" in out, out
+    code, out = _openssl_verify(tmp_path, ca, issue_unchecked(ca, dns="callstate"))
+    assert code == 0, out
+
+
+def test_new_ca_builds_a_fresh_root_and_refuses_an_existing_one(tmp_path, monkeypatch):
+    root = tmp_path / "v2"
+    monkeypatch.setenv("SYNAPSE_PKI_DIR", str(root))
+    assert pki_main(["new-ca"], now=NOW) == 0
+    assert stat.S_IMODE(root.stat().st_mode) == 0o700 and stat.S_IMODE((root / "ca" / "ca.key").stat().st_mode) == 0o600
+    assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
+    assert pki_main(["new-ca"], now=NOW) == 1  # never overwrites or mixes into an existing PKI
+
+
+def test_issuer_dns_match_has_a_dot_boundary(ca, monkeypatch):
+    for name, ok in (("evilcallstate", False), ("xlocalhost", False), ("a.call.localhost", True), ("callstate", True), ("call.localhost", True), ("*.callstate", False)):
+        spec = IdentitySpec("memory", dns=(name,), server=True, client=True)
+        monkeypatch.setitem(IDENTITIES, "memory", spec)
+        if ok:
+            ca.issue(spec, "server", NOW)
+        else:
+            with pytest.raises(ValueError, match="outside the CA's name constraints"):
+                ca.issue(spec, "server", NOW)
+
+
+def test_issuer_checks_the_uri_host_against_the_ca(ca, monkeypatch):
+    ca.issue(IDENTITIES["agent"], "client", NOW)  # spiffe://synapse.internal/agent is inside
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
+    with pytest.raises(ValueError, match=r"URI host 'evil\.example'.*outside"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://xsynapse.internal/{n}")
+    with pytest.raises(ValueError, match="outside"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)
+
+
+def test_issuer_refuses_a_ca_without_constraints(tmp_path):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    n = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "old")])
+    cert = (x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(key.public_key()).serial_number(1)
+            .not_valid_before(NOW - timedelta(days=1)).not_valid_after(NOW + timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True).sign(key, hashes.SHA256()))
+    with pytest.raises(ValueError, match="no name constraints"):
+        LocalCA(tmp_path, cert, key).issue(IDENTITIES["agent"], "client", NOW)
+
+
+def _old_style_ca_dir(root):
+    """The CA main made before the URI constraint: DNS + IP subtrees only. Written as ca/ca.key and ca/ca.crt."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from synapse.pki.local_ca import _key_pem, _pem, permitted_subtrees
+    from synapse.pki.store import make_private_dir
+    key = ec.generate_private_key(ec.SECP256R1())
+    ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
+    n = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "Synapse local CA old")])
+    permitted = [g for g in permitted_subtrees() if not isinstance(g, x509.UniformResourceIdentifier)]
+    cert = (x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(key.public_key()).serial_number(7)
+            .not_valid_before(NOW - BACKDATE).not_valid_after(NOW + timedelta(days=90))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+            .add_extension(x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=None), critical=True)
+            .add_extension(ski, critical=False).sign(key, hashes.SHA256()))
+    make_private_dir(root / "ca")
+    (root / "ca" / "ca.key").write_bytes(_key_pem(key))
+    (root / "ca" / "ca.crt").write_bytes(_pem(cert))
+
+
+def test_old_style_ca_without_uri_constraint_still_renews_and_validates(tmp_path, monkeypatch):
+    root = tmp_path / "old"
+    _old_style_ca_dir(root)
+    monkeypatch.setenv("SYNAPSE_PKI_DIR", str(root))
+    monkeypatch.setattr("synapse.pki.spec.LEAF_LIFETIME", timedelta(hours=336))
+    monkeypatch.setattr("synapse.pki.local_ca.LEAF_LIFETIME", timedelta(hours=336))
+    assert pki_main(["renew", "--force"], now=NOW) == 0
+    assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
+    for f in FOLDERS:
+        r = subprocess.run(["openssl", "verify", "-no_check_time", "-CAfile", str(root / "live" / f / "ca.crt"), str(root / "live" / f / "tls.crt")], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, (f, r.stdout + r.stderr)
+
+
+def test_new_style_ca_still_refuses_a_foreign_uri_host(ca, monkeypatch):
+    monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
+    with pytest.raises(ValueError, match="URI host 'evil.example'"):
+        ca.issue(IDENTITIES["agent"], "client", NOW)

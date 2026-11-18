@@ -16,16 +16,6 @@ from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.front_door import FrontDoor
 
 
-# --- SF3
-
-def test_main_refuses_the_langgraph_engine_until_it_is_built(monkeypatch):
-    monkeypatch.setenv("FLOW_ENGINE", "langgraph")
-    monkeypatch.setattr(worker_agent, "load_prompts", lambda: pytest.fail("start-up went on"))
-    with pytest.raises(SystemExit) as e:
-        worker_agent.main()
-    assert "langgraph" in str(e.value) and "not built" in str(e.value)
-
-
 # --- M4: the step's own edge decides, not only the registry
 
 def test_transfer_to_a_known_team_the_step_has_no_edge_to_is_refused_without_a_service_call(tmp_path):

@@ -1,5 +1,6 @@
 """stack.sh ensure_env: adds only the missing Langfuse keys, keeps old lines and mode 600, never prints a value, stops on an empty one."""
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -34,7 +35,7 @@ def test_a_piece_1_env_gains_every_langfuse_key_and_keeps_its_lines(tmp_path):
     lines = env.read_text().splitlines()
     assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]
     got = dict(line.split("=", 1) for line in lines)
-    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 11
+    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 12
     assert got["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(got["LANGFUSE_PUBLIC_KEY"]) == 6 + 32
     assert got["LANGFUSE_SECRET_KEY"].startswith("sk-lf-") and len(got["LANGFUSE_ENCRYPTION_KEY"]) == 64
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
@@ -84,6 +85,16 @@ def test_the_redis_and_session_values_are_still_generated_with_volumes(tmp_path)
     assert r.returncode == 0 and "LANGFUSE_REDIS_AUTH=" in env.read_text()
 
 
+def test_an_existing_env_with_volumes_and_no_viewer_key_gets_one_appended_and_nothing_else_changes(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_VIEWER_PASSWORD=")  # mutant: VIEWER not regenerable -> refused; or .env overwritten
+    before = env.read_text()
+    r = run(tmp_path, VOLS)
+    assert r.returncode == 0, r.stderr
+    after = env.read_text()
+    assert after.startswith(before) and after[len(before):].startswith("LANGFUSE_VIEWER_PASSWORD=") and len(after[len(before):].strip()) > 30
+    assert "LANGFUSE_VIEWER_PASSWORD=" not in r.stdout.replace("LANGFUSE_VIEWER_PASSWORD", "", 1)
+
+
 def test_a_missing_livekit_key_is_told_to_be_set_by_hand(tmp_path):
     (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
     r = run(tmp_path)
@@ -124,7 +135,7 @@ def test_compose_parses_on_a_piece_1_env_only_with_the_placeholders(tmp_path):
 def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
     for c in ("down", "reset", "logs"):
-        assert f"{c}) placeholders_for_missing;" in disp
+        assert re.search(rf"{c}\) (confirm_destroy {c}; )?placeholders_for_missing;", disp)
     assert 'up) up "$@" ;;' in disp  # up passes its flag on
 
 
@@ -162,10 +173,10 @@ def test_the_warm_up_posts_one_wav_to_the_transcription_route_with_the_workers_m
         srv.shutdown()
     assert r.returncode == 0 and "warmed Whisper" in r.stdout, r.stderr
     (path, body, ctype), = seen
-    agent_src = (STACK.parents[1] / "synapse" / "workers" / "agent.py").read_text()
+    from synapse.workers.agent import STT_MODEL_DEFAULT
     assert path == "/v1/audio/transcriptions" and ctype.startswith("multipart/form-data")
-    assert b"RIFF" in body and b'name="model"' in body and b"mlx-community/whisper-large-v3-turbo-asr-fp16" in body
-    assert 'model="mlx-community/whisper-large-v3-turbo-asr-fp16"' in agent_src  # the same model the worker asks for
+    assert b"RIFF" in body and b'name="model"' in body and STT_MODEL_DEFAULT.encode() in body  # the warm-up asks for the worker's default model
+    assert f'STT_MODEL="${{STT_MODEL:-{STT_MODEL_DEFAULT}}}"' in STACK.read_text()  # and that is stack.sh's own default
     assert not (tmp_path / "warm-stt.wav").exists()  # the clip is removed
 
 
@@ -182,7 +193,7 @@ def test_a_failed_warm_up_is_reported_and_does_not_fail_the_start(tmp_path):
 def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
     up = STACK.read_text()
     up = up[up.index("\nup() {"):up.index("\nready() {")]
-    assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d --wait")
+    assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d $up_flags --wait")
 
 
 def run_token(tmp_path):

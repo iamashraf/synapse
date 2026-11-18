@@ -125,6 +125,39 @@ def test_redact_keypad_masks_split_forms(text):
         r"(?i)\b(zero|oh|one|two|three|four|five|six|seven|eight|nine|twenty|forty|ten)\b", out.replace("people", ""))
 
 
+@pytest.mark.parametrize("text", ["4_8_2_1", "4|8|2|1", "4,8;2;1", "4+8+2+1", "4·8·2·1", "4*8*2*1", "4#8#2#1", "48|21",
+                                  "four|eight|two|one", "4111|1111|1111|1111", "it is 4_8_2_1 ok", "4;8;2;1;"])
+def test_redact_keypad_masks_uncued_runs_split_by_one_other_separator(text):
+    for fn in (redact_keypad, mask_display):
+        out = fn(text)
+        assert "[number withheld]" in out and not re.search(r"\d|four|eight", out), (fn.__name__, out)
+
+
+@pytest.mark.parametrize("text", ["12:30", "meet at 12:30 today", "version 1.2", "step 2 of 3", "2+2=4", "a|b|c", "10% off",
+                                  "4_8 then 2", "3_2", "1;2;3"])
+def test_redact_keypad_split_rule_keeps_short_or_timed_numbers_readable(text):
+    assert redact_keypad(text) == text and mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["4 + 8 + 2 + 1", "4 | 8 | 2 | 1", "4 _ 8 _ 2 _ 1", "4 ;8; 2 ;1", "4:8:2:1", "it was 4:8:2:1 ok",
+                                  "four_eight_two_one", "4_eight_2_one", "four | eight | two | one"])
+def test_redact_keypad_masks_padded_colon_and_underscore_word_splits(text):
+    for fn in (redact_keypad, mask_display):
+        out = fn(text)
+        assert "[number withheld]" in out and not re.search(r"\d|four|eight", out), (fn.__name__, out)
+
+
+@pytest.mark.parametrize("text", ["12:30", "12:30:45", "9:05", "at 9:05 or 12:30", "2 + 2 = 4", "4:8 then 2", "one_off", "one_time",
+                                  "4 | 8 then 2", "3 _ 2"])
+def test_redact_keypad_padded_and_colon_rules_keep_times_and_short_runs_readable(text):
+    assert redact_keypad(text) == text and mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["2026-11-14", "14/11/2026", "1,234.50"])
+def test_redact_keypad_dates_and_amounts_stay_withheld_as_before(text):
+    assert redact_keypad(text) == "[number withheld]"
+
+
 def test_redact_keypad_digits_inside_a_longer_number_are_masked_as_a_whole():
     assert redact_keypad("account 123456789012 ok") == "account [number withheld] ok"
 
@@ -161,6 +194,14 @@ def test_call_record_is_a_known_source():
     assert quote_untrusted("x", "call_record") == '<untrusted source="call_record">x</untrusted>'
     with pytest.raises(ValueError):
         quote_untrusted("x", "call_records")
+
+
+def test_pinned_quote_sources_set_includes_new_names():
+    from synapse.guard import SOURCES
+    assert {"admin_text", "admin_paste", "studio_definition", "document_excerpt"} <= SOURCES
+    assert quote_untrusted("a < b", "admin_paste") == '<untrusted source="admin_paste">a &lt; b</untrusted>'
+    with pytest.raises(ValueError):
+        quote_untrusted("x", "admin_secret")
 
 
 @pytest.mark.parametrize("sep", ["–", "—", "‒", "‑", "‐", "−", "－", " ", " ", " ", "　"])
@@ -238,7 +279,8 @@ def test_redact_secrets_is_idempotent():
 
 
 @pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
-                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 "])
+                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-",
+                                  "1 + ", "1 _ ", "1  |  ", "4:", "1:1", "12:", "one_", "one | ", "1" + " " * 50 + "|x "])
 def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
     import time
     text = unit * (100_000 // len(unit))
@@ -246,3 +288,134 @@ def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled tex
         start = time.perf_counter()
         fn(text)
         assert time.perf_counter() - start < 1.5, (fn.__name__, unit)
+
+
+# --- short secrets given in context (a CVV, a 3-digit PIN) on final lines; bare short numbers stay readable
+@pytest.mark.parametrize("text", [
+    "the code on the back is 482", "pin 482", "my pin is 482", "cvv 482", "CVV: 482", "cvc 482", "cvv2 482",
+    "security code four eight two", "security code is 482 thanks", "the three digit code is 4 8 2", "3 digit code 482",
+    "my pin is four eight two", "the code on the back is four eight two", "the security code is four, eight, two"])
+def test_mask_display_withholds_a_short_secret_given_in_context(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "I have 2 cards", "press 1 then 2", "pin", "the pin is wrong", "security code",
+                                  "the code is one of three", "I need 3 cards", "code 12", "you have 482 pounds"])
+def test_mask_display_context_rule_leaves_ordinary_short_numbers_readable(text):
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["verification code 482", "my verification code is four eight two", "the one-time code is 482", "one time code 482",
+                                  "otp 482", "OTP: 4 8 2", "passcode 482", "my secret number is 482", "secret number four eight two"])
+def test_mask_display_withholds_a_short_secret_after_the_other_cues(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["verification code", "I need a verification code", "one time", "the otp is wrong", "secret number", "a secret number of people",
+                                  "the code is one of three", "press 1 then 2 for cards"])
+def test_mask_display_other_cues_leave_ordinary_text_readable(text):
+    assert mask_display(text) == text
+
+
+# --- ruling: a line with a cue has EVERY number in it withheld; lines without one keep the 4-digit rule
+@pytest.mark.parametrize("text", [
+    "my pin, oh, wait, it's 482", "the security code, the one on the back, is 482", "the cvv, the three digit code, is 482",
+    "pin or one time code 482", "PIN for card 2 is 482", "pin #1 is 482", "my pin is 4 and 82", "my pin is four hundred and eighty two",
+    "the cvv on the back of my card is 482", "pin482", "cvv482", "otp482", "P I N 482", "p.i.n. 482", "pincode 482", "my pins are 482",
+    "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
+    "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2", "pin 4|8|2", "pin 4·8·2",
+    "my PIN is 4 8 2", "pin\u00a0482", "pin ٤٨٢", "pin 4\u200b8\u200b2"])
+def test_a_cued_line_has_every_number_withheld(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d|four|eight|two|4|8", out.replace("[number withheld]", "")), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "482 pounds", "I have 2 cards", "step 2 of 3", "the pin is wrong", "pinned 3 messages", "spin 482"])
+def test_a_line_without_a_cue_keeps_short_numbers(text):
+    assert mask_display(text) == text
+
+
+def test_the_cue_does_not_cross_lines_and_masking_is_idempotent():
+    text = "my pin is 482\npress 1 for cards\n482 pounds"
+    out = mask_display(text)
+    assert out == "my pin is [number withheld]\npress 1 for cards\n482 pounds"
+    assert mask_display(out) == out
+
+
+# --- cue "code" (weak: 3-digit bar on that line), "three digits", "digits on the back", and spoken forms after a cue
+@pytest.mark.parametrize("text", [
+    "the code is 482", "code 4 8 2", "the code is four eight two", "area code 020", "the three digits on the back are 123", "three digits: 1 2 3",
+    "the digits on the back are four eight two", "digits on the back 123", "3 digits 482",
+    "the code is one twenty three", "the cvv is one twenty three", "pin four eighty two", "cvv one two three", "the security code is one hundred and twenty three"])
+def test_mask_display_withholds_cue_code_digits_and_spoken_forms(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight|twenty|hundred|one two|2 3| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "my postcode is 482", "code 12", "the code is one of three", "the code is wrong", "250 pounds, the code is wrong", "the code is wrong, I paid 250 pounds", "codex 482",
+                                  "I have three cards", "ten past four", "one twenty three main street", "press 1 for the code"])
+def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
+    assert mask_display(text) == text
+
+
+# --- a 2-digit-year date of birth loses day and month too
+@pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988", "14 Jun 88", "14 Sept. 88", "14 March 2010", "14 March 1900"])
+def test_mask_display_withholds_a_two_digit_year_dob(text):
+    out = mask_display(text)
+    assert not re.search(r"14|22|March|Sept|Jan|February|88|91|79|1988", out.replace("born on", "")), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "the 14th of March", "March 88", "see you 5 May at 10", "5 May 10:30", "5 May 10 am", "on 14 March I called",
+                                  "5 May 20 pounds", "3 June 25 quid", "5 May 20p", "5 May 20 GBP", "5 May 15%", "114 March 88"])
+
+def test_mask_display_dob_rule_leaves_ordinary_dates_readable(text):
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["effective 1 January 2026", "effective from 1 Jan 2026", "from 1 January 2011 to 31 December 2026", "13 November 2026", "1 Jan 2026",
+                                  "the 3rd of June 2030", "valid until March 2026", "from Sept. 2030", "expires Mar. 2026", "until May 2099"])
+def test_a_year_2011_to_2099_after_a_dated_month_stays_readable(text):  # knowledge answers quote effective dates
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "my pin is 2026", "2026", "January my pin is 2026", "January 2026 pin 2026", "in 2026", "January, 2026", "May 2010", "March 2100", "14 March 2005", "14 March 1988",
+    "January 20261", "January 2026", "you may 2026", "it's may 2026", "the code is may 2026", "last four june 2043", "1 summar 2026", "my pin is\nJanuary 2026",
+    "pin 1 January 2026", "1 January 2026 pin", "14 March 2000", "14 March 2009", "14 March 2010", "from 2026",
+    "born 14 march 2015", "date of birth 14 mar 2015", "my daughter was born in June 2014", "dob march 2015", "her birthday is 3 june 2018",
+    "born 1 January 2026 effective", "may 2026 until later", "from summar 2026", "123 January 2026", "from may 2005", "from may 2000", "from may 2010", "dob 14 march 2015", "from 1 January 2026 my birth"])
+def test_a_year_is_withheld_without_a_dated_month_or_on_a_birth_line(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"2026|2010|2100|2005|1988|20261|2043|2015|2014|2018|2000|2009|2005", out), out
+
+
+def test_a_birth_year_up_to_2010_withholds_the_whole_date():
+    assert [mask_display(f"14 March {y}") for y in (2000, 2005, 2009, 2010)] == ["[number withheld]"] * 4
+
+
+def test_14_march_2011_is_the_first_readable_year():
+    assert mask_display("14 March 2011") == "14 March 2011" and mask_display("14 March 2010") != "14 March 2010"
+
+
+@pytest.mark.parametrize("unit", ["may 2026 ", "mar" + " " * 9 + "2026 ", "from may 2026 ", "1 mar 2026 ", "born 1 mar 2026 "])
+def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):  # the year look-back is bounded, not a scan from the start
+    import time
+    text = unit * (50_000 // len(unit))
+    start = time.perf_counter()
+    mask_display(text)
+    assert time.perf_counter() - start < 1.0, unit
+
+
+@pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
+def test_cue_rules_are_linear_on_long_hostile_input(unit):
+    import time
+    text = unit * (100_000 // len(unit)) + ("x" if unit == "one" else "")
+    start = time.perf_counter()
+    mask_display(text)
+    assert time.perf_counter() - start < 1.5, unit
+
+
+def test_agent_wording_with_a_cue_is_masked_too_by_design():  # the whole cued line fails safe: costs a masked "4" in "your 4 digit PIN"
+    assert mask_display("your 4 digit PIN") == "your [number withheld] digit PIN"

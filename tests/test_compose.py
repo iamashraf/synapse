@@ -1,5 +1,7 @@
 """deploy/compose.yaml: the Langfuse services are pinned, offline, loopback-only, hardened and carry no default secret."""
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -183,7 +185,20 @@ def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_h
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
     assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert e["TEST_READ_DELAY"] == "${TEST_READ_DELAY:-}"  # empty: no delay
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
+
+
+def test_knowledge_answer_db_is_on_a_named_volume_and_the_root_stays_read_only():
+    d = svc("knowledge")
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["tmpfs"] == ["/tmp"] and d["security_opt"] == ["no-new-privileges"]
+    assert env("knowledge")["KNOWLEDGE_DB"] == "/data/answers.db"
+    assert "knowledge-data:/data" in d["volumes"]  # read-write: no ':ro'
+    assert "knowledge-data" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_image_creates_the_knowledge_and_customer_data_folders_owned_by_the_app_user():  # a named volume copies the folder's owner on first use; help_data mounts /data/customer
+    assert re.search(r"mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
 
 
 def test_callstate_audit_volume_is_its_own_rw_named_volume_and_the_keys_mount_ro():
@@ -214,3 +229,395 @@ def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate
     d = svc("console")
     assert d["ports"] == ["127.0.0.1:8900:8900/tcp"]  # never a bare 8900:8900
     assert d["networks"] == svc("callstate")["networks"] == ["offline"]  # not egress, not lfdata
+
+
+def test_demo_flag_lives_in_compose_demo_yaml_only():
+    assert "SYNAPSE_DEMO_SEED" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
+    assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s.get("environment", {}))
+
+
+# connector tools in the demo stack (tools-compose-r): the default stack offers none
+TOOLS_VARS = ("TOOLS_EXPORT", "CONSOLE_CONNECTORS_FILE")
+EXPORT_DIR = "/var/lib/synapse/tools-export"
+AUDIT_DIR = "/var/lib/synapse/tools-audit"
+STACK_SH = ROOT / "scripts" / "stack.sh"
+
+
+def demo_doc() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())
+
+
+def test_default_stack_sets_no_connector_variable_and_no_tools_volume():
+    base = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())
+    assert not [n for n, s in base["services"].items() for v in TOOLS_VARS if v in s.get("environment", {})]
+    assert "tools-audit" not in base["volumes"] and "tools-audit" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+
+def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_console_and_callstate():
+    demo = demo_doc()["services"]
+    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console", "callstate"}
+    for n in ("agent", "console", "callstate"):
+        assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
+    assert demo["agent"]["environment"]["TOOLS_EXPORT"] == demo["console"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
+    assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
+
+
+def test_agent_reads_the_export_read_only_and_writes_the_audit_to_its_own_volume():
+    d = demo_doc()
+    vols = d["services"]["agent"]["volumes"]
+    assert "../results/stack/connectors:/run/connectors:ro" in vols
+    assert f"tools-audit:{AUDIT_DIR}" in vols and "tools-audit" in d["volumes"]
+    assert [n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))] == ["agent"]
+
+
+def test_the_audit_folder_is_owner_only_in_the_image_so_the_volume_is_too():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert re.search(rf"mkdir -p -m 700 {AUDIT_DIR} && chown app {AUDIT_DIR}", text)  # a named volume copies this folder's owner and mode on first use
+    from synapse.workers.connector_tools import AUDIT_DEFAULT
+    assert AUDIT_DEFAULT.startswith(AUDIT_DIR + "/")
+
+
+def stack_fn(name: str) -> str:
+    return re.search(rf"^{name}\(\) \{{.*?^\}}", STACK_SH.read_text(), re.S | re.M).group(0)
+
+
+def run_stack(tmp_path, script: str, demo: str | None, owner_file: bool) -> str:
+    tmp_path = tmp_path / f"{owner_file}-{demo}"  # one tree per case
+    (tmp_path / "results/stack/connectors").mkdir(parents=True)
+    if owner_file:
+        (tmp_path / "results/stack/connectors/connectors.json").write_text('{"connectors": []}')
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\necho "TOOLS_CONNECTORS_FILE=${TOOLS_CONNECTORS_FILE-unset}"\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "TOOLS_CONNECTORS_FILE": "stale"}
+    env.pop("STACK_DEMO", None)
+    if demo is not None:
+        env["STACK_DEMO"] = demo
+    body = f"ROOT={tmp_path} OUT={tmp_path}/results/stack ENV_FILE=/x\n{stack_fn('compose')}\n{stack_fn('connectors_line')}\n{script}"
+    return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=True).stdout
+
+
+def test_missing_owner_file_reads_not_yet_and_never_fail(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=False)
+    assert "NOT YET" in out and "FAIL" not in out
+    assert "connectors.json" in out
+
+
+def test_present_owner_file_reads_ready(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=True)
+    assert "NOT YET" not in out and "ready" in out
+
+
+def test_connector_status_line_is_silent_outside_the_demo(tmp_path):
+    assert run_stack(tmp_path, "connectors_line", None, owner_file=False) == ""
+
+
+def test_compose_passes_the_connectors_file_only_in_the_demo_with_the_owner_file_present(tmp_path):
+    assert "TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json" in run_stack(tmp_path, "compose up", "1", owner_file=True)
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", "1", owner_file=False)  # a stale value is dropped
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", None, owner_file=True)
+
+
+def test_demo_connectors_file_variable_is_empty_when_stack_sh_does_not_set_it():
+    for n in ("agent", "console"):
+        assert demo_doc()["services"][n]["environment"]["CONSOLE_CONNECTORS_FILE"] == "${TOOLS_CONNECTORS_FILE:-}"  # empty: nothing offered, no crash
+
+
+def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_default():
+    s = services()
+    assert s["tts"]["environment"]["TTS_STREAM"] == "${TTS_STREAM:-}"
+    env = s["agent"]["environment"]
+    assert env["SPEECH_VAD_SILENCE"] == "${SPEECH_VAD_SILENCE:-0.40}"  # empty would be refused by the worker
+    for name, default in {"SPEECH_ENDPOINTING": "fixed", "SPEECH_ENDPOINT_MIN": "0.3", "SPEECH_ENDPOINT_MAX": "2.5", "SPEECH_DIGIT_PACE": "0",
+                          "SPEECH_DIGIT_MIN": "1.2", "SPEECH_DIGIT_MAX": "4.0", "SPEECH_DIGIT_WINDOW": "20",
+                          "SPEECH_FILLER_VARIANTS": "0", "SPEECH_FILLER_DELAY": "0.6"}.items():  # today's behaviour, spelled out
+        assert env[name] == f"${{{name}:-{default}}}"
+    assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
+
+
+# studio and studio-assistant (piece 41 T8, pieces 36/37): defined behind a profile, so `stack.sh up` does not start them
+A = "studio-assistant"
+FORBIDDEN_NETS = {"lfdata"}
+
+
+def test_assistant_hardening_and_no_port():
+    d = svc(A)
+    assert d["profiles"] == [A]  # not in the default stack
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["security_opt"] == ["no-new-privileges"]
+    assert d["pull_policy"] == "never" and "ports" not in d and "user" not in d
+
+
+def test_assistant_not_on_bank_gateway_or_worker_networks():
+    d = svc(A)
+    assert set(d["networks"]) == {"offline", "egress"} and not set(d["networks"]) & FORBIDDEN_NETS
+    assert "depends_on" not in d  # no wait on callstate, memory or the voice stack
+    blob = yaml.safe_dump(d)
+    for name in ("callstate", "memory", "livekit", "tts", "knowledge", "console", "CALLSTATE_URL", "MEMORY_URL", "LIVEKIT"):
+        assert name not in blob, name
+
+
+def test_assistant_has_no_signing_key_and_tracing_is_off():
+    e = env(A)
+    assert not [k for k in e if SECRET_KEYS.search(k)], e
+    assert not [k for k in e if k.startswith("LANGFUSE")]  # tracing env off
+    assert "secrets" not in svc(A)  # no staff token, no report key
+
+
+def mounts_claude(name: str) -> bool:
+    return any(".config/anthropic" in str(v) for v in svc(name).get("volumes", []))
+
+
+def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_its_own_key_file():
+    assert [s for s in services() if mounts_claude(s)] == ["agent"]
+    vols = svc(A)["volumes"]
+    key = [v for v in vols if v.endswith(":/run/studio/anthropic_key:ro")]
+    assert key and key[0].startswith("${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}")  # unset mounts /dev/null: no key
+    assert env(A)["STUDIO_ANTHROPIC_KEY_FILE"] == "/run/studio/anthropic_key"
+    assert env(A)["STUDIO_SPEND_CAP_USD"] == "${STUDIO_SPEND_CAP_USD:-20}"
+    assert not svc(A)["volumes"] == svc("agent")["volumes"]  # its own mount list, not the worker's anchor
+
+
+def test_the_assistant_mounts_no_providers_toml_and_no_anthropic_config_dir():
+    vols = [str(v) for v in svc(A)["volumes"]]
+    assert not [v for v in vols if "providers.toml" in v or ".config/anthropic" in v or "/deploy" in v], vols
+    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token"]  # token and key only
+    assert all(v.endswith(":ro") for v in vols)
+
+
+def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
+    d = svc("studio")
+    assert d["profiles"] == [A] and d["networks"] == ["offline"] and "ports" not in d
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["pull_policy"] == "never"
+    assert d["command"] == ["python", "-m", "synapse.studio"] and "depends_on" not in d
+    assert env("studio")["STUDIO_PORT"] == "8804" and env(A)["STUDIO_URL"] == "http://studio:8804"
+    assert not [k for k in env("studio") if SECRET_KEYS.search(k)]  # paths to files, never a secret in the definition
+    assert any(v.startswith("../.secrets/audit/studio:") and v.endswith(":ro") for v in d["volumes"])
+
+
+def test_gateway_token_is_mounted_into_console_and_studio_only():
+    holders = sorted(n for n, d in services().items() if "studio_gateway_token" in d.get("secrets", []))
+    assert holders == ["console", "studio"]
+    assert "gateway_token" not in yaml.safe_dump(svc(A)) and "GATEWAY_TOKEN" not in yaml.safe_dump(svc(A))
+    assert env("studio")["STUDIO_GATEWAY_TOKEN_FILE"] == "/run/secrets/studio_gateway_token"
+    assert env("console")["CONSOLE_STUDIO_TOKEN_FILE"] == "/run/secrets/studio_gateway_token"
+    assert env("console")["CONSOLE_STUDIO_URL"] == "http://studio:8804"
+    assert env("studio")["STUDIO_SERVICE_TOKEN_FILE"] == "/run/studio/token"  # the worker token keeps its own file
+
+
+def test_knowledge_read_token_is_mounted_into_knowledge_and_console_only():
+    holders = sorted(n for n, d in services().items() if "knowledge_read_token" in d.get("secrets", []))
+    assert holders == ["console", "knowledge"]
+    assert "read_token" not in yaml.safe_dump({n: d for n, d in services().items() if n not in holders})
+    assert env("knowledge")["KNOWLEDGE_READ_TOKEN_FILE"] == env("console")["CONSOLE_KNOWLEDGE_TOKEN_FILE"] == "/run/secrets/knowledge_read_token"
+    assert env("console")["CONSOLE_KNOWLEDGE_URL"] == "http://knowledge:8802"
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["knowledge_read_token"]
+    assert top == {"file": "../.secrets/knowledge/read_token"}
+
+
+def test_knowledge_write_token_is_its_own_secret_in_knowledge_and_console_only():
+    holders = sorted(n for n, d in services().items() if "knowledge_write_token" in d.get("secrets", []))
+    assert holders == ["console", "knowledge"]
+    assert "write_token" not in yaml.safe_dump({n: d for n, d in services().items() if n not in holders})
+    assert env("knowledge")["KNOWLEDGE_WRITE_TOKEN_FILE"] == env("console")["CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE"] == "/run/secrets/knowledge_write_token"
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]
+    assert top["knowledge_write_token"] == {"file": "../.secrets/knowledge/write_token"} != top["knowledge_read_token"]
+    assert services()["knowledge"]["volumes"].count("../knowledge/docs:/app/knowledge/docs:ro") == 1   # the bank's own folder stays read-only
+
+
+def test_gateway_token_secret_is_the_git_ignored_secrets_file():
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["studio_gateway_token"]
+    assert top == {"file": "../.secrets/studio/gateway_token"}
+
+
+def test_the_default_stack_has_no_studio_service():
+    default = [n for n, d in services().items() if "profiles" not in d]
+    assert "studio" not in default and A not in default
+
+
+def test_the_fake_model_switch_is_not_in_the_default_definition():
+    assert "STUDIO_ASSISTANT_FAKE_MODEL" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+def test_the_agent_carries_flow_engine_as_a_strict_setting_with_tracing_off():
+    env = services()["agent"]["environment"]
+    assert env["FLOW_ENGINE"] == "${FLOW_ENGINE:-direct}"  # spelled out: an empty value is refused at start; the default stays direct
+    assert env["LANGSMITH_TRACING"] == "false" and env["LANGCHAIN_TRACING_V2"] == "false"
+
+
+def test_the_app_image_installs_the_hash_locked_langgraph_set():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert "pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements-langgraph.lock" in text
+
+
+def test_agent_mounts_only_the_tools_export_read_only_never_the_console_database():  # mutants: whole DB mounted; export rw on the agent
+    d = demo_doc()["services"]
+    assert f"tools-export:{EXPORT_DIR}:ro" in d["agent"]["volumes"]
+    assert [v for n in d for v in d[n].get("volumes", []) if str(v).startswith("tools-export:")].count(f"tools-export:{EXPORT_DIR}") == 1  # the console's, rw
+    assert f"tools-export:{EXPORT_DIR}" in d["console"]["volumes"]
+    assert not [v for v in d["agent"]["volumes"] if "console_data" in str(v) or "/data/console" in str(v)]
+    assert "TOOLS_DB" not in str(d) and "tools-export" in demo_doc()["volumes"]
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "tools-export" not in base
+    agent_base = yaml.safe_load(base)["services"]["agent"]
+    assert not [v for v in agent_base.get("volumes", []) if "console" in str(v)]
+
+
+def test_the_export_folder_exists_in_the_image_owned_by_app_so_the_console_can_write_the_volume():
+    assert re.search(rf"mkdir -p {EXPORT_DIR} && chown app {EXPORT_DIR}", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+
+
+def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
+    cs = demo_doc()["services"]["callstate"]
+    agent = demo_doc()["services"]["agent"]
+    assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
+    assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
+    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro"])  # nothing else: no console db, no audit volume
+    assert all(str(v).endswith(":ro") for v in cs["volumes"])
+    assert "console_data" not in str(cs) and "console.db" not in str(cs)
+
+
+# demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
+DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
+               "knowledge": {"mem_limit": "1g"},
+               "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"}}  # the last two are new mock-connector services
+
+
+def test_demo_overlay_sets_exactly_the_three_resource_limits_on_customer_tts_and_clickhouse():
+    demo = demo_doc()["services"]
+    got = {n: {k: s[k] for k in ("cpus", "mem_limit") if k in s} for n, s in demo.items() if {"cpus", "mem_limit", "deploy"} & s.keys()}
+    assert got == DEMO_LIMITS
+    assert not [n for n, s in demo.items() if "deploy" in s]  # compose.yaml uses cpus/mem_limit; deploy.resources would not override them
+
+
+def test_base_compose_keeps_its_own_limits():
+    assert (svc("tts")["cpus"], svc("tts")["mem_limit"]) == (1, "2g")
+    assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")
+
+
+def demo_customer() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]["customer"]
+
+
+def test_customer_service_is_demo_only_loopback_8901_and_hardened():
+    assert "customer" not in services()  # the default stack is unchanged
+    d = demo_customer()
+    assert d["ports"] == ["127.0.0.1:8901:8901/tcp"]  # mutant: 0.0.0.0 or a bare 8901:8901
+    assert d["networks"] == ["offline"] and d["read_only"] is True and d["cap_drop"] == ["ALL"]
+    assert d["depends_on"] == {"callstate": {"condition": "service_healthy"}} and "healthcheck" in d
+
+
+def test_customer_service_has_no_secret_key_or_provider_file():
+    d = demo_customer()
+    assert not d.get("secrets") and not d.get("env_file")  # no staff token, no key file
+    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR",
+                                     "CUSTOMER_INSECURE_LOOPBACK_COOKIES", "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE"}  # mutant: a key env
+    assert not [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v]  # mutant: providers.toml mounted
+
+
+def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert not any(f in base for f in ("SYNAPSE_CHAT_VERIFY", "SYNAPSE_SIMULATOR", "CUSTOMER_DEMO_PHONE"))
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "1" and demo["callstate"]["environment"]["SYNAPSE_SIMULATOR"] == "1"
+    assert demo["customer"]["environment"]["CUSTOMER_DEMO_PHONE"] == "1"
+
+
+# The effective limits: the files compose() hands to podman, merged in argument order (a later file wins a scalar, as compose does).
+def effective_limits(tmp_path, demo: str, script: str | None = None) -> dict:
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STACK_DEMO": demo}
+    env.pop("STACK_MTLS", None)
+    body = script or stack_fn("compose")
+    args = subprocess.run(["bash", "-c", f"ROOT={ROOT} ENV_FILE=/x\n{body}\ncompose up"], env=env, capture_output=True, text=True, check=True).stdout.split()
+    got: dict = {}
+    for f in [a for a in args if a.endswith(".yaml")]:
+        for name in ("tts", "langfuse-clickhouse"):
+            got.setdefault(name, {}).update({k: v for k, v in yaml.safe_load(Path(f).read_text())["services"].get(name, {}).items() if k in ("cpus", "mem_limit")})
+    return got
+
+
+EFFECTIVE_DEMO = {"tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "2560m"}}
+EFFECTIVE_BASE = {"tts": {"cpus": 1, "mem_limit": "2g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "1536m"}}
+
+
+def test_demo_on_the_effective_limits_are_the_demo_ones(tmp_path):
+    assert effective_limits(tmp_path, "1") == EFFECTIVE_DEMO
+
+
+def test_demo_off_the_effective_limits_are_the_base_ones(tmp_path):
+    assert effective_limits(tmp_path, "0") == EFFECTIVE_BASE
+
+
+def test_mutant_demo_overlay_before_the_base_restores_the_base_limits(tmp_path):
+    swapped = stack_fn("compose").replace('-f "$ROOT/deploy/compose.yaml" "$@"', '"$@" -f "$ROOT/deploy/compose.yaml"')
+    assert swapped != stack_fn("compose") and effective_limits(tmp_path, "1", swapped) == EFFECTIVE_BASE
+
+
+def test_mutant_overlay_applied_when_demo_is_off_changes_the_limits(tmp_path):
+    always = stack_fn("compose").replace('[ "${STACK_DEMO:-0}" = 1 ] && set', "true && set")
+    assert always != stack_fn("compose") and effective_limits(tmp_path, "0", always) == EFFECTIVE_DEMO
+
+
+def test_usage_summary_volume_is_shared_console_reads_only_agent_writes():
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())
+    assert "usage_summary" in demo["volumes"] and "USAGE_SUMMARY_FILE" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    mounts = {n: [v for v in s.get("volumes", []) if v.startswith("usage_summary:")] for n, s in demo["services"].items()}
+    assert mounts["console"] == ["usage_summary:/data/usage:ro"]
+    assert mounts["agent"] == ["usage_summary:/data/usage"]  # rw
+    assert {n for n, m in mounts.items() if m} == {"console", "agent"}
+    paths = {demo["services"][n]["environment"]["USAGE_SUMMARY_FILE"] for n in ("console", "agent")}
+    assert paths == {"/data/usage/usage.jsonl"}
+    assert "/data/usage" in (ROOT / "deploy" / "synapse.Dockerfile").read_text()  # the app user owns the mount point
+
+
+def test_demo_overlay_leaves_hardening_untouched():
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    for s in (v for n, v in demo.items() if n in services()):  # the overlay's own new services bring their own hardening
+        assert not {"ports", "user", "cap_drop", "cap_add", "read_only", "security_opt", "privileged"} & s.keys()
+
+
+def test_demo_shares_one_retrieval_settings_file_between_console_and_knowledge():
+    svc, path = demo_doc()["services"], "/data/retrieval/knowledge_settings.json"
+    assert svc["console"]["environment"]["KNOWLEDGE_SETTINGS"] == svc["knowledge"]["environment"]["KNOWLEDGE_SETTINGS"] == path
+    assert "retrieval_cfg:/data/retrieval" in svc["console"]["volumes"]            # the console writes
+    assert "retrieval_cfg:/data/retrieval:ro" in svc["knowledge"]["volumes"]       # knowledge only reads
+    for s in ("console", "knowledge"):
+        assert svc[s]["depends_on"]["retrieval-seed"] == {"condition": "service_completed_successfully"}
+    assert "retrieval_cfg" in demo_doc()["volumes"] and "KNOWLEDGE_SETTINGS" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    assert re.search(r"mkdir -p /data/retrieval && chown app /data/retrieval", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+
+
+def test_retrieval_seed_writes_valid_defaults_once_and_never_overwrites(tmp_path):
+    import json
+    import sys
+    from synapse.knowledge.settings import RetrievalSettings, load_settings
+    code = demo_doc()["services"]["retrieval-seed"]["command"][2].replace("/data/retrieval", str(tmp_path))
+    f = tmp_path / "knowledge_settings.json"
+    subprocess.run([sys.executable, "-c", code], check=True)
+    assert load_settings(f) == {"general_help": RetrievalSettings(), "products_loans": RetrievalSettings()}
+    assert json.loads(f.read_text())["general_help"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
+    f.write_text('{"general_help": {"top_k": 5}}')
+    subprocess.run([sys.executable, "-c", code], check=True)   # second start: exits 0, file untouched
+    assert f.read_text() == '{"general_help": {"top_k": 5}}'
+
+
+def test_every_worker_service_env_has_knowledge_url():
+    workers = {n: s for n, s in services().items() if "WORKER_PORT" in s.get("environment", {})}
+    assert "agent" in workers
+    for n, s in workers.items():
+        assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
+
+
+def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
+    agent = demo_doc()["services"]["agent"]
+    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
+
+
+def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():  # mutants: no mount; rw mount; env path differs from the mount
+    a = demo_doc()["services"]["agent"]
+    path = a["environment"]["VOICEPRINT_MODEL"]
+    assert f"../models/wespeaker-resnet34-lm.onnx:{path}:ro" in a["volumes"]
+    assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]

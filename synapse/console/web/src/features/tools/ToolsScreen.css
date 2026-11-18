@@ -1,0 +1,10 @@
+.tools-nowrap { white-space: nowrap; }
+.tools-steps { display: flex; flex-wrap: nowrap; gap: var(--s-2); align-items: flex-start; }
+/* The reason stays for screen readers (aria-describedby); sighted users see the dashed disabled button. */
+.tools-steps .btn-reason { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tools-grid { display: grid; gap: var(--s-4); }
+.tools-form { display: grid; gap: var(--s-3); max-width: var(--field-max); }
+.tools-form textarea { min-height: 6rem; resize: vertical; width: 100%; box-sizing: border-box; padding: var(--s-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); background: var(--bg-surface); color: var(--text); font: inherit; }
+.tools-reasons { margin: var(--s-2) 0 0; padding-left: var(--s-5); }
+.tools-trail { margin: 0; padding-left: var(--s-5); }
+.tools-note { color: var(--text-2); margin: 0 0 var(--s-3); }

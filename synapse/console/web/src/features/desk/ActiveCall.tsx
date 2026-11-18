@@ -1,0 +1,159 @@
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { isApiError, type AcceptHandoff } from '@/api';
+import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
+import { messages as m } from './messages';
+import { useAside, useCallTranscript } from './queries';
+import { deskTestIds } from './testIds';
+import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
+import { useSay } from './useSay';
+import { useEnd } from './useEnd';
+
+interface ActiveCallProps {
+  readonly callId: string;
+  readonly handoff: AcceptHandoff;
+  readonly joinVoice: JoinVoice;
+  /** Joins a supervisor's whisper, listen only. Absent: the desk does not look for one. */
+  readonly joinAside?: JoinAside;
+  readonly onWrapUp: () => void;
+}
+
+function historyTurns(handoff: AcceptHandoff): Turn[] {
+  return handoff.kind === 'chat' ? handoff.history.map((line) => ({ at: line.ts, who: line.role, text: line.text })) : [];
+}
+
+function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice }) {
+  const session = useRef<VoiceSession | undefined>(undefined);
+  const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
+  const [muted, setMuted] = useState(false);
+  const [problem, setProblem] = useState<{ title: string; body: string } | undefined>();
+  // Leaving the call screen (End call, wrap-up, navigating away) leaves the room.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; void session.current?.leave(); session.current = undefined; };
+  }, []);
+  const join = () => {
+    setState('joining');
+    setProblem(undefined);
+    // The LiveKit address comes from the server's accept answer, never from this page.
+    joinVoice(handoff.wsUrl ?? '', handoff.token, () => { session.current = undefined; setState('idle'); setProblem(m.call.joinLost); }).then(
+      (joined) => {
+        if (!mounted.current) { void joined.leave(); return; } // the agent left the screen while the browser was asking
+        session.current = joined; setMuted(false); setState('joined');
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setState('idle');
+        setProblem(error instanceof VoiceError && error.reason === 'denied' ? m.call.joinDenied : m.call.joinFailed);
+      },
+    );
+  };
+  const leave = () => { void session.current?.leave().finally(() => { session.current = undefined; setState('idle'); }); };
+  const toggleMute = () => {
+    const next = !muted;
+    session.current?.setMuted(next).then(() => { setMuted(next); setProblem(undefined); }, () => { setProblem(m.call.muteFailed); });
+  };
+  return (
+    <Panel title={m.call.voiceTitle}>
+      <div className="col g3">
+        {problem && <Banner tone="danger" title={problem.title}>{problem.body}</Banner>}
+        <div className="row g2">
+          {state === 'joined' ? (
+            <>
+              <Button icon={muted ? 'mic-off' : 'mic'} aria-pressed={muted} onClick={toggleMute}>{m.call.mute}</Button>
+              <Button onClick={leave}>{m.call.leaveAudio}</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="primary" icon="mic" loading={state === 'joining'} onClick={join}>{state === 'joining' ? m.call.joining : m.call.joinAudio}</Button>
+              <span className="xs muted">{m.call.joinNeeds}</span>
+            </>
+          )}
+          <span role="status">{state === 'joined' ? (muted ? m.call.muted : m.call.joined) : ''}</span>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+/** Hears a supervisor's whisper while one is open: joins the aside room subscribe-only, leaves when it closes or the call goes. */
+function Aside({ join }: { readonly join: JoinAside }) {
+  const token = useAside(true).data?.aside ?? null;
+  const key = token === null ? null : `${token.wsUrl}\n${token.token}`;
+  useEffect(() => {
+    if (token === null) return;
+    let session: { leave: () => Promise<void> } | undefined;
+    let stale = false;
+    join(token.wsUrl, token.token, () => { session = undefined; }).then((s) => { if (stale) void s.leave(); else session = s; }, () => undefined);
+    return () => { stale = true; void session?.leave(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the join belongs to the token, not to its object identity
+  }, [key, join]);
+  return token === null ? null : <Banner tone="ai" role="status" title={m.call.whispering} />;
+}
+
+function ReplyBox({ eid }: { readonly eid: string }) {
+  const [text, setText] = useState('');
+  const [sentNote, setSentNote] = useState(false);
+  const say = useSay(eid);
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (text.trim() === '' || say.isPending) return;
+    setSentNote(false);
+    say.mutate(text, { onSuccess: () => { setText(''); setSentNote(true); } });
+  };
+  const lost = say.error && isApiError(say.error) && say.error.status === 409;
+  return (
+    <Panel title={m.reply.label}>
+      <form className="col g3" onSubmit={submit} data-testid={deskTestIds.reply}>
+        {say.isError && <Banner tone="danger" title={(lost ? m.reply.notYours : m.reply.failed).title}>{(lost ? m.reply.notYours : m.reply.failed).body}</Banner>}
+        <Field label={m.reply.label} hint={m.reply.hint}>
+          {(control) => (
+            <textarea {...control} rows={3} value={text} maxLength={m.reply.max} autoComplete="off" onChange={(e) => { setText(e.target.value); }} />
+          )}
+        </Field>
+        <div className="row g2">
+          <Button type="submit" variant="primary" loading={say.isPending}>{say.isPending ? m.reply.sending : m.reply.send}</Button>
+          <span className="xs muted">{m.reply.count(text.length, m.reply.max)}</span>
+          <span role="status" className="xs">{sentNote ? m.reply.sent : ''}</span>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+/** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
+export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: ActiveCallProps) {
+  const detail = useCallTranscript(callId);
+  const fallback = historyTurns(handoff);
+  const ended = detail.data?.state === 'ended';
+  const end = useEnd(handoff.eid);
+  const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
+  const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
+  return (
+    <section className="col g4 desk-active" data-testid={deskTestIds.active} aria-label={m.call.title}>
+      <Panel title={`${m.call.title}: ${kind}`}>
+        <div className="row g2">
+          <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
+          {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
+        </div>
+        {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
+      </Panel>
+      {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
+      {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
+      <Panel title={m.call.transcriptTitle}>
+        <p className="xs muted">{m.call.transcriptCaption}</p>
+        {handoff.kind === 'chat' && handoff.historyDropped > 0 && <p className="xs muted">{m.call.historyDropped(handoff.historyDropped)}</p>}
+        {detail.isPending && fallback.length === 0 ? <SkeletonRows label={m.call.loading} rows={3} /> : detail.isError && fallback.length === 0 ? (
+          <ErrorState title={m.call.transcriptFailed.title} onRetry={() => { void detail.refetch(); }}>{m.call.transcriptFailed.body}</ErrorState>
+        ) : (
+          <>
+            {detail.isError && <Banner tone="warning" title={m.call.transcriptFailed.title}>{m.call.transcriptFailed.body}</Banner>}
+            <Transcript turns={turns} />
+          </>
+        )}
+      </Panel>
+      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
+    </section>
+  );
+}

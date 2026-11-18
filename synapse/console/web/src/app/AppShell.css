@@ -9,6 +9,8 @@
   grid-template-rows: var(--topbar-h) auto minmax(0, 1fr);
   /* The viewport is the shell's height, so .main is the single vertical scroll container (no page scroll). */
   height: 100vh;
+  /* A hidden tooltip near the right edge of the top bar sits past the viewport; clip it so the page never scrolls sideways. */
+  overflow-x: clip;
 }
 .top {
   grid-column: 1 / 3;
@@ -34,7 +36,8 @@
   display: grid;
   place-items: center;
 }
-.crumb { color: var(--text-2); }
+.crumb { color: var(--text-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h1, h2, h3 { overflow-wrap: anywhere; }
 .crumb b { color: var(--text); font-weight: var(--fw-semibold); }
 
 .side {
@@ -78,11 +81,10 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  height: var(--callbar-h);
+  min-height: var(--callbar-h);
   padding: 0 var(--s-4);
   background: var(--callbar-bg);
   color: var(--callbar-fg);
-  overflow: hidden;
 }
 .callbar .btn { background: transparent; color: var(--callbar-fg); border-color: var(--callbar-line); }
 .callbar .btn:hover { background: var(--callbar-hover); }
@@ -111,6 +113,6 @@
 }
 @media (max-width: 767.98px) {
   .brand { width: auto; }
-  .crumb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumb { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }

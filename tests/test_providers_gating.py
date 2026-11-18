@@ -28,9 +28,15 @@ def active(agent):
 
 def test_default_config_every_active_prompt_is_gated():
     p = Providers(load_config(), env={})
-    for agent in load_registry().agents:
+    served = [a for a, e in load_registry().agents.items() if any(v.state == "active" for v in e.versions.values())]
+    for agent in served:  # candidate-only agents (the observers) have nothing active to gate
         assert gate_status(agent, "claude", p).gated
-    assert p.startup_check(["voice"], agents=list(load_registry().agents)).failed() == {}
+    assert p.startup_check(["voice"], agents=served).failed() == {}
+
+
+def test_an_agent_with_no_active_version_is_not_gated_rather_than_an_error():
+    s = gate_status("guardrail", "claude", Providers(load_config(), env={}))
+    assert not s.gated and "no active prompt version" in s.message
 
 
 def test_switching_lost_card_to_another_model_makes_it_not_gated_and_the_role_refused():

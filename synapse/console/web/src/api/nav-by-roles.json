@@ -1,0 +1,760 @@
+{
+  "admin": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
+      "answer.read",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage",
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write",
+      "cost.read",
+      "audit.read",
+      "document.read",
+      "document.approve"
+    ]
+  },
+  "admin+agent": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "desk.handle",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
+      "answer.read",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage",
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write",
+      "cost.read",
+      "audit.read",
+      "document.read",
+      "document.approve"
+    ]
+  },
+  "admin+supervisor": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
+      },
+      {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "calls.watch",
+      "calls.monitor",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
+      "answer.read",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage",
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write",
+      "cost.read",
+      "audit.read",
+      "document.read",
+      "document.approve"
+    ]
+  },
+  "agent": {
+    "home": "/desk",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "desk.handle"
+    ]
+  },
+  "agent+supervisor": {
+    "home": "/wall",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      },
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "desk.handle",
+      "calls.watch",
+      "calls.monitor",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
+      "answer.read"
+    ]
+  },
+  "superuser": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "People",
+        "icon": "list",
+        "id": "privacy",
+        "label": "Privacy",
+        "path": "/admin/privacy"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage",
+      "audit.read",
+      "erasure.run"
+    ]
+  },
+  "supervisor": {
+    "home": "/wall",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "answers",
+        "label": "Answers",
+        "path": "/knowledge/answers"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "calls.watch",
+      "calls.monitor",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
+      "answer.read"
+    ]
+  }
+}

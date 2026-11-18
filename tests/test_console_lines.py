@@ -1,6 +1,8 @@
 """Line routes: list, bind, stale binding, refusals, the adoption seam, audit and events."""
 import json
 
+import pytest
+
 from console_fixtures import Env
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
 from synapse.console.flows_api import AdoptResult
@@ -181,3 +183,184 @@ def test_a_failing_event_sink_does_not_undo_a_bind(tmp_path):
     env = env_with_line(tmp_path)
     env.cfg.publish_event = lambda k, p: 1 / 0
     assert bind(env.admin).status_code == 200 and pins(env) == {"main": (NAME, "v002")}
+
+
+def test_a_flows_lock_timeout_on_bind_is_409_with_a_fixed_reason(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "flows_busy" and "secret" not in r.text
+    assert pins(env) == {"main": (NAME, "v001")}
+
+
+def test_lock_timeout_after_the_bind_commits_still_reports_it_done_and_emits(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+    env = env_with_line(tmp_path)
+    real, state = lines.list_lines, {"bound": False}
+    real_bind = lines.bind
+
+    def bind_then_mark(*a, **k):
+        real_bind(*a, **k)
+        state["bound"] = True
+
+    def list_busy_after(*a, **k):
+        if state["bound"]:
+            raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+        return real(*a, **k)
+    monkeypatch.setattr(lines, "bind", bind_then_mark)
+    monkeypatch.setattr(lines, "list_lines", list_busy_after)
+    r = bind(env.admin)
+    assert r.status_code == 200 and (r.json()["flow"], r.json()["version"]) == (NAME, "v002") and "secret" not in r.text
+    assert r.json()["bound_at"] is None and r.json()["by"] == f"u{env.admin.id}"
+    assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
+    assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
+
+
+def test_lock_timeout_in_the_bind_itself_closes_the_attempt_row(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    assert bind(env.admin).status_code == 409
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "flows_busy")]
+    assert "secret" not in json.dumps(env.audit.rows)
+
+
+def _after_bind(env, monkeypatch, read):
+    """The post-commit read (list_lines after lines.bind committed) misbehaves as `read` says."""
+    real, real_bind, state = lines.list_lines, lines.bind, {"bound": False}
+
+    def bind_then_mark(*a, **k):
+        real_bind(*a, **k)
+        state["bound"] = True
+    monkeypatch.setattr(lines, "bind", bind_then_mark)
+    monkeypatch.setattr(lines, "list_lines", lambda *a, **k: read(real(*a, **k)) if state["bound"] else real(*a, **k))
+
+
+def _unreadable(rows):
+    raise store.FlowRegistryError("/secret/path")
+
+
+@pytest.mark.parametrize("read", [lambda rows: [], _unreadable], ids=["line_missing", "store_unreadable"])
+def test_a_missing_line_or_unreadable_store_after_the_commit_is_still_a_200(tmp_path, monkeypatch, read):
+    env = env_with_line(tmp_path)
+    _after_bind(env, monkeypatch, read)
+    r = bind(env.admin)
+    assert r.status_code == 200 and r.json()["version"] == "v002" and "secret" not in r.text
+    assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
+    assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
+
+
+def test_a_failed_rollback_closes_the_attempt_with_an_error_row(tmp_path, monkeypatch):
+    real_bind, n = lines.bind, {"n": 0}
+
+    def bind_once(*a, **k):
+        n["n"] += 1
+        if n["n"] > 1:  # the rollback
+            raise OSError("/secret/path disk full")
+        real_bind(*a, **k)
+    env = env_with_line(tmp_path, adopt=lambda f, v: AdoptResult(False, "boom"))
+    monkeypatch.setattr(lines, "bind", bind_once)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "dependency_down" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("error", "upstream_down")]
+    assert env.events == [] and "secret" not in json.dumps(env.audit.rows)
+
+
+@pytest.mark.parametrize("exc", [store.FlowRegistryError, OSError])
+def test_a_store_failure_inside_the_bind_closes_the_attempt_once(tmp_path, monkeypatch, exc):
+    def boom(*a, **k):
+        raise exc("/secret/path")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", boom)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "dependency_down" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("error", "upstream_down")]
+
+
+def test_an_audit_failure_while_closing_a_bind_fails_closed(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("x")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    real = env.audit.write
+
+    def write(actor, action, resource, outcome, call_id=None, reason=None):
+        if outcome == "refused":
+            raise OSError("disk full")
+        real(actor, action, resource, outcome, call_id, reason)
+    monkeypatch.setattr(env.audit, "write", write)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "audit_unavailable"
+
+
+def test_a_not_bindable_value_error_writes_one_refused_row_and_no_error_row(tmp_path, monkeypatch):
+    def not_bindable(*a, **k):
+        raise ValueError("/secret/path not bindable")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", not_bindable)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "bind_refused" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "bind_refused")]
+    assert "secret" not in json.dumps(env.audit.rows)
+
+
+def numbers(env):
+    return {k: v["number"] for k, v in json.loads((env.root / "entrypoints.json").read_text())["lines"].items()}
+
+
+def set_number(c, number, line="main", v="v001"):
+    return c.post(f"/api/lines/{line}/bind", headers=c.h,
+                  json={"flow": NAME, "version": v, "expected": {"flow": NAME, "version": v}, "number": number})
+
+
+def test_bind_sets_changes_and_unbinds_a_number_and_absent_keeps_it(tmp_path):
+    env = env_with_line(tmp_path)
+    r = set_number(env.admin, "+15550100001")
+    assert r.status_code == 200 and r.json()["number"] == "+15550100001" and numbers(env) == {"main": "+15550100001"}
+    assert bind(env.admin).json()["number"] == "+15550100001"  # no `number` key: kept
+    assert set_number(env.admin, None, v="v002").json()["number"] is None and numbers(env) == {"main": None}
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"][:2] == [("attempt", "ok"), ("success", "ok")]
+    store.verify_audit(env.root)
+
+
+@pytest.mark.parametrize("bad", ["15550100001", "+0555010000", "+1555", "+1555010000099999", "+1 555 010 0001", "abc", 5])
+def test_bind_refuses_a_malformed_number(tmp_path, bad):
+    env = env_with_line(tmp_path)
+    r = set_number(env.admin, bad)
+    assert r.status_code == 422 and numbers(env) == {"main": "+442071234567"}
+    assert not isinstance(bad, str) or bad not in r.text
+
+
+def test_a_number_on_another_line_is_refused_without_echo(tmp_path):
+    env = env_with_line(tmp_path)
+    lines.bind("other", NAME, "v001", number="+15550100002", label="Other", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)
+    r = set_number(env.admin, "+15550100002")
+    assert r.status_code == 409 and code(r) == "number_taken" and "5550100002" not in r.text
+    assert numbers(env) == {"main": "+442071234567", "other": "+15550100002"}
+    assert env.audit.rows[-1]["reason"] == "number_taken"
+    assert set_number(env.admin, "+442071234567").status_code == 200  # its own number again is fine
+
+
+def test_two_spellings_of_one_number_cannot_sit_on_two_lines(tmp_path):
+    env = env_with_line(tmp_path)
+    lines.bind("other", NAME, "v001", number="15550100002", label="Other", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)  # stored without the plus
+    r = set_number(env.admin, "+15550100002")
+    assert r.status_code == 409 and code(r) == "number_taken" and numbers(env)["main"] == "+442071234567"
+    with pytest.raises(ValueError):  # and the file itself never holds both spellings
+        lines.bind("third", NAME, "v001", number="+15550100002", label="T", exposure="public", actor=ACTOR,
+                   channel=CHANNEL, approval=None, now=clock, root=env.root)

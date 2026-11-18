@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, must, sse)
+from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SID, SSE_DATA, TOKEN, must, sse)
 from synapse.tls.policies import CALLSTATE
 
 GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
@@ -34,13 +34,18 @@ def live(gw, world):
 # 1. admin, login, /api/me ----------------------------------------------------------------------------------------------
 
 def test_admin_logs_in_and_me_has_the_v13_shape(world):
-    gw = world.session()
+    gw = world.session("alice")
     me = gw.get("/api/me").json()
     must(me, {**ME, "user": {**ME["user"], "id": (int, str)}}, world.notes)  # the id is a string only from v1.4: see the v1.4 test
     assert me["user"]["role"] == "admin"
-    assert {"calls.read", "calls.watch"} <= set(me["permissions"])
+    assert not {"calls.read", "calls.watch"} & set(me["permissions"])  # admin is set-up only
+    assert {"flows.publish", "users.manage"} <= set(me["permissions"])
     assert me["live_updates"] is True and me["csrf"]
-    assert any(n["id"] == "calls" for n in me["nav"])
+
+
+def test_admin_is_refused_the_calls_routes_and_a_supervisor_gets_them(world):
+    assert world.session("alice").get("/api/calls").status_code == 403
+    assert world.session().get("/api/calls").status_code == 200
 
 
 # 2. a call on line main appears on the wall --------------------------------------------------------------------------
@@ -66,7 +71,7 @@ def test_started_call_is_listed_live_with_every_field(world):
 def test_worker_handoff_moves_the_position_in_call_state(world):
     call = world.start_call()
     world.move_to_lost_card(call)
-    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}"}).json()
+    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}).json()
     assert flow["step"] == "lost_card"
     assert flow["path"][-1]["event"] == "handoff_lost_card"
 
@@ -189,6 +194,8 @@ def test_callstate_staff_routes_refuse_everyone_but_console(world, peer, path):
 
 def test_the_policy_table_gives_console_no_worker_or_browser_route():
     for key, who in CALLSTATE.items():
+        if key == "GET /demo/simulator":  # demo-flag-only: public simulator proxy, 404 unless demo posture
+            continue
         assert "console" not in who or "/staff" in key, key
 
 

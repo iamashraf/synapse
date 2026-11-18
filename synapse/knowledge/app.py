@@ -1,29 +1,49 @@
-"""Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text."""
+"""Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text.
+
+Also keeps the answer records the workers post (POST /answers)."""
+import hmac
 import json
 import logging
 import os
+import re
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from opentelemetry import trace
+from opentelemetry.propagate import extract
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.bodylimit import BodyLimit
+from synapse.guard import mask_display
 from synapse.knowledge import search
-from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
+from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
+from synapse.knowledge.index import INDEX_TYPES, Index
+from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
+from synapse.knowledge.settings import RetrievalSettings, load_settings
+from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
+MAX_ANSWER_BODY = 32768
+MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
+PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
+MIN_READ_TOKEN = 32
+LIST_CAP = 100   # the most rows one GET /answers returns
+ANSWER_ID = re.compile(r"[0-9a-f]{32}")
+CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
@@ -88,6 +108,31 @@ class SearchBody(BaseModel):
     call_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     tier: Literal["unverified", "verified"]
+    tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
+    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
+
+
+class UploadBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    filename: Annotated[str, StringConstraints(max_length=120)]
+    content_b64: str   # the body cap bounds it; docstore checks the decoded size
+    audience: Literal["public", "verified"]
+
+
+class ApproveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+
+
+class RouteBodyLimit:
+    """ASGI middleware: the body cap is larger for /answers than for the rest."""
+
+    def __init__(self, app):
+        self.search, self.answers, self.docs = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY), BodyLimit(app, MAX_DOC_BODY)
+
+    async def __call__(self, scope, receive, send):
+        path = scope["path"] if scope["type"] == "http" else ""
+        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.search)(scope, receive, send)
 
 
 class BearerShape:
@@ -100,7 +145,7 @@ class BearerShape:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] == "/search":
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in ("/search", "/answers"):   # the console's reads carry no bearer
             header = dict(scope["headers"]).get(b"authorization", b"")
             token = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
             if not token.strip() or len(token) > MAX_TOKEN:
@@ -108,65 +153,193 @@ class BearerShape:
         await self.app(scope, receive, send)
 
 
+class ReadGate:
+    """ASGI middleware for the answer-log reads (GET /answers, GET /answers/{id}): a shared-secret bearer on top of the peer identity.
+
+    No token configured (or a short one): every read is 503, never open. A missing or wrong bearer is one 403 whatever was wrong.
+    The check runs before the route, so a bad query string cannot tell an unauthenticated caller anything."""
+
+    def __init__(self, app, token: str | None):
+        self.app, self.token = app, token.encode() if token else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET" and (scope["path"] == "/answers" or scope["path"].startswith("/answers/")):
+            if self.token is None:
+                return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+class WriteGate(ReadGate):
+    """The same check for every /documents route, any method, with its own token (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open it."""
+
+    def __init__(self, app, token: str | None):
+        super().__init__(app, token if token and len(token) >= MIN_READ_TOKEN else None)   # a short token is no token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and (scope["path"] == "/documents" or scope["path"].startswith("/documents/")):
+            if self.token is None:
+                return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def write_token_from_env(env=os.environ) -> str | None:
+    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route is 503)."""
+    path = env.get("KNOWLEDGE_WRITE_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        value = read_secret_file(path, entry="knowledge-write-token").reveal()
+    except SecretFileError:
+        log.warning("documents write token unusable: the documents routes stay closed")
+        return None
+    return value if len(value) >= MIN_READ_TOKEN else None
+
+
+def read_token_from_env(env=os.environ) -> str | None:
+    """KNOWLEDGE_READ_TOKEN_FILE names a mode-600 file of at least MIN_READ_TOKEN characters. Unset, unreadable or short: None (reads answer 503)."""
+    path = env.get("KNOWLEDGE_READ_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        value = read_secret_file(path, entry="knowledge-read-token").reveal()
+    except SecretFileError:
+        log.warning("answers read token unusable: the answers reads stay closed")
+        return None
+    return value if len(value) >= MIN_READ_TOKEN else None
+
+
 def _tier(body_tier: str, state: str) -> str:
     state_tier = "verified" if state in VERIFIED_STATES else "unverified"   # any unknown state is unverified
     return "verified" if body_tier == state_tier == "verified" else "unverified"
 
 
-def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP) -> dict:
+def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP,
+                  settings: RetrievalSettings = RetrievalSettings()) -> dict:
     """The /search answer: each passage trimmed to `cap` tokens around the query."""
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
         text = trim_passage(p.text, query, cap, count_tokens)
         passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
-                         "effective_date": p.effective_date, "superseded_by": p.superseded_by, "score": float(s),
+                         "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
-    return {"status": result.status, "gate_score": result.gate_score, "passages": passages}
+    return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
+            "settings": {**settings.model_kwargs(), "citation_required": settings.citation_required},
+            "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
 
 
-def _build_index() -> tuple[Index, Callable[[str], int]]:
-    docs = Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS)
+def answer_view(a: dict, full: bool) -> dict:
+    """What the console may read of an answer record: masked again on the way out, no token counts, no reviewer name or note."""
+    out = {"answer_id": a["answer_id"], "call_id": a["call_id"], "created_at": a["created_at"], "agent": a["agent"],
+           "question": mask_display(a["question"]), "status": a["status"], "gate_score": a.get("gate_score"), "cited": a["cited"],
+           "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
+    if full:
+        out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
+                "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}
+    return out
+
+
+def _dirs() -> tuple[Path, Path, Path]:
+    """(the bank's own documents, drafts, approved uploads); the last two sit in the data volume beside the answer log."""
+    data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
+    return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
+            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"))
+
+
+def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
+    docs, _, approved = _dirs()
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
+    index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
+    if index_type not in INDEX_TYPES:
+        raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
         embedder = BgeEmbedder(model_dir())
-        return Index.build(load_corpus(docs, embedder.count_tokens), embedder), embedder.count_tokens
+        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type)
+        return rebuild(), embedder.count_tokens, rebuild
     counter = TokenCounter(model_dir())
-    return Index.build(load_corpus(docs, counter.count_tokens)), counter.count_tokens
+    rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))
+    return rebuild(), counter.count_tokens, rebuild
 
 
 def _word_count(text: str) -> int:
     return len(text.split())
 
 
+def _file_sig(path: str | None) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size) if st else None
+
+
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
-               count_tokens: Callable[[str], int] | None = None) -> FastAPI:
+               count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
+               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
+               docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
-        index, count_tokens = _build_index()
+        index, count_tokens, rebuild = _build_index()
         log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
     if not len(index):
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
+    settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
+    settings_sig = _file_sig(settings_path)
+    settings = load_settings() if settings is None else settings
+    settings_lock = threading.Lock()
+
+    def current_settings() -> dict[str, RetrievalSettings]:
+        """One stat per call; the file is re-read only when its mtime or size changed. A bad or missing file keeps the old value."""
+        nonlocal settings, settings_sig
+        sig = _file_sig(settings_path)
+        if settings_path and sig is not None and sig != settings_sig:
+            with settings_lock:
+                if sig != settings_sig:
+                    try:
+                        settings = load_settings(settings_path)   # one reference swap, so a search never sees half a file
+                    except Exception:
+                        log.warning("settings reload refused code=settings_reload_invalid")   # fixed text: no file content
+                    settings_sig = sig   # a bad file is not retried until it changes again
+        return settings
+    answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
+    answer_log.purge()
+    last_purge = time.monotonic()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(BodyLimit, limit=MAX_BODY)
+    app.add_middleware(RouteBodyLimit)
+    app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
+    app.add_middleware(WriteGate, token=write_token_from_env() if write_token is None else write_token)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):   # fixed text: a 422 never echoes the caller's input
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
-    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = ()) -> None:
-        log.info("call_id=%s status=%s gate_score=%s passages=%s ms=%.1f", call_id, status,
-                 "-" if score is None else f"{score:.4f}", ",".join(ids) or "-", (time.perf_counter() - started) * 1000)
+    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None,
+             scope: str = "-", top_k: int = 0) -> None:
+        log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s scope=%s top_k=%d ms=%.1f", call_id, status,
+                 "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", scope, top_k, (time.perf_counter() - started) * 1000)
+        span = trace.get_current_span()   # ids and scores only, never the query
+        span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))
+        span.set_attribute("synapse.knowledge.tag", tag or "")
+        span.set_attribute("synapse.knowledge.passages", ",".join(ids))
 
     @app.get("/healthz")
     def healthz():
         return {"status": "ok", "passages": len(index)}
 
     @app.post("/search")
-    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
+    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  x_synapse_agent: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
@@ -182,11 +355,110 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         try:
-            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))))
+            scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
+            cfg = current_settings().get(scope, RetrievalSettings())
+            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         except Exception:
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
-        return response_body(result, body.query, count_tokens)
+        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
+        return response_body(result, body.query, count_tokens, settings=cfg)
+
+    @app.post("/answers")
+    def store_answer(body: AnswerRecord, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        nonlocal last_purge
+        token = authorization.removeprefix("Bearer ")
+        try:
+            if not token or len(token) > MAX_TOKEN:
+                raise PermissionError
+            callstate.get_state(body.call_id, token, x_caller_sid)   # the worker's sid goes on unchanged: call-state's check_caller decides; an ended call still answers
+        except PermissionError:
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        except Exception:
+            return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        if body.trace_id is None:   # the worker sends traceparent: its trace is the record's
+            ctx = trace.get_current_span(extract(request.headers)).get_span_context()
+            if ctx.is_valid:
+                body = body.model_copy(update={"trace_id": f"{ctx.trace_id:032x}"})
+        try:
+            stored = answer_log.add(body)
+            if time.monotonic() - last_purge >= PURGE_EVERY:
+                last_purge = time.monotonic()
+                answer_log.purge()
+        except Exception:
+            log.warning("call_id=%s answer record not stored", body.call_id)
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return {"stored": stored}
+
+    @app.get("/answers")
+    def list_answers(call_id: Annotated[str | None, Query(pattern=CALL_ID)] = None, unreviewed: bool = False,
+                     limit: Annotated[int, Query(ge=1, le=LIST_CAP)] = 50):
+        """Newest first, at most `limit` (never above LIST_CAP). Read-only; the console identity only (the policy table)."""
+        try:
+            rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=limit, newest_first=True)
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return {"answers": [answer_view(a, False) for a in rows]}
+
+    @app.get("/answers/{answer_id}")
+    def get_answer(answer_id: str):
+        try:
+            row = answer_log.get(answer_id) if ANSWER_ID.fullmatch(answer_id) else None
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        if row is None:   # a malformed id and a missing one look the same
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        return answer_view(row, True)
+
+    docstore = docstore or DocStore(*_dirs())
+
+    def reindex() -> None:
+        nonlocal index
+        if rebuild is None:
+            raise RuntimeError("no rebuild")   # approve then leaves the draft where it was
+        index = rebuild()   # one reference swap: a search in flight keeps the old index
+
+    def refused(e: DocRefused) -> JSONResponse:
+        code = 404 if e.reason == "not found" else 503 if e.reason == "write failed" else 422
+        return JSONResponse({"detail": e.reason}, status_code=code)
+
+    @app.get("/documents")
+    def list_documents():
+        return {"documents": docstore.list()}
+
+    @app.get("/documents/{doc_id}")
+    def get_document(doc_id: str):
+        try:
+            return docstore.get(doc_id)
+        except DocRefused as e:
+            return refused(e)
+
+    @app.post("/documents")
+    def upload_document(body: UploadBody):
+        try:
+            out = docstore.upload(body.filename, body.content_b64, body.audience, date.today())
+        except DocRefused as e:
+            log.info("document upload refused reason=%s", e.reason)
+            return refused(e)
+        log.info("document uploaded id=%s sha=%s bytes=%d", out["id"], out["upload_sha256"], out["upload_bytes"])
+        return out
+
+    @app.post("/documents/{doc_id}/approve")
+    def approve_document(doc_id: str, body: ApproveBody):
+        try:
+            out = docstore.approve(doc_id, body.approved_by, reindex)
+        except DocRefused as e:
+            log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            return refused(e)
+        log.info("document approved id=%s by=%s", out["id"], body.approved_by)
+        return out
+
+    @app.delete("/documents/{doc_id}")
+    def reject_document(doc_id: str):
+        try:
+            docstore.reject(doc_id)
+        except DocRefused as e:
+            return refused(e)
+        return {"rejected": True}
 
     return app

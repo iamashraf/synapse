@@ -22,7 +22,7 @@ from livekit.agents.voice.agent_activity import _transcripts_equivalent
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
 from livekit.agents._exceptions import APIStatusError
 from synapse.guard import quote_untrusted
-from synapse.workers import agent, lines
+from synapse.workers import agent, common, lines, pace
 from synapse.workers.agent import LLM_CONN, SESSION_START, refuse_dev_mode, room_options, turn_handling
 from synapse.workers.common import LlmFailures, log_turn_metrics
 
@@ -43,10 +43,39 @@ def test_turn_handling_never_uses_livekit_cloud(monkeypatch, env):
 def test_starting_values():
     th = turn_handling()
     assert th["endpointing"] == {"min_delay": 0.3, "max_delay": 2.5}
-    assert th["preemptive_generation"] == {"enabled": True, "preemptive_tts": True}
+    assert th["preemptive_generation"] == {"enabled": False}  # explicit: the library default is on, and an early reply leaks raw digits to the model
     assert th["interruption"]["min_duration"] == 0.25
     assert th["interruption"]["enabled"] is True
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
+
+
+_TODAY = {"min_delay": 0.3, "max_delay": 2.5}
+
+
+def test_unset_speech_settings_give_exactly_todays_turn_handling(monkeypatch):
+    for k in ("SPEECH_ENDPOINTING", "SPEECH_ENDPOINT_MIN", "SPEECH_ENDPOINT_MAX"):
+        monkeypatch.delenv(k, raising=False)
+    th = turn_handling()
+    assert th["endpointing"] == _TODAY and "mode" not in th["endpointing"]  # no key the library did not already get
+    assert th["preemptive_generation"] == {"enabled": False}
+
+
+def test_endpointing_settings_reach_the_session_and_dynamic_is_opt_in(monkeypatch):
+    monkeypatch.setenv("SPEECH_ENDPOINT_MIN", "0.4")
+    monkeypatch.setenv("SPEECH_ENDPOINT_MAX", "3.0")
+    assert turn_handling()["endpointing"] == {"min_delay": 0.4, "max_delay": 3.0}
+    monkeypatch.setenv("SPEECH_ENDPOINTING", "dynamic")
+    th = turn_handling()
+    assert th["endpointing"] == {"mode": "dynamic", "min_delay": 0.4, "max_delay": 3.0}
+    assert th["preemptive_generation"] == {"enabled": False}  # the A/B flag never touches early generation
+
+
+def test_main_validates_the_speech_turn_settings_at_start(monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "99")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    with pytest.raises(ValueError, match="SPEECH_FILLER_DELAY"):
+        agent.main()
 
 
 def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch, no_llm_prewarm):
@@ -62,6 +91,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
     assert s.options.endpointing["max_delay"] == 2.5
+    assert s.options.turn_handling["preemptive_generation"]["enabled"] is False  # an early reply would send raw digits to the model
     for part in (s.stt, s.tts, s.llm):  # objects, never a model string that resolves to LiveKit's gateway
         assert not isinstance(part, str)
 
@@ -356,10 +386,62 @@ def test_fillers_are_fixed_lines_without_a_promise():
         assert not any(w in low for w in ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee"))
 
 
+_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee")
+
+
+def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
+    monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    h = lost_card_harness(tmp_path, delay={"list_cards": 1.2},
+                          responses=[call("my cards", "list_cards")] * turns, **({"channel": env["channel"]} if "channel" in env else {}))
+    for _ in range(turns):
+        h.run("my cards")
+    return h
+
+
+def test_variants_are_off_by_default_so_the_first_filler_is_todays(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=2)
+    assert [t for t in h.assistant_texts() if t in lines.FILLER_FIRST + lines.FILLER] == [lines.FILLER[0]] * 2
+
+
+def test_variants_rotate_one_two_three_one_per_slow_call(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=4, SPEECH_FILLER_VARIANTS="1")
+    got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
+    assert got == [lines.FILLER_FIRST[i % 3] for i in range(4)] and len(set(got)) == 3
+
+
+def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
+    deps = SimpleNamespace(filler_fired=0)
+    src = lines.filler_source(deps, True)
+    assert deps.filler_fired == 0  # built when the tool starts, not counted until it fires
+    assert src(0) == lines.FILLER_FIRST[0] and src(1) == lines.FILLER[1] and src(2) is None and deps.filler_fired == 1
+
+
+def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
+    from synapse.workers import fixed_audio
+    assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
+    assert len(fixed_audio.fixed_keys()) <= 114  # was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    for text in lines.FILLER_FIRST:
+        assert not any(w in text.lower() for w in _PROMISE)
+
+
+def test_a_chat_call_speaks_no_filler(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, channel="chat", SPEECH_FILLER_VARIANTS="1")
+    assert not set(lines.FILLER + lines.FILLER_FIRST) & set(h.assistant_texts())
+
+
+def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
+    h = harness(tmp_path, delay={"get_record": 1.2}, responses=[call("am i verified", "check_verification")])
+    h.run("am i verified")
+    assert h.assistant_texts().count(lines.FILLER[0]) == 1
+
+
 # --- turn metrics
 
 def fake_item(role, text, metrics):
-    return SimpleNamespace(type="message", role=role, text_content=text, metrics=metrics)
+    return SimpleNamespace(id="item_1", type="message", role=role, text_content=text, metrics=metrics)  # a real ChatMessage always has an id
 
 
 def test_turn_metrics_log_has_no_text(caplog):
@@ -464,3 +546,87 @@ def test_the_greeting_can_be_interrupted_once_the_warm_up_is_over(tmp_path):
     h = harness(tmp_path)
     assert "allow_interruptions" not in vars(h.said(lines.GREETING))  # not made uninterruptible
     assert h.session._activity.allow_interruptions is True and h.session.options.interruption["enabled"] is True
+
+
+def _stt_model(monkeypatch, value=None):
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.delenv("STT_MODEL", raising=False)
+    value is None or monkeypatch.setenv("STT_MODEL", value)
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace())
+    return asyncio.run(build()).stt.model
+
+
+def test_the_stt_model_defaults_and_can_be_overridden(monkeypatch):
+    assert agent.STT_MODEL_DEFAULT == "mlx-community/whisper-large-v3-turbo-asr-fp16"
+    assert _stt_model(monkeypatch) == agent.STT_MODEL_DEFAULT
+    assert _stt_model(monkeypatch, "/models/parakeet-tdt-0.6b-v3") == "/models/parakeet-tdt-0.6b-v3"
+
+
+def test_a_bad_stt_model_stops_the_worker_without_echoing_the_value(monkeypatch):
+    import pytest
+    for bad in ("", "a b", "a\tb", "a\nb", "a\x01b", "x" * 301):
+        monkeypatch.setenv("STT_MODEL", bad)
+        with pytest.raises(ValueError, match="STT_MODEL") as e:
+            agent.stt_model()
+        assert bad.strip() == "" or bad not in str(e.value)
+    monkeypatch.setenv("STT_MODEL", "x" * 300)
+    assert agent.stt_model() == "x" * 300
+
+
+def test_main_validates_stt_model_at_start(monkeypatch):
+    import pytest
+    monkeypatch.setenv("STT_MODEL", "a b")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    with pytest.raises(ValueError, match="STT_MODEL"):
+        agent.main()
+
+
+def test_prewarm_imports_the_plugins_a_call_would_import_at_session_start():
+    # a call's build_session imported them on the event loop (461 ms measured in the owner's call, before the greeting)
+    import subprocess
+    import sys
+    code = ("import sys; from types import SimpleNamespace; from synapse.workers import common; "
+            "common.prewarm(SimpleNamespace(userdata={})); "
+            "print(all(m in sys.modules for m in ('livekit.plugins.openai', 'livekit.plugins.anthropic', 'anthropic')))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().endswith("True"), out.stderr[-500:]
+
+
+def test_the_voice_detectors_silence_is_one_validated_setting_defaulting_to_today(monkeypatch):
+    monkeypatch.delenv("SPEECH_VAD_SILENCE", raising=False)
+    assert common.vad_min_silence() == common.VAD_MIN_SILENCE == 0.40
+    monkeypatch.setenv("SPEECH_VAD_SILENCE", "0.30")
+    assert common.vad_min_silence() == 0.30
+    for bad in ("", "abc", "0.1", "0.7", "nan", "-1"):
+        monkeypatch.setenv("SPEECH_VAD_SILENCE", bad)
+        with pytest.raises(ValueError, match="SPEECH_VAD_SILENCE"):
+            common.vad_min_silence()
+
+
+def _session_tts(monkeypatch, **env):
+    from livekit.agents import tts as tts_lib
+    for k in ("SPEECH_STREAM_TTS", "SPEECH_MIN_SENTENCE_LEN"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace()).tts
+    return asyncio.run(build()), tts_lib.StreamAdapter
+
+
+def test_the_stream_adapter_is_off_by_default_and_on_only_with_a_min_sentence_length(monkeypatch):
+    tts, adapter = _session_tts(monkeypatch)
+    assert not isinstance(tts, adapter)
+    tts, adapter = _session_tts(monkeypatch, SPEECH_STREAM_TTS="1")
+    assert not isinstance(tts, adapter)  # the adapter is keyed on SPEECH_MIN_SENTENCE_LEN alone
+    tts, adapter = _session_tts(monkeypatch, SPEECH_MIN_SENTENCE_LEN="8")
+    assert isinstance(tts, adapter)

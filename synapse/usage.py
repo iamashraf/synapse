@@ -5,6 +5,7 @@ import math
 import os
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from livekit.agents.metrics import LLMMetrics
@@ -23,12 +24,15 @@ class ModelPrice:
 
 # Source: Anthropic's published pricing table, checked by the controller (cached 2026-10-06). Base prices are for
 # prompts up to 100K tokens ($0.50 in / $2.50 out beyond); calls here stay far below that, so only the base tier is
-# priced. Cache read is 0.1x input, cache write 1.25x input. A model without a row is "unpriced", never free.
+# priced. Cache read is 0.1x input (haiku) or 0.05x (sonnet); cache write is 1.25x input. A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
+    "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.10, cache_write=2.50, output=10.0),
 }
 
 
+# The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
+# each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
 def _budget() -> float:
     raw = os.environ.get("CALL_COST_BUDGET_USD", "0.05")
     try:
@@ -92,6 +96,7 @@ class UsageLedger:
     def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL) -> None:
         # the plugin sums uncached, cache-read and cache-creation input into prompt_tokens
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
+        model = getattr(getattr(m, "metadata", None), "model_name", None) or model  # a failover request names its own model
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
 
@@ -99,6 +104,11 @@ class UsageLedger:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
+
+    def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
+        """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""
+        self.record(agent, input=u.input_tokens, cache_read=u.cache_read_tokens, cache_creation=u.cache_creation_tokens,
+                    output=u.output_tokens, model=model)
 
     def last_input(self, agent: str) -> int:
         return self._last.get(agent, 0)
@@ -151,8 +161,24 @@ class UsageLedger:
                 "exceeded": cost is None or cost > budget, "counters": dict(self.counters)}
 
 
-def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger) -> dict:
+USAGE_FILE_MAX_BYTES = 5_000_000
+
+
+def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger, *,
+                      service: str) -> dict:
+    """`service` names the process (agent worker, control): the console counts a role once per call+service.
+    With USAGE_SUMMARY_FILE set the line is also appended there, which is what the console cost routes read."""
     s = ledger.summary(framework=framework)
-    payload = {"event": s["event"], "call_id": call_id, **{k: v for k, v in s.items() if k != "event"}}
-    log.info(json.dumps(payload))
+    payload = {"event": s["event"], "call_id": call_id, "service": service,
+               "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **{k: v for k, v in s.items() if k != "event"}}
+    line = json.dumps(payload)
+    log.info(line)
+    if path := os.environ.get("USAGE_SUMMARY_FILE"):
+        try:
+            if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
+                os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
+            with open(path, "a", encoding="utf-8") as f:  # shortcut: no lock, one short O_APPEND write per line; use a store if writers multiply
+                f.write(line + "\n")
+        except OSError as e:
+            log.warning("usage file unavailable: %s", type(e).__name__)
     return payload

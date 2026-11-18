@@ -24,17 +24,17 @@ def go(h, to):
 
 
 def test_main_line_validates_and_is_published():
-    doc = store.read("main_line", "v001", FLOWS)
+    doc = store.read("main_line", "v004", FLOWS)
     walked = simulate.walk(doc, DEFAULT)
     assert walked.issues == [] and walked.edges == walked.edges_covered
-    result = gate.run("main_line", "v001", root=FLOWS)
+    result = gate.run("main_line", "v004", root=FLOWS)
     assert result.ok, result.issues
-    assert store.load_registry(FLOWS).flows["main_line"].versions["v001"].state == "active"
+    assert store.load_registry(FLOWS).flows["main_line"].versions["v004"].state == "active"
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
 
 
 def test_every_specialist_is_a_step_of_main_line():
-    doc = store.read("main_line", "v001", FLOWS)
+    doc = store.read("main_line", "v004", FLOWS)
     agents = {s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}
     assert agents - {specialists.FRONT_DOOR} == specialists.names()
 
@@ -50,9 +50,9 @@ def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
         assert go(h2, to) == {"allowed": True}, to
 
 
-def test_real_main_line_is_bound_to_main_line_v001():  # coordinator ruling on integration-3: one bind row, not on the live stack
+def test_real_main_line_is_bound_to_main_line_v004():  # coordinator ruling on integration-3: one bind row, not on the live stack
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.flow, got.version) == ("main_line", "v001")
+    assert (got.flow, got.version) == ("main_line", "v004")
 
 
 def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):

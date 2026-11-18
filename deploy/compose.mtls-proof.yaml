@@ -1,0 +1,74 @@
+# On-demand live proof of the mTLS wiring (scripts/prove_mtls_compose.py). A separate compose project with its own network, volumes
+# and high loopback ports; it never touches the stack (project synapse). Call-state and memory carry the same TLS wiring as compose.mtls.yaml
+# (tests/test_mtls_compose.py compares them). SYNAPSE_PKI_DIR must name a scratch PKI.
+name: synapse-mtls-test
+
+x-hardened: &hardened
+  restart: "no"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges]
+  pull_policy: never
+  image: localhost/synapse-app:latest
+
+services:
+  callstate:
+    <<: *hardened
+    command: ["python", "-m", "synapse.callstate"]
+    environment:
+      CALLSTATE_HOST: 0.0.0.0
+      LIVEKIT_API_KEY: proofkey
+      LIVEKIT_API_SECRET: proofsecretproofsecretproofsecret00
+      LIVEKIT_URL: https://livekit:9980
+      LIVEKIT_WS_URL: wss://call.localhost:9980
+      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800"
+      CALL_ALLOWED_HOSTS: "127.0.0.1:8800,callstate:8803,127.0.0.1:8803,callstate"
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+      TLS_RELOAD_SECONDS: "30"
+      AUDIT_LOG: /data/audit.jsonl
+      STATE_DB: /state/state.db
+      FLOWS_ROOT: /flows
+    volumes:
+      - cs_data:/data  # named volumes, as in the stack: the image owns these folders for its uid
+      - cs_state:/state
+      - ../flows:/flows:ro
+      - ${SYNAPSE_PKI_DIR:?scratch PKI dir}/live/callstate-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR}/live/callstate-client:/run/synapse/tls/client:ro
+    ports: ["127.0.0.1:18803:8803/tcp"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8803/healthz", "--server-name", "callstate"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  memory:
+    <<: *hardened
+    command: ["python", "-m", "synapse.memory"]
+    environment:
+      MEMORY_HOST: 0.0.0.0
+      CALLSTATE_URL: https://callstate:8803
+      MEMORY_DB: /data/memory.db
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+      TLS_RELOAD_SECONDS: "30"
+    volumes:
+      - mem_data:/data
+      - ${SYNAPSE_PKI_DIR}/live/memory-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR}/live/memory-client:/run/synapse/tls/client:ro
+    ports: ["127.0.0.1:18801:8801/tcp"]
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8801/healthz", "--server-name", "memory"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  cs_data:
+  cs_state:
+  mem_data:

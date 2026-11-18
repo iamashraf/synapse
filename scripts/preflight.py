@@ -11,6 +11,7 @@ import pty
 import secrets
 import select
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -124,6 +125,13 @@ def workspace(keep: bool = False):
             shutil.rmtree(root, ignore_errors=True)
 
 
+def gateway_env(w: Workspace, web_dir: Path) -> dict:
+    return {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
+            "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
+            "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows"),  # the gateway writes the temp copy, never the repo's flows/
+            "USAGE_SUMMARY_FILE": str(w.root / "usage.jsonl")}  # the cost routes read it; as compose.demo.yaml sets it
+
+
 def wait_ready(base: str, seconds: float = 15, path: str = "/") -> bool:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -158,12 +166,12 @@ def restart(p: subprocess.Popen, args: list[str], env: dict, base: str, seconds:
 
 
 def add_admin(name: str, password: str, data_dir: Path) -> int:
-    """`python -m synapse.console users add NAME --role admin` under a pty: the command only takes a typed password."""
+    """`python -m synapse.console users add NAME --roles admin,supervisor` under a pty: the command only takes a typed password."""
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["CONSOLE_DATA_DIR"] = str(data_dir)
         os.chdir(REPO)
-        os.execv(sys.executable, [sys.executable, "-m", "synapse.console", "users", "add", name, "--role", "admin"])
+        os.execv(sys.executable, [sys.executable, "-m", "synapse.console", "users", "add", name, "--roles", "admin,supervisor"])
     sent, buf, end = 0, b"", time.time() + 60
     while time.time() < end:
         if not select.select([fd], [], [], 1)[0]:
@@ -220,6 +228,9 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
 
     worker("caller joined", "caller_joined", {"sid": SID})
     time.sleep(pause)
+    # the handoff gate needs a verified caller; the customer is the planted one the CARD and PIN above belong to
+    probe(c, "POST", f"/calls/{cid}/verify", headers={"X-Keypad-Token": r.json()["keypad_token"]},
+          json={"customer_id": "C1001", "pin": PIN, "card_last4": CARD[-4:]})
     # the bound flow: front -> (handoff_lost_card) -> lost_card (main_line and lost_card_line share it), the way the worker moves the pinned flow
     worker("handoff", "handoff", {"to": "lost_card"})
     time.sleep(pause)
@@ -365,6 +376,11 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    for port in (GW_PORT, CS_PORT):  # a held port would make the health check pass against someone else's server
+        with socket.socket() as sk:
+            if sk.connect_ex(("127.0.0.1", port)) == 0:
+                print(f"port {port} is already in use: pick another with --gateway-port/--callstate-port", file=sys.stderr)
+                return 2
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
         print(f"the console web build is missing at {web_dir.name}/: build it with `{BUILD}` or pass --web-dir", file=sys.stderr)
@@ -376,7 +392,8 @@ def main(argv=None) -> int:
             cs_env = {"CALLSTATE_PORT": str(CS_PORT), "LIVEKIT_API_KEY": "preflight-fake-key",
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
-                      "FLOWS_ROOT": str(w.root / "flows")}
+                      "FLOWS_ROOT": str(w.root / "flows"),
+                      "ESCALATION_HUMANS": "1"}  # as compose.demo.yaml: without it /staff/routing/mode is 404 and /api/routing/mode 503
             repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
@@ -387,9 +404,7 @@ def main(argv=None) -> int:
             code = add_admin(name, password, w.console_data)
             if report.add("admin made by the local command", "PASS" if code == 0 else "FAIL", f"exit {code}") == "FAIL":
                 return report_out(report)
-            gw_env = {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
-                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
-                      "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows")}  # the gateway writes the temp copy, never the repo's flows/
+            gw_env = gateway_env(w, web_dir)
             procs.append(start([sys.executable, "scripts/preflight_gateway.py"], gw_env))
             if report.add("gateway starts", "PASS" if wait_ready(GW, path="/api/health") else "FAIL") == "FAIL":
                 return report_out(report)

@@ -1,0 +1,5 @@
+.stepper { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.stepper li { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
+.stepper li[aria-current="step"] { color: var(--text); font-weight: var(--fw-semibold); }
+.stepper .dot { width: var(--icon-sm); height: var(--icon-sm); border: var(--bw) solid var(--line-strong); border-radius: 50%; box-sizing: border-box; }
+.stepper .dot.now { border-color: var(--accent); background: var(--accent-bg); }

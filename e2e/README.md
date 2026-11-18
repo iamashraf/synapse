@@ -27,6 +27,25 @@ Projects, set in `playwright.config.mjs`:
 
 No retries: a flaky check is investigated, not rerun.
 
+## First-speech measurement
+
+`first-speech.mjs` measures how soon the agent speaks. It is a standalone script, not a spec, so it is not part of the suite's call count. It places about 4 turns per call (a content question, a yes/no, a verified tool turn, a paused line), so it makes live Claude requests.
+
+```sh
+node first-speech.mjs --label before [--calls 10]   # 10 calls by default
+node first-speech.mjs --label after
+node first-speech.mjs --compare results/first-speech/<before>.json results/first-speech/<after>.json
+```
+
+- Needs the stack up in the test posture. It resets the bank first, as the suite does.
+- Measures the greeting gap, and for each turn the time from the end of the caller's speech to the first agent audio. All times are the page's clock.
+- Checks the limits in `THRESHOLDS` (`lib/first-speech.mjs`), plus no hang (8 s) and no cut-in on the paused line.
+- A 1-minute load average above 4, or too few turns, makes the run inconclusive.
+- Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter.
+- Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins, a slower content p50, or a slow-tool answerGap p50 more than 1.2 s later (one filler line).
+- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns; the turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
+- Settings compared before and after are recorded: the `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in the JSON's `environment`. The digits turn is not here: no voice step asks for digits yet (see plans/2026-11-14-human-feel-turn-taking.md).
+
 ## State
 
 - The bank is durable (SQLite in call-state's `/state` volume): a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from `.env` by the helper, never printed), which exists only in the test posture. The reset also ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
@@ -50,7 +69,7 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 | S7 smoke: no PIN or token in any log or console | moved | `tests/keypad.spec.mjs` :: no PIN or token leaks |
 | S7b smoke: worker token in no log | moved | The worker token leaves call-state in dispatch metadata, to LiveKit and the workers, so no one can promise it is in no log. Piece 2's tests cover trace spans, not container logs. `secretHits` now reports any `worker_token` key with a value in the container logs, saved stack logs or audit file: `tests/keypad.spec.mjs` :: 6 no PIN or token leaks (and no worker_token value); `tests/lost-card.spec.mjs` :: 10 no PIN, token or worker_token value in logs, audit or console |
 | S8 smoke: off-loopback sockets per process | moved | Chromium's own sockets: `lost-card.spec.mjs` step 11 writes `chrome-sockets.txt`, counted and not failed. Servers: `tests/dispatch.spec.mjs` :: every published port is on loopback |
-| S9 smoke: ports free after teardown | dropped | Not a Playwright test: `scripts/stack.sh down` waits until its five ports are free and fails otherwise; piece 3 Task 6 checks with `lsof` |
+| S9 smoke: ports free after teardown | dropped | Not a Playwright test: `STACK_CONFIRM_DESTROY=1 scripts/stack.sh down` waits until its five ports are free and fails otherwise; piece 3 Task 6 checks with `lsof` |
 | D1 dispatch: both workers register and answer on their health ports | moved | `tests/dispatch.spec.mjs` :: every service is healthy |
 | D2 dispatch Q1: `POST /calls` brings an agent into the room | moved | `tests/dispatch.spec.mjs` :: no dispatch is dropped |
 | D3 dispatch Q2: handoff to `lost_card` is joined within the service timeout (audit `handoff` to `joined` row at most `HANDOFF_TIMEOUT` plus 1 s), front door leaves | moved | The mechanism changed in piece 4: there is one agent participant and no second worker joins. The in-session handoff writes a `handoff allowed lost_card` row (the request) then a `joined allowed lost_card` row (the new agent's commit), and the join must follow within the service's handoff timeout plus 1 s. The page's agent attribute must show `front_door` then `lost_card`, and the page must see one agent participant for the whole call: `tests/lost-card.spec.mjs` :: 4 handoff to lost_card inside the session |

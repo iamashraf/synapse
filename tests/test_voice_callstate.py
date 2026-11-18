@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from peer import Peer
 
 from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
 from synapse.callstate.limits import InMemoryCallLimiter
@@ -40,22 +41,26 @@ def unit(i):
     return v
 
 
-def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a"):
+def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a", consent=True, **extra):
     if voiceprints == "default":
         voiceprints = VoicePrints({"C1001": unit(0)})
     kw = {"clock": clock} if clock else {}
+    kw |= extra
     app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / f"{name}.jsonl"), voiceprints=voiceprints,
                      voice_threshold=threshold, dob_pepper=pepper, tracer_provider=tracer_provider,
                      state_db=str(tmp_path / f"{name}.db"),
                      limiter=InMemoryCallLimiter(1000, 60, 1000, 1800, 10000, 1000, 600), **kw)
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for cid in (voiceprints._t if consent and voiceprints is not None else ()) or ("C1001",) * (consent and voiceprints is None):  # as the enrolment that stored each template left it
+        app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
     return new_call(SimpleNamespace(c=c, app=app, audit_path=tmp_path / f"{name}.jsonl", vp=voiceprints))
 
 
 def new_call(env):
     j = env.c.post("/calls").json()
     env.id, env.keypad = j["call_id"], j["keypad_token"]
-    env.auth = {"Authorization": f"Bearer {env.app.state.calls[env.id]['worker_token']}"}
+    env.auth = {"Authorization": f"Bearer {env.app.state.calls[env.id]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    env.c.post(f"/calls/{env.id}/caller_joined", json={"sid": "PA_first"}, headers=env.auth)  # the call records its first participant
     return env
 
 
@@ -101,6 +106,17 @@ def handoff(env, to):
     return env.c.post(f"/calls/{env.id}/handoff", json={"to": to}, headers=env.auth)
 
 
+STAFF = {"X-Staff-Token": "s" * 40}
+
+
+@pytest.fixture(autouse=True)
+def staff_file(tmp_path, monkeypatch):
+    f = tmp_path / "staff"
+    f.write_text(STAFF["X-Staff-Token"] + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+
+
 @pytest.fixture
 def env(tmp_path):
     return make_env(tmp_path)
@@ -116,7 +132,7 @@ def voiced(env):
 
 def test_matching_probe_sets_voice_verified(env):
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
-    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "customer_id": "C1001"}
+    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "tier": "voice_verified", "customer_id": "C1001"}
     assert audit(env)[-1]["action"] == "voice_verify" and audit(env)[-1]["outcome"] == "allowed"
 
 
@@ -340,14 +356,53 @@ def test_dob_failures_do_not_lock_the_keypad(voiced):
     assert keypad(second_call(voiced)).status_code == 200
 
 
-def test_dob_lock_lapses_after_the_window(tmp_path):
-    clock = Clock()
-    env = make_env(tmp_path, clock=clock)
+def _lock_dob(env):
+    """3 wrong dates on this call, 2 on another: the fifth inside 24 h locks the customer."""
     voice(env, "C1001", unit(0))
     for _ in range(3):
         dob(env, WRONG_DOB)
-    clock.t += 901
-    assert dob(env, DOB).json() == {"verified": True}
+    other = second_call(env)
+    voice(other, "C1001", unit(0))
+    dob(other, WRONG_DOB)
+    assert dob(other, WRONG_DOB).json() == {"verified": False, "attempts_left": 0}
+    return other
+
+
+def test_five_wrong_dates_in_24_hours_lock_the_customer_and_nothing_lapses(tmp_path):
+    clock = Clock()
+    env = make_env(tmp_path, clock=clock)
+    other = _lock_dob(env)
+    assert dob(other, DOB).status_code == 403
+    assert json.loads(env.c.get(f"/calls/{other.id}/record", headers=other.auth).text)["dob_locked"] is True
+    clock.t += 30 * 86400  # no decay
+    third = second_call(env)
+    voice(third, "C1001", unit(0))
+    assert dob(third, DOB).status_code == 403
+
+
+def test_wrong_dates_older_than_24_hours_do_not_count(tmp_path):
+    env = make_env(tmp_path)
+    voice(env, "C1001", unit(0))
+    for _ in range(3):
+        dob(env, WRONG_DOB)
+    env.app.state.bank.execute("UPDATE dob_failure_log SET at = at - 90000")  # a day and an hour ago
+    other = second_call(env)
+    voice(other, "C1001", unit(0))
+    assert dob(other, WRONG_DOB).json() == {"verified": False, "attempts_left": 2}
+
+
+def test_staff_unlock_clears_the_lock_and_is_audited(tmp_path):
+    env = make_env(tmp_path)
+    other = _lock_dob(env)
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # no peer: no stand-in for retention
+    staff = TestClient(Peer(env.app, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN, **STAFF})
+    r = staff.post("/admin/customers/C1001/dob_unlock")
+    assert r.status_code == 200 and r.json() == {"unlocked": True}
+    assert any(row["action"] == "dob_unlock" and row["outcome"] == "allowed" for row in audit(env))
+    third = second_call(env)
+    voice(third, "C1001", unit(0))
+    assert dob(third, DOB).json() == {"verified": True}
+    assert staff.post("/admin/customers/C1001/dob_unlock").json() == {"unlocked": False}
 
 
 def test_no_dob_in_plain_text_in_bank(env):
@@ -415,7 +470,7 @@ def test_old_schema_file_is_migrated_once(tmp_path):
     app = open_app()
     b = app.state.bank
     cols = {r[1] for r in b.execute("PRAGMA table_info(customers)")}
-    assert {"dob_salt", "dob_hash", "voice_failures", "dob_failures", "voice_failure_at", "dob_failure_at"} <= cols
+    assert {"dob_salt", "dob_hash", "voice_failures", "dob_failures", "voice_failure_at", "dob_failure_at", "dob_locked_at"} <= cols
     assert "voice_attempts" in {r[1] for r in b.execute("PRAGMA table_info(calls)")}
     rows = b.execute("SELECT id,salt,pin_hash,failures,dob_salt,dob_hash,voice_failures FROM customers ORDER BY id").fetchall()
     assert rows[0][:4] == ("C1001", b"\x01", b"\x02", 2) and rows[1][:4] == ("C1002", b"\x03", b"\x04", 0)
@@ -454,13 +509,38 @@ def test_dob_never_in_audit_record_spans_or_logs(tmp_path, mem, caplog):
     assert PEPPER not in "".join(blobs.values())
 
 
+def _routes(env):
+    return [lambda h: env.c.post(f"/calls/{env.id}/voice/verify", json={"customer_id": "C1001", "embedding": [float(x) for x in unit(0)]}, headers=h),
+            lambda h: env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers=h),
+            lambda h: env.c.post(f"/calls/{env.id}/reset_verification", headers=h)]
+
+
+def test_verification_routes_need_the_callers_current_sid(env):
+    token = {"Authorization": env.auth["Authorization"]}
+    for call in _routes(env):
+        assert call(token).status_code == 403  # no sid at all
+    assert record(env)["tier"] == "unverified"
+    # a new participant took the call: the first request with its sid drops the verification and is refused
+    voice(env, "C1001", unit(0))
+    assert record(env)["tier"] == "voice_verified"
+    r = _routes(env)[0]({**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.app.state.calls[env.id]["record"].tier == "unverified" and env.app.state.calls[env.id]["state"] == "unverified"
+
+
+def test_the_old_sid_cannot_verify_after_a_rejoin(env):
+    env.c.post(f"/calls/{env.id}/caller_joined", json={"sid": "PA_second"}, headers={**env.auth, "X-Caller-Sid": "PA_second"})
+    assert voice(env, "C1001", unit(0)).status_code == 409  # the first participant's sid is no longer the caller
+    assert env.app.state.calls[env.id]["record"].tier == "unverified"
+
+
 # ---- reset, hang-up, handoff ----
 
 def test_reset_verification_returns_call_to_unverified(voiced):
     assert act(voiced, "list_cards").status_code in (200, 403)
     r = voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth)
     assert r.status_code == 200
-    assert record(voiced)["tier"] == "unverified" and state(voiced) == {"state": "unverified"}
+    assert record(voiced)["tier"] == "unverified" and state(voiced) == {"state": "unverified", "tier": "unverified"}
     assert act(voiced, "list_cards").status_code == 403
 
 
@@ -475,12 +555,12 @@ def test_reset_keeps_attempt_count(env):
 def test_reset_refused_after_end(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
     assert voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth).status_code == 409
-    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001"}
 
 
 def test_hangup_keeps_customer_for_save_at_close(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
-    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001"}
 
 
 def test_handoff_refused_when_tier_too_low(env):
@@ -554,10 +634,53 @@ def test_voice_alone_tier_vs_bank_actions(voiced):
            "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
            "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
     assert got == {"list_cards": 403, "request_freeze": 403, "confirm_freeze": 403, "freeze_card": 403}
-    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "strong_verified"}
+    tiers = {s.name: s.tier for s in SPECIALISTS}
+    assert tiers["lost_card"] == "strong_verified"
+    assert "voice_verified" not in tiers.values()  # no specialist is reachable on a voice match alone
 
 
 def test_voice_alone_cannot_change_bank_state():
     """Owner requirement: a voice match alone cannot reach a tier that allows a bank action."""
     exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
     assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"
+
+
+# ---- sid and staff credential on the destructive and unlock routes ----
+
+def _strong(env):
+    voice(env, "C1001", unit(0))
+    assert dob(env, DOB).json() == {"verified": True}
+
+
+def test_voiceprint_delete_needs_the_callers_current_sid(env):
+    _strong(env)
+    token = {"Authorization": env.auth["Authorization"]}
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=token).status_code == 403
+    r = env.c.delete(f"/calls/{env.id}/voiceprint", headers={**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.vp.has("C1001")
+
+
+def test_voiceprint_delete_refused_on_an_ended_call(env):
+    _strong(env)
+    env.c.post(f"/calls/{env.id}/end", headers=env.auth)
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).status_code == 409
+    assert env.vp.has("C1001")
+
+
+def test_dob_needs_the_callers_current_sid(env):
+    voice(env, "C1001", unit(0))
+    token = {"Authorization": env.auth["Authorization"]}
+    assert env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers=token).status_code == 403
+    r = env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers={**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.app.state.calls[env.id]["record"].tier == "unverified"
+
+
+def test_dob_unlock_needs_the_staff_token(env):
+    _lock_dob(env)
+    staff = TestClient(Peer(env.app, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for h in ({}, {"X-Staff-Token": "x" * 40}):  # the retention peer still needs the credential: the handler checks it
+        assert staff.post("/admin/customers/C1001/dob_unlock", headers=h).status_code == 403
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # plain HTTP, no peer: the decider
+    assert staff.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": True}

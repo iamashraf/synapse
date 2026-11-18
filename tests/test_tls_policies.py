@@ -16,9 +16,11 @@ CALLSTATE = {
     "POST /calls/{call_id}/caller_joined": A,
     "POST /calls/{call_id}/closed": A,
     "POST /calls/{call_id}/action/list_cards": A,
+    "POST /calls/{call_id}/action/connector_call": A,
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
+    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "GET /calls/{call_id}/flow": A,
     "GET /calls/{call_id}/flow/graph": A,
     "POST /calls/{call_id}/flow/event": A,
@@ -27,19 +29,55 @@ CALLSTATE = {
     "POST /calls/{call_id}/flow/spoken": A,
     "POST /calls/{call_id}/flow/hold": A,
     "POST /calls/{call_id}/transcript": A,
+    "POST /calls/{call_id}/guard_flag": A,
+    "POST /calls/{call_id}/transcript/{seq}/cut": A,
+    "PATCH /calls/{call_id}/transcript/{seq}": A,
+    "POST /calls/{call_id}/speaking": A,
+    "GET /calls/{call_id}/chat/inbound": A,
+    "POST /calls/{call_id}/chat/inbound/ack": A,
+    "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/voice/forget": {"browser"},
+    "POST /calls/{call_id}/messages": {"browser"},
+    "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /calls/{call_id}/transcript/export": {"browser"},
+    "POST /calls/{call_id}/chat-leg": {"browser"},
+    "POST /calls/{call_id}/feedback": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
-    "GET /staff/events": C,
+    "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
+    "GET /staff/voice/summary": {"console", "e2e"},
+    "GET /staff/events": {"console", "observer"},
+    "POST /calls/{call_id}/signals": {"observer"},
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
+    "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "POST /calls/{call_id}/escalation/media": {"agent"},
+    "GET /calls/{call_id}/directives": {"agent"},
+    **{route: {"console"} for route in (
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor", "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "GET /staff/escalations/aside", "POST /staff/calls/{call_id}/monitor/renew",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine",
+        "GET /staff/routing/mode", "PUT /staff/routing/mode")},
+    "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
     "POST /calls/{call_id}/reset_verification": A,
+    "POST /calls/{call_id}/voice/enrol": A,
     "DELETE /calls/{call_id}/voiceprint": A,
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # reserved: the route arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": A,
+    "POST /calls/{call_id}/chat/verify/start": A,
+    "POST /calls/{call_id}/chat/verify/code": A,
+    "POST /calls/{call_id}/caller/chat/verify/start": B,  # the caller page's chat verify: only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
+    "POST /calls/{call_id}/caller/chat/verify/code": B,
+    "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
+    "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
+    "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,
@@ -47,9 +85,11 @@ MEMORY = {
     "DELETE /calls/{call_id}/memory": A,
     "PUT /calls/{call_id}/checkpoint": A,
     "GET /calls/{call_id}/checkpoint": A,
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }
-KNOWLEDGE = {"POST /search": A, "GET /healthz": W}
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /answers/{answer_id}": C,
+             "GET /documents": C, "GET /documents/{doc_id}": C, "POST /documents": C, "POST /documents/{doc_id}/approve": C, "DELETE /documents/{doc_id}": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}
@@ -73,3 +113,21 @@ def test_request_freeze_does_not_allow_anyone():
 
 def test_memory_write_is_agent_only():
     assert policies.MEMORY["POST /calls/{call_id}/memory"] == frozenset({"agent"})
+
+
+def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
+    """synapse/customer reaches call-state on the https browser listener (principal `browser`, no client certificate) under mTLS.
+    The chat-verify and demo-phone routes are call-state's own caller-audience routes (/calls/{id}/caller/...), apart from the worker's
+    chat-verify routes, which stay agent-only. No gap is left: a new proxied route without a browser row fails here."""
+    from synapse.customer.routes_table import PROXIED
+    owns = {"POST /calls", "GET /calls/{call_id}/chat/stream", "POST /calls/{call_id}/end", "POST /calls/{call_id}/feedback"}  # app.py calls these directly
+    ups = {f"{m} {u.replace('{id}', '{call_id}')}" for m, _, u, _ in PROXIED} | owns
+    missing = {k for k in ups if "browser" not in policies.CALLSTATE.get(k, ())}
+    assert not missing, missing
+
+
+def test_the_worker_chat_verify_rows_stay_agent_only_and_the_caller_rows_are_browser_only():
+    for k in ("POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code"):
+        assert policies.CALLSTATE[k] == frozenset({"agent"})
+    for k in ("POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"):
+        assert policies.CALLSTATE[k] == frozenset({"browser"})

@@ -1,4 +1,5 @@
 .tip { position: relative; display: inline-flex; }
+.top-end .tip-text { left: auto; right: 0; transform: none; } /* the trigger sits at the right edge: grow leftwards so the text stays on screen */
 .tip-text {
   position: absolute;
   top: calc(100% + var(--tip-gap));
@@ -11,7 +12,9 @@
   line-height: var(--lh-xs);
   padding: var(--s-1) var(--s-2);
   border-radius: var(--r-1);
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(var(--toast-w), calc(100vw - 2 * var(--s-4)));
+  overflow-wrap: anywhere;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

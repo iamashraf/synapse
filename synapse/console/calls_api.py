@@ -7,6 +7,7 @@ any upstream request.
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from contextlib import contextmanager
@@ -18,7 +19,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
 from .auth import Subject, require
@@ -35,6 +36,13 @@ Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
 Reason = safe(r"hangup|closed|expired", lenient=True)
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
+Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
+# 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
+SEQ_MAX = 2 ** 31 - 1
+Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
+# detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
+LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
+LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
 
 
@@ -72,9 +80,11 @@ class CallItem(CallBase):
 
 class TranscriptItem(BaseModel):
     at: Stamp = None
-    who: Literal["caller", "agent", "system"]
+    who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
+    seq: LenientSeq = None
+    truncated: LenientBool = None
 
 
 class PathItem(BaseModel):
@@ -90,6 +100,7 @@ class GraphRef(BaseModel):
 
 class CallDetail(CallItem):
     trace_ref: safe(r"trace:[0-9a-f]{32}") | None = None
+    trace_url: safe(r"https?://[^\s?#]+") | None = None  # Langfuse deep link; only for calls.watch and only when CONSOLE_TRACE_URL is set
     transcript: list[TranscriptItem]
     path: list[PathItem]
     graph_ref: GraphRef | None = None
@@ -111,15 +122,35 @@ class StepEvent(BaseModel):
 class TranscriptEvent(BaseModel):
     id: Id
     at: Stamp = None
-    who: Literal["caller", "agent", "system"]
+    who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
+    seq: Seq | None = None
+    final: bool | None = None
+    channel: Chan = None
+
+
+class TranscriptCutEvent(BaseModel):
+    id: Id
+    at: Stamp = None
+    who: Literal["caller", "agent", "system", "person"]
+    seq: Seq
 
 
 class EndedEvent(BaseModel):
     id: Id
     at: Stamp = None
     reason: Reason = None
+
+
+class EscalationEvent(BaseModel):
+    """Call id and enum names only: no eid (hex that can read as a card number), no staff user id (offered_to, owner)."""
+    id: Id
+    at: Stamp = None
+    qid: Name = None
+    state: Name = None
+    priority: Name = None
+    trigger: Name = None
 
 
 class FlowPublished(BaseModel):
@@ -134,12 +165,13 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, EndedEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
 class _Models:
-    CallBase, StepEvent, TranscriptEvent, EndedEvent = CallBase, StepEvent, TranscriptEvent, EndedEvent
+    CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent
+    SEQ_MAX = SEQ_MAX
 
 
 def make_hub(calls: CallsConfig) -> events.EventHub:
@@ -163,9 +195,9 @@ MESSAGES = {"missing": "Live calls are not configured on this server.",
             "rejected": "The gateway is not authorised to read live calls; check the staff token setting."}
 
 
-def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down") -> ApiError:
+def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down", action: str = "calls.read") -> ApiError:
     try:
-        request.app.state.ctx.audit.write(who.user.id, "calls.read", request.url.path, "failure", call_id=call_id,
+        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, "failure", call_id=call_id,
                                           reason="upstream_down")
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
@@ -181,6 +213,12 @@ def _cause(e: Exception) -> str:
 
 def _can(user) -> list[str]:
     return [a for a in ("calls.watch",) if authorize(user, a).allowed]
+
+
+def trace_link(user, trace_id: str | None, base: str | None = None) -> str | None:
+    base = (os.environ.get("CONSOLE_TRACE_URL", "") if base is None else base).rstrip("/")
+    ok = trace_id and re.fullmatch(r"https?://[^\s?#]+", base) and authorize(user, "calls.watch").allowed
+    return f"{base}/project/synapse/traces/{trace_id}" if ok else None
 
 
 def _sse(ev: events.Event) -> str:
@@ -230,6 +268,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                                              "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                             context={"call_id": call_id})
             out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None  # only from the validated id, never invented
+            out.trace_url = trace_link(who.user, out.trace_id)
             out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))

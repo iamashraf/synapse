@@ -7,8 +7,11 @@ from livekit.agents import Agent, AgentTask, StopResponse
 
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
-from synapse.workers import lines
+from synapse.workers import lines, pace
+from synapse.guard import screen
 from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.common import guard_kind
+from synapse.workers.common import guard_kind, screen
 from synapse.workers.flow_engine import PositionView
 
 log = logging.getLogger(__name__)
@@ -31,6 +34,9 @@ class Holding(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         if (engine := getattr(self.session.userdata, "engine", None)) is not None:
             engine.turn_completed(new_message.text_content)
+        raw = new_message.text_content or ""  # the words go to a collect only, but an injection still locks the call
+        if screen(raw).flagged:
+            await self.session.userdata.client.guard_flag(guard_kind(raw))
         raise StopResponse()
 
 
@@ -59,6 +65,8 @@ class StepRealiser:
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
         self._ask = None
+        if view.step in pace.DIGIT_STEPS and session is not None and session.userdata.digit_pace is not None:
+            session.userdata.digit_pace.arm()  # the caller is about to read digits
         if first and view.type != "agent" and session is None:  # no session yet to speak on: see `started`
             self.first_agent, self._first = Holding(), view
         elif view.type == "agent":
@@ -89,6 +97,9 @@ class StepRealiser:
         elif isinstance(cur, SynapseAgent) and cur.label == view.agent:  # the live agent is kept, never a second one
             if step is not None and cur._step != step:
                 await cur.use_step(step)
+        elif isinstance(cur, SynapseAgent) and view.path and not view.path[-1][1].startswith("handoff_"):
+            await self.engine.hold("agent_mismatch")  # only a handoff changes the agent: nothing moves
+            return
         else:
             session.update_agent(resolve(view.agent)(step=step, chat_ctx=cur.chat_ctx.copy()))
             return  # its on_enter reports the entry

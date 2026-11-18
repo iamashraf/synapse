@@ -1,0 +1,26 @@
+.set-page { max-width: calc(var(--s-7) * 12); margin: 0 auto; padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.set-card { padding: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); }
+.set-brand { display: flex; align-items: center; gap: var(--s-2); font-weight: var(--fw-semibold); }
+.set-lead { color: var(--text-2); font-size: var(--fs-md); line-height: var(--lh-md); }
+.set-form { display: flex; flex-direction: column; gap: var(--s-3); }
+.set-form .field { max-width: none; }
+.set-rules { border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--s-3); background: var(--bg-app); }
+.set-rules h2 { margin: 0 0 var(--s-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
+.set-rules ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--fs-md); }
+.set-rules li { display: flex; align-items: flex-start; gap: var(--s-2); color: var(--text-2); }
+.set-rules li.met { color: var(--verified); }
+.set-rules li.fail { color: var(--danger); }
+.set-rules li.met span:not(.sr), .set-rules li.fail span:not(.sr) { color: var(--text); }
+.set-rules li.fail span:not(.sr) { font-weight: var(--fw-medium); }
+.set-reasons { margin: var(--s-1) 0 0; padding-left: var(--s-4); }
+.set-foot { display: flex; gap: var(--s-2); }
+.set-foot.between { justify-content: space-between; }
+.set-modes { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.set-modes legend { font-weight: var(--fw-semibold); margin-bottom: var(--s-2); padding: 0; }
+.set-mode { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-1); cursor: pointer; }
+.set-mode:focus-within { outline: 2px solid var(--focus, var(--text)); outline-offset: 2px; }
+.set-mode .hint { display: block; color: var(--text-2); }
+.set-mode input { margin-top: var(--s-1); }
+.set-form .set-foot { flex-wrap: wrap; align-items: center; }
+.set-form .set-foot .btn { flex-shrink: 0; }
+.set-lead-p { margin-bottom: var(--s-3); }

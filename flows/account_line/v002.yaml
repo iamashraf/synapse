@@ -1,0 +1,26 @@
+schema: 1
+flow: account_line
+description: DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute. Callers can ask for a person.
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification, verify_caller]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_lost_card: account, timeout: bye, max_turns: bye}
+    lines: {handoff_lost_card: TRANSFER_LINE}
+  account:
+    type: agent
+    agent: lost_card
+    tools: [check_balance, list_transactions]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_human: human, handoff_front_door: front, timeout: bye, max_turns: bye}
+    lines: {handoff_front_door: BACK_AT_MENU}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

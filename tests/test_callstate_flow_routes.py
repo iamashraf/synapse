@@ -212,6 +212,17 @@ def test_handoff_outside_step_list_refused_403(env):
     assert app.state.calls[call["call_id"]]["record"].hops == 0
 
 
+def test_refused_handoff_logs_the_reason_code_and_no_body(env, caplog):
+    app, c, _, _ = env
+    call = new(c)
+    tamper(app, call, lambda s: s["front"]["on"].pop("handoff_lost_card"))
+    with caplog.at_level("WARNING", logger="synapse.callstate"):
+        c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=w(call))
+        c.post(url(call, "/handoff"), json={"to": "zz-body-marker"}, headers=w(call))
+    assert f"handoff refused: not in this step (call {call['call_id'][:8]})" in caplog.text
+    assert "zz-body-marker" not in caplog.text and "lost_card" not in caplog.text and call["worker_token"] not in caplog.text
+
+
 def test_handoff_joined_moves_position_and_response_has_flow(env):
     _, c, _, _ = env
     call = new(c)

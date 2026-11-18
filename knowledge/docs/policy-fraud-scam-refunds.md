@@ -2,6 +2,7 @@
 audience: public
 approved_by: compliance
 effective_date: 2026-01-01
+tags: payments
 ---
 # Fraud and scam refunds
 
@@ -30,6 +31,10 @@ If a fraudster tricked you into sending a Faster Payment or an internal transfer
 We do not deduct the excess for customers in vulnerable circumstances. We may refuse a claim if you ignored a specific warning from us about that payment, or if you acted fraudulently yourself.
 
 Disputes with a genuine seller, such as poor workmanship by a real builder, are not scams and are not covered.
+
+## A caller or message says it is from the bank
+
+Scammers often claim to be the bank by phone, text or email and ask you for a password, an app passcode or a one-time code. Do not give any of these. Hang up, then phone us on 020 7946 0100 to check whether the contact was genuine and to report the scam.
 
 ## Things we will never ask you to do
 

@@ -1,11 +1,13 @@
 import asyncio
 import json
+import logging
 import threading
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from synapse.callstate.app import create_app, dispatch_with_retry
+from synapse.callstate.app import LiveKitDispatcher, create_app, dispatch_with_retry
 from synapse.callstate.watcher import AgentWatcher, Participant
 from test_callstate_store import action, client, to_lost_card, verify, worker
 
@@ -310,3 +312,192 @@ def test_redispatch_stores_the_new_worker_hash_before_dispatching(tmp_path):
     d.probe = lambda tok: r.state_status(tok)
     r.lister.set(r.cid, agent=False); r.tick(0); r.tick(10.1)
     assert d.statuses[-1] == 200 and r.last() == ("redispatch", "allowed", "2")
+
+
+# --- a redispatch after a call-state restart; the watcher never fails quietly ---
+
+def restarted(r):
+    """A new app on the same state.db, as after a call-state restart."""
+    app = create_app(dispatcher=r.d, audit_path=str(r.audit), state_db=str(r.audit.parent / "state.db"), lister=r.lister,
+                     watch=False, clock=r.clock, dispatch_sleep=r.sleeps.append)
+    app.state.calls[r.cid]["caller_sid"] = SID  # the rig sets it in memory only (see Rig.__init__), so it is not in state.db
+    r.app, r.c = app, client(app)
+    return app
+
+
+def test_redispatch_after_a_callstate_restart_works(tmp_path):
+    r = Rig(tmp_path)
+    old = r.call["worker_token"]
+    restarted(r)
+    assert "worker_token" not in r.app.state.calls[r.cid]  # plain tokens are not stored
+    r.lister.set(r.cid); r.tick(0)
+    r.lister.set(r.cid, agent=False); r.tick(1); r.tick(5.1)
+    assert len(r.d.calls) == 2 and r.last() == ("redispatch", "allowed", "2")
+    new = r.meta()["worker_token"]
+    assert r.state_status(old) == 403 and r.state_status(new) == 200
+
+
+def test_a_failed_redispatch_after_a_restart_restores_nothing_it_never_had(tmp_path):
+    r = Rig(tmp_path)
+    restarted(r)
+    r.d.fail, r.d.attempts = 99, 0
+    r.lister.set(r.cid, agent=False); r.tick(0); r.tick(10.1)
+    assert r.last() == ("redispatch", "refused", "dispatch failed")
+    assert r.app.state.calls[r.cid]["dispatches"] == 1
+
+
+def test_tick_logs_a_listing_error_by_type_and_audits_it_once(rig, caplog):
+    rig.lister.error = KeyError("secret caller text")
+    with caplog.at_level(logging.WARNING):
+        rig.tick(0); rig.tick(5)
+    assert f"call {rig.cid}: watcher error: KeyError" in caplog.text and "secret caller text" not in caplog.text
+    errors = [x for x in rig.rows() if x["action"] == "watcher"]
+    assert [(x["outcome"], x["reason"]) for x in errors] == [("refused", "error KeyError")]
+    rig.lister.error = ValueError("x")  # a different type is audited again
+    rig.tick(10)
+    assert [x["reason"] for x in rig.rows() if x["action"] == "watcher"] == ["error KeyError", "error ValueError"]
+
+
+def test_one_call_failing_does_not_skip_the_calls_after_it(tmp_path):
+    r = Rig(tmp_path)
+    second = r.c.post("/calls").json()["call_id"]
+    bad = r.lister.list
+
+    async def list_(room):
+        if room == f"call-{r.cid}":
+            raise RuntimeError("x")
+        return await bad(room)
+    r.lister.list = list_
+    r.lister.set(second, agent=False)
+    r.tick(0); r.tick(10.1)
+    assert [json.loads(c[2])["call_id"] for c in r.d.calls[2:]] == [second]  # the second call was redispatched
+
+
+def test_a_redispatch_that_raises_counts_toward_the_limit(rig, monkeypatch, caplog):
+    def boom(*a):
+        raise RuntimeError("x")
+    monkeypatch.setattr(rig.app.state.watcher, "redispatch", boom)
+    rig.lister.set(rig.cid, agent=False)
+    t = 0
+    with caplog.at_level(logging.WARNING):
+        for _ in range(4):
+            rig.tick(t); t += 10.1; rig.tick(t); t += 0.1
+    assert rig.ended() and rig.last() == ("end", "allowed", "no agent")
+    assert f"call {rig.cid}: watcher error: RuntimeError" in caplog.text
+
+
+def test_cancellation_propagates_out_of_a_tick(rig):
+    async def cancelled(room):
+        raise asyncio.CancelledError
+    rig.lister.list = cancelled
+    with pytest.raises(asyncio.CancelledError):
+        rig.tick(0)
+
+
+def test_run_logs_a_tick_error_by_type_and_keeps_going(rig, monkeypatch, caplog):
+    ticks = []
+
+    async def tick():
+        ticks.append(1)
+        if len(ticks) == 1:
+            raise OSError("secret text")
+        raise asyncio.CancelledError
+    w = rig.app.state.watcher
+    monkeypatch.setattr(w, "tick", tick)
+    w.interval = 0
+    with caplog.at_level(logging.WARNING), pytest.raises(asyncio.CancelledError):
+        asyncio.run(w.run())
+    assert len(ticks) == 2 and "watcher error: OSError" in caplog.text and "secret text" not in caplog.text
+
+
+# --- a failed dispatch attempt cleans up what it may have created ---
+
+class FakeLiveKitAPI:
+    calls: list = []
+    create_error: Exception | None = None
+    list_error: Exception | None = None
+    existing = [SimpleNamespace(id="D1", agent_name="agent", metadata="{}"), SimpleNamespace(id="D2", agent_name="other", metadata="{}"),
+                SimpleNamespace(id="D3", agent_name="agent", metadata="{}")]
+
+    def __init__(self, *a, **kw):
+        self.agent_dispatch = self
+
+    async def create_dispatch(self, req):
+        self.calls.append(("create", req.room))
+        if self.create_error:
+            raise self.create_error
+
+    async def list_dispatch(self, room):
+        self.calls.append(("list", room))
+        if self.list_error:
+            raise self.list_error
+        return self.existing
+
+    async def delete_dispatch(self, dispatch_id, room):
+        self.calls.append(("delete", dispatch_id, room))
+
+    async def aclose(self):
+        pass
+
+
+@pytest.fixture
+def fake_lk(monkeypatch):
+    from livekit import api
+    monkeypatch.setattr(api, "LiveKitAPI", FakeLiveKitAPI)
+    monkeypatch.setattr(FakeLiveKitAPI, "calls", [])
+    monkeypatch.setattr(FakeLiveKitAPI, "create_error", None)
+    monkeypatch.setattr(FakeLiveKitAPI, "list_error", None)
+    return FakeLiveKitAPI
+
+
+def test_a_failed_attempt_deletes_the_agent_dispatches_in_that_room_and_still_raises(fake_lk):
+    fake_lk.create_error = TimeoutError()
+    with pytest.raises(TimeoutError):
+        LiveKitDispatcher("k", "s").dispatch("agent", "call-1", "{}")
+    assert fake_lk.calls == [("create", "call-1"), ("list", "call-1"), ("delete", "D1", "call-1"), ("delete", "D3", "call-1")]
+
+
+def test_a_failed_attempt_deletes_only_its_own_dispatch_not_the_live_workers(fake_lk, monkeypatch):
+    fake_lk.create_error = TimeoutError()
+    monkeypatch.setattr(fake_lk, "existing", [SimpleNamespace(id="MINE", agent_name="agent", metadata='{"t": 1}'),
+                                              SimpleNamespace(id="LIVE", agent_name="agent", metadata='{"t": 0}')])
+    with pytest.raises(TimeoutError):
+        LiveKitDispatcher("k", "s").dispatch("agent", "call-1", '{"t": 1}')
+    assert ("delete", "MINE", "call-1") in fake_lk.calls and ("delete", "LIVE", "call-1") not in fake_lk.calls
+
+
+def test_a_successful_attempt_deletes_nothing(fake_lk):
+    LiveKitDispatcher("k", "s").dispatch("agent", "call-1", "{}")
+    assert fake_lk.calls == [("create", "call-1")]
+
+
+def test_a_failing_cleanup_is_swallowed_and_logged_by_type(fake_lk, caplog):
+    fake_lk.create_error, fake_lk.list_error = RuntimeError("down"), KeyError("secret")
+    with caplog.at_level(logging.WARNING), pytest.raises(RuntimeError, match="down"):
+        LiveKitDispatcher("k", "s").dispatch("agent", "call-1", "{}")
+    assert "KeyError" in caplog.text and "secret" not in caplog.text
+
+
+def test_a_failed_token_restore_warns_with_the_call_and_the_error_type_and_no_token(tmp_path, monkeypatch, caplog):
+    import sqlite3
+    from synapse.callstate.store import Store
+    r = Rig(tmp_path)
+    old = r.call["worker_token"]
+    old_hash = r.app.state.calls[r.cid]["worker_hash"]
+    r.d.fail, r.d.attempts = 99, 0
+    real, seen = Store.save_call, []
+
+    def save(self, call):
+        if r.d.attempts >= 3:  # every dispatch attempt failed: this is the restore
+            raise sqlite3.OperationalError("secret disk text")
+        seen.append(1)
+        return real(self, call)
+    monkeypatch.setattr(Store, "save_call", save)
+    r.lister.set(r.cid, agent=False)
+    with caplog.at_level(logging.WARNING):
+        r.tick(0); r.tick(10.1)
+    new = json.loads(r.d.calls[-1][2])["worker_token"]
+    warns = [m for m in (x.getMessage() for x in caplog.records) if "could not restore" in m]
+    assert len(warns) == 1 and r.cid in warns[0] and "HTTPException" in warns[0]  # mutate wraps the database error as its 503
+    for secret in (old, old_hash, new, "secret disk text"):
+        assert secret not in caplog.text

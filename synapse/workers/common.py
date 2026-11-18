@@ -199,6 +199,21 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+def _fence(owner):
+    """A response hook: a 403 "bad token" means this worker's token was replaced, so it calls owner.on_fenced (given the client's class name). Policy
+    refusals are also 403, with other details, and are left alone."""
+    async def check(response: httpx.Response) -> None:
+        if response.status_code == 403 and owner.on_fenced is not None:
+            await response.aread()
+            try:
+                bad = response.json().get("detail") == "bad token"
+            except Exception:  # not our service's JSON body
+                bad = False
+            if bad:
+                owner.on_fenced(type(owner).__name__)
+    return check
+
+
 def _flow_query(flow: bool) -> dict:
     """The request keywords that ask call-state to add the new flow position to its answer; none when off."""
     return {"params": {"flow": "true"}} if flow else {}
@@ -211,6 +226,7 @@ class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        self.on_fenced: Callable[[], None] | None = None  # set by the entrypoint: the token was replaced, leave
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
         self._posting: dict[str, asyncio.Future] = {}
@@ -225,7 +241,7 @@ class CallStateClient:
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
+            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
             transport=transport or async_transport(base_url),
             timeout=5.0,
         )
@@ -514,12 +530,13 @@ class MemoryClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
+        self.on_fenced: Callable[[], None] | None = None  # set by the entrypoint: the token was replaced, leave
         self._sid = caller_sid  # reads the call-state client's current sid on each request: the memory service forwards it to call-state
         base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
+            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
             transport=transport or async_transport(base_url), timeout=10.0)
 
     async def aclose(self):

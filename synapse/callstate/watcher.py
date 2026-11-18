@@ -1,8 +1,10 @@
 """Polls LiveKit for who is in each live call's room and acts: redispatch a lost agent, end a call whose caller left.
 
-It fails closed: a listing error skips the tick, and a call whose caller was never seen is left alone (the room token's
-life and the limiter's reaper end it). Every state change runs in a thread, so the loop never waits on the lock or SQLite."""
+It fails closed: an error on one call (a listing, a redispatch) skips that call for the tick and is logged by type and
+audited once per type, and a call whose caller was never seen is left alone (the room token's life and the limiter's
+reaper end it). Every state change runs in a thread, so the loop never waits on the lock or SQLite."""
 import asyncio
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -10,6 +12,8 @@ from typing import Callable, Protocol
 
 from livekit import api
 from livekit.protocol import models
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -53,12 +57,14 @@ class _Seen:
         self.agent_missing = self.caller_missing = None  # clock reading when the absence was first seen
         self.awaiting = False  # a redispatch was sent; give the new agent join_timeout to arrive
         self.failed = 0  # redispatches whose dispatch failed; they count toward the limit
+        self.reported: set[str] = set()  # error types already audited for this call
 
 
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
-                 *, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2):
+                 *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
+        self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
         self._seen: dict[str, _Seen] = {}
@@ -68,11 +74,21 @@ class AgentWatcher:
             live = [c for c in list(self.state.calls.values()) if c["state"] != "ended"]
         self._seen = {c["id"]: self._seen.get(c["id"]) or _Seen(c) for c in live}
         for call in live:
+            s = self._seen[call["id"]]
             try:
-                parts = await self.lister.list(call["room"])
-            except Exception:
-                return  # fail closed: never act on a listing that did not happen
-            await self._check(call, self._seen[call["id"]], parts)
+                parts = await self.lister.list(call["room"])  # a listing that did not happen is never acted on
+                await self._check(call, s, parts)
+            except Exception as e:  # this call waits for the next tick; the calls after it still run
+                await self._report(call["id"], s, type(e).__name__)
+
+    async def _report(self, call_id: str, s: _Seen, error_type: str) -> None:
+        log.warning("call %s: watcher error: %s", call_id, error_type)  # the type only: never the text
+        if self.on_error and error_type not in s.reported:  # one audit row per type, so a loop cannot flood the log
+            s.reported.add(error_type)
+            try:
+                await asyncio.to_thread(self.on_error, call_id, error_type)
+            except Exception as e:
+                log.warning("call %s: watcher error not audited: %s", call_id, type(e).__name__)
 
     async def _check(self, call, s: _Seen, parts: list[Participant]) -> None:
         now = self.clock()
@@ -97,13 +113,18 @@ class AgentWatcher:
             return
         # the window restarts before the thread runs, so a second tick (or the next one) cannot dispatch again meanwhile
         s.agent_missing, s.awaiting = now, True
-        if not await asyncio.to_thread(self.redispatch, call["id"], s.agent_seen):
+        try:
+            ok = await asyncio.to_thread(self.redispatch, call["id"], s.agent_seen)
+        except Exception:
+            s.failed += 1  # counts toward the limit, so "no agent" is reached
+            raise
+        if not ok:
             s.failed += 1
 
     async def run(self) -> None:
         while True:
             try:
                 await self.tick()
-            except Exception:
-                pass  # one bad tick must not stop the watch; CancelledError is not an Exception and still ends it
+            except Exception as e:  # one bad tick must not stop the watch; CancelledError is not an Exception and still ends it
+                log.warning("watcher error: %s", type(e).__name__)
             await asyncio.sleep(self.interval)

@@ -157,8 +157,23 @@ class LiveKitDispatcher:
         asyncio.run(asyncio.wait_for(go(), 3.0))
 
     def dispatch(self, agent_name, room, metadata):
-        self._run(lambda lk: lk.agent_dispatch.create_dispatch(
-            api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)))
+        async def cleanup(lk):  # a timed-out attempt may still have created its dispatch: remove it before the next attempt
+            for d in await lk.agent_dispatch.list_dispatch(room):
+                if d.agent_name == agent_name and d.metadata == metadata:  # only this attempt's own: the live worker's stays
+                    try:
+                        await lk.agent_dispatch.delete_dispatch(d.id, room)
+                    except Exception as e:
+                        log.warning("%s: could not delete a dispatch: %s", room, type(e).__name__)
+
+        try:
+            self._run(lambda lk: lk.agent_dispatch.create_dispatch(
+                api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)))
+        except Exception:
+            try:
+                self._run(cleanup)
+            except Exception as e:  # best effort: the type only
+                log.warning("%s: could not clean up after a failed dispatch: %s", room, type(e).__name__)
+            raise
 
     def remove_participant(self, room, identity):
         """End a participant's session (a monitor). A room or person that is already gone is success; any other error raises."""
@@ -186,6 +201,7 @@ class LiveKitDispatcher:
 
     def set_room_metadata(self, room, metadata):
         self._run(lambda lk: lk.room.update_room_metadata(api.UpdateRoomMetadataRequest(room=room, metadata=metadata)))
+
 
 
 def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, sleeps=(0.3, 0.9), sleep=time.sleep) -> None:
@@ -1201,7 +1217,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def dispatch_call(cid, resume):
         """Dispatch the agent, a fresh worker token per attempt. Each attempt's hash is stored BEFORE its dispatch, so the
         worker's first request is never refused. An attempt that timed out may still have created its dispatch: the next
-        attempt's hash replaces its hash, which fences it out. Returns the last attempt's token."""
+        attempt's hash replaces its hash, which fences it out."""
         used = []
 
         def meta():
@@ -1214,7 +1230,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return json.dumps(m)
 
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
-        return used[-1]
 
     def set_worker(c, token):
         c["worker_token"], c["worker_hash"] = token, hashlib.sha256(token.encode()).hexdigest()
@@ -2537,7 +2552,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = calls.get(call_id)
         if not call or call["state"] == "ended":
             return True
-        old = (call["worker_token"], call["worker_hash"])
+        old = (call.get("worker_token"), call["worker_hash"])  # no plain token after a restart
         try:
             dispatch_call(call_id, resume)
         except Exception:
@@ -2545,8 +2560,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:
                     with mutate(call_id) as c:  # nothing got through: the worker that is still there keeps its token
                         c["worker_token"], c["worker_hash"] = old
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning("call %s: could not restore the worker token: %s", call_id, type(e).__name__)
                 audit(call, "redispatch", "refused", "dispatch failed")
             return False
         with mutate(call_id) as c:
@@ -2568,7 +2583,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             finish(call, "end", "expired", detail)
             call_ended(call_id)
 
-    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, clock=clock)
+    def watcher_error(call_id, error_type):
+        if call := calls.get(call_id):
+            with lock:
+                audit(call, "watcher", "refused", f"error {error_type}")
+
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock)
+
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

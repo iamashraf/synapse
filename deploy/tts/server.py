@@ -181,8 +181,10 @@ class Handler(BaseHTTPRequestHandler):
 def load_model() -> None:
     global kokoro
     from kokoro_onnx import EspeakConfig, Kokoro
-    kokoro = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin",
-                    espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
+    model = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin",
+                   espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
+    model.create("Hello.", voice=DEFAULT_VOICE, speed=1.0, lang="en-us")  # first-use set-up happens here, before /healthz says ok
+    kokoro = model
 
 
 class _Accepted:

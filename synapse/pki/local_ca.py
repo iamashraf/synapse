@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Protocol
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from synapse.pki.spec import BACKDATE, CA_LIFETIME, IDENTITIES, LEAF_LIFETIME, IdentitySpec, spiffe_id
+from synapse.pki.spec import BACKDATE, CA_LIFETIME, IDENTITIES, LEAF_LIFETIME, TRUST_DOMAIN, IdentitySpec, spiffe_id
 from synapse.pki.store import atomic_write, make_private_dir
 
 Role = Literal["server", "client"]
@@ -43,17 +44,23 @@ def _serial() -> int:
     return secrets.randbits(128) | (1 << 127)  # 128 bits, never zero
 
 
+def permitted_subtrees() -> list[x509.GeneralName]:
+    """Exactly the names the identities need, derived from the spec: their DNS names, their IPs (as /32 or /128) and the SPIFFE trust domain."""
+    out: list[x509.GeneralName] = [x509.DNSName(d) for d in sorted({d for s in IDENTITIES.values() for d in s.dns})]
+    out += [x509.IPAddress(ipaddress.ip_network(a)) for a in sorted({a for s in IDENTITIES.values() for a in s.ip})]
+    out.append(x509.UniformResourceIdentifier(TRUST_DOMAIN))  # host-form URI constraint: covers spiffe://<TRUST_DOMAIN>/...
+    return out
+
+
 def _new_ca(now: datetime) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
     key = ec.generate_private_key(ec.SECP256R1())
     ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Synapse local CA {ski.digest.hex()[:8]}")])
-    permitted = [x509.DNSName(d) for d in sorted({d for s in IDENTITIES.values() for d in s.dns})]
-    permitted.append(x509.IPAddress(ipaddress.ip_network("127.0.0.1/32")))
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(_serial())
             .not_valid_before(now - BACKDATE).not_valid_after(now + CA_LIFETIME)
             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
             .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
-            .add_extension(x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=None), critical=True)
+            .add_extension(x509.NameConstraints(permitted_subtrees=permitted_subtrees(), excluded_subtrees=None), critical=True)
             .add_extension(ski, critical=False)
             .sign(key, hashes.SHA256()))
     return cert, key
@@ -135,7 +142,27 @@ class LocalCA:
             raise ValueError(f"unknown identity {spec.name!r}")
         if role not in ("server", "client") or not getattr(spec, role):
             raise ValueError(f"identity {spec.name!r} may not hold a {role} certificate")
+        self._require_permitted(spec)
         return self._sign(spec, role, now)
+
+    def _require_permitted(self, spec: IdentitySpec) -> None:
+        """Check against this CA certificate's own NameConstraints: refuse before signing what a verifier would reject."""
+        try:
+            nc = self.cert.extensions.get_extension_for_class(x509.NameConstraints).value.permitted_subtrees or []
+        except x509.ExtensionNotFound:
+            raise ValueError("this CA certificate has no name constraints; rotate with new-ca") from None
+        dns = [n.value for n in nc if isinstance(n, x509.DNSName)]
+        nets = [n.value for n in nc if isinstance(n, x509.IPAddress)]
+        hosts = [n.value for n in nc if isinstance(n, x509.UniformResourceIdentifier)]
+        for d in spec.dns:
+            if "*" in d or not any(d == p or d.endswith("." + p) for p in dns):
+                raise ValueError(f"{d!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
+        for a in spec.ip:
+            if not any(ipaddress.ip_address(a) in n for n in nets):
+                raise ValueError(f"{a!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
+        host = urlsplit(spiffe_id(spec.name)).hostname or ""
+        if hosts and not any(host == h or host.endswith("." + h) for h in hosts):  # no URI subtree = URIs unconstrained (RFC 5280): an older CA
+            raise ValueError(f"URI host {host!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
 
     def _sign(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued:
         if now >= self.not_after:

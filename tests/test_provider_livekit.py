@@ -70,9 +70,10 @@ def test_default_voice_llm_kwargs_equal_todays_literal(monkeypatch):
 
 def test_caching_only_for_anthropic_kinds(monkeypatch):
     seen = capture(monkeypatch)
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: types.SimpleNamespace(messages=object()))
     reg = Providers(load_config(), env={})
     make_livekit_llm("voice", registry=reg, caching=True)
-    assert seen["llm"][0]["caching"] == "ephemeral"
+    assert "caching" not in seen["llm"][0]  # the plugin's own ephemeral mode would mark messages; the proxy does the marking
     seen2 = []
     monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen2.append(kw) or "LLM")
     make_livekit_llm("voice", registry=providers({"o": compat("http://127.0.0.1:9/v1")}), caching=True)

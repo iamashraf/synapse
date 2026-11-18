@@ -18,6 +18,7 @@ from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
+from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
 from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
@@ -329,7 +330,8 @@ class SynapseAgent(Agent):
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
         facts = await self._facts(tier)
-        text = "\n\n".join(filter(None, (self._base_instructions, lines.verification_note(tier), facts)))
+        # caller data goes after CALLER_SECTION: with caching on only the text before it enters the provider cache
+        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (lines.verification_note(tier), facts)))
         if self.instructions != text:
             await self.update_instructions(text)  # the agent's context and `instructions`, for later requests
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)

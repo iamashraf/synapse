@@ -61,33 +61,99 @@ def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
     return kw  # anthropic-login passes no key: the SDK reads the login profile
 
 
-class _RequestDefaults:
-    """The client's `messages` resource with the role's thinking and effort added to every create and stream request
-    the caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
-    itself, so its streaming and error classes are untouched (a hook would have to rewrite the body and its length)."""
+_CC = {"type": "ephemeral"}
+# The agent puts everything about one caller (the verification note, the card list) after this line in its instructions.
+# The livekit plugin merges the library's separate "dynamic" system message into one block, so the line is the boundary.
+CALLER_SECTION = "\n\n=== About this caller ===\n\n"
+_GUARD = "role settings are on for this client, so this path would skip them; use messages.create or messages.stream"
 
-    def __init__(self, inner: Any, defaults: dict):
-        self._inner, self._defaults = inner, defaults
+
+def _refuse(*_a, **_k):
+    raise RuntimeError(_GUARD)
+
+
+def _cached_system(blocks: list[dict]) -> list[dict]:
+    """The fixed part of the system is marked. A block holding CALLER_SECTION is split at its first one: the text before
+    it is marked (nothing is marked when that is empty: no empty text block is sent), the section and everything after
+    stay outside the cache and never carry a cache_control, even one the input block had. The caller's text cannot move
+    the split: the agent's own marker comes first. With no section, the last block is marked."""
+    blocks = [{k: v for k, v in b.items() if k != "cache_control"} for b in blocks]  # only this proxy marks
+    for i, b in enumerate(blocks):
+        if CALLER_SECTION in (text := b.get("text", "")):
+            fixed, caller = text.split(CALLER_SECTION, 1)
+            rest = b
+            return [*blocks[:i], *([{**rest, "text": fixed, "cache_control": _CC}] if fixed else []),
+                    {**rest, "text": CALLER_SECTION + caller}, *blocks[i + 1:]]
+    return [*blocks[:-1], {**blocks[-1], "cache_control": _CC}]
+
+
+def _strip_cc(b: Any) -> Any:
+    """A copy of a message content block without cache_control, also in a tool_result's nested content. Never in place."""
+    if not isinstance(b, dict):
+        return b
+    out = {k: v for k, v in b.items() if k != "cache_control"}
+    if isinstance(out.get("content"), list):
+        out["content"] = [_strip_cc(c) for c in out["content"]]
+    return out
+
+
+class _RequestDefaults:
+    """The client's `messages` resource with the role's thinking, effort and static caching added to every request the
+    caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
+    itself, so its streaming and error classes are untouched (a hook would have to rewrite the body and its length).
+    Paths that would skip the defaults are wrapped (raw and streaming response) or refused (batches)."""
+    _WRAPPED = ("with_raw_response", "with_streaming_response")
+
+    def __init__(self, inner: Any, defaults: dict, static: bool = False):
+        self._inner, self._defaults, self._static = inner, defaults, static
+
+    def _kw(self, kw: dict) -> dict:
+        out = {**self._defaults, **kw}
+        if "output_config" in self._defaults and "output_config" in kw:
+            out["output_config"] = {**self._defaults["output_config"], **(kw["output_config"] or {})}
+        if self._static:  # system up to CALLER_SECTION and the last tool; never a message, never caller data
+            if m := out.get("messages"):
+                out["messages"] = [{**x, "content": [_strip_cc(b) for b in x["content"]]} if isinstance(x.get("content"), list) else x for x in m]
+            if s := out.get("system"):
+                out["system"] = _cached_system([{"type": "text", "text": s}] if isinstance(s, str) else list(s))
+            if t := out.get("tools"):
+                out["tools"] = [*t[:-1], {**t[-1], "cache_control": _CC}]
+        return out
 
     def create(self, **kw):
-        return self._inner.create(**{**self._defaults, **kw})
+        return self._inner.create(**self._kw(kw))
 
     def stream(self, **kw):
-        return self._inner.stream(**{**self._defaults, **kw})
+        return self._inner.stream(**self._kw(kw))
+
+    def count_tokens(self, **kw):
+        return self._inner.count_tokens(**self._kw(kw))
+
+    def parse(self, **kw):
+        return self._inner.parse(**self._kw(kw))
 
     def __getattr__(self, name):
-        return getattr(self._inner, name)
+        if name == "batches":
+            _refuse()
+        got = getattr(self._inner, name)
+        return _RequestDefaults(got, self._defaults, self._static) if name in self._WRAPPED else got
 
 
-def _with_role_settings(client: Any, r: Resolved) -> Any:
-    """The client unchanged unless the role sets thinking or effort."""
+def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
+    """The client unchanged unless the role sets thinking, effort or caching. `caching` is the one in force (a
+    caller's choice over the role's): None means the role's own. True and "static" are the same cached shape: the proxy
+    marks the fixed system prefix and the last tool, and the livekit plugin is never given caching of its own."""
+    caching = r.caching if caching is None else caching
     d: dict[str, Any] = {}
     if r.thinking == "disabled":
         d["thinking"] = {"type": "disabled"}
     if r.effort:
         d["output_config"] = {"effort": r.effort}
-    if d:
-        client.messages = _RequestDefaults(client.messages, d)  # messages is a cached_property: an instance value wins
+    # cache_control only for an entry that declares ephemeral caching: another one may reject the field (an explicit `caching`
+    # argument skips the startup check, which refuses the role's own setting on such an entry)
+    static = caching in (True, "static") and r.capabilities.caching == "ephemeral"
+    if d or static:
+        client.messages = _RequestDefaults(client.messages, d, static)  # messages is a cached_property: an instance value wins
     return client
 
 
@@ -243,7 +309,7 @@ def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
             event_hooks={"response": [_blank_error_body]}))
 
 
-def _livekit_one(r: Resolved, caching: bool):
+def _livekit_one(r: Resolved, caching: bool | str):
     """One LiveKit LLM for one entry. The SDK's own retries are off unless the role sets them: the framework retries."""
     from livekit.plugins import anthropic as lk_anthropic
     from livekit.plugins import openai as lk_openai
@@ -254,8 +320,7 @@ def _livekit_one(r: Resolved, caching: bool):
         lk_anthropic_llm._model_disables_prefill = lambda model: True  # a test sends a real request through the plugin, so a rename shows
         kw = {"max_retries": 0, **_anthropic_kwargs(r)}
         key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
-        extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}
-        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=_with_role_settings(anthropic.AsyncAnthropic(http_client=kw.pop("http_client"), **kw), r), api_key=key, **extra))
+        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=_with_role_settings(anthropic.AsyncAnthropic(http_client=kw.pop("http_client"), **kw), r, caching), api_key=key))
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     compat = r.kind == "openai-compatible"
     return _safe_errors(lk_openai.LLM(
@@ -264,7 +329,7 @@ def _livekit_one(r: Resolved, caching: bool):
         client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {})))
 
 
-def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool | None = None,
+def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool | str | None = None,
                      pinned: Callable[[], bool] = lambda: False):
     """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback."""
     reg = _registry(registry)

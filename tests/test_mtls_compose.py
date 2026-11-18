@@ -117,7 +117,7 @@ def test_overlay_gives_each_server_its_own_folders_read_only():
     for name in SERVERS:
         vols = s[name]["volumes"]
         assert any(v.endswith(f"/live/{name}-server:/run/synapse/tls/server:ro") for v in vols), name
-        assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in vols) == (name != "tts"), name  # tts calls no service
+        assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in vols), name  # tts: for its own healthcheck probe
         assert s[name]["environment"]["TLS_SERVER_DIR"] == "/run/synapse/tls/server"
     for name, d in s.items():
         for v in d.get("volumes", []):
@@ -282,6 +282,7 @@ def check_demo_mtls(r):
     # healthchecks of the TLS servers stay TLS probes; nothing is published beyond loopback
     for name in SERVERS:
         assert "synapse.tls.probe" in r[name]["healthcheck"]["test"], name
+    assert any(_tgt(v) == r["tts"]["environment"]["TLS_CLIENT_DIR"] and v.endswith("/live/tts-client:/run/synapse/tls/client:ro") for v in r["tts"]["volumes"]), "tts probe client cert"
     for name, d in r.items():
         for p in d.get("ports", []):
             assert str(p).startswith("127.0.0.1:"), (name, p)
@@ -321,6 +322,10 @@ def test_the_mutants_are_red():
         bad["customer"]["volumes"].append(extra)  # a key folder mounted into the caller page
         with pytest.raises(AssertionError):
             check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["tts"]["volumes"] = [v for v in bad["tts"]["volumes"] if "tts-client" not in v]  # the tts probe loses its client certificate
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
     for host in ("*", "evil.example:8800"):
         bad = render(*FILES, DEMO_MTLS)
         bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] += "," + host

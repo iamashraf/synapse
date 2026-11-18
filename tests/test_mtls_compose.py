@@ -19,7 +19,7 @@ def services(path):
     return yaml.safe_load(path.read_text())["services"]
 
 
-def compose_args(flag: str | None, tmp_path) -> list[str]:
+def compose_args(flag: str | None, tmp_path, demo: str | None = None) -> list[str]:
     """Run stack.sh's own compose() with a fake podman that prints its arguments; the real function is the code under test."""
     body = re.search(r"^compose\(\) \{.*?^\}", STACK.read_text(), re.S | re.M).group(0)
     fake = tmp_path / "podman"
@@ -30,6 +30,8 @@ def compose_args(flag: str | None, tmp_path) -> list[str]:
     env.pop("STACK_DEMO", None)
     if flag is not None:
         env["STACK_MTLS"] = flag
+    if demo is not None:
+        env["STACK_DEMO"] = demo
     out = subprocess.run(["bash", "-c", f"ROOT=/r ENV_FILE=/r/.env\n{body}\ncompose up"], env=env, capture_output=True, text=True, check=True)
     return out.stdout.split()
 
@@ -210,3 +212,120 @@ def test_livekit_ws_url_matches_the_customer_csp_and_scheme(path, scheme):
     url = services(path)["callstate"]["environment"]["LIVEKIT_WS_URL"]
     assert url.split("://")[0] == scheme
     assert _hostport(url) in [_hostport(x) for x in csp if "://" in x]
+
+
+# STACK_DEMO=1 + STACK_MTLS=1: the demo file is applied after the mTLS file and replaces keys it set; compose.demo-mtls.yaml restores them.
+# No podman here: the merge below follows compose's rules for the keys involved (maps merge per key, volumes by target path, other lists replace).
+
+DEMO = DEPLOY / "compose.demo.yaml"
+DEMO_MTLS = DEPLOY / "compose.demo-mtls.yaml"
+
+
+def test_demo_and_mtls_layer_the_demo_mtls_file_last(tmp_path):
+    a = compose_args("1", tmp_path, demo="1")
+    order = [a.index(f"/r/deploy/{f}") for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml")]
+    assert order == sorted(order) and a[-1] == "up"
+    assert "/r/deploy/compose.demo-mtls.yaml" not in compose_args("1", tmp_path) + compose_args("0", tmp_path, demo="1") + compose_args(None, tmp_path, demo="1")
+
+
+def _tgt(v):  # the container path of "host:target[:ro]"; the host part may hold ${VAR:-default}
+    return v.rsplit(":", 2)[1] if v.endswith((":ro", ":rw")) else v.rsplit(":", 1)[1]
+
+
+def _merge(a, b):
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {k: _merge(a[k], b[k]) if k in a and k in b else b[k] if k in b else a[k] for k in {**a, **b}}
+    return b
+
+
+def render(*files):
+    out: dict = {}
+    for f in files:
+        for name, svc in services(f).items():
+            cur = out.setdefault(name, {})
+            vols = {_tgt(v): v for v in cur.get("volumes", [])}
+            vols.update({_tgt(v): v for v in svc.get("volumes", [])})
+            ports = [*cur.get("ports", []), *[p for p in svc.get("ports", []) if p not in cur.get("ports", [])]]
+            merged = _merge(cur, {k: v for k, v in svc.items() if k not in ("volumes", "ports")})
+            out[name] = {**merged, **({"volumes": list(vols.values())} if vols else {}), **({"ports": ports} if ports else {})}
+    return out
+
+
+FILES = (DEPLOY / "compose.yaml", OVERLAY, DEMO)
+PLAIN_OK = {("customer", "CUSTOMER_ORIGIN")}  # the caller page itself is plain http on loopback by design (demo-crm and egress carry no URL variable)
+
+
+def check_demo_mtls(r):
+    """Every assertion the combined render must keep; the mutants below break each one."""
+    cs, cu = r["callstate"]["environment"], r["customer"]["environment"]
+    # customer: https to call-state's browser listener, CA trusted from a read-only mount
+    assert cu["CUSTOMER_CALLSTATE_URL"] == "https://callstate:8800"
+    ca = cu["SSL_CERT_FILE"]
+    assert any(_tgt(v) == ca and v.endswith(":ro") and "/live/" in v and v.split(":ro")[0].endswith("/ca.crt") for v in r["customer"]["volumes"]), "CA mount"
+    assert not any("tls.key" in v or v.split(":ro")[0].endswith("/live") for v in r["customer"]["volumes"]), "customer mounts no key"
+    # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
+    origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
+    assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"]])
+    assert [o for o in origins if o.startswith("http://")] == [cu["CUSTOMER_ORIGIN"]]
+    hosts = cs["CALL_ALLOWED_HOSTS"].split(",")
+    assert {"callstate:8800", "callstate:8803", "127.0.0.1:8800"} <= set(hosts)
+    # every service with a TLS folder variable mounts that folder read-only from the PKI dir
+    for name, d in r.items():
+        for var, tail in (("TLS_SERVER_DIR", "server"), ("TLS_CLIENT_DIR", "client")):
+            if var in d.get("environment", {}):
+                target = d["environment"][var]
+                assert any(_tgt(v) == target and v.endswith(":ro") and "/live/" in v for v in d["volumes"]), (name, var)
+    # healthchecks of the TLS servers stay TLS probes; nothing is published beyond loopback
+    for name in SERVERS:
+        assert "synapse.tls.probe" in r[name]["healthcheck"]["test"], name
+    for name, d in r.items():
+        for p in d.get("ports", []):
+            assert str(p).startswith("127.0.0.1:"), (name, p)
+    # no plain URL in a service's environment, except the named plain-by-design ones
+    for name, d in r.items():
+        for k, v in d.get("environment", {}).items():
+            assert not str(v).startswith(("http://", "ws://")) or (name, k) in PLAIN_OK, (name, k)
+
+
+def test_demo_plus_mtls_with_the_fix_renders_correctly():
+    check_demo_mtls(render(*FILES, DEMO_MTLS))
+
+
+def test_the_mutants_are_red():
+    """Revert the override: each of these must fail check_demo_mtls, or the test is not testing."""
+    good = render(*FILES, DEMO_MTLS)
+    with pytest.raises(AssertionError):
+        check_demo_mtls(render(*FILES))  # no overlay: demo wins, http url and the http origins
+    bad = render(*FILES, DEMO_MTLS)
+    bad["customer"]["environment"]["CUSTOMER_CALLSTATE_URL"] = "http://callstate:8800"
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["customer"]["volumes"] = [v for v in bad["customer"]["volumes"] if "/ca.crt" not in v]
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["callstate"]["environment"]["CALL_ALLOWED_ORIGINS"] += ",http://127.0.0.1:8800"  # a widened origin list
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] = good["callstate"]["environment"]["CALL_ALLOWED_HOSTS"].replace(",callstate:8800", "")
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["customer"]["ports"] = ["0.0.0.0:8901:8901/tcp"]
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+    bad = render(*FILES, DEMO_MTLS)
+    bad["memory"]["volumes"] = [v for v in bad["memory"]["volumes"] if "memory-client" not in v]
+    with pytest.raises(AssertionError):
+        check_demo_mtls(bad)
+
+
+def test_demo_mtls_overlay_is_minimal():
+    text = DEMO_MTLS.read_text()
+    assert "!reset" not in text and "!override" not in text and "ports:" not in text.replace("no published port", "")
+    s = services(DEMO_MTLS)
+    assert set(s) == {"callstate", "customer"}  # no new service
+    assert set(s["callstate"]) == {"environment"} and set(s["callstate"]["environment"]) == {"CALL_ALLOWED_ORIGINS", "CALL_ALLOWED_HOSTS"}
+    assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE"}

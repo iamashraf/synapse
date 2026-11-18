@@ -19,7 +19,7 @@ from synapse.studio.assistant import __main__ as assistant_main
 from synapse.studio.assistant import model as M
 from synapse.studio.assistant.http import HttpPort, HttpQueue, Studio
 from synapse.studio.assistant.limits import AssistantLimits
-from synapse.studio.assistant.worker import DOWN_MESSAGE, AssistantWorker, ModelReply
+from synapse.studio.assistant.worker import NO_KEY_MESSAGE, AssistantWorker, ModelReply
 from synapse.studio.store import Store, StoreError
 import synapse.usage as usage_mod
 from synapse.usage import UsageLedger
@@ -270,7 +270,7 @@ def test_a_model_outage_reports_unavailable_and_answers_the_admin(env):
     assert env.worker(M.NoKey()).run_once() is True
     assert env.job_rows() == ["job queued", "job claimed", "job unavailable"]
     items = env.staff("GET", f"/assistant/sessions/{sid}/messages").json()["items"]
-    assert items[-1]["role"] == "assistant" and items[-1]["code"] == "unavailable" and DOWN_MESSAGE in items[-1]["text"]
+    assert items[-1]["role"] == "assistant" and items[-1]["code"] == "no_key" and NO_KEY_MESSAGE in items[-1]["text"]
 
 
 def test_an_idle_worker_heartbeats_and_claims_nothing(env):

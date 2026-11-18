@@ -75,6 +75,7 @@ export const assistantFixture = {
     const say = (reply: string, code: string | null = null): Message[] => [{ id: id + 1, role: 'assistant', text: reply, code }];
     const refused = /over the cap/i.test(text) ? say('The spend cap for the assistant is reached. Nothing was changed.', 'limit')
       : /go down/i.test(text) ? say('The assistant is unavailable right now. Nothing was changed.', 'unavailable')
+      : /no key/i.test(text) ? say('The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed.', 'no_key')
       : /hold the answer/i.test(text) ? [] : null;
     messages = [...messages, { id, role: 'admin', text }, ...(refused ?? say(`I drafted a change for: ${text}`))];
     if (/over the cap/i.test(text)) session = { ...session, status: 'limit' };

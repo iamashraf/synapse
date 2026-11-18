@@ -133,6 +133,15 @@ describe('builder chat', () => {
     expect(within(status).getByText(/Nothing was changed/)).toBeTruthy();
   });
 
+  it('says the assistant is not set up when its key is missing', async () => {  // mutant: no_key mapping removed => generic Unavailable
+    await open();
+    await say('no key');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Not set up')).toBeTruthy();
+    expect(within(status).getByText(/ask an admin to configure the assistant key/)).toBeTruthy();
+    expect(within(status).queryByText('Unavailable')).toBeNull();
+  });
+
   it('announces assistant messages in a polite live region', async () => {
     await open();
     await say('freeze first');

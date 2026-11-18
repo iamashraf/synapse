@@ -26,6 +26,11 @@ JOB_KIND = "assistant_turn"
 ALLOWED_MODELS = ASSISTANT_MODELS
 CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by hand."
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
+NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
+
+
+class NoKeyError(ModelUnavailable):
+    """No usable key: a model outage that is the operator's to fix, so the turn says so (code no_key)."""
 HISTORY_MESSAGES = 20
 MAX_ATTEMPTS = 2  # a lapsed turn is claimed again once
 
@@ -208,6 +213,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
         try:
             reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
+        except NoKeyError:
+            return stop("unavailable", NO_KEY_MESSAGE, "no_key")
         except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
             return stop("unavailable", DOWN_MESSAGE, "unavailable")  # nothing is retried; staged work from earlier calls stands
         tokens += reply.tokens

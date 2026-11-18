@@ -12,7 +12,7 @@ from dataclasses import replace
 from synapse.evals.client import MODEL, BudgetExceeded
 from synapse.providers.capabilities import ASSISTANT_DEFAULT, ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
-from synapse.studio.assistant.worker import ClaudeForced, ModelReply
+from synapse.studio.assistant.worker import ClaudeForced, ModelReply, NoKeyError
 from synapse.usage import UsageLedger
 
 log = logging.getLogger("synapse.studio.assistant")
@@ -69,7 +69,7 @@ class NoKey:
     credential_kind = "none"
 
     def call(self, system, messages, tools, *, budget_tokens) -> ModelReply:
-        raise ModelUnavailable("no key configured")
+        raise NoKeyError("no key configured")
 
 
 def _sdk(path: str):

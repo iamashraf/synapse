@@ -67,7 +67,7 @@ def test_bad_seq_rejected(seq):
 
 def test_view_shape_and_remask_on_read():
     lines = [{"seq": 0, "at": "t", "who": "agent", "text": f"raw {CARD} leaked into storage"}]
-    assert view(lines) == [{"at": "t", "who": "agent", "text": view(lines)[0]["text"], "truncated": False, "final": True}] and clean(view(lines)[0]["text"])
+    assert view(lines) == [{"seq": 0, "at": "t", "who": "agent", "text": view(lines)[0]["text"], "truncated": False, "final": True}] and clean(view(lines)[0]["text"])
 
 
 SPOKEN = [

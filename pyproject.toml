@@ -133,6 +133,11 @@ langgraph = [
     "xxhash==4.0.2",
     "zstandard==0.25.0",
 ]
+# prompt optimiser (piece 10): runs only on the host or in its own image, never in a call-serving image; no extras, so
+# gepa pulls in no other package. Lock for that image: deploy/requirements-optimiser.lock
+optimiser = [
+    "gepa==0.1.4",
+]
 
 [tool.uv]
 # uv refuses to run at any other version; build-dependency hashes (stt) rely on its preview behaviour

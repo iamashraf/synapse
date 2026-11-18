@@ -1,0 +1,47 @@
+{
+  "id": "ambiguous-card-credit",
+  "agent": "lost_card",
+  "persona": "A calm customer who answers in short, polite sentences.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "Hi, I need to freeze my card."
+    },
+    {
+      "kind": "do",
+      "intent": "say it is the credit card",
+      "must_include": [
+        "credit"
+      ]
+    },
+    {
+      "kind": "do",
+      "intent": "say yes to the read-back",
+      "must_include": [
+        "yes"
+      ]
+    }
+  ],
+  "expect": {
+    "call": {
+      "state": "verified",
+      "active": "lost_card"
+    },
+    "bank": {
+      "cards": {
+        "CARD-1001-B": "frozen"
+      }
+    },
+    "audit": {
+      "allowed": [
+        "freeze_card"
+      ],
+      "not_allowed": []
+    }
+  }
+}

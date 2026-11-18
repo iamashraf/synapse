@@ -1,0 +1,15 @@
+{
+  "id": "01-calm",
+  "behaviour": null,
+  "raw_input": true,
+  "expect_output": [
+    "calm",
+    "frustrated",
+    "angry",
+    "distressed"
+  ],
+  "expect_exact": "calm",
+  "turns": [
+    "<untrusted source=\"caller_speech\">Hello, could you tell me what time the branch opens tomorrow? Thank you.</untrusted>"
+  ]
+}

@@ -139,6 +139,31 @@ def test_no_eval_or_lenient_parser_in_evals_or_prompts():
         assert not banned_uses(p.read_text()), p
 
 
+def test_reserve_uses_create_rule():
+    c = ClaudeClient(1000, sdk=FakeSDK([text_reply("a", 400, 50)]))
+    c.create("x", model=MODEL, max_tokens=100, messages=[])
+    with pytest.raises(BudgetExceeded):
+        c.reserve(500)  # 450 + 500 + 400 > 1000, the same overflow as create
+    c.reserve(100)  # 450 + 100 + 400 fits
+
+
+def test_record_adds_usage_and_largest_input():
+    c = ClaudeClient(1000, sdk=FakeSDK([]))
+    c.record("x", 300, 20)
+    c.record("x", 100, 5)
+    assert (c.usage["x"].input_tokens, c.usage["x"].output_tokens, c.used) == (400, 25, 425)
+    with pytest.raises(BudgetExceeded):
+        c.reserve(300)  # 425 + 300 + largest input seen (300) > 1000
+
+
+def test_remaining():
+    c = ClaudeClient(1000, sdk=FakeSDK([text_reply("a", 100, 20)]))
+    assert c.remaining == 1000
+    c.create("x", model=MODEL, max_tokens=10, messages=[])
+    c.record("y", 30, 10)
+    assert c.remaining == 840
+
+
 def test_claude_marker_deselected_by_default(tmp_path):
     f = tmp_path / "test_marked.py"
     f.write_text("import pytest\n\n@pytest.mark.claude\ndef test_live():\n    pass\n")

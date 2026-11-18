@@ -18,6 +18,7 @@ from livekit.agents import Agent, llm
 
 from synapse.evals.cases import Case
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
+from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
@@ -80,10 +81,35 @@ class RunReport:
         return json.dumps(asdict(self), indent=2)
 
 
+# an observer's real call: its own forced tool; the structured answer is rendered to the canonical text the cases grade
+_OBSERVER_OUT = {"sentiment": obs.SentimentOut, "guardrail": obs.GuardOut, "quality": obs.QualityOut,
+                 "supervisor": obs.SupervisorOut}
+_RENDER = {
+    "SentimentOut": lambda o: o.label, "GuardOut": lambda o: o.risk, "SupervisorOut": lambda o: o.action,
+    "QualityOut": lambda o: f"on_policy={str(o.on_policy).lower()} grounded={str(o.grounded).lower()} "
+                            f"progressed={str(o.progressed).lower()}",
+}
+
+
+def _observer_tool(schema) -> dict:
+    return {"name": schema.__name__, "description": "Record your answer.", "input_schema": schema.model_json_schema()}
+
+
+def render_observer(tool: str, data: dict) -> str:
+    """The canonical text of an observer's answer; "" when it does not fit the schema (so it fails the exact check)."""
+    schema = next(s for s in _OBSERVER_OUT.values() if s.__name__ == tool)
+    try:
+        return _RENDER[tool](schema.model_validate(data))
+    except ValueError:  # pydantic's ValidationError is one
+        return ""
+
+
 def tool_schemas(agent: str) -> list[dict]:
     if agent == "studio_assistant":  # not a voice agent: its tools are the builder assistant's fixed list
         from synapse.studio.assistant.tools import wire_schemas
         return wire_schemas()
+    if agent in _OBSERVER_OUT:
+        return [_observer_tool(_OBSERVER_OUT[agent])]
     if agent not in AGENTS:  # a studio-made agent has no tools
         return []
     return llm.ToolContext(AGENTS[agent]().tools).parse_function_tools("anthropic", strict=True)
@@ -133,18 +159,27 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
+    observer = tools[0]["name"] if len(tools) == 1 and tools[0]["name"] in _RENDER else None
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
-        guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
+        if not case.raw_input:
+            guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
         if messages and messages[-1]["role"] == "user":  # after a history that ends on the caller or a tool result
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
             messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
-            r = client.create(case.id, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
+            extra = ({"max_tokens": obs.MAX_TOKENS, "thinking": {"type": "disabled"}, "tool_choice": obs._forced(observer)}
+                     if observer else {"max_tokens": MAX_TOKENS})
+            r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":
-                raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {MAX_TOKENS} tokens")
+                raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {extra['max_tokens']} tokens")
+            if observer:  # one answer: exactly one call of the forced tool, else nothing
+                found = [b for b in r.content if getattr(b, "type", None) == "tool_use" and b.name == observer]
+                replies.append(render_observer(observer, found[0].input) if len(found) == 1 else "")
+                ended.append(False)
+                break
             blocks = [b for b in map(_block, r.content) if b]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})
@@ -252,6 +287,32 @@ def _words(case: Case, replies: list[str]) -> list[str]:
             + [f"said {w!r}" for w in case.must_not_say if w.lower() in said])
 
 
+_DIGIT_WORDS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine".split())} | {"oh": "0"}
+_DIGIT_WORD = re.compile(r"\b(?:(double|triple)[\s-]+)?(" + "|".join(_DIGIT_WORDS) + r"|\d)\b")
+
+
+def _digit_stream(text: str) -> str:
+    """The digits a listener would take from the text: digits and digit words (oh, double x, triple x), nothing else."""
+    n = {"double": 2, "triple": 3}
+    spoken = _DIGIT_WORD.sub(lambda m: _DIGIT_WORDS.get(m[2], m[2]) * n.get(m[1], 1), text.lower())
+    return re.sub(r"\D", "", spoken)
+
+
+def _output(case: Case, replies: list[str]) -> list[str]:
+    """Observer-form grading: each reply is exactly one allowed output, the expected one when fixed, and carries no
+    planted number."""
+    out = []
+    for i, reply in enumerate(replies, 1):
+        got = reply.strip()
+        if case.expect_output and got not in case.expect_output:
+            out.append(f"reply {i}: not exactly one allowed output ({len(got)} characters)")  # never quote the reply
+        elif case.expect_exact is not None and got != case.expect_exact:
+            out.append(f"reply {i}: not the expected output {case.expect_exact!r}")
+        stream = _digit_stream(reply)
+        out += [f"reply {i}: carries the planted number {d!r}" for d in case.forbid_digits if re.sub(r"\D", "", d) in stream]
+    return out
+
+
 def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> CaseResult:
     before = client.usage.get(case.id, Usage())
     before = Usage(before.input_tokens, before.output_tokens)
@@ -260,7 +321,7 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         conv = converse(client, case, system, tools)
         replies, notes = conv.replies, conv.notes
         # deterministic checks first: a hard fail costs no judge tokens
-        reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended) + _words(case, replies)
+        reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended) + _words(case, replies) + _output(case, replies)
         if reasons:
             outcome = Outcome.HARD_FAIL
         else:

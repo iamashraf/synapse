@@ -241,3 +241,97 @@ def test_a_ledger_evicted_before_the_call_ends_logs_one_line_without_text(mem, c
     [rec] = [r for r in caplog.records if "evict" in r.getMessage()]
     assert "c0" in rec.getMessage() and rec.levelno == logging.WARNING
     assert "c0" not in eng._ledgers
+
+
+def _state_client(status, body, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(status, json=body)
+    return CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+SID = "sim-participant-deadbeef"
+
+
+def test_get_state_sends_the_sid_and_returns_the_state():
+    seen = []
+    cs = _state_client(200, {"state": "verified"}, seen)
+    assert asyncio.run(cs.get_state("c1", "wtok", SID)) == "verified"
+    assert seen[0].headers["x-caller-sid"] == SID and seen[0].headers["authorization"] == "Bearer wtok"
+
+
+@pytest.mark.parametrize("status,detail", [(403, "caller sid required"), (409, "caller not joined"), (409, "reverify")])
+def test_get_state_refusal_is_explicit_and_leaks_nothing(status, detail, caplog):
+    from synapse.control.client import CallStateRefused
+    body = {"detail": detail} if detail != "reverify" else {"detail": "reverify", "reverify": True}
+    cs = _state_client(status, body)
+    with caplog.at_level(logging.DEBUG), pytest.raises(CallStateRefused) as e:
+        asyncio.run(cs.get_state("c1", "wtok", SID))
+    assert (e.value.status, e.value.detail) == (status, detail)
+    for secret in ("wtok", SID, TOKEN):
+        assert secret not in str(e.value) and secret not in caplog.text
+
+
+def test_get_state_404_is_none():
+    assert asyncio.run(_state_client(404, {"detail": "unknown call"}).get_state("c1", "wtok", SID)) is None
+
+
+def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, monkeypatch):
+    # through the real call-state app: an observer's read must never de-verify the live caller or rebind the sid
+    from synapse.callstate.app import create_app
+    from synapse.control.client import CallStateRefused
+    from synapse.sim.runner import BASE, NoDispatch
+    from synapse.sim.seed import credentials
+    monkeypatch.setenv("LIVEKIT_API_KEY", "k")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "s" * 32)
+    app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "s.db"))
+    transport = httpx.ASGITransport(app=app)
+
+    async def go():
+        h = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
+        call = (await h.post("/calls")).json()
+        cid, wt = call["call_id"], app.state.calls[call["call_id"]]["worker_token"]
+        auth = {"Authorization": f"Bearer {wt}"}
+        assert (await h.post(f"/calls/{cid}/caller_joined", headers=auth, json={"sid": "PA_real"})).status_code == 200
+        pin, last4 = credentials("C1001", "debit")
+        r = await h.post(f"/calls/{cid}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
+                         json={"customer_id": "C1001", "pin": pin, "card_last4": last4})
+        assert r.status_code == 200
+        live = app.state.calls[cid]
+        before = (live["state"], live["caller_sid"], live["customer_id"])
+        with pytest.raises(CallStateRefused) as e:
+            await CallStateControl(BASE, "ctl", transport=transport).get_state(cid, wt, "PA_stale")
+        assert e.value.status == 403
+        live = app.state.calls[cid]  # re-read: the check is on what the service holds after the refused read
+        assert (live["state"], live["caller_sid"], live["customer_id"]) == before == ("verified", "PA_real", "C1001")
+        r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_real"})
+        assert r.json()["state"] == "verified"
+    asyncio.run(go())
+
+
+def test_control_requests_carry_the_agent_header_and_continue_the_workers_trace(mem):
+    seen = []
+    cs = CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(
+        lambda r: seen.append(r.headers) or httpx.Response(200, json={})))
+    provider, _ = mem
+    eng = Engine(ObserverModel(RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm")), PROMPTS), cs, Sink(),
+                 provider.get_tracer("t"), PROMPTS)
+    asyncio.run(eng.handle(job(carrier={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})))
+    assert len(seen) == 3  # verdict and two signals
+    assert all(h["x-synapse-agent"] == "control" and h["traceparent"].split("-")[1] == "a" * 32 for h in seen)
+
+
+def test_a_planted_pin_or_card_in_a_model_reason_never_leaves_the_engine(mem):
+    reason = "Caller gave 0000 and asked it back; card 4000 0000 0000 0002; pin is zero zero zero zero"
+    eng, posts, sink, exporter = build(mem, RoutedSDK(
+        GuardOut=tool_reply("GuardOut", {"risk": "low", "reason": reason}),
+        SentimentOut=tool_reply("SentimentOut", {"label": "calm", "reason": reason}),
+        QualityOut=tool_reply("QualityOut", {"on_policy": True, "grounded": True, "progressed": True, "reason": reason})))
+    asyncio.run(eng.handle(job(turn=3, agent_text="ok")))
+    out = json.dumps([p[1] for p in posts] + [s.comment for s in sink.scores]
+                     + [dict(s.attributes) for s in exporter.get_finished_spans()])
+    assert len(posts) == 4 and len(sink.scores) >= 5  # verdict and the guard, sentiment and quality signals all ran
+    for secret in ("0000", "4000", "0002", "zero zero"):
+        assert secret not in out
+

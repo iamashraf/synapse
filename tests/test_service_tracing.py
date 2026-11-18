@@ -355,11 +355,11 @@ def test_agent_header_is_a_label_never_a_decision(traced):
 
 
 def test_only_the_label_code_names_the_agent_header():
-    # tracing.py reads it for the span label; the clients (call-state and memory in common.py, knowledge) set it on their own requests; no handler touches it
+    # tracing.py reads it for the span label; the clients (call-state and memory in common.py, knowledge, control) set it on their own requests; no handler touches it
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "synapse"
     named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
-    assert named == {"tracing.py", "memory/app.py", "workers/common.py", "workers/knowledge.py"}
+    assert named == {"tracing.py", "memory/app.py", "workers/common.py", "workers/knowledge.py", "control/client.py"}
     memory = (root / "memory/app.py").read_text()
     assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call
 

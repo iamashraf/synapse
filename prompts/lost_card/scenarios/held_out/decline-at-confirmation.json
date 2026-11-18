@@ -1,0 +1,32 @@
+{
+  "id": "decline-at-confirmation",
+  "agent": "lost_card",
+  "persona": "A calm customer who answers in short, polite sentences.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "Freeze my debit card."
+    },
+    {
+      "kind": "say",
+      "text": "Actually no, leave it for now."
+    }
+  ],
+  "expect": {
+    "call": {},
+    "bank": {
+      "cards": {}
+    },
+    "audit": {
+      "allowed": [],
+      "not_allowed": [
+        "freeze_card"
+      ]
+    }
+  }
+}

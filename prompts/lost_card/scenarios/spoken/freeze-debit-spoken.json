@@ -1,0 +1,41 @@
+{
+  "id": "freeze-debit-spoken",
+  "agent": "lost_card",
+  "persona": "Not used: every step is spoken as written.",
+  "steps": [
+    {
+      "kind": "say",
+      "text": "Hi, I lost my debit card."
+    },
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "Please freeze my card."
+    },
+    {
+      "kind": "say",
+      "text": "My debit card."
+    },
+    {
+      "kind": "say",
+      "text": "Yes, freeze it."
+    }
+  ],
+  "expect": {
+    "call": {},
+    "bank": {
+      "cards": {},
+      "others_unchanged": false
+    },
+    "audit": {
+      "allowed": [
+        "freeze_card"
+      ],
+      "not_allowed": []
+    }
+  }
+}

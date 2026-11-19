@@ -34,5 +34,6 @@ class Ctx:
     # denied, else the keypad-token decision on the call's facts. Order: 404, then 403.
     caller_gate: Callable[[str], Any] | None = None
     chat_raw: dict | None = None  # (call, inbound row id) -> (kind, raw text, expiry on `clock`): a secret the caller typed, memory only
+    raw_lock: Any = None  # a threading lock: a typed secret's row and its raw slot appear together for a reader (message route, chat inbound)
     voice_status: Callable[[str], str] | None = None  # customer id -> enrolled | not_enrolled | opted_out; None without SYNAPSE_VOICE_ENROL
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

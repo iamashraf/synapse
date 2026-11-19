@@ -2,6 +2,7 @@
 code from the typed secret rows, so no model, history, transcript line, log or stored row ever holds them."""
 import asyncio
 import logging
+import time
 
 import httpx
 import pytest
@@ -252,3 +253,55 @@ def test_a_diverted_typed_secret_makes_no_model_call_and_no_history_item(tmp_pat
         assert ("caller", V.HELD["id"]) in posts
     finally:
         c.stop()
+
+
+
+def page_verify(r, dob=DOB, cid="C1001"):
+    """What the caller page's secret form does: the caller routes with the call's keypad token, no chat message at all."""
+    async def post(path, body):
+        return (await r.http.post(f"/calls/{r.cid}/caller/chat/verify/{path}", json=body, headers={"X-Keypad-Token": r.call["keypad_token"]})).json()
+    return post
+
+
+@rig_test
+async def test_a_typed_id_reaches_the_gate_even_when_the_row_wakes_the_poll_before_its_raw_slot_exists(r, caplog):
+    """The insert wakes the parked long-poll; the raw slot is written just after. A read in that gap returned the placeholder
+    with no raw, so the gate saw an unreadable ID. Simulated by a message thread that is slow to finish after the insert."""
+    store, real = r.app.state.store, r.app.state.store.add_inbound_chat
+
+    def slow(*a, **k):
+        row = real(*a, **k)
+        time.sleep(0.3)  # the thread is descheduled right after the insert and its wake
+        return row
+    store.add_inbound_chat = slow
+    reader = asyncio.create_task(r.reader.run())
+    try:
+        await asyncio.sleep(0.2)  # the poll is parked
+        await r.http.post(f"/calls/{r.cid}/messages", json={"text": "C1001"}, headers={"X-Keypad-Token": r.call["keypad_token"]})
+        await r.asked(V.ASK_DOB)
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+
+@rig_test
+async def test_the_gate_ends_when_the_page_verifies_through_the_caller_routes(r, caplog):
+    """Symptom A: the page's own verify calls complete the verification; the gate was waiting for an ID message."""
+    chat_verify.TICK = 0.05
+    post = page_verify(r)
+    assert await post("start", {"customer_id": "C1001", "dob": DOB.isoformat()}) == {"sent": True}
+    assert await post("code", {"code": r.code()}) == {"verified": True}
+    assert await asyncio.wait_for(r.task, 5) == "verified: strong_verified"
+    call = r.app.state.calls[r.cid]
+    assert "chat_expect" not in call and r.gate.step is None
+
+
+@rig_test
+async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_an_id(r, caplog):
+    """Right after the page's verify/code succeeds, before the gate has looked: the ask is already closed in call-state."""
+    chat_verify.TICK = 60  # the gate does not poll in this test: the call-state side alone must close the ask
+    post = page_verify(r)
+    await post("start", {"customer_id": "C1001", "dob": DOB.isoformat()})
+    await post("code", {"code": r.code()})
+    assert "chat_expect" not in r.app.state.calls[r.cid]
+    assert (await r.http.post(f"/calls/{r.cid}/messages", json={"text": "my pin is 4821"}, headers={"X-Keypad-Token": r.call["keypad_token"]})).status_code == 422

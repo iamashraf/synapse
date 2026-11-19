@@ -245,3 +245,22 @@ def test_customer_sse_grounding_is_title_only_and_cited_only(tmp_path):  # mutan
     (_, d), = messages(stream(app, call).text)
     assert d["grounding"] == {"status": "answered", "sources": [{"document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]}
     assert "kb-17" not in stream(app, call).text and "gate_score" not in stream(app, call).text
+
+
+def test_the_state_frame_names_the_secret_the_worker_asked_for_and_clears_it(tmp_path, monkeypatch):
+    """The page shows its secret form from `expect`; without it the form never opens on a chat call."""
+    monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    app = make_app(tmp_path)
+    call = new_call(app)
+    h = {"Authorization": f"Bearer {call['worker_token']}"}
+    client(app).post(f"/calls/{call['call_id']}/chat/expect", json={"kind": "id"}, headers=h)
+
+    async def go():
+        gen = chat_routes.stream(app.state.ctx, call["call_id"], 0)
+        first = json.loads(frames(await asyncio.wait_for(gen.__anext__(), 5))[0]["data"])
+        client(app).post(f"/calls/{call['call_id']}/chat/expect", json={"kind": "none"}, headers=h)
+        second = json.loads(frames(await asyncio.wait_for(gen.__anext__(), 5))[0]["data"])
+        await gen.aclose()
+        return first, second
+    first, second = run(go())
+    assert first["expect"] == "id" and second["expect"] is None

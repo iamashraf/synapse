@@ -7,15 +7,15 @@ from synapse.console.authz import ACTIONS, authorize, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read", "desk.handle"},
+    "agent": {"calls.read", "desk.handle", "sim.run"},
     "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read"},
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "sim.run"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
-              "document.read", "document.approve"},   # admin ONLY: no other role holds either
+              "document.read", "document.approve", "sim.run"},   # admin ONLY: no other role holds either
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"},
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run", "sim.run"},
 }
 
 

@@ -252,7 +252,7 @@ def render(*files):
 
 
 FILES = (DEPLOY / "compose.yaml", OVERLAY, DEMO)
-PLAIN_OK = {("customer", "CUSTOMER_ORIGIN")}  # the caller page itself is plain http on loopback by design (demo-crm and egress carry no URL variable)
+PLAIN_OK = {("customer", "CUSTOMER_ORIGIN"), ("console", "CONSOLE_SIM_ORIGIN")}  # the console's own origin (dev, plain http on loopback); the caller page itself is plain http on loopback by design (demo-crm and egress carry no URL variable)
 
 
 def check_demo_mtls(r):
@@ -271,8 +271,8 @@ def check_demo_mtls(r):
     assert cs["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper" and "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro" in r["callstate"]["volumes"]
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
     origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
-    assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"]])
-    assert [o for o in origins if o.startswith("http://")] == [cu["CUSTOMER_ORIGIN"]]
+    assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"], r["console"]["environment"]["CONSOLE_SIM_ORIGIN"]])
+    assert sorted(o for o in origins if o.startswith("http://")) == sorted([cu["CUSTOMER_ORIGIN"], r["console"]["environment"]["CONSOLE_SIM_ORIGIN"]])
     hosts = cs["CALL_ALLOWED_HOSTS"].split(",")
     assert sorted(hosts) == sorted(["127.0.0.1:8800", "localhost:8800", "[::1]:8800", "callstate:8803", "127.0.0.1:8803", "callstate", "callstate:8800"])
     # every service with a TLS folder variable mounts that folder read-only from the PKI dir
@@ -352,6 +352,7 @@ def test_demo_mtls_overlay_is_minimal():
     text = DEMO_MTLS.read_text()
     assert "!reset" not in text and "!override" not in text and "ports:" not in text.replace("no published port", "")
     s = services(DEMO_MTLS)
-    assert set(s) == {"callstate", "customer"}  # no new service
+    assert set(s) == {"callstate", "customer", "console"}  # no new service (console: only the /api/sim client URL and origin)
+    assert set(s["console"]) == {"environment"} and set(s["console"]["environment"]) == {"CONSOLE_SIM_URL", "CONSOLE_SIM_ORIGIN"}
     assert set(s["callstate"]) == {"environment"} and set(s["callstate"]["environment"]) == {"CALL_ALLOWED_ORIGINS", "CALL_ALLOWED_HOSTS"}
     assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE"}

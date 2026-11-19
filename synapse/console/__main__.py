@@ -16,6 +16,7 @@ from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
+from . import sim_api
 from .retrieval_api import RetrievalConfig
 from .tools_api import ToolsConfig, load_connectors
 from .store import init
@@ -82,6 +83,22 @@ def retrieval_config(env=os.environ) -> RetrievalConfig:
 def calls_config() -> CallsConfig | None:
     url = os.environ.get("CONSOLE_CALLSTATE_URL")
     return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
+
+
+def sim_config(env=os.environ):
+    """CONSOLE_SIM_URL names call-state's PUBLIC listener (the caller routes) and CONSOLE_SIM_ORIGIN the console's own origin, which
+    call-state lists in CALL_ALLOWED_ORIGINS. https trusts the local CA and presents NO client certificate (identity stays `browser`).
+    Unset: the /api/sim routes answer 503."""
+    url = env.get("CONSOLE_SIM_URL")
+    if not url:
+        return None
+    import httpx
+    from synapse.tls.clients import verify_only_context
+    origin = env.get("CONSOLE_SIM_ORIGIN")
+    if not origin:
+        raise SystemExit("CONSOLE_SIM_ORIGIN is required with CONSOLE_SIM_URL")
+    return sim_api.SimConfig(httpx.AsyncClient(base_url=url, verify=verify_only_context() if url.startswith("https") else True,
+                                               timeout=httpx.Timeout(10.0, connect=2.0, read=None)), origin=origin)  # read=None: the event stream is long-lived
 
 
 def answers_config(env=os.environ) -> AnswersConfig:
@@ -163,7 +180,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
                   f"CONSOLE_INSECURE_LOOPBACK_COOKIES=1, no TLS, not prod); check {blame}, or run seed --forget", file=sys.stderr)
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
-                     flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
+                     flows=FlowsConfig(), calls=calls_config(), sim=sim_config(), port=port, studio=studio_client(),
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,

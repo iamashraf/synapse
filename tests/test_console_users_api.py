@@ -229,7 +229,7 @@ def test_no_role_can_reset_anyones_password(w, actor):
     for who in list(R) + ["newbie"]:
         uid = w.t[who] if who in R else w.id[actor]
         r = w.post(actor, f"/api/users/{uid}/reset-password")
-        assert r.status_code in (404, 405) and "invite" not in r.text, (actor, who)
+        assert r.status_code == 404 and "invite" not in r.text, (actor, who)
     assert w.users.raw("SELECT id, pwhash FROM users ORDER BY id") == before
     assert victim.get("/api/me").status_code == 200  # nobody's session was ended
     assert "users.reset" not in permissions(actor)

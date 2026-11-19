@@ -44,6 +44,10 @@ STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's 
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
 # reply target plus a normal first token (under 1 s).
 FIRST_TOKEN_DEADLINE = 4.0
+# The new agent's first model call after a handoff has a new system text and tool list, so the provider has no cached
+# prompt for it: live runs saw 4.4 s to the first token with no error. That call gets a longer deadline (still one
+# second past the 5 s attempt timeout, so a real failure is still told).
+HANDOFF_FIRST_TOKEN_DEADLINE = 6.0
 INSTRUCTIONS_ID = "lk.agent_task.instructions"  # the library's id for the instructions message (generation.py); its value must not change
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record (loopback) before it goes on without the verification check
 
@@ -186,6 +190,7 @@ class SynapseAgent(Agent):
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
                          tools=[make_request_human_tool()] if humans else None)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._cold_prompt = by_handoff  # its first model call has the longer deadline
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
@@ -243,7 +248,9 @@ class SynapseAgent(Agent):
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:
-            await asyncio.wait({first}, timeout=FIRST_TOKEN_DEADLINE)
+            deadline = HANDOFF_FIRST_TOKEN_DEADLINE if self._cold_prompt else FIRST_TOKEN_DEADLINE
+            self._cold_prompt = False
+            await asyncio.wait({first}, timeout=deadline)
             if not first.done():
                 told = True
                 failures.deadlines += 1

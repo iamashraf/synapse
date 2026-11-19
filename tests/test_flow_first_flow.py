@@ -197,3 +197,13 @@ def test_v002_max_turns_is_the_models_maximum_and_described_as_a_new_cap():
 
 def test_v001_stays_servable_and_unchanged():
     assert store.read("lost_card_line", "v001", FLOWS).steps["freeze_confirm"].on["yes"] == "lost_card"
+
+
+def test_v005_lets_the_lost_card_step_order_a_replacement_after_the_freeze():
+    from synapse.flow.validate import validate
+    doc = loader.load_text((FLOWS / "lost_card_line" / "v005.yaml").read_text(), fmt="yaml")  # a candidate: not in the committed registry
+    assert validate(doc).ok
+    step = doc.steps["lost_card"]
+    assert {"request_freeze", "order_replacement_card"} <= set(step.tools)
+    assert doc.steps[step.on["confirm_order_replacement_card"]].action == "order_replacement_card"
+    assert doc.steps["freeze_confirm"].on["yes"] == "freeze" and doc.steps["order_confirm"].on["yes"] == "lost_card"

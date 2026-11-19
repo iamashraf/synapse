@@ -13,7 +13,8 @@ const serve = (override: (path: string) => Response | undefined = () => undefine
 };
 const forbidden = () => reply(403, { error: { code: 'forbidden', message: 'x', ref: 'e-9' } });
 
-beforeEach(() => { setFixtureUser('admin'); serve(); });
+// admin+supervisor holds cost, quality and audit; a plain admin no longer does (Monitor is supervisor-only).
+beforeEach(() => { setFixtureUser('admin+supervisor'); serve(); });
 
 /** An admin session whose permission set is cut down, as a superuser's is (no cost.read, reviews.read, tools.read). */
 const asRole = (without: readonly string[], seen: string[] = []) => {
@@ -52,8 +53,20 @@ describe('overview gates each card by permission', () => {
   });
 });
 
+describe('overview for a plain admin', () => {
+  it('shows no Monitor card (cost, quality, audit) and makes no request for them', async () => {
+    setFixtureUser('admin');
+    const seen: string[] = [];
+    setTransport(async (r) => { seen.push(r.url.split('?')[0] ?? ''); return (await overviewLayer(r)) ?? fixtureTransport(r); });
+    renderApp('/overview');
+    await screen.findByRole('region', { name: 'Flows' });
+    for (const name of ['LLM cost, last 7 days', 'Quality', 'Recent audit']) expect(screen.queryByRole('region', { name })).toBeNull();
+    expect(seen.filter((p) => ['/api/cost', '/api/reviews', '/api/audit'].includes(p))).toEqual([]);
+  });
+});
+
 describe('overview', () => {
-  it('shows every card for an admin, each linking to its page', async () => {
+  it('shows every card for a supervisor-admin, each linking to its page', async () => {
     renderApp('/overview');
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
     for (const [name, to] of [['Flows', '/flows'], ['Phone numbers', '/lines'], ['Specialist agents', '/agents'], ['LLM cost, last 7 days', '/cost'], ['Quality', '/quality'], ['Recent audit', '/audit']] as const) {

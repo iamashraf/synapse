@@ -1,4 +1,4 @@
-"""GET /api/audit and /api/audit/verify: audit.read (admin + superuser only), masked, bounded, tamper-aware."""
+"""GET /api/audit and /api/audit/verify: audit.read (supervisor + superuser only), masked, bounded, tamper-aware."""
 import json
 import time
 
@@ -31,19 +31,19 @@ def plain(tmp_path, n=0):
 def test_gating_per_role(tmp_path):  # mutants: audit.read granted to supervisor/agent; route left on tools.read
     e = plain(tmp_path)
     for path in ("/api/audit", "/api/audit/verify"):
-        assert e.admin.get(path).status_code == 200
+        assert e.sup.get(path).status_code == 200
         assert client(e, "superuser").get(path).status_code == 200
-        assert e.sup.get(path).status_code == 403 and e.agent.get(path).status_code == 403
+        assert e.admin.get(path).status_code == 403 and e.agent.get(path).status_code == 403
         anon = TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False)
         assert anon.get(path).status_code == 401
     held = {r for r, p in ROLE_PERMISSIONS.items() if "audit.read" in p}
-    assert held == {"admin", "superuser"}
+    assert held == {"supervisor", "superuser"}
 
 
-def test_nav_row_only_for_admin_and_superuser():  # mutant: nav row with roles None for a role lacking the permission
-    for role in ("agent", "supervisor"):
+def test_nav_row_only_for_supervisor_and_superuser():  # mutant: nav row with roles None for a role lacking the permission
+    for role in ("agent", "admin"):
         assert "/audit" not in [n["path"] for n in authz.nav(role)]
-    for role in ("admin", "superuser"):
+    for role in ("supervisor", "superuser"):
         assert "/audit" in [n["path"] for n in authz.nav(role)]
     assert [n for n in NAV if n[5] == "/audit"][0][4] == "audit.read"
 
@@ -54,7 +54,7 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
         f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "actor": "worker", "action": "tools.call", "resource": "customer:C1001",
                             "outcome": "success", "reason": "4111 1111 1111 1111", "call_id": "a" * 32,
                             "payload": "SECRET-PAYLOAD", "call_text": "my pin is 1234"}) + "\n")
-    r = e.admin.get("/api/audit?actor=worker")
+    r = e.sup.get("/api/audit?actor=worker")
     assert r.status_code == 200
     (row,) = r.json()["items"]
     assert set(row) == {"ts", "actor", "action", "resource", "outcome", "reason", "call_id"}
@@ -65,29 +65,29 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
 
 def test_page_size_is_capped_and_filters_apply(tmp_path):  # mutants: le=100 removed, filter ignored
     e = plain(tmp_path, 7)
-    a = e.admin.get("/api/audit?limit=5").json()
-    b = e.admin.get("/api/audit?limit=5&offset=5").json()
+    a = e.sup.get("/api/audit?limit=5").json()
+    b = e.sup.get("/api/audit?limit=5&offset=5").json()
     assert len(a["items"]) == 5 and a["total"] >= 7 and len(b["items"]) == a["total"] - 5 and a["chain"] == "off"
     for q in ("limit=101", "limit=0", "offset=-1", "offset=10001", "limit=x"):
-        assert e.admin.get(f"/api/audit?{q}").status_code == 422, q
-    only = e.admin.get("/api/audit?resource=tool:t3").json()
+        assert e.sup.get(f"/api/audit?{q}").status_code == 422, q
+    only = e.sup.get("/api/audit?resource=tool:t3").json()
     assert only["total"] == 1 and only["items"][0]["resource"] == "tool:t3"
-    assert e.admin.get("/api/audit?outcome=nope").json()["items"] == []
+    assert e.sup.get("/api/audit?outcome=nope").json()["items"] == []
 
 
 def test_chain_rows_listed_and_verify_ok_then_broken_when_tampered(tmp_path, monkeypatch):  # mutants: verify skipped, broken reported ok
     _, env = chain_world(tmp_path, monkeypatch)
-    j = env.admin.get("/api/audit?action=tools.call").json()
+    j = env.sup.get("/api/audit?action=tools.call").json()
     assert j["chain"] == "ok" and j["total"] == 2 and {i["resource"] for i in j["items"]} == {"tool:lookup_crm"}
-    v = env.admin.get("/api/audit/verify").json()
+    v = env.sup.get("/api/audit/verify").json()
     assert v["status"] == "verified" and v["rows"] >= 2 and v["segments"] >= 1 and v["code"] is None
     seg = sorted((tmp_path / "chain").rglob("audit-*.jsonl"))[0]
     seg.write_text(seg.read_text().replace("tool_ok", "tool_cap"))
-    v = env.admin.get("/api/audit/verify").json()
+    v = env.sup.get("/api/audit/verify").json()
     assert v["status"] == "broken" and v["code"]
-    j = env.admin.get("/api/audit").json()  # the broken chain is never shown; the console's own rows still are
+    j = env.sup.get("/api/audit").json()  # the broken chain is never shown; the console's own rows still are
     assert j["chain"] == "broken" and "tool_cap" not in json.dumps(j) and not [i for i in j["items"] if i["actor"] == "worker"]
 
 
 def test_verify_without_a_chain(tmp_path):
-    assert plain(tmp_path).admin.get("/api/audit/verify").json()["status"] == "not_configured"
+    assert plain(tmp_path).sup.get("/api/audit/verify").json()["status"] == "not_configured"

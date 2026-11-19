@@ -81,14 +81,15 @@ def test_the_score_body_keys_queries_sends_match_the_server(env):
 
 # ---- roles --------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("who", ["sup", "admin"])
-def test_supervisor_and_admin_can_read_and_score(env, who):
+@pytest.mark.parametrize("who", ["sup"])
+def test_supervisor_can_read_and_score(env, who):
     c = getattr(env, who)
     assert c.get("/api/reviews").status_code == 200 and c.get(f"/api/reviews/{CALL}").status_code == 200 and put(c).status_code == 200
 
 
 def test_an_agent_can_do_none_of_it(env):
     c = env.agent
+    assert env.admin.get("/api/reviews").status_code == 403 and put(env.admin).status_code == 403
     assert c.get("/api/reviews").status_code == 403 and c.get(f"/api/reviews/{CALL}").status_code == 403 and put(c).status_code == 403
     assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 0
 
@@ -136,7 +137,7 @@ def test_a_bad_score_is_422_and_changes_nothing(env, body):
 
 def test_score_is_stored_with_actor_and_time_and_shows_in_list_and_detail(env):
     assert put(env.sup, body={"expected_version": 0, "scores": scores("partly", "  hesitated  ")}).status_code == 200
-    d = env.admin.get(f"/api/reviews/{CALL}").json()
+    d = env.sup.get(f"/api/reviews/{CALL}").json()
     assert d["scored_by"] == "sam" and d["version"] == 1 and d["scorecard"][0] == {"item": "verification", "score": "partly", "comment": "hesitated"}
     assert env.sup.get("/api/reviews?state=unreviewed").json()["reviews"] == []
     row = env.sup.get("/api/reviews?state=reviewed").json()["reviews"][0]
@@ -145,11 +146,11 @@ def test_score_is_stored_with_actor_and_time_and_shows_in_list_and_detail(env):
 
 def test_a_stale_version_is_409_and_keeps_the_first_score(env):
     assert put(env.sup, version=0).status_code == 200
-    r = put(env.admin, version=0, body={"expected_version": 0, "scores": scores("no")})
+    r = put(env.sup, version=0, body={"expected_version": 0, "scores": scores("no")})
     assert r.status_code == 409
     d = env.sup.get(f"/api/reviews/{CALL}").json()
     assert d["scored_by"] == "sam" and d["scorecard"][0]["score"] == "yes"
-    assert put(env.admin, version=1, body={"expected_version": 1, "scores": scores("no")}).json()["version"] == 2
+    assert put(env.sup, version=1, body={"expected_version": 1, "scores": scores("no")}).json()["version"] == 2
 
 
 def test_score_is_audited_attempt_then_success_and_stale_refused(env):

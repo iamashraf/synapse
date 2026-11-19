@@ -1898,7 +1898,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
             d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
@@ -1930,7 +1930,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
         ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
-            check_caller(call, caller_sid)
+            check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
@@ -2038,7 +2038,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
         with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, chat_ok=True)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
             if not d.allow:

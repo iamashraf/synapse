@@ -23,6 +23,12 @@ MODES = ("off", "log", "strict")
 LEGACY = "agent"
 PRE_SESSION = frozenset({"call.read_state", "call.read_record", "call.flow_read", "call.flow_graph_read", "call.chat_read",
                          "call.caller_joined"})
+# the swap window: what the agent a handoff is pending for may do before it has joined (its session's reads and
+# posts that follow set_agent). Verification, forget and enrol routes are NOT here: only the active agent runs them.
+PENDING_OK = frozenset({"call.read_state", "call.read_record", "call.flow_read", "call.flow_graph_read", "call.flow_event",
+                        "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write",
+                        "call.chat_read", "call.chat_ack"})
+REDACTED = "call.chat_read"  # returns the caller's typed secret text: another agent than the active one gets the placeholder only
 
 
 def settings(env=os.environ) -> tuple[str, bool]:
@@ -55,10 +61,15 @@ def mismatch(identity: str | None, action: str, active: str, pending: str | None
     elif action in ("call.handoff", "tool.connector_call") or action.startswith("bank."):
         want = {_identity(active)}
     else:
-        want = {_identity(active), _identity(pending)}
+        want = {_identity(active), _identity(pending) if action in PENDING_OK else None}
         if action in PRE_SESSION:
             want.add(_identity(FRONT_DOOR))
     want.discard(None)
     if identity in want:
         return None
     return _identity(incoming if action == "call.joined" else active) or ""
+
+
+def redacted(identity: str | None, action: str, active: str) -> bool:
+    """True when an agent certificate that is not the active agent's reads the chat inbound: it must not see secret/raw."""
+    return action == REDACTED and identity in AGENTS and identity != LEGACY and identity != _identity(active)

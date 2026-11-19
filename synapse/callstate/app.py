@@ -819,6 +819,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.store = store
     store.secrets_of = lambda cid: (calls[cid].get("keypad_token") or "", calls[cid].get("worker_token") or "") if cid in calls else ()
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
+    app.state.chat_raw = chat_raw  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None):
         set_outcome(outcome, reason)
@@ -1031,6 +1032,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if id_mode == "off":
             return
         rec = call["record"]
+        if agent_identity.redacted(request.scope.get("state", {}).get("peer"), action, rec.active):
+            request.scope["state"]["redact_secrets"] = True  # read by the chat inbound route
         # the peer, not subject.identity: a lenient no-peer test client is named by its audience, not by a certificate
         want = agent_identity.mismatch(request.scope.get("state", {}).get("peer"), action, rec.active, call["pending_handoff"], incoming=incoming,
                                        legacy_ok=id_legacy_ok)

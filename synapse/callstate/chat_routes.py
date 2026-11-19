@@ -5,7 +5,7 @@ import asyncio
 import json
 import time
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -83,10 +83,12 @@ def router(ctx: Ctx) -> APIRouter:
         return rows
 
     @r.get("/calls/{call_id}/chat/inbound")
-    async def inbound(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
+    async def inbound(call_id: str, request: Request, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
                       authorization: str = Header(""), _gate=ctx.gate("call.chat_read")):
         ctx.worker_call(call_id, authorization)
-        read = lambda: asyncio.to_thread(with_raw, call_id, ctx.store.inbound_after(call_id, after))
+        # an agent certificate that is not the active agent's (resume, swap window) gets the placeholder text, never the secret
+        plain = request.scope.get("state", {}).get("redact_secrets")
+        read = lambda: asyncio.to_thread(lambda: ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after)))
         if rows := await read() or not wait:
             return rows
         ev = asyncio.Event()

@@ -222,3 +222,72 @@ def test_resume_reads_leave_no_row_in_log_mode_but_an_action_does(stack):
         assert w.get(f"/calls/{cid}/{path}", headers=worker(call)).status_code == 200
     assert len(id_rows(chain)) == n
     assert act(w, call) == 200 and len(id_rows(chain)) == n + 1
+
+
+# ---- review fixes: route sweep, chat secrets, swap window, folding ---------------------------------------------------
+
+BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x"}}
+
+
+def worker_routes():
+    import re
+    from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES
+    from synapse.policy.rules import RULES
+    from synapse.pki.spec import AGENTS
+    worker_actions = {a for r in RULES if r.identities == AGENTS and r.audiences == {"capability"} for a in r.actions}
+    return sorted((k, s.action) for k, s in {**CALLSTATE_ROUTES, **ESCALATION_ROUTES}.items()
+                  if s.listeners == {"internal"} and not s.static and s.action in worker_actions)
+
+
+@pytest.mark.parametrize("key,action", worker_routes())
+def test_every_worker_route_is_gated_by_the_identity_check(stack, monkeypatch, key, action):
+    """A worker route added later without the gate fails here: the wrong agent is refused in strict, the right one is not."""
+    import re
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    w, sw, call, chain, _ = stack("strict", "0")
+    method, path = key.split(" ", 1)
+    path = re.sub(r"\{[^}]+\}", "0", path.replace("{call_id}", call["call_id"]))
+    body = BODIES.get(action, {})
+    sw.peer = PL  # the call's active agent is front_door
+    r = w.request(method, path, json=body if method != "GET" else None, headers=worker(call))
+    assert r.status_code == 403 and r.json() == {"detail": "identity not allowed"}, (key, r.status_code, r.text)
+    assert [x["action"] for x in id_rows(chain) if x["rule_id"] == "P-IDS"][-1] == action
+    sw.peer = LC if action == "call.joined" else FD  # the incoming agent joins; the active one does the rest
+    try:
+        r = w.request(method, path, json=body if method != "GET" else None, headers=worker(call))
+    except Exception:  # past the identity gate and into the route's own failure (an unregistered tool name is an unhandled row error today)
+        return
+    assert not (r.status_code == 403 and r.text == '{"detail":"identity not allowed"}'), key
+
+
+def test_chat_inbound_secret_is_not_given_to_a_non_active_agent(stack):
+    w, sw, call, chain, _ = stack("strict", "0")
+    cid, app = call["call_id"], w.app.app
+    hand_to_lost_card(w, sw, call)
+    row = app.state.store.add_inbound_chat(cid, "my pin")
+    app.state.chat_raw[(cid, row["id"])] = ("pin", "4821", 10**12)
+    sw.peer = LC
+    [got] = w.get(f"/calls/{cid}/chat/inbound", headers=worker(call)).json()
+    assert got["raw"] == "4821" and got["secret"] == "pin"  # the active agent reads it
+    sw.peer = FD  # a resumed worker before set_agent: placeholder only
+    r = w.get(f"/calls/{cid}/chat/inbound", headers=worker(call))
+    assert r.status_code == 200 and "raw" not in r.json()[0] and "4821" not in r.text
+    sw.peer = PL
+    assert w.get(f"/calls/{cid}/chat/inbound", headers=worker(call)).status_code == 403
+
+
+def test_pending_target_is_limited_to_what_the_swap_window_needs():
+    for action in ("call.dob_verify", "call.forget_me", "call.voice_enrol", "call.voice_verify", "call.reset_verification",
+                   "call.forget_voiceprint", "call.chat_verify_start", "call.chat_verify_code", "call.guard_flag", "call.chat_expect"):
+        assert ai.mismatch(LC, action, "front_door", "lost_card") == FD, action
+    for action in ("call.read_record", "call.transcript_write", "call.flow_turn", "call.chat_ack"):
+        assert ai.mismatch(LC, action, "front_door", "lost_card") is None, action
+
+
+def test_repeated_mismatches_fold(stack):
+    w, sw, call, chain, _ = stack("log")
+    sw.peer = PL
+    for _ in range(120):
+        w.get(f"/calls/{call['call_id']}/state", headers=worker(call))
+    rows = id_rows(chain)
+    assert len(rows) == 3 and [r.get("suppressed", 0) for r in rows] == [0, 49, 49]

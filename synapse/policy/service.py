@@ -162,6 +162,7 @@ class Decider:
                  wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.service, self.chain, self.strict = service, chain, strict_identity
         self.rules, self.actions, self.clock, self.wall = rules, actions, clock, wall
+        self._id_seen: dict[tuple, int] = {}
 
     def _degrade(self, err: Exception) -> None:
         log.error("audit write failed: %s", type(err).__name__)
@@ -194,12 +195,18 @@ class Decider:
         """The row for an agent certificate that is not the call's agent: P-IDS when the request is refused, P-IDL when
         it only would be (log mode). The row names the certificate's identity and the one expected; nothing else."""
         reason = f"identity_mismatch: expected {expected}" if expected else "identity_mismatch"
+        key = (subject.identity, action, call_id)  # repeats fold: the first row, then one per 50 with the count it stands for
+        n = self._id_seen[key] = self._id_seen.get(key, 0) + 1
+        if len(self._id_seen) > 4096:
+            self._id_seen.clear()
+        if n > 1 and n % 50:
+            return
         try:
             if self.chain is not None:
                 self.chain.write(AuditEvent(kind="decision", action=action, decision="deny", rule_id="P-IDS" if enforced else "P-IDL",
                                             reason=reason, subject=SubjectRef(identity=subject.identity, listener=subject.listener,
                                                                               audience=subject.audience), call_id=call_id,
-                                            customer=customer))
+                                            customer=customer, suppressed=49 if n > 1 else 0))
         except AuditUnavailable as e:  # a refusal stands without its row; log mode lets the request through
             self._degrade(e)
 

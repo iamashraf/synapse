@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from knowledge_fakes import FakeEmbedder, count_words, write
 from pydantic import ValidationError
 
+from synapse.pki.spec import AGENTS
 from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.app import create_app
@@ -243,4 +244,4 @@ def test_every_route_has_a_policy_row_for_the_worker(client):
     # the framework's docs pages are switched off when the TLS listener serves the app (decision: docs/redoc/openapi are off)
     client.app.routes[:] = [r for r in client.app.routes if r.path not in ('/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc')]
     check_policy(client.app, KNOWLEDGE)
-    assert KNOWLEDGE["POST /answers"] == {"agent"}
+    assert KNOWLEDGE["POST /answers"] == AGENTS

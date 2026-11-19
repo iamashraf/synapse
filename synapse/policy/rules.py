@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from synapse.pki.spec import AGENTS
 from synapse.specialists import SPECIALISTS
 
 from . import conditions as _conditions, conditions_escalation as _conditions_escalation  # noqa: F401  (register the conditions the rows name)
@@ -14,7 +15,7 @@ BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry a
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
 CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order_card"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
-AGENT, CAP = F({"agent"}), F({"capability"})
+AGENT, CAP = AGENTS, F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
 P6_CONDITIONS = ("bound_to_call", "call_verified", "guard_unlocked", "action_allowed", "card_known", "card_owned")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")

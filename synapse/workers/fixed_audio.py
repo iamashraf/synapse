@@ -22,6 +22,7 @@ from pathlib import Path
 
 import httpx
 
+from synapse.specialists import FRONT_DOOR
 from synapse.tls.client import ClientTls, RotatingTransport
 from synapse.tls.clients import _check, openai_client
 from synapse.workers import lines
@@ -331,5 +332,5 @@ def cached_tts(**kw):
             return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
 
     if kw.get("client") is None and kw.get("base_url"):  # https: a per-session mutual-TLS client; http: the plugin's own
-        kw["client"] = openai_client(kw["base_url"])
+        kw["client"] = openai_client(kw["base_url"], FRONT_DOOR)
     return CachedTTS(**{**VOICE, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

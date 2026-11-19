@@ -18,6 +18,7 @@ from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder
 
 from livekit.agents import llm
+from synapse.pki.spec import AGENTS
 from synapse.callstate.app import http_memory_delete
 from test_callstate_policy import chain_rows, make_chain
 from synapse.memory.app import create_app as create_memory
@@ -209,7 +210,7 @@ def test_admin_forget_reports_partial_and_rejects_a_bad_id(env_strong, mem):
 
 
 def test_the_worker_route_is_for_the_agent_identity():
-    assert CALLSTATE["POST /calls/{call_id}/forget"] == {"agent"}
+    assert CALLSTATE["POST /calls/{call_id}/forget"] == AGENTS
     assert MEMORY["DELETE /customers/{customer_id}/memory"] == {"callstate", "retention"}
 
 

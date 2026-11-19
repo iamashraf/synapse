@@ -9,6 +9,7 @@ import contextlib
 import functools
 import importlib
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -18,6 +19,7 @@ from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
+from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
 from synapse.workers import lines, pace
@@ -435,6 +437,8 @@ class SynapseAgent(Agent):
         for c in (deps.client, deps.memory, deps.knowledge):  # later requests carry this agent's name
             if c is not None:
                 c.set_agent(self.label)
+        if (tts := getattr(self.session, "tts", None)) is not None and os.environ.get("TTS_URL"):
+            retarget_tts(tts, os.environ["TTS_URL"], self.label)  # the speech client's certificate follows the active agent
         if job := get_job_context(required=False):
             # one job per call and one process per job (the SDK default), so this value belongs to this call
             job.proc.userdata["synapse_agent"] = self.label

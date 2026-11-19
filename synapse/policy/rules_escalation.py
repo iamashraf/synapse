@@ -1,8 +1,10 @@
 """The escalation rows P40 to P4C, one per route action, and the system rule for tick moves."""
+from synapse.pki.spec import AGENTS
+
 from .model import Rule
 
 F = frozenset
-INTERNAL, AGENT, CAP, STAFF_GW, STAFF = F({"internal"}), F({"agent"}), F({"capability"}), F({"staff-gateway"}), F({"staff"})
+INTERNAL, AGENT, CAP, STAFF_GW, STAFF = F({"internal"}), AGENTS, F({"capability"}), F({"staff-gateway"}), F({"staff"})
 AGENT_ROLE, SUPERVISOR, ADMIN = F({"agent"}), F({"supervisor"}), F({"admin"})
 
 

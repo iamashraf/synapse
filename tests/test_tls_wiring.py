@@ -9,6 +9,7 @@ import synapse.callstate.__main__ as callstate_main
 import synapse.knowledge.__main__ as knowledge_main
 import synapse.memory.__main__ as memory_main
 from knowledge_fakes import FakeEmbedder, count_words, write
+from synapse.pki.spec import AGENTS
 from synapse.callstate.app import create_app as callstate_app
 from synapse.knowledge import search
 from synapse.knowledge.app import create_app as knowledge_app
@@ -72,8 +73,8 @@ def test_every_route_has_a_policy_entry(tmp_path, knowledge_index, no_tls_env, m
 
 
 def test_callstate_policy_covers_the_worker_reports():
-    assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == {"agent"}
-    assert CALLSTATE["POST /calls/{call_id}/closed"] == {"agent"}
+    assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == AGENTS
+    assert CALLSTATE["POST /calls/{call_id}/closed"] == AGENTS
 
 
 def test_apps_serve_no_docs_pages(tmp_path, knowledge_index, no_tls_env):

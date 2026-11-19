@@ -519,3 +519,15 @@ def test_per_agent_client_identities_issue_under_the_existing_ca_with_one_uri_sa
         c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES[n], "client", NOW).cert_pem)
         san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         assert san.get_values_for_type(x509.UniformResourceIdentifier) == [spiffe_id(n)] and not san.get_values_for_type(x509.DNSName)
+
+
+def test_issuing_the_per_agent_identities_leaves_existing_folders_and_the_ca_untouched(tmp_path):
+    from synapse.pki.spec import AGENT_IDENTITIES
+    ca = LocalCA.create(tmp_path / "ca", NOW)
+    write_identity(tmp_path / "live", "agent-client", ca.issue(IDENTITIES["agent"], "client", NOW))
+    snap = lambda: {str(p): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}  # noqa: E731
+    before = snap()
+    for n in AGENT_IDENTITIES:
+        write_identity(tmp_path / "live", f"{n}-client", ca.issue(IDENTITIES[n], "client", NOW))
+    after = snap()
+    assert all(after[k] == v for k, v in before.items()) and len(after) > len(before)

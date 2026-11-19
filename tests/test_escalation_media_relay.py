@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from livekit import rtc
 
+from synapse.pki.spec import AGENTS
 from synapse.policy.model import Resource, Subject
 from synapse.policy.rules import RULES
 from synapse.tls.policies import CALLSTATE
@@ -96,9 +97,9 @@ def test_participant_left_starts_media_loss_only_for_the_owner(w):
 
 
 def test_tls_and_policy_row_allow_only_the_agent_identity():
-    assert CALLSTATE["POST /calls/{call_id}/escalation/media"] == {"agent"}
+    assert CALLSTATE["POST /calls/{call_id}/escalation/media"] == AGENTS
     rows = [r for r in RULES if "escalation.media" in r.actions]
-    assert len(rows) == 1 and rows[0].identities == {"agent"} and "bound_to_call" in rows[0].conditions
+    assert len(rows) == 1 and rows[0].identities == AGENTS and "bound_to_call" in rows[0].conditions
 
 
 # the worker side: which participants count, and what it posts

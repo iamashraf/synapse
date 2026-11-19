@@ -65,7 +65,6 @@ export const PERMISSIONS = [
   'users.read',
   'users.create',
   'users.disable',
-  'users.reset',
   'users.manage',
   'teams.manage',
   'teams.assign',

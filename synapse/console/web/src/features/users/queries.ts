@@ -22,7 +22,7 @@ const user = object({
   createdAt: field('created_at', str),
   inviteExpiresAt: field('invite_expires_at', optional(str)),
   team: nullable(team),
-  can: arrayOf(literal('disable', 'enable', 'reset_password')),
+  can: arrayOf(literal('disable', 'enable')),
 });
 export type UserItem = ReturnType<typeof user>;
 
@@ -44,7 +44,6 @@ export const usersEndpoints = {
   userCreate: post<'/api/users', { readonly name: string; readonly roles: readonly string[] }, Invited>('userCreate', '/api/users', invited),
   userDisable: post<'/api/users/{id}/disable', never, ReturnType<typeof userOne>>('userDisable', '/api/users/{id}/disable', userOne),
   userEnable: post<'/api/users/{id}/enable', never, ReturnType<typeof userOne>>('userEnable', '/api/users/{id}/enable', userOne),
-  userReset: post<'/api/users/{id}/reset-password', never, Invited>('userReset', '/api/users/{id}/reset-password', invited),
   userRoles: post<'/api/users/{id}/roles', { readonly roles: readonly string[] }, ReturnType<typeof userOne>>('userRoles', '/api/users/{id}/roles', userOne),
   userTeam: post<'/api/users/{id}/team', { readonly teamId: string | null }, ReturnType<typeof userOne>>('userTeam', '/api/users/{id}/team', userOne),
   teamCreate: post<'/api/teams', { readonly name: string }, ReturnType<typeof teamOne>>('teamCreate', '/api/teams', teamOne),

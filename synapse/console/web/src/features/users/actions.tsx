@@ -7,7 +7,7 @@ import { AddDialog, ConfirmUserDialog, InviteDialog, RolesDialog, TeamDialog, Te
 import { messages, problemFor } from './messages';
 import { ROLE_ORDER, usersEndpoints, usersKey, type Invited, type UserItem } from './queries';
 
-type Kind = 'add' | 'teams' | 'disable' | 'reset' | 'invite' | 'roles' | 'team';
+type Kind = 'add' | 'teams' | 'disable' | 'roles' | 'team';
 interface Open { readonly kind: Kind; readonly user?: UserItem; readonly open: boolean; readonly n: number }
 
 /** The role this viewer creates: one level down. */
@@ -56,11 +56,6 @@ export function useUserActions() {
     const buttons: ReactNode[] = [];
     const allowed = (action: UserItem['can'][number]) => user.can.includes(action);
     const live = user.status !== 'disabled';
-    if (live && allowed('reset_password') && can('users.reset')) {
-      buttons.push(user.status === 'invited'
-        ? <Button key="invite" size="sm" aria-label={a.inviteLabel(user.name)} onClick={() => { open('invite', user); }}>{a.invite}</Button>
-        : <Button key="reset" size="sm" variant="danger" aria-label={a.resetLabel(user.name)} onClick={() => { open('reset', user); }}>{a.reset}</Button>);
-    }
     if (live && allowed('disable') && can('users.disable')) buttons.push(<Button key="disable" size="sm" variant="danger" aria-label={a.disableLabel(user.name)} onClick={() => { open('disable', user); }}>{a.disable}</Button>);
     if (!live && allowed('enable') && can('users.disable')) buttons.push(<Button key="enable" size="sm" aria-label={a.enableLabel(user.name)} onClick={() => { quick.mutate({ user, kind: 'enable' }); }}>{a.enable}</Button>);
     if (live && user.can.length > 0 && can('users.create') && rolesBelow(user.role).length > 0) buttons.push(<Button key="roles" size="sm" aria-label={a.rolesLabel(user.name)} onClick={() => { open('roles', user); }}>{a.roles}</Button>);
@@ -72,7 +67,7 @@ export function useUserActions() {
     <>
       {dialog?.kind === 'add' && creates !== undefined && <AddDialog key={dialog.n} open={dialog.open} role={creates} onClose={close} onInvite={onInvite} />}
       {dialog?.kind === 'teams' && <TeamsDialog key={dialog.n} open={dialog.open} onClose={close} />}
-      {dialog?.user && (dialog.kind === 'disable' || dialog.kind === 'reset' || dialog.kind === 'invite') && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} onInvite={onInvite} />}
+      {dialog?.user && dialog.kind === 'disable' && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} onInvite={onInvite} />}
       {dialog?.user && dialog.kind === 'roles' && <RolesDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       {dialog?.user && dialog.kind === 'team' && <TeamDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       <InviteDialog open={invite?.open ?? false} invite={invite} onCopied={() => { setInvite((i) => i && { ...i, copied: true }); }} onDone={done} />

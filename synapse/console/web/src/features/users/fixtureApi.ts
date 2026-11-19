@@ -75,10 +75,10 @@ export function setUsersFixtureViewer(viewer: 'superuser' | undefined): void {
 interface Viewer { readonly staff: string; readonly role: 'superuser' | 'admin' | 'supervisor' | 'agent'; readonly permissions: readonly string[] }
 function viewer(): Viewer {
   const fromUrl = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('viewer');
-  if (viewerOverride === 'superuser' || fromUrl === 'superuser') return { staff: 'su-0001', role: 'superuser', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'users.manage'] };
+  if (viewerOverride === 'superuser' || fromUrl === 'superuser') return { staff: 'su-0001', role: 'superuser', permissions: ['users.read', 'users.create', 'users.disable', 'users.manage'] };
   const key = getFixtureUser();
-  if (key === 'admin' || key === 'admin+supervisor') return { staff: 'adm-0005', role: 'admin', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'users.manage', 'teams.manage', 'teams.assign'] };
-  if (key === 'supervisor' || key === 'agent+supervisor') return { staff: 'sup-0001', role: 'supervisor', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'teams.assign'] };
+  if (key === 'admin' || key === 'admin+supervisor') return { staff: 'adm-0005', role: 'admin', permissions: ['users.read', 'users.create', 'users.disable', 'users.manage', 'teams.manage', 'teams.assign'] };
+  if (key === 'supervisor' || key === 'agent+supervisor') return { staff: 'sup-0001', role: 'supervisor', permissions: ['users.read', 'users.create', 'users.disable', 'teams.assign'] };
   return { staff: 'agt-0007', role: 'agent', permissions: [] };
 }
 
@@ -88,7 +88,7 @@ const teamOf = (id: string | null) => teams.find((t) => t.id === id) ?? null;
 
 function wire(p: Person, v: Viewer) {
   const controlled = (CONTROLS[v.role] ?? []).includes(top(p.roles)) && p.staff_id !== v.staff;
-  const can = !controlled ? [] : p.status === 'disabled' ? ['enable', 'reset_password'] : ['disable', 'reset_password'];
+  const can = !controlled ? [] : p.status === 'disabled' ? ['enable'] : ['disable'];
   return {
     id: p.id, staff_id: p.staff_id, name: p.name, role: top(p.roles), roles: p.roles, status: p.status, disabled: p.status === 'disabled', must_change_password: p.status === 'invited',
     created_at: p.created_at, invite_expires_at: p.invite_expires_at, team: teamOf(p.team), can,
@@ -139,10 +139,10 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
     people = [...people, made];
     return json(201, { user: wire(made, v), invite: invite() });
   }
-  const action = /^\/api\/users\/([^/]+)\/(disable|enable|reset-password|roles|team)$/.exec(path);
+  const action = /^\/api\/users\/([^/]+)\/(disable|enable|roles|team)$/.exec(path);
   if (req.method === 'POST' && action) {
     const [, id = '', verb = ''] = action;
-    const denied = need(verb === 'roles' ? 'users.create' : verb === 'team' ? 'teams.assign' : verb === 'reset-password' ? 'users.reset' : 'users.disable');
+    const denied = need(verb === 'roles' ? 'users.create' : verb === 'team' ? 'teams.assign' : 'users.disable');
     if (denied) return denied;
     const p = target(decodeURIComponent(id));
     if (!p) return fail(404, 'not_found', 'Nothing was found here.');
@@ -151,11 +151,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
     if (!controls(v, p) || p.staff_id === v.staff) return fail(403, 'forbidden', 'You are not allowed to do this.');
     if (verb === 'disable') p.status = 'disabled';
     else if (verb === 'enable') p.status = 'active';
-    else if (verb === 'reset-password') {
-      p.status = 'invited';
-      p.invite_expires_at = invite().expires_at;
-      return json(200, { user: wire(p, v), invite: invite() });
-    } else if (verb === 'roles') {
+    else if (verb === 'roles') {
       const asked = Array.isArray(body['roles']) ? (body['roles'] as string[]) : [];
       const own = top(p.roles);
       const ok = asked.length > 0 && asked.every((r) => ROLE_ORDER.indexOf(r as UserRole) < ROLE_ORDER.indexOf(own) || p.roles.includes(r as UserRole) || r === own) && top(asked) === own;

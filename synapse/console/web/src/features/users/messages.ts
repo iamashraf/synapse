@@ -1,12 +1,10 @@
 /** Every visible string of the Users screen. */
-export type Action = 'create' | 'disable' | 'enable' | 'reset' | 'invite' | 'roles' | 'team' | 'teamCreate';
+export type Action = 'create' | 'disable' | 'enable' | 'roles' | 'team' | 'teamCreate';
 
 const notDone: Readonly<Record<Action, string>> = {
   create: 'Not created.',
   disable: 'Not disabled.',
   enable: 'Not enabled.',
-  reset: 'Password not reset.',
-  invite: 'No new invite.',
   roles: 'Roles not changed.',
   team: 'Team not changed.',
   teamCreate: 'Team not created.',
@@ -39,14 +37,10 @@ export const messages = {
   action: {
     disable: 'Disable...',
     enable: 'Enable',
-    reset: 'Reset password...',
-    invite: 'Send a new invite',
     roles: 'Change roles...',
     team: 'Assign team...',
     disableLabel: (name: string) => `Disable ${name}`,
     enableLabel: (name: string) => `Enable ${name}`,
-    resetLabel: (name: string) => `Reset password for ${name}`,
-    inviteLabel: (name: string) => `Send a new invite to ${name}`,
     rolesLabel: (name: string) => `Change roles of ${name}`,
     teamLabel: (name: string) => `Assign a team to ${name}`,
   },
@@ -72,7 +66,7 @@ export const messages = {
     earlierStops: 'Any earlier invite code for this user has stopped working.',
     keep: 'Copying leaves the code on your clipboard until you copy something else. The code stays on screen if you switch tabs. Press Done when you have passed it on.',
     done: 'Done',
-    notCopied: { title: 'The invite code was not copied.', body: 'Send a new invite from the list to get another.' },
+    notCopied: { title: 'The invite code was not copied.', body: 'Ask the operator for a new invite.' },
   },
   disable: {
     title: (name: string) => `Disable ${name}?`,
@@ -80,16 +74,6 @@ export const messages = {
     bodyAdmin: (name: string, staffId: string) => `${name} (${staffId}) cannot sign in until a superuser enables them again.`,
     confirm: (name: string) => `Disable ${name}`,
     done: (name: string) => ({ tone: 'success' as const, title: `${name} is disabled.` }),
-  },
-  reissue: {
-    title: (name: string) => `Send a new invite to ${name}?`,
-    body: 'Any earlier invite code stops working. You get a new code to give them. It is shown once.',
-    confirm: (name: string) => `Send a new invite to ${name}`,
-  },
-  reset: {
-    title: (name: string) => `Reset the password for ${name}?`,
-    body: 'Their current password stops working. You get an invite code to give them. It is shown once.',
-    confirm: (name: string) => `Reset password for ${name}`,
   },
   enabled: (name: string) => ({ tone: 'success' as const, title: `${name} can sign in again.` }),
   roles: {

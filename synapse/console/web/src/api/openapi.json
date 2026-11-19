@@ -2354,8 +2354,7 @@
             "items": {
               "enum": [
                 "disable",
-                "enable",
-                "reset_password"
+                "enable"
               ],
               "type": "string"
             },
@@ -5279,45 +5278,6 @@
           }
         },
         "summary": "Enable"
-      }
-    },
-    "/api/users/{id}/reset-password": {
-      "post": {
-        "operationId": "reset_api_users__id__reset_password_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserInvited"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Reset"
       }
     },
     "/api/users/{id}/roles": {

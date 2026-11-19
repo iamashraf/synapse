@@ -249,7 +249,7 @@ describe('caller page: call', () => {
     setCallerTransportFactory(() => f.transport);
     const { result } = renderHook(() => useCaller());
     await act(async () => { await result.current.start(target); });
-    let r: boolean | 'unavailable' = true;
+    let r: boolean | 'unavailable' | 'codeSent' = true;
     await act(async () => { r = await result.current.verify({ pin: '1' }); });
     expect(r).toBe('unavailable');
   });
@@ -286,7 +286,7 @@ describe('caller page: call', () => {
     setCallerTransportFactory(() => f.transport);
     const { result } = renderHook(() => useCaller());
     await act(async () => { await result.current.start(target); });
-    let ok: boolean | 'unavailable' = true;
+    let ok: boolean | 'unavailable' | 'codeSent' = true;
     await act(async () => { ok = await result.current.verify({ pin: '1' }); });
     expect(ok).toBe(false);
   });
@@ -691,8 +691,7 @@ describe('caller page: pretend-to-be card in the verify form', () => {
     setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
     await screen.findByText('Main line');
-    await chatChooser(u);
-    await u.click(await screen.findByRole('button', { name: 'Start chat' }));
+    await u.click(await screen.findByRole('button', { name: 'Call this line' }));
     const card = await screen.findByRole('region', { name: 'Pretend to be' });
     expect(within(card).getByText('1111')).toBeTruthy();
     expect(asked[0]).toBeTruthy();
@@ -708,8 +707,7 @@ describe('caller page: pretend-to-be card in the verify form', () => {
     setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
     await screen.findByText('Main line');
-    await chatChooser(u);
-    await u.click(await screen.findByRole('button', { name: 'Start chat' }));
+    await u.click(await screen.findByRole('button', { name: 'Call this line' }));
     expect(await screen.findByText('Test customer details are not available in this demo.')).toBeTruthy();
     expect(screen.getByLabelText(/^PIN/)).toBeTruthy();
     expect(screen.getByLabelText(/^Last 4 digits/)).toBeTruthy();

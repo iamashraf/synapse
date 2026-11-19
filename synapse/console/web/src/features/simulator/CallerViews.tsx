@@ -185,9 +185,9 @@ function ChatVerifyForm({ who, onVerify }: { readonly who: string; readonly onVe
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <p className="sm">{m.checkingAs(<UntrustedText text={who} />)} {m.chatWhere}</p>
         {step === 'dob' ? (
-          <Field label={m.dob}>{(control) => <Input {...control} ref={dobRef} type="date" autoComplete="off" />}</Field>
+          <Field key="dob" label={m.dob}>{(control) => <Input {...control} ref={dobRef} type="date" autoComplete="off" />}</Field>
         ) : (
-          <Field label={m.code}>
+          <Field key="code" label={m.code}>
             {(control) => <Input {...control} ref={codeRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 6); }} />}
           </Field>
         )}

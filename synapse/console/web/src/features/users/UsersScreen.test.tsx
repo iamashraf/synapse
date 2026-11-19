@@ -239,15 +239,17 @@ describe('invite: shown once, never kept', () => {
     expect(posts).toHaveLength(1);
   });
 
-  it('the fixture refuses to disable the only active superuser', async () => {
+  it('the fixture refuses to let the only active superuser disable themselves', async () => {
+    setUsersFixtureViewer('superuser');
     const res = await base({ method: 'POST', url: '/api/users/1/disable', headers: {}, body: '{}' } as Parameters<Transport>[0]);
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('last_superuser');
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('cannot_disable_self');
   });
 
   it('the fixture only refuses while it is the last: with two active superusers the rule does not fire', async () => {
     addUsersFixtureSuperuser();
-    const res = await base({ method: 'POST', url: '/api/users/1/disable', headers: {}, body: '{}' } as Parameters<Transport>[0]);
+    setUsersFixtureViewer('superuser');
+    const res = await base({ method: 'POST', url: '/api/users/90/disable', headers: {}, body: '{}' } as Parameters<Transport>[0]);
     expect(((await res.json()) as { error: { code: string } }).error.code).not.toBe('last_superuser');
   });
 });
@@ -434,9 +436,10 @@ describe('detail and keyboard', () => {
   });
 
   it('keeps hierarchy on the detail page: no buttons for someone you do not manage', async () => {
-    renderApp('/users/adm-0001');
-    await screen.findByRole('heading', { level: 1, name: 'demo-agent-1' });
-    expect(screen.queryByRole('button', { name: /demo-agent-1/ })).toBeNull();
+    setUsersFixtureViewer('superuser');
+    renderApp('/users/sup-0001');
+    await screen.findByRole('heading', { level: 1, name: 'demo-agent-3' });
+    expect(screen.queryByRole('button', { name: /demo-agent-3/ })).toBeNull();
   });
 
   it('leaves the signed-out agent on the not-available page without loading users', async () => {

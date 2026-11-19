@@ -148,7 +148,8 @@ def test_supervisor_assigns_only_agents_of_their_own_team_scope(w):
     def sup(uid, tid): return w.post("supervisor", f"/api/users/{uid}/team", {"team_id": tid})
     assert sup(own, a).status_code == 200
     assert sup(own, b).status_code == 404  # not their team
-    assert sup(own, None).status_code == 200  # unassigning is allowed
+    assert sup(own, None).status_code == 404  # unassigning would orphan the agent
+    assert w.users.team_of(own)[0] == int(a)
     assert sup(other, a).status_code == 404 and w.users.team_of(other)[0] == int(b)  # another team's agent: same 404 as unknown
     assert sup(other, a).json()["error"]["code"] == "not_found"
     w.users.assign_team(own, int(a))
@@ -164,3 +165,9 @@ def test_admin_cannot_assign_agents_but_assigns_supervisors(w):
     assert put(w, w.t["agent"], tid).status_code == 404
     assert put(w, w.t["supervisor"], tid).status_code == 200
     assert w.c["agent"].get("/api/teams").status_code == 403
+
+
+def test_a_supervisor_without_a_team_cannot_create_an_agent(w):
+    r = w.post("supervisor", "/api/users", {"name": "orphan", "role": "agent"})
+    assert r.status_code == 409 and err(r) == "no_team" and w.users.find("orphan") is None
+    assert w.post("admin", "/api/users", {"name": "supnew", "role": "supervisor"}).status_code == 201  # admin unchanged

@@ -175,6 +175,8 @@ def build_router() -> APIRouter:
             raise ApiError(400, "invalid_role", "That role is not valid.")
         if not authz.can_create(who.user.all_roles, asked):
             raise _denied(ctx, who, "user")
+        if authz.highest(who.user.all_roles) == "supervisor" and ctx.users.team_of(who.user.id) is None:
+            raise ApiError(409, "no_team", "You are not in a team yet, so you cannot add an agent.")  # it would be an orphan nobody sees
         if not NAME.fullmatch(body.name):
             raise ApiError(400, "invalid_name", "Use 3 to 32 characters: a-z, 0-9, dot, dash, underscore.")
         if ctx.users.find(body.name) is not None:
@@ -285,7 +287,7 @@ def build_teams_router() -> APIRouter:
         if body.team_id is not None and (tid is None or tid not in {i for i, _ in ctx.users.teams()}):
             raise ApiError(404, "not_found", "Nothing was found here.")
         mine = ctx.users.team_of(who.user.id)
-        if authz.highest(who.user.all_roles) == "supervisor" and tid is not None and (mine is None or tid != mine[0]):
+        if authz.highest(who.user.all_roles) == "supervisor" and (mine is None or tid != mine[0]):  # null would orphan the agent
             raise ApiError(404, "not_found", "Nothing was found here.")  # a supervisor places agents in their own team only
         audit(ctx, who.user.staff_id, "teams.assign", res, "attempt", "ok")
         ctx.users.assign_team(t.id, tid)

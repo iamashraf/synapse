@@ -21,7 +21,7 @@ from pathlib import Path
 from synapse import seedfile
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
-from .app import _dob_hash, _scrypt
+from .app import DEMO_CONTACTS, _dob_hash, _scrypt
 
 IDS = ("C2001", "C2002", "C2003")
 _REFUSE_FLAG = "demo seed refused: set SYNAPSE_DEMO_SEED=1"
@@ -102,7 +102,7 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
                     db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", IDS)
             for cid, label, dob, cards in _plan():
                 pin, salt = f"{secrets.randbelow(10000):04d}", secrets.token_bytes(16)
-                db.execute("INSERT INTO customers(id,salt,pin_hash,failures) VALUES(?,?,?,0)", (cid, salt, _scrypt(pin, salt)))
+                db.execute("INSERT INTO customers(id,salt,pin_hash,failures,contact) VALUES(?,?,?,0,?)", (cid, salt, _scrypt(pin, salt), DEMO_CONTACTS[cid]))
                 entries += [("customer-id", label, cid), ("pin", label, pin)]
                 for card_id, kind in cards:
                     while (last4 := f"{secrets.randbelow(10000):04d}") in used:

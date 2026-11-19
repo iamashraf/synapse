@@ -319,7 +319,7 @@ export function Live({ c }: { readonly c: Caller }) {
                     <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
                   </>
                 )}
-                {chat ? <ChatVerifyForm who={who} onVerify={c.verify} /> : <VerifyForm chat={false} who={who} onVerify={c.verify} onIdentity={c.identity} />}
+                {chat && !c.switched ? <ChatVerifyForm who={who} onVerify={c.verify} /> : <VerifyForm chat={false} who={who} onVerify={c.verify} onIdentity={c.identity} />}
                 <WallLink>{chat ? ch.watch : m.watch}</WallLink>
               </div>
             </Panel>

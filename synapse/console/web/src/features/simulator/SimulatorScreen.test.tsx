@@ -602,6 +602,17 @@ describe('caller page: chat', () => {
     await waitFor(() => { expect(f.sent).toEqual(['hello']); });
   });
 
+  it('after a switch to a call, verification is the PIN and card form, not the chat date and code form', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    expect(screen.getByLabelText('Date of birth')).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: /Switch to a call/ }));
+    await screen.findByRole('heading', { level: 2, name: /You are on a call on/ });
+    expect(screen.queryByLabelText('Date of birth')).toBeNull();
+    expect(screen.getByLabelText(/^PIN/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Last 4 digits/)).toBeTruthy();
+  });
+
   it('switches to a call and keeps the thread', async () => {
     const f = fake();
     const u = await startChat(f);

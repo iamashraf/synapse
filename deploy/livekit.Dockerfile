@@ -62,7 +62,10 @@ RUN apk upgrade --no-cache && adduser -D -H -u 65532 -s /sbin/nologin app
 
 COPY --from=builder /workspace/livekit-server /livekit-server
 
-# Synapse: run as a fixed non-root uid.
+# Synapse: image metadata, then run as a fixed non-root uid.
+ARG REVISION=unknown
+ARG SOURCE=unknown
+LABEL org.opencontainers.image.revision=$REVISION org.opencontainers.image.source=$SOURCE
 USER 65532
 
 # Run the binary.

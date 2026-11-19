@@ -1,0 +1,9 @@
+# The context is the livekit-moq-synapse checkout, not this repo. deploy/livekit.Dockerfile copies only these (not .git, .github, docs, installers).
+# Passed by scripts/build_images.sh with --ignorefile.
+*
+!go.mod
+!go.sum
+!cmd
+!pkg
+!test
+!version

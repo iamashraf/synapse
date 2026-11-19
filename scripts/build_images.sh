@@ -12,7 +12,12 @@ src="${LIVEKIT_SRC:-}"
 if [ -z "$src" ]; then
   if [ -d "$G/livekit-moq-synapse" ]; then src="$G/livekit-moq-synapse"; else src="$G/livekit-moq"; fi
 fi
-app() { command podman build --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
+# org.opencontainers.image.revision/source labels: the checkout's HEAD and origin URL (unknown when it has no origin)
+meta() { printf -- '--build-arg REVISION=%s --build-arg SOURCE=%s' "$(git -C "$1" rev-parse HEAD 2>/dev/null || echo unknown)" "$(git -C "$1" remote get-url origin 2>/dev/null || echo unknown)"; }
+# the app build uses the context's .containerignore (no models/); tts and livekit pass their own allowlists with --ignorefile (this podman ignores a
+# per-Containerfile name such as deploy/livekit.Dockerfile.containerignore)
+# shellcheck disable=SC2046
+app() { command podman build $(meta "$ROOT") --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
 echo "LiveKit source: $src at $(git -C "$src" rev-parse --short HEAD)"
 
 # The images install deploy/requirements.lock (+ requirements-langgraph.lock) and deploy/tts/requirements.lock with pip --require-hashes (no uv in any
@@ -28,6 +33,8 @@ if [ "${1:-}" = app ]; then app; exit; fi
 check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 
 app
-command podman build -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
-command podman build -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
+# shellcheck disable=SC2046
+command podman build $(meta "$ROOT") --ignorefile "$ROOT/deploy/tts/Dockerfile.containerignore" -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
+# shellcheck disable=SC2046
+command podman build $(meta "$src") --ignorefile "$ROOT/deploy/livekit.Dockerfile.containerignore" -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
   --build-context moqtransport="$G/moqtransport" "$src"

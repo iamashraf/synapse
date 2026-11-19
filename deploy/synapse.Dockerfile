@@ -17,21 +17,27 @@ RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requireme
  && python -m pip uninstall -y pip setuptools wheel \
  && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
 WORKDIR /app
-COPY synapse/ synapse/
+# the web sources (synapse/console/web) are only the input of the web stage above; the final image keeps just the two built bundles
+COPY --exclude=console/web synapse/ synapse/
 COPY --from=web /web/dist synapse/console/web/dist
 COPY --from=web /web/dist-customer synapse/console/web/dist-customer
 COPY prompts/ prompts/
 # the model roles; the worker refuses to start without it (synapse/providers/config.py reads /app/deploy/providers.toml)
 COPY deploy/providers.toml deploy/providers.toml
-# states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read the prompts
-RUN chmod -R a+rX /app/prompts
-# a named volume copies this folder's owner on first use; without it the volume is root's and the app cannot write call state
-RUN mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer
-# the connector-tool audit volume (demo overlay) copies this folder's owner and mode: owner-only, writable by app
-RUN mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/tools-audit
-# the tools-only export volume (demo overlay): the console (app) writes it, the agent mounts it read-only
-RUN mkdir -p /var/lib/synapse/tools-export && chown app /var/lib/synapse/tools-export
-RUN mkdir -p /data/usage && chown app /data/usage  # the cost summary volume (compose.demo.yaml)
-RUN mkdir -p /data/retrieval && chown app /data/retrieval  # the RAG parameters volume (compose.demo.yaml): console writes, knowledge reads
-RUN mkdir -p /data/fixed-audio && chown app /data/fixed-audio  # the fixed-line audio volume the agent replicas share (compose.yaml)
+# prompts: states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read them.
+# The mount points: a named volume copies its folder's owner (and mode) on first use; without this the volume is root's and the app cannot write.
+# /state, /data/*: call state, console and customer data, the cost summary (compose.demo.yaml), the RAG parameters (console writes, knowledge reads),
+# the fixed-line audio the agent replicas share (compose.yaml). tools-audit (demo overlay): owner-only, writable by app. tools-export (demo overlay): the
+# console (app) writes it, the agent mounts it read-only.
+RUN chmod -R a+rX /app/prompts \
+ && mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer \
+ && mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/tools-audit \
+ && mkdir -p /var/lib/synapse/tools-export && chown app /var/lib/synapse/tools-export \
+ && mkdir -p /data/usage && chown app /data/usage \
+ && mkdir -p /data/retrieval && chown app /data/retrieval \
+ && mkdir -p /data/fixed-audio && chown app /data/fixed-audio
+# set last so a new commit changes only this metadata layer, never the cached ones above
+ARG REVISION=unknown
+ARG SOURCE=unknown
+LABEL org.opencontainers.image.revision=$REVISION org.opencontainers.image.source=$SOURCE
 USER app

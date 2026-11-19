@@ -1,0 +1,16 @@
+# What deploy/tts/Dockerfile needs and nothing else (not the 3 GB of other models). Passed by scripts/build_images.sh with --ignorefile:
+# this podman (remote client) does not pick up a per-Containerfile ignore file by name.
+*
+!models/kokoro-v1.0.onnx
+!models/voices-v1.0.bin
+!scripts/verify_manifest.py
+!deploy/manifest.toml
+!deploy/tts/requirements.lock
+!deploy/tts/server.py
+!synapse/__init__.py
+!synapse/tls/__init__.py
+!synapse/tls/certdates.py
+!synapse/tls/files.py
+!synapse/tls/identity.py
+!synapse/tls/policies.py
+!synapse/tls/probe.py

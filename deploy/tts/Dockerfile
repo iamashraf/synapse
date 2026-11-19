@@ -2,8 +2,9 @@ FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a
 WORKDIR /build
 COPY scripts/verify_manifest.py scripts/
 COPY deploy/manifest.toml deploy/
-COPY models/ models/
-RUN python -c "from scripts.verify_manifest import check, load; errs = [check(e) for e in load()['file'] if e.get('url')]; errs = [x for x in errs if x]; assert not errs, errs"
+# only the two files this image ships (deploy/tts/.containerignore sends nothing else); each is checked against its manifest SHA-256
+COPY models/kokoro-v1.0.onnx models/voices-v1.0.bin models/
+RUN python -c "from scripts.verify_manifest import check, load; ships = {'kokoro-v1.0.onnx', 'voices-v1.0.bin'}; es = [e for e in load()['file'] if e['name'] in ships]; assert {e['name'] for e in es} == ships, es; errs = [x for x in map(check, es) if x]; assert not errs, errs"
 
 FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 HOME=/home/app \
@@ -20,6 +21,9 @@ COPY deploy/tts/server.py /app/server.py
 COPY synapse/__init__.py /app/synapse/__init__.py
 COPY synapse/tls/__init__.py synapse/tls/certdates.py synapse/tls/files.py synapse/tls/identity.py synapse/tls/policies.py synapse/tls/probe.py /app/synapse/tls/
 ENV PYTHONPATH=/app
+ARG REVISION=unknown
+ARG SOURCE=unknown
+LABEL org.opencontainers.image.revision=$REVISION org.opencontainers.image.source=$SOURCE
 USER app
 EXPOSE 8712
 CMD ["python", "/app/server.py"]

@@ -4,7 +4,6 @@ synapse/console/web/node_modules
 synapse/console/web/dist
 synapse/console/web/dist-customer
 !deploy
-!models
 !prompts
 !scripts/verify_manifest.py
 **/__pycache__

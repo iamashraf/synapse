@@ -15,7 +15,7 @@ from synapse.workers.verify import parse_customer_id
 log = logging.getLogger("synapse.workers.chat_verify")
 V = lines.CHAT.VERIFY
 LIFETIME = 360.0  # seconds one verification may take (call-state's ask also lives 360 s)
-TICK = 1.0  # seconds between looks at the call's tier while waiting: the page's own form can verify the call too
+TICK = 5.0  # seconds between looks at the call's tier (each GET /record writes one audit row): the page's own form can verify the call too
 MISSES = 3  # unreadable or wrong answers per step
 ASK = {"id": V.ASK_ID, "dob": V.ASK_DOB, "code": V.ASK_CODE}
 RETRY = {"id": V.ID_RETRY, "dob": V.DOB_RETRY, "code": V.CODE_RETRY}

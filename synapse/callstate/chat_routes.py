@@ -119,8 +119,9 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             # clamped to the newest stored message: an ack past it must not swallow a message that has not arrived
             call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
-        for k in [k for k in (ctx.chat_raw or {}) if k[0] == call_id and k[1] <= body.upto]:
-            del ctx.chat_raw[k]
+        with ctx.raw_lock or contextlib.nullcontext():  # the message route's TTL sweep iterates the same dict
+            for k in [k for k in (ctx.chat_raw or {}) if k[0] == call_id and k[1] <= body.upto]:
+                del ctx.chat_raw[k]
         return Response(status_code=204)
 
     async def counted(call_id: str, after: int):

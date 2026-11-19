@@ -2240,8 +2240,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c.pop("chat_expect", None)
-            for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
-                del chat_raw[k]
+            with raw_lock:
+                for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
+                    del chat_raw[k]
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):

@@ -415,3 +415,9 @@ def test_reset_clears_stale_c200x_state_only(world):
     real_run(db, out, reset=True)
     for t in stale:
         assert [r[0] for r in rows(db, f"SELECT customer_id FROM {t}")] == ["C1001"], t
+
+
+def test_seeded_callers_carry_their_demo_contact(world):
+    _, db, out = world
+    demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
+    assert dict(rows(db, "SELECT id, contact FROM customers WHERE id LIKE 'C2%'")) == {k: v for k, v in demo_seed.DEMO_CONTACTS.items() if k.startswith("C2")}

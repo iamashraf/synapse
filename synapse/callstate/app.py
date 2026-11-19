@@ -82,7 +82,8 @@ MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
 OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
-DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102"}  # the registered contact the code is "sent" to
+DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102", "C2001": "+44 7700 900201",
+                 "C2002": "+44 7700 900202", "C2003": "+44 7700 900203"}  # the registered contact the code is "sent" to
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")

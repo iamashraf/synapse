@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from synapse.callstate import app as appmod
+from synapse.callstate import app as appmod, demo_seed
 from synapse.callstate.app import MAX_DOB_FAILURES, _dob_hash
 from synapse.demo_secrets import DEMO_DOBS
 from test_voice_callstate import PEPPER, WRONG_DOB, Clock, audit, make_env, new_call, record, second_call
@@ -273,3 +273,27 @@ def test_pure_chat_call_keeps_the_sid_check_with_the_flag_unset(tmp_path, monkey
     assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"})
     assert e.id not in e.app.state.otp_outbox
     assert code(e, "123456").status_code == 409
+
+
+def _row(e, cid, dob="1970-01-02"):
+    e.app.state.bank.execute("INSERT INTO customers(id,salt,pin_hash,failures) VALUES(?,?,?,0)", (cid, b"s", b"h"))  # contact NULL, as the seed left it
+    demo_seed.store_dob(e.app.state.bank, cid, dob, PEPPER)
+
+
+def test_seeded_demo_caller_without_contact_gets_one_at_startup_and_verifies(env):
+    _row(env, "C2001")
+    assert start(env, "C2001", "1970-01-02").json() == {"verified": False, "attempts_left": MAX_DOB_FAILURES - 1}  # before the migration
+    appmod._migrate(env.app.state.bank, PEPPER)
+    assert start(env, "C2001", "1970-01-02").json() == {"sent": True}
+
+
+def test_non_demo_customer_without_contact_is_still_refused(env):
+    _row(env, "C9999")
+    appmod._migrate(env.app.state.bank, PEPPER)
+    assert start(env, "C9999", "1970-01-02").json()["verified"] is False
+
+
+def test_decoy_c2002_still_misses_with_a_contact(env):
+    _row(env, "C2002", demo_seed.DECOY_DOB)  # the seed stores the decoy's hash, so the file's DOB never matches
+    appmod._migrate(env.app.state.bank, PEPPER)
+    assert start(env, "C2002", "1985-05-05").json()["verified"] is False

@@ -466,6 +466,17 @@ class ActionBody(BaseModel):
 EXPORT_MAX_AGE = 120  # seconds; same as workers.connector_tools
 
 
+def tool_ref(tool: str) -> str:
+    """The audit ref for a connector tool: its name only when the console export registers it, else the wildcard.
+    The body is model input: an unregistered name never goes into a row."""
+    try:
+        if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
+            return f"tool:{tool}"
+    except Exception:  # unset env or unreadable export: nothing is registered
+        pass
+    return "tool:*"
+
+
 def owner_need(tool: str) -> str:
     """The owner's min_tier for a registered tool: tool -> connector from the tools-only export, tier from the owner connectors file.
     Anything missing or unreadable is "" (the table's strong_verified), never a worker's word."""
@@ -2064,15 +2075,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         action = "tool.connector_call"
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
-        with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
+        ref = tool_ref(body.tool)
+        with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
             identity_gate(request, subject, action, call_id, call)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
-                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
+                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, action, "refused", d.reason)
                 raise HTTPException(403, d.reason)
             armed.on = True
+            if ref == "tool:*":  # unregistered: refused without the name
+                audit(call, action, "refused", "unknown tool")
+                raise HTTPException(403, "unknown tool")
             if call.get("connector_calls", 0) >= connector_cap:
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")

@@ -266,6 +266,7 @@ def check_demo_mtls(r):
     assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", "/app/customer-web", ca]), "customer mounts"
     assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []
     # the caller page's chat verify and demo phone exist only with these flags (demo layer); the mTLS overlay must not drop them
+    assert r["agent"]["environment"].get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker builds the chat gate from it
     assert (cs.get("SYNAPSE_CHAT_VERIFY"), cs.get("SYNAPSE_SIMULATOR"), cu.get("CUSTOMER_DEMO_PHONE")) == ("1", "1", "1")
     # the date-of-birth pepper file stays mounted read-only and named (chat verify needs it); the overlay merge must not drop it
     assert cs["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper" and "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro" in r["callstate"]["volumes"]

@@ -551,6 +551,7 @@ def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
     assert not any(f in base for f in ("SYNAPSE_CHAT_VERIFY", "SYNAPSE_SIMULATOR", "CUSTOMER_DEMO_PHONE"))
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "1" and demo["callstate"]["environment"]["SYNAPSE_SIMULATOR"] == "1"
+    assert demo["agent"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "1"  # the worker reads it too: unset = voice wording in chat
     assert demo["customer"]["environment"]["CUSTOMER_DEMO_PHONE"] == "1"
 
 

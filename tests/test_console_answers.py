@@ -51,16 +51,15 @@ PATHS = ("/api/answers", f"/api/answers/{AID}")
 
 # ---- who may read -----------------------------------------------------------------------------------------------
 
-def test_the_grant_is_supervisor_and_admin_only():
-    assert {r for r, perms in ROLE_PERMISSIONS.items() if "answer.read" in perms} == {"supervisor", "admin"}
+def test_the_grant_is_supervisor_only():
+    assert {r for r, perms in ROLE_PERMISSIONS.items() if "answer.read" in perms} == {"supervisor"}
 
 
 @pytest.mark.parametrize("path", PATHS)
-def test_supervisor_and_admin_read_agent_superuser_and_anonymous_do_not(env, up, path):
-    for who in (env.sup, env.admin):
-        assert who.get(path).status_code == 200
+def test_supervisor_reads_admin_agent_superuser_and_anonymous_do_not(env, up, path):
+    assert env.sup.get(path).status_code == 200
     n = len(up.seen)
-    for who in (env.agent, env.root_client):
+    for who in (env.admin, env.agent, env.root_client):
         r = who.get(path)
         assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
     anon = env.session("alice")
@@ -70,7 +69,7 @@ def test_supervisor_and_admin_read_agent_superuser_and_anonymous_do_not(env, up,
 
 
 def test_nav_entry_follows_the_grant(env):
-    for who, has in ((env.sup, True), (env.admin, True), (env.agent, False), (env.root_client, False)):
+    for who, has in ((env.sup, True), (env.admin, False), (env.agent, False), (env.root_client, False)):
         me = who.get("/api/me").json()
         assert ("answer.read" in me["permissions"]) is has
         assert any(n["id"] == "answers" and n["path"] == "/knowledge/answers" for n in me["nav"]) is has

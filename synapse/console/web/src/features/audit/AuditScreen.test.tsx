@@ -21,7 +21,7 @@ const serve = (list: (url: string) => Promise<Response>) => {
 const open = () => renderApp('/audit');
 const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', ...extra })); };
 
-beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('admin'); });
+beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
 
 describe('audit page', () => {
   it('lists time, actor, action, resource and outcome in a labelled table', async () => {
@@ -46,7 +46,7 @@ describe('audit page', () => {
     b.unmount();
     serve(() => json({ error: { code: 'forbidden', message: 'x' } }, 403));
     open();
-    expect(await screen.findByText(/needs an administrator or a superuser/)).toBeTruthy();
+    expect(await screen.findByText(/needs a supervisor or a superuser/)).toBeTruthy();
   });
 
   it('filters on the server and goes back to the first page', async () => {  // mutant: filter applied only to the visible rows

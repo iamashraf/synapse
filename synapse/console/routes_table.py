@@ -7,10 +7,10 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read"),
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
+              "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"),

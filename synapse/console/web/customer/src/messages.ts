@@ -67,7 +67,7 @@ export const MSG = {
   f_msg: 'Message', f_send: 'Send', f_ph: 'Type your message',
   f_secure_note: 'Never type your PIN or card number in chat. We will tell you when and where to enter private details.',
   f_id: 'Customer ID', f_id_h: 'Private field. The chat will show [customer ID withheld].',
-  f_dob: 'Date of birth', f_dob_h: 'Private field. Type day, month and year. The chat will show [date of birth withheld]. Staff do not see it.',
+  f_dob: 'Date of birth', f_dob_h: 'Private field. Type like 2 April 1990 or 1990-04-02. The chat will show [date of birth withheld]. Staff do not see it.',
   f_code: 'One-time code', f_code_h: 'Private field. Type the 6 digits from your phone. The chat will show [code withheld].',
   code_len: 'Enter the 6-digit code', code_wrong: 'That code is not right. You have {0} tries left.',
   code_dead: 'That code has expired. We will send you a new one.',

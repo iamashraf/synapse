@@ -104,7 +104,7 @@ function session(s: State, e: TransportEvent): State {
     case 'voice':
       return { ...s, voice: e.status };
     case 'expect':
-      return { ...s, expect: e.kind, secretNote: null };
+      return { ...s, expect: e.kind, secretNote: e.kind === s.expect ? s.secretNote : null }; // a repeat frame keeps the step and its note
     case 'secret_error':
       return { ...s, secretNote: e.attemptsLeft === undefined ? { reason: e.reason } : { reason: e.reason, attemptsLeft: e.attemptsLeft } };
     case 'idle_warning':

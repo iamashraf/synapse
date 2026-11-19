@@ -97,41 +97,28 @@ describe('requests', () => {
 });
 
 describe('secrets', () => {
-  it('id is held, dob completes one verify/start body, code goes to verify/code; nothing in a URL, header or console', async () => {
+  it('id, dob and code are three secret chat messages; no verify call, nothing in a URL, header, event or console', async () => {
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m));
-    const { gw, transport, events } = make({
-      'POST /customer/chat/verify/start': () => json(200, {}),
-      'POST /customer/chat/verify/code': () => json(200, { verified: true }),
-    });
+    const { gw, transport, events } = make({ 'POST /customer/chat/messages': () => json(200, { state: 'sent' }) });
     await transport.start('chat', 'main');
     await transport.submitSecret('id', 'C1042');
-    expect(gw.seen.filter((s) => s.url.includes('verify'))).toHaveLength(0);
     await transport.submitSecret('dob', '1990-04-02');
     await transport.submitSecret('code', '482913');
-    const verify = gw.seen.filter((s) => s.url.includes('/verify/'));
-    expect(verify.map((v) => [v.url, v.body])).toEqual([
-      ['/customer/chat/verify/start', { customer_id: 'C1042', dob: '1990-04-02' }],
-      ['/customer/chat/verify/code', { code: '482913' }],
-    ]);
+    expect(gw.seen.filter((s) => s.url.includes('/verify/'))).toHaveLength(0);
+    const sent = gw.seen.filter((s) => s.url === '/customer/chat/messages');
+    expect(sent.map((m) => m.body)).toEqual([{ text: 'C1042' }, { text: '1990-04-02' }, { text: '482913' }]);
     const everythingElse = JSON.stringify(gw.seen.map((s) => [s.url, s.init.headers, s.init.method]));
     expect(everythingElse).not.toMatch(/C1042|1990|482913/);
     expect(JSON.stringify(events)).not.toMatch(/C1042|1990|482913/);
-    expect(events.filter((e) => e.type === 'message').map((e) => (e as { text: string }).text)).toEqual(['[customer ID withheld]', '[date of birth withheld]', '[code withheld]']);
+    expect(events.filter((e) => e.type === 'message' || e.type === 'expect')).toEqual([]); // the transcript and the step come from the stream
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
-  it('a wrong code answer becomes a secret_error with the tries left', async () => {
-    const { transport, events } = make({ 'POST /customer/chat/verify/code': () => json(200, { verified: false, attempts_left: 2 }) });
+  it('a refused message throws a code-only error that holds no secret', async () => {
+    const { transport } = make({ 'POST /customer/chat/messages': () => json(422, { error: 'refused' }) });
     await transport.start('chat', 'main');
-    await transport.submitSecret('code', '111111');
-    expect(events).toContainEqual({ type: 'secret_error', reason: 'wrong', attemptsLeft: 2 });
-  });
-  it('a failed verify call throws a code-only error that holds no secret', async () => {
-    const { transport } = make({ 'POST /customer/chat/verify/start': () => json(503, { error: 'unavailable' }) });
-    await transport.start('chat', 'main');
-    await transport.submitSecret('id', 'C1042');
-    const error = await transport.submitSecret('dob', '1990-04-02').catch((e: unknown) => e);
+    const error = await transport.submitSecret('id', 'C1042').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TransportError);
-    expect(String(error) + JSON.stringify(error)).not.toMatch(/C1042|1990/);
+    expect(String(error) + JSON.stringify(error)).not.toMatch(/C1042/);
   });
 });
 

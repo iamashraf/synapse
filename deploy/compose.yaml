@@ -212,7 +212,6 @@ services:
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       CONSOLE_DATA_DIR: /data/console
-      CONSOLE_WEB_DIR: /app/web
       CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
@@ -229,7 +228,6 @@ services:
       - ../flows:/app/flows
       - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
       - ../prompts:/app/prompts:ro
-      - ../synapse/console/web/dist:/app/web:ro  # built on the host by scripts/stack.sh up
     ports:
       - "127.0.0.1:8900:8900/tcp"
     depends_on:

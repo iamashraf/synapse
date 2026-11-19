@@ -113,14 +113,13 @@ services:
     environment:
       CUSTOMER_CALLSTATE_URL: http://callstate:8800
       CUSTOMER_ORIGIN: http://help.localhost:8901
-      CUSTOMER_WEB_DIR: /app/customer-web
+      CUSTOMER_WEB_DIR: /app/synapse/console/web/dist-customer  # baked into the image (the code default is a relative path)
       CUSTOMER_DATA_DIR: /data/customer
       CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
       CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
       CUSTOMER_DEMO_PHONE: "1"  # the gateway serves the demo phone; demo layer only
     volumes:
       - customer_data:/data/customer
-      - ../synapse/console/web/dist-customer:/app/customer-web:ro  # built on the host by scripts/stack.sh up
     ports:
       - "127.0.0.1:8901:8901/tcp"
     depends_on:

@@ -260,23 +260,6 @@ app_image_ids() {
   have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
 }
 
-# The console web app is built on the host (no node image). Rebuilds when dist is missing or older than src or package-lock.json.
-WEB="${WEB:-$ROOT/synapse/console/web}"
-build_console_web() {
-  if [ -d "$WEB/dist" ] && [ -z "$(find "$WEB/src" "$WEB/package-lock.json" -newer "$WEB/dist" 2>/dev/null | head -1)" ]; then return 0; fi
-  command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { echo "node and npm are needed to build the console web app (synapse/console/web); install them and run scripts/stack.sh up again" >&2; exit 1; }
-  echo "building the console web app"
-  (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
-}
-
-# STACK_DEMO=1 only: the caller page bundle (second Vite root) the customer service mounts. Same rebuild rule as the console bundle.
-build_customer_web() {
-  [ "${STACK_DEMO:-0}" = 1 ] || return 0
-  if [ -d "$WEB/dist-customer" ] && [ -z "$(find "$WEB/customer" "$WEB/package-lock.json" -newer "$WEB/dist-customer" 2>/dev/null | head -1)" ]; then return 0; fi
-  echo "building the caller page"
-  (cd "$WEB" && npm ci --ignore-scripts && npm run build:customer) || { echo "caller page build failed" >&2; exit 1; }
-}
-
 # The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
 # Compose reads it as a secret file, so every command that runs compose calls this first.
 ensure_staff_token() {
@@ -386,8 +369,6 @@ up() {
   done
 
   mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
-  build_console_web
-  build_customer_web
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }

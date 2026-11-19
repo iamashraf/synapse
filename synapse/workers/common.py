@@ -20,7 +20,7 @@ from synapse.guard import cue_state, mask_display, quote_untrusted, screen
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
-from synapse.tls.clients import async_transport
+from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 from synapse.workers.providers_wiring import check_providers, require_ok
@@ -242,7 +242,7 @@ class CallStateClient:
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
-            transport=transport or async_transport(base_url),
+            transport=transport or agent_transport(base_url, agent),
             timeout=5.0,
         )
 
@@ -253,6 +253,7 @@ class CallStateClient:
 
     def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests
         self._http.headers[AGENT_HEADER] = label
+        select_agent(self._http._transport, label)
 
     def _sid(self):  # the participant check: call-state compares it with the sid it holds
         return {"X-Caller-Sid": self.caller_sid} if self.caller_sid else {}
@@ -537,13 +538,14 @@ class MemoryClient:
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
-            transport=transport or async_transport(base_url), timeout=10.0)
+            transport=transport or agent_transport(base_url, agent), timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
+        select_agent(self._http._transport, label)
 
     def _sid_header(self):
         return {"X-Caller-Sid": sid} if (sid := self._sid()) else {}

@@ -164,6 +164,8 @@ services:
       KNOWLEDGE_URL: https://knowledge:8802
       TTS_URL: https://tts:8712/v1
       TLS_CLIENT_DIR: /run/synapse/tls/client
+      SYNAPSE_AGENT_TLS_BASE: /run/synapse/tls/clients  # <base>/<identity>: the per-agent folders mounted below
+      SYNAPSE_AGENT_IDENTITIES: ${SYNAPSE_AGENT_IDENTITIES:-off}  # on: each call presents the active agent's certificate; a missing one fails, never falls back to `agent`
       SSL_CERT_FILE: /run/synapse/tls/client/trust.pem  # public CAs plus the local CA: wss to LiveKit and the Anthropic API both verify
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-client:/run/synapse/tls/client:ro

@@ -1,14 +1,20 @@
-/** Paths of the gateway caller routes (demo-2 chat contract). Change them here and nowhere else. */
+/** Paths of the console's simulator routes (/api/sim/*, which relay to the gateway caller routes). Change them here and nowhere else. */
+const sim = '/api/sim/calls';
+const one = (callId: string) => `${sim}/${encodeURIComponent(callId)}`;
+
 export const callerEndpoints = {
-  create: '/calls',
-  send: (callId: string) => `/calls/${encodeURIComponent(callId)}/messages`,
-  stream: (callId: string) => `/calls/${encodeURIComponent(callId)}/chat/stream`,
-  end: (callId: string) => `/calls/${encodeURIComponent(callId)}/end`,
-  verify: (callId: string) => `/calls/${encodeURIComponent(callId)}/verify`,
+  create: sim,
+  send: (callId: string) => `${one(callId)}/messages`,
+  stream: (callId: string) => `${one(callId)}/stream`,
+  end: (callId: string) => `${one(callId)}/end`,
+  /** Voice keypad: PIN and card last 4. */
+  verify: (callId: string) => `${one(callId)}/verify`,
+  /** Chat verify, step 1 (date of birth) and step 2 (the one-time code). */
+  verifyStart: (callId: string) => `${one(callId)}/verify/start`,
+  verifyCode: (callId: string) => `${one(callId)}/verify/code`,
   /** Demo seed only: the test callers' ids. 404 when the demo is off. */
   demoCallers: '/api/demo/simulator',
-  /** In the contract but not wired: livekit-client is not installed. */
-  voiceLeg: (callId: string) => `/calls/${encodeURIComponent(callId)}/voice-leg`,
+  voiceLeg: (callId: string) => `${one(callId)}/voice-leg`,
 } as const;
 
 /** Sent on every call after create. Kept in memory only, never in a URL. */

@@ -11,6 +11,10 @@ let csrfToken: string | undefined;
 export function setCsrfToken(token: string | undefined): void {
   csrfToken = token;
 }
+/** For the few callers that use `fetch` themselves (a stream), not `request`. */
+export function getCsrfToken(): string | undefined {
+  return csrfToken;
+}
 
 /** Called when any request except sign-in and the session read is answered 401 `unauthenticated`: the session is gone. */
 let onUnauthenticated: (() => void) | undefined;

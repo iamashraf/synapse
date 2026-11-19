@@ -155,7 +155,7 @@ describe('security in the browser (spec 6.4)', () => {
   });
 
   it('names the caller endpoint paths only in callerEndpoints.ts', () => {
-    expect(filesContaining(/['"`]\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
+    expect(filesContaining(/['"`]\/api\/sim\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
   });
 
   it('renders caller and model text only through UntrustedText (it is the only <span class="untrusted">)', () => {
@@ -168,8 +168,8 @@ describe('security in the browser (spec 6.4)', () => {
 const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
 
-/** The one console file that may import livekit-client (the customer page has its own). */
-const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts'];
+/** The console files that may import livekit-client (the customer page has its own). */
+const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts', '/src/features/simulator/livekit.ts'];
 
 describe('hand-rolled by decision', () => {
   it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
@@ -184,7 +184,7 @@ describe('hand-rolled by decision', () => {
     expect(external).toEqual([]);
   });
 
-  it('lets only the desk and monitor transport files import livekit-client', () => {
+  it('lets only the desk, monitor and simulator transport files import livekit-client', () => {
     const outside = Object.entries(sources).filter(([path, source]) => !LIVEKIT_FILES.includes(path) && importsOf(source).includes('livekit-client')).map(([path]) => path);
     expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
   });

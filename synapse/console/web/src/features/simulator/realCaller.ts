@@ -1,4 +1,6 @@
+import { getCsrfToken } from '@/api/client';
 import { callerEndpoints, KEYPAD_HEADER } from './callerEndpoints';
+import { joinRoom as joinLivekit, MicDeniedError, type JoinRoom, type RoomHandle } from './livekit';
 import { TransportError, type CallerEvent, type CallerTransport, type EndReason, type Sender } from './callerTransport';
 
 export interface RealCallerOptions {
@@ -6,23 +8,24 @@ export interface RealCallerOptions {
   /** Wait before reconnect number `attempt` (1-based), in ms. */
   readonly backoff?: (attempt: number) => number;
   readonly maxRetries?: number;
+  /** The voice room. Tests pass a fake; the default loads livekit-client on first use. */
+  readonly joinRoom?: JoinRoom;
 }
 
 const ROLES: Readonly<Record<string, Sender>> = { caller: 'you', assistant: 'ai', person: 'person' };
 const REASONS: ReadonlySet<string> = new Set<EndReason>(['hangup', 'closed', 'expired', 'lost']);
-const notWired = (what: string) => Promise.reject(Object.assign(new TransportError('service'), { message: `not wired: ${what} needs livekit-client` }));
-
-/** Plain-words failure for a refused request. 409 and 422 show the server's `detail` line. */
+/** Plain-words failure for a refused request. The console's error is `{error:{code,message,ref}}`; 409 and 422 show its message as a line. */
 async function refusal(res: Response): Promise<TransportError> {
-  const { detail } = (await res.json().catch(() => ({}))) as { detail?: unknown };
-  const line = typeof detail === 'string' ? detail.trim().slice(0, 300) || undefined : undefined;
-  if (res.status === 401 || res.status === 403) return new TransportError('signedout');
-  if (res.status === 404) return new TransportError('session');
-  if (res.status === 409) return new TransportError('session', undefined, line);
-  if (res.status === 422) return new TransportError('service', undefined, line);
-  if (res.status === 429) return new TransportError('service', undefined, undefined, 'rate');
-  if (res.status === 413) return new TransportError('service', undefined, undefined, 'size');
-  return new TransportError('service');
+  const { error } = (await res.json().catch(() => ({}))) as { error?: { message?: unknown; ref?: unknown } | null };
+  const line = typeof error?.message === 'string' ? error.message.trim().slice(0, 300) || undefined : undefined;
+  const ref = typeof error?.ref === 'string' ? error.ref.slice(0, 64) : undefined;
+  if (res.status === 401 || res.status === 403) return new TransportError('signedout', ref);
+  if (res.status === 404 || res.status === 410) return new TransportError('session', ref); // 410: the call expired
+  if (res.status === 409) return new TransportError('session', ref, line);
+  if (res.status === 422) return new TransportError('service', ref, line);
+  if (res.status === 429) return new TransportError('service', ref, undefined, 'rate');
+  if (res.status === 413) return new TransportError('service', ref, undefined, 'size');
+  return new TransportError('service', ref);
 }
 
 /** Parses an SSE byte stream into `{event, data}` records (the id is the message seq, read from the data). Comments (pings) are skipped. */
@@ -57,11 +60,8 @@ async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: s
   }
 }
 
-/**
- * The live transport. Chat is wired to the gateway; a voice call and switching to voice
- * still reject, because livekit-client is not installed.
- */
-export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backoff = (n) => 500 * n, maxRetries = 3 }: RealCallerOptions = {}): CallerTransport {
+/** The live transport: chat and voice, both through the console's /api/sim routes. Voice media goes to LiveKit with the token those routes return. */
+export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backoff = (n) => 500 * n, maxRetries = 3, joinRoom = joinLivekit }: RealCallerOptions = {}): CallerTransport {
   const listeners = new Set<(event: CallerEvent) => void>();
   const emit = (event: CallerEvent) => { listeners.forEach((l) => { l(event); }); };
   let callId: string | undefined;
@@ -71,6 +71,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   let customerName = '';
   let identities: Promise<Map<string, { customer_id: string; card_last4: string }>> | undefined;
   let joined = false;
+  let voice = false; // true once the call has a voice leg: the keypad route takes over from chat verify
+  let room: RoomHandle | undefined;
   let closed = false;
   const abort = new AbortController();
 
@@ -78,6 +80,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const call = (path: string, body?: unknown) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers[KEYPAD_HEADER] = token;
+    const csrf = getCsrfToken();
+    if (csrf !== undefined) headers['X-CSRF-Token'] = csrf;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
   /** The demo route's callers by name. Invalid entries are dropped; a repeated name (valid or not) fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
@@ -106,7 +110,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     return p;
   };
   const findWho = async () => (await loadIdentities()).get(customerName);
-  const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
+  const leaveRoom = () => { const r = room; room = undefined; void r?.leave().catch(() => undefined); };
+  const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); leaveRoom(); emit({ type: 'ended', reason }); };
 
   const onEvent = (name: string, raw: string) => {
     let data: { role?: unknown; seq?: unknown; text?: unknown; ts?: unknown; state?: unknown; reason?: unknown };
@@ -149,18 +154,36 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     }
   }
 
+  /** Joins the voice room. The microphone prompt shows here; a refusal is the `mic` failure. */
+  const enter = async (url: unknown, jwt: unknown) => {
+    if (typeof url !== 'string' || typeof jwt !== 'string') throw new TransportError('service', callId);
+    try {
+      room = await joinRoom(url, jwt, () => { finish('lost'); });
+    } catch (error) {
+      throw new TransportError(error instanceof MicDeniedError ? 'mic' : 'service', callId);
+    }
+    if (isClosed()) leaveRoom(); // hung up while the browser was asking
+    voice = true;
+  };
+
   return {
     callers: async () => [...(await loadIdentities()).keys()],
-    async create(channel, _line, customer) {
-      if (channel !== 'chat') return notWired('a voice call');
-      const res = await call(callerEndpoints.create, { channel: 'chat' }).catch(() => { throw new TransportError('service'); });
+    async create(channel, line, customer) {
+      const res = await call(callerEndpoints.create, { line, channel: channel === 'call' ? 'voice' : 'chat' }).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
-      const made = (await res.json().catch(() => ({}))) as { call_id?: unknown; keypad_token?: unknown };
+      const made = (await res.json().catch(() => ({}))) as { call_id?: unknown; keypad_token?: unknown; token?: unknown; livekit?: { ws_url?: unknown } | null };
       if (typeof made.call_id !== 'string' || typeof made.keypad_token !== 'string') throw new TransportError('service');
       callId = made.call_id;
       customerName = customer;
       token = made.keypad_token;
-      void follow(callId);
+      if (channel === 'chat') { void follow(callId); return { ref: callId }; }
+      emit({ type: 'progress', step: 1 });
+      try {
+        await enter(made.livekit?.ws_url, made.token); // a voice call has no chat stream: the room is the call
+      } catch (error) {
+        await call(callerEndpoints.end(callId)).catch(() => undefined); // nothing started: do not leave the call open
+        throw error;
+      }
       return { ref: callId };
     },
     async send(text) {
@@ -168,7 +191,13 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       const res = await call(callerEndpoints.send(callId), { text }).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
     },
-    switchToCall: () => notWired('switching to a call'),
+    async switchToCall() {
+      if (!callId) throw new TransportError('session');
+      const res = await call(callerEndpoints.voiceLeg(callId)).catch(() => { throw new TransportError('service'); });
+      if (!res.ok) throw await refusal(res);
+      const leg = (await res.json().catch(() => ({}))) as { token?: unknown; livekit?: { ws_url?: unknown } | null };
+      await enter(leg.livekit?.ws_url, leg.token);
+    },
     async identity() {
       // Only the last 4: the customer id stays inside this file.
       const card_last4 = (await findWho())?.card_last4;
@@ -178,16 +207,30 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (!callId) throw new TransportError('session');
       const who = await findWho();
       if (!who) return { ok: false, unavailable: true };
-      const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id }).catch(() => { throw new TransportError('service'); });
-      // Any non-200 is the uniform cannot-verify answer.
+      const post = (path: string, body: unknown) => call(path, body).catch(() => { throw new TransportError('service'); });
+      // Chat: date of birth first (a code is sent), then the code. Voice: the keypad route. Any non-200 is the uniform cannot-verify answer.
+      if (!voice && input.dob !== undefined) {
+        const res = await post(callerEndpoints.verifyStart(callId), { customer_id: who.customer_id, dob: input.dob });
+        return res.status === 200 ? { ok: false, codeSent: true } : { ok: false };
+      }
+      if (!voice && input.code !== undefined) {
+        const res = await post(callerEndpoints.verifyCode(callId), { code: input.code });
+        const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { verified?: unknown }) : {};
+        return { ok: body.verified === true };
+      }
+      const res = await post(callerEndpoints.verify(callId), { pin: input.pin, card_last4: input.card_last4, customer_id: who.customer_id });
       const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { state?: unknown }) : {};
       return { ok: body.state === 'verified' };
     },
-    mute: () => notWired('the microphone'),
+    async mute(on) {
+      if (!room) throw new TransportError('service');
+      await room.setMuted(on);
+    },
     async hangup() {
       const id = callId;
       if (id && !isClosed()) await call(callerEndpoints.end(id)).catch(() => undefined);
       closed = true;
+      leaveRoom();
       abort.abort();
     },
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },

@@ -175,3 +175,17 @@ describe('secrets never reach the state', () => {
     expect(JSON.stringify(s)).not.toMatch(/1990|C1234|482913/);
   });
 });
+
+describe('the secret form follows the state frame', () => {
+  const expectOf = (kind: 'id' | 'dob' | 'code' | null): Action => ({ type: 'expect', kind });
+  it('a repeat frame mid-form keeps the step and the wrong-code note; the next step clears it', () => {
+    let s = run(started(), expectOf('code'), { type: 'secret_error', reason: 'wrong', attemptsLeft: 2 });
+    s = reduce(s, expectOf('code'));
+    expect(s.expect).toBe('code');
+    expect(s.secretNote).toEqual({ reason: 'wrong', attemptsLeft: 2 });
+    expect(reduce(s, expectOf('dob')).secretNote).toBeNull();
+  });
+  it('expect null closes the form', () => {
+    expect(run(started(), expectOf('dob'), expectOf(null)).expect).toBeNull();
+  });
+});

@@ -1,10 +1,9 @@
 /** The transport for the customer gateway (synapse/customer). Same-origin, cookie session, every POST carries the CSRF header. */
-import { t } from '../messages';
 import { mapFrame } from './frames';
 import { FALLBACK_LINES } from './lines';
 import type { JoinRoom, RoomHandle } from './livekit';
 import { follow } from './sse';
-import { TransportError, type CallerTransport, type Channel, type ErrorCode, type LineInfo, type SecretKind, type TransportEvent } from './types';
+import { TransportError, type CallerTransport, type Channel, type ErrorCode, type LineInfo, type TransportEvent } from './types';
 
 export interface RealOptions {
   readonly fetch?: typeof fetch;
@@ -15,7 +14,6 @@ export interface RealOptions {
 
 const CODES: ReadonlySet<string> = new Set<ErrorCode>(['expired', 'unavailable', 'rate', 'too_long', 'refused', 'conflict', 'forbidden', 'bad_request']);
 const BY_STATUS: Readonly<Record<number, ErrorCode>> = { 400: 'bad_request', 403: 'forbidden', 409: 'conflict', 410: 'expired', 413: 'too_long', 422: 'refused', 429: 'rate' };
-const PLACEHOLDER: Record<SecretKind, string> = { id: t('ph_id'), dob: t('ph_dob'), code: t('ph_code') };
 
 /** The page's code for a refused request. Only the gateway's fixed `error` code is read: no server text travels on. */
 async function refusal(res: Response): Promise<TransportError> {
@@ -33,9 +31,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
   };
   const abort = new AbortController();
   let room: RoomHandle | undefined;
-  let heldId: string | undefined; // the customer ID waits here (memory only) until the date of birth completes the one verify call
   let channel: Channel | undefined;
-  let echoes = 0;
   let following = false;
 
   async function api(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Response> {
@@ -47,11 +43,6 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
     if (!res.ok) throw await refusal(res);
     return res;
   }
-
-  const echo = (kind: SecretKind) => {
-    echoes += 1;
-    emit({ type: 'message', id: `local${String(echoes)}`, from: 'you', text: PLACEHOLDER[kind], secret: true });
-  };
 
   function startStream() {
     if (following) return;
@@ -118,26 +109,10 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
     async send(text) {
       await api('/customer/chat/messages', 'POST', { text });
     },
-    async submitSecret(kind, value) {
-      if (kind === 'id') {
-        heldId = value;
-        echo('id');
-        emit({ type: 'expect', kind: 'dob' });
-        return;
-      }
-      if (kind === 'dob') {
-        const id = heldId;
-        heldId = undefined;
-        if (id === undefined) throw new TransportError('bad_request');
-        await api('/customer/chat/verify/start', 'POST', { customer_id: id, dob: value });
-      } else {
-        const res = await api('/customer/chat/verify/code', 'POST', { code: value });
-        const answer = (await res.json().catch(() => ({}))) as { attempts_left?: unknown; verified?: unknown };
-        if (answer.verified === false) {
-          emit({ type: 'secret_error', reason: 'wrong', ...(typeof answer.attempts_left === 'number' ? { attemptsLeft: answer.attempts_left } : {}) });
-        }
-      }
-      echo(kind);
+    async submitSecret(_kind, value) {
+      // The agent's chat gate owns verification: while its ask is open the gateway holds this message as the secret answer and the
+      // transcript row (a placeholder) comes back on the stream. The kind is the gate's, not the page's.
+      await api('/customer/chat/messages', 'POST', { text: value });
     },
     async keypad(input) {
       if (input.dtmf !== undefined) return; // shortcut: no gateway route for menu key presses yet; the keys are not sent

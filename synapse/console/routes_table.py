@@ -5,15 +5,15 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle"),
+    "agent": ("calls.read", "desk.handle", "sim.run"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read"),
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "sim.run"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
-              "document.read", "document.approve"),
+              "document.read", "document.approve", "sim.run"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"),
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run", "sim.run"),
 }
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
@@ -57,6 +57,14 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/ground-check", "tools.draft"),
     ("GET", "/api/lines", "lines.read"),
     ("POST", "/api/lines/{line_id}/bind", "lines.bind"),
+    ("POST", "/api/sim/calls", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/messages", "sim.run"),
+    ("GET", "/api/sim/calls/{call_id}/stream", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/verify", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/verify/start", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/verify/code", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/end", "sim.run"),
+    ("POST", "/api/sim/calls/{call_id}/voice-leg", "sim.run"),
     ("GET", "/api/calls", "calls.read"),
     ("GET", "/api/calls/{call_id}", "calls.read"),
     ("GET", "/api/events", "calls.read"),

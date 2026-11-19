@@ -7,8 +7,8 @@
 services:
   callstate:
     environment:
-      # the mTLS list (https names of the 8800 page) plus the caller page's origin, which the customer service sends on POST /calls
-      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800,http://help.localhost:8901"
+      # the mTLS list (https names of the 8800 page) plus the caller page's origin (the customer service sends it on POST /calls) and the console's (the /api/sim client)
+      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800,http://help.localhost:8901,http://console.localhost:8900"
       # the mTLS list plus callstate:8800, the Host the caller page sends to the https browser listener
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate,callstate:8800"
   customer:
@@ -19,3 +19,8 @@ services:
       # the public CA certificate only, read-only (never a key folder). A file mount follows the inode of the day: after a CA rotation
       # (not a leaf renewal) recreate customer.
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-server/ca.crt:/run/synapse/tls/ca.crt:ro
+  console:
+    environment:
+      CONSOLE_SIM_URL: https://callstate:8800  # the PUBLIC listener: the simulator creates calls as a browser does, with no client certificate (identity `browser`)
+      CONSOLE_SIM_ORIGIN: http://console.localhost:8900  # the console's own origin, listed in CALL_ALLOWED_ORIGINS above
+      CONSOLE_SIM_CUSTOMERS: C2001,C2002,C2003  # the demo customer ids the simulator may verify as (ids only; never a PIN or date of birth)

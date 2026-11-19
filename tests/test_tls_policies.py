@@ -1,4 +1,5 @@
 """Every route-policy table pinned whole. A track that adds a row updates this literal in the same commit: that is the point."""
+from synapse.pki.spec import AGENT_IDENTITIES, AGENTS, IDENTITIES
 from synapse.tls import policies
 
 A, B, W, C = {"agent"}, {"browser"}, {"*"}, {"console"}
@@ -95,11 +96,17 @@ RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "contr
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}
 
 
+WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")  # STT and RELAY keep `agent` only until the worker presents a per-agent identity there
+
+
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
     assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "RELAY"}  # a new table needs its pin here
     for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("RELAY", RELAY)):
-        assert getattr(policies, name) == {k: frozenset(v) for k, v in pinned.items()}, name
+        want = {k: frozenset(v) for k, v in pinned.items()}
+        if name in WIDENED:  # the literals above are the table before the per-agent identities: `agent` now stands for all of AGENTS
+            want = {k: frozenset(v - {"agent"} | AGENTS) if "agent" in v else v for k, v in want.items()}
+        assert getattr(policies, name) == want, name
 
 
 # the three mutants the review found surviving, each as a named check
@@ -112,7 +119,7 @@ def test_request_freeze_does_not_allow_anyone():
 
 
 def test_memory_write_is_agent_only():
-    assert policies.MEMORY["POST /calls/{call_id}/memory"] == frozenset({"agent"})
+    assert policies.MEMORY["POST /calls/{call_id}/memory"] == AGENTS
 
 
 def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
@@ -128,6 +135,20 @@ def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
 
 def test_the_worker_chat_verify_rows_stay_agent_only_and_the_caller_rows_are_browser_only():
     for k in ("POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code"):
-        assert policies.CALLSTATE[k] == frozenset({"agent"})
+        assert policies.CALLSTATE[k] == AGENTS
     for k in ("POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"):
         assert policies.CALLSTATE[k] == frozenset({"browser"})
+
+
+def test_every_agent_identity_is_accepted_wherever_agent_is_and_nobody_else_gained_access():
+    """Alignment: the widened tables accept each identity a worker client may present exactly where `agent` is accepted; the pinned rows above prove no other identity changed."""
+    assert AGENT_IDENTITIES == ("agent-front-door", "agent-lost-card", "agent-products-loans", "agent-general-help")
+    assert all(n in IDENTITIES and IDENTITIES[n].client and not IDENTITIES[n].server and not IDENTITIES[n].public_trust for n in AGENT_IDENTITIES)
+    for name in WIDENED:
+        for key, who in getattr(policies, name).items():
+            if "agent" in who:
+                assert AGENTS <= who, (name, key)
+            else:
+                assert not (set(AGENT_IDENTITIES) & who), (name, key)  # no row gained an agent identity it did not have
+    for name in ("STT", "RELAY"):
+        assert not any(set(AGENT_IDENTITIES) & who for who in getattr(policies, name).values()), name

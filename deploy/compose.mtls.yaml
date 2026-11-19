@@ -167,6 +167,11 @@ services:
       SSL_CERT_FILE: /run/synapse/tls/client/trust.pem  # public CAs plus the local CA: wss to LiveKit and the Anthropic API both verify
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-client:/run/synapse/tls/client:ro
+      # one client identity per AI agent, for the per-agent transports (the process keeps `agent` above)
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-front-door-client:/run/synapse/tls/clients/agent-front-door:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-lost-card-client:/run/synapse/tls/clients/agent-lost-card:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-products-loans-client:/run/synapse/tls/clients/agent-products-loans:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-general-help-client:/run/synapse/tls/clients/agent-general-help:ro
     depends_on:
       livekit-tls: {condition: service_healthy}
 
@@ -192,7 +197,7 @@ services:
     pull_policy: never
     image: localhost/synapse-app:latest
     network_mode: "service:langfuse-web"
-    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge"]
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,agent-front-door,agent-lost-card,agent-products-loans,agent-general-help,callstate,memory,knowledge"]
     environment: *tls
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-server:/run/synapse/tls/server:ro

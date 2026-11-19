@@ -353,6 +353,6 @@ def test_demo_mtls_overlay_is_minimal():
     assert "!reset" not in text and "!override" not in text and "ports:" not in text.replace("no published port", "")
     s = services(DEMO_MTLS)
     assert set(s) == {"callstate", "customer", "console"}  # no new service (console: only the /api/sim client URL and origin)
-    assert set(s["console"]) == {"environment"} and set(s["console"]["environment"]) == {"CONSOLE_SIM_URL", "CONSOLE_SIM_ORIGIN"}
+    assert set(s["console"]) == {"environment"} and set(s["console"]["environment"]) == {"CONSOLE_SIM_URL", "CONSOLE_SIM_ORIGIN", "CONSOLE_SIM_CUSTOMERS"}
     assert set(s["callstate"]) == {"environment"} and set(s["callstate"]["environment"]) == {"CALL_ALLOWED_ORIGINS", "CALL_ALLOWED_HOSTS"}
     assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE"}

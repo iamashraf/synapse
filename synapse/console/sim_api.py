@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import httpx
@@ -44,6 +44,8 @@ class SimConfig:
     max_streams: int = 2              # per staff session
     live_seconds: float = 1800.0      # a call's cap; a forgotten one stops counting after this
     clock: object = time.time
+    customers: frozenset = frozenset()  # CONSOLE_SIM_CUSTOMERS: the demo customer ids a verify may name; empty refuses every id
+    live: dict = field(default_factory=dict)  # staff user id -> open call id -> when it started (the calls a user may touch)
 
 
 class Body(BaseModel):
@@ -96,7 +98,7 @@ def build_router(sim: SimConfig) -> APIRouter:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry the upstream path (the call id)
     r = APIRouter(prefix="/api/sim")
     creates = RateLimit(sim.clock, limit=sim.create_per_min, window=60)
-    live: dict[int, dict[str, float]] = {}  # staff user id -> open call id -> when it started
+    live, pending = sim.live, {}  # pending: creates past the cap check but not yet answered, so concurrent creates cannot overshoot
     streams: dict[str, int] = {}            # staff session id -> open streams
 
     def upstream() -> httpx.AsyncClient:
@@ -104,9 +106,11 @@ def build_router(sim: SimConfig) -> APIRouter:
             raise ApiError(503, "dependency_down", "The call service is not configured.")
         return sim.client
 
-    def ids(call_id: str, token: str) -> dict:
+    def ids(call_id: str, token: str, uid: int | None = None) -> dict:
         if not CALL_ID.fullmatch(call_id) or not TOKEN.fullmatch(token):
             raise ApiError(400, "bad_request", "The request is not valid.")
+        if uid is not None and call_id not in count(uid):  # only the staff user who opened a call may touch it (in memory: a restart forgets)
+            raise ApiError(410, "expired", "The call is no longer open.")
         return {"X-Keypad-Token": token, "Origin": sim.origin}
 
     async def send(method: str, path: str, headers: dict, body: dict | None = None) -> httpx.Response:
@@ -136,6 +140,10 @@ def build_router(sim: SimConfig) -> APIRouter:
             out["livekit"] = {"ws_url": lk["ws_url"]}
         return out
 
+    def allowed_customer(cid: str) -> None:  # the same refusal for an unknown id and an unlisted one: no oracle
+        if cid not in sim.customers:
+            raise ApiError(400, "bad_request", "The request is not valid.")
+
     def count(uid: int) -> dict[str, float]:
         now = sim.clock()
         mine = live.setdefault(uid, {})
@@ -147,13 +155,17 @@ def build_router(sim: SimConfig) -> APIRouter:
     async def create(body: CreateBody, request: Request, who: Subject = Depends(require("sim.run"))):
         ctx = request.app.state.ctx
         mine = count(who.user.id)
-        if len(mine) >= sim.max_live or not creates.allow(str(who.user.id)):
+        if len(mine) + pending.get(who.user.id, 0) >= sim.max_live or not creates.allow(str(who.user.id)):
             audit(ctx, who.user.id, "sim.create", request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many simulator calls. Try again in a minute.", headers={"Retry-After": "60"})
-        resp = await send("POST", "/calls", {"Origin": sim.origin}, {"line": body.line, "channel": body.channel, "test": True})
-        if resp.status_code != 200:
-            raise _refused(resp, create=True)
-        d = data_of(resp)
+        pending[who.user.id] = pending.get(who.user.id, 0) + 1  # the slot is held across the await
+        try:
+            resp = await send("POST", "/calls", {"Origin": sim.origin}, {"line": body.line, "channel": body.channel, "test": True})
+            if resp.status_code != 200:
+                raise _refused(resp, create=True)
+            d = data_of(resp)
+        finally:
+            pending[who.user.id] -= 1
         if not isinstance(d.get("call_id"), str) or not CALL_ID.fullmatch(d["call_id"]) or not isinstance(d.get("keypad_token"), str):
             raise _down()
         try:
@@ -165,43 +177,44 @@ def build_router(sim: SimConfig) -> APIRouter:
         log.info(json.dumps({"event": "sim_create", "ref": hashlib.sha256(d["call_id"].encode()).hexdigest()[:8]}))
         return {"call_id": d["call_id"], "keypad_token": d["keypad_token"], **leg(d)}
 
-    async def post(call_id: str, token: str, up: str, body: BaseModel | None, request: Request) -> dict:
-        h = ids(call_id, token)
+    async def post(call_id: str, token: str, up: str, body: BaseModel | None, who: Subject) -> dict:
+        h = ids(call_id, token, who.user.id)
         resp = await send("POST", f"/calls/{call_id}/{up}", h, body.model_dump() if body else None)
         if resp.status_code != 200:
             raise _refused(resp)
         return _scrub(data_of(resp))
 
     @r.post("/calls/{call_id}/messages", dependencies=[Depends(small)])
-    async def messages(call_id: str, body: MessageBody, request: Request, _: Subject = Depends(require("sim.run")),
+    async def messages(call_id: str, body: MessageBody, request: Request, who: Subject = Depends(require("sim.run")),
                        x_keypad_token: str = Header("")):
-        return await post(call_id, x_keypad_token, "messages", body, request)
+        return await post(call_id, x_keypad_token, "messages", body, who)
 
     @r.post("/calls/{call_id}/verify", dependencies=[Depends(small)])
-    async def verify(call_id: str, body: KeypadBody, request: Request, _: Subject = Depends(require("sim.run")),
+    async def verify(call_id: str, body: KeypadBody, request: Request, who: Subject = Depends(require("sim.run")),
                      x_keypad_token: str = Header("")):  # voice calls: the keypad route (409 until the caller has joined the room)
-        return await post(call_id, x_keypad_token, "verify", body, request)
+        allowed_customer(body.customer_id)
+        return await post(call_id, x_keypad_token, "verify", body, who)
 
     @r.post("/calls/{call_id}/verify/start", dependencies=[Depends(small)])
-    async def verify_start(call_id: str, body: VerifyStartBody, request: Request, _: Subject = Depends(require("sim.run")),
+    async def verify_start(call_id: str, body: VerifyStartBody, request: Request, who: Subject = Depends(require("sim.run")),
                            x_keypad_token: str = Header("")):  # chat calls: what the caller page uses
-        return await post(call_id, x_keypad_token, "caller/chat/verify/start", body, request)
+        allowed_customer(body.customer_id)
+        return await post(call_id, x_keypad_token, "caller/chat/verify/start", body, who)
 
     @r.post("/calls/{call_id}/verify/code", dependencies=[Depends(small)])
-    async def verify_code(call_id: str, body: VerifyCodeBody, request: Request, _: Subject = Depends(require("sim.run")),
+    async def verify_code(call_id: str, body: VerifyCodeBody, request: Request, who: Subject = Depends(require("sim.run")),
                           x_keypad_token: str = Header("")):
-        return await post(call_id, x_keypad_token, "caller/chat/verify/code", body, request)
+        return await post(call_id, x_keypad_token, "caller/chat/verify/code", body, who)
 
     @r.post("/calls/{call_id}/end", dependencies=[Depends(small)])
     async def end(call_id: str, request: Request, who: Subject = Depends(require("sim.run")), x_keypad_token: str = Header("")):
-        try:
-            return await post(call_id, x_keypad_token, "end", None, request)
-        finally:
-            live.get(who.user.id, {}).pop(call_id, None)
+        out = await post(call_id, x_keypad_token, "end", None, who)
+        live.get(who.user.id, {}).pop(call_id, None)  # only after call-state ended it: a failed end leaves the call open and counted
+        return out
 
     @r.post("/calls/{call_id}/voice-leg", dependencies=[Depends(small)])
     async def voice_leg(call_id: str, request: Request, who: Subject = Depends(require("sim.run")), x_keypad_token: str = Header("")):
-        h = ids(call_id, x_keypad_token)
+        h = ids(call_id, x_keypad_token, who.user.id)
         resp = await send("POST", f"/calls/{call_id}/voice-leg", h)
         if resp.status_code != 200:
             raise _refused(resp)
@@ -215,7 +228,7 @@ def build_router(sim: SimConfig) -> APIRouter:
            responses={200: {"description": "Server-sent events", "content": {"text/event-stream": {"schema": {"type": "string"}}}}})
     async def stream(call_id: str, request: Request, who: Subject = Depends(require("sim.run")), x_keypad_token: str = Header("")):
         ctx = request.app.state.ctx
-        h = ids(call_id, x_keypad_token)
+        h = ids(call_id, x_keypad_token, who.user.id)
         if streams.get(who.sid, 0) >= sim.max_streams:
             raise ApiError(429, "rate_limited", "Too many streams are open.", headers={"Retry-After": "5"})
         last = request.headers.get("last-event-id", "")

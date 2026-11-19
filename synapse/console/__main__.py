@@ -88,7 +88,7 @@ def calls_config() -> CallsConfig | None:
 def sim_config(env=os.environ):
     """CONSOLE_SIM_URL names call-state's PUBLIC listener (the caller routes) and CONSOLE_SIM_ORIGIN the console's own origin, which
     call-state lists in CALL_ALLOWED_ORIGINS. https trusts the local CA and presents NO client certificate (identity stays `browser`).
-    Unset: the /api/sim routes answer 503."""
+    CONSOLE_SIM_CUSTOMERS lists the demo customer ids a verify may name (unset: every id is refused). Unset URL: the /api/sim routes answer 503."""
     url = env.get("CONSOLE_SIM_URL")
     if not url:
         return None
@@ -98,7 +98,8 @@ def sim_config(env=os.environ):
     if not origin:
         raise SystemExit("CONSOLE_SIM_ORIGIN is required with CONSOLE_SIM_URL")
     return sim_api.SimConfig(httpx.AsyncClient(base_url=url, verify=verify_only_context() if url.startswith("https") else True,
-                                               timeout=httpx.Timeout(10.0, connect=2.0, read=None)), origin=origin)  # read=None: the event stream is long-lived
+                                               timeout=httpx.Timeout(10.0, connect=2.0, read=None)), origin=origin,
+                             customers=frozenset(c.strip() for c in env.get("CONSOLE_SIM_CUSTOMERS", "").split(",") if c.strip()))  # read=None: the event stream is long-lived
 
 
 def answers_config(env=os.environ) -> AnswersConfig:

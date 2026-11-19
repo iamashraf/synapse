@@ -49,9 +49,12 @@ class Fake:
 @pytest.fixture
 def sim(tmp_path):
     fake = Fake()
-    cfg = SimConfig(httpx.AsyncClient(base_url="https://callstate:8800", transport=httpx.MockTransport(fake.handler)), origin=CS_ORIGIN)
+    cfg = SimConfig(httpx.AsyncClient(base_url="https://callstate:8800", transport=httpx.MockTransport(fake.handler)), origin=CS_ORIGIN,
+                    customers=frozenset({"C0001"}))
     env = Env(tmp_path, sim=cfg)
     env.fake, env.cfg = fake, cfg
+    for c in (env.admin, env.sup, env.agent):  # every user owns CID unless a test says otherwise
+        cfg.live[c.id] = {CID: cfg.clock()}
     return env
 
 
@@ -210,6 +213,7 @@ def test_audit_failure_fails_closed_and_closes_the_call_just_opened(sim):
 
 
 def test_create_rate_cap_and_live_cap(sim):
+    sim.cfg.live.clear()
     sim.fake.mint = iter(f"{i:032x}" for i in range(1, 99))
     assert [create(sim.admin).status_code for _ in range(3)] == [200, 200, 200]
     r = create(sim.admin)  # three live calls: the fourth is refused
@@ -221,6 +225,7 @@ def test_create_rate_cap_and_live_cap(sim):
 
 def test_per_minute_create_cap(sim):
     sim.cfg.max_live = 99
+    sim.cfg.live.clear()
     sim.fake.mint = iter(f"{i:032x}" for i in range(1, 99))
     codes = [create(sim.admin).status_code for _ in range(7)]
     assert codes[:5] == [200] * 5 and codes[5:] == [429, 429]
@@ -242,3 +247,61 @@ def test_no_secret_in_any_log(sim, caplog):
     assert logging.getLogger("httpx").level >= logging.WARNING
     text = caplog.text
     assert KEYPAD not in text and JWT not in text and "w-secret" not in text and CID not in text
+
+
+def test_verify_accepts_only_listed_customer_ids_and_refuses_alike(sim):
+    ok = post(sim.admin, f"/api/sim/calls/{CID}/verify/start", {"customer_id": "C0001", "dob": "1990-01-02"})
+    other = post(sim.admin, f"/api/sim/calls/{CID}/verify/start", {"customer_id": "C9999", "dob": "1990-01-02"})
+    kp = post(sim.admin, f"/api/sim/calls/{CID}/verify", {"customer_id": "C9999", "pin": "1234", "card_last4": "4242"})
+    assert ok.status_code == 200 and other.status_code == 400 and kp.status_code == 400
+    assert other.json()["error"]["code"] == "bad_request" and "C9999" not in other.text and "1234" not in kp.text
+    assert len([r for r in sim.fake.seen if "verify" in r.url.path]) == 1
+
+
+def test_unset_customer_list_refuses_every_id(sim):
+    sim.cfg.customers = frozenset()
+    for path, body in (("verify/start", {"customer_id": "C0001", "dob": "1990-01-02"}), ("verify", {"customer_id": "C0001", "pin": "1", "card_last4": "1"})):
+        assert post(sim.admin, f"/api/sim/calls/{CID}/{path}", body).status_code == 400
+    assert sim.fake.seen == []
+
+
+def test_a_failed_end_keeps_the_call_open_and_counted(sim):
+    sim.fake.status[f"/calls/{CID}/end"] = 500
+    assert post(sim.admin, f"/api/sim/calls/{CID}/end").status_code == 503
+    assert CID in sim.cfg.live[sim.admin.id]
+    sim.fake.status.clear()
+    assert post(sim.admin, f"/api/sim/calls/{CID}/end").status_code == 200
+    assert CID not in sim.cfg.live[sim.admin.id]
+
+
+def test_concurrent_creates_cannot_exceed_the_live_cap(sim):
+    import asyncio
+    sim.cfg.live.clear()
+    sim.cfg.max_live = 3  # the per-minute limit (5) is read at router build: 5 concurrent creates fit it
+    n = iter(range(1, 99))
+
+    async def slow(req):
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json={"call_id": f"{next(n):032x}", "keypad_token": KEYPAD})
+    sim.cfg.client._transport = httpx.MockTransport(slow)
+
+    async def go():
+        c = sim.admin
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=sim.app), base_url=ORIGIN, cookies=dict(c.cookies.items()),
+                                     headers={"Origin": ORIGIN, **c.h}) as a:
+            rs = await asyncio.gather(*[a.post("/api/sim/calls", json={"line": "main", "channel": "chat"}) for _ in range(5)])
+        return sorted(r.status_code for r in rs)
+    assert asyncio.run(go()) == [200, 200, 200, 429, 429]
+    assert len(sim.cfg.live[sim.admin.id]) == 3
+
+
+def test_a_call_id_the_user_did_not_open_is_refused_on_every_route(sim):
+    other = "cd" * 16
+    for m, path, body in (("post", "messages", {"text": "hi"}), ("post", "end", None), ("post", "voice-leg", None),
+                          ("post", "verify/code", {"code": "123456"}), ("get", "stream", None)):
+        c = sim.admin
+        r = (c.get if m == "get" else lambda u, **k: c.post(u, json=body, **k))(f"/api/sim/calls/{other}/{path}", headers={**c.h, "X-Keypad-Token": KEYPAD})
+        assert r.status_code == 410 and r.json()["error"]["code"] == "expired", path
+    sim.cfg.live[sim.sup.id] = {}  # another user's own call is equally refused
+    assert post(sim.sup, f"/api/sim/calls/{CID}/messages", {"text": "hi"}).status_code == 410
+    assert sim.fake.seen == []

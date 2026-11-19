@@ -75,7 +75,7 @@ services:
       TLS_CLIENT_DIR: /run/synapse/tls/client
       LIVEKIT_URL: https://livekit:9980
       LIVEKIT_WS_URL: wss://call.localhost:9980
-      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800,http://console.localhost:8900"
+      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800"
       # 8800 is the browser listener (https, no client certificate), 8803 the internal one (mTLS); the bare "callstate" is the Host the probe sends
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate"
     volumes:  # the client folder is for the LiveKit hop and trace export: callstate presents no client certificate to LiveKit's proxy, it trusts its CA

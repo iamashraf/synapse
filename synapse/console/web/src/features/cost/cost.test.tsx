@@ -13,7 +13,7 @@ const role = (r: string, costUsd: number | null) => ({
 const answer = (body: unknown, status = 200) => { setTransport(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))); };
 const code = (c: string, status: number) => ({ error: { code: c, message: 'server words', ref: 'e-1' }, status });
 
-beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('admin'); });
+beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
 
 describe('call cost panel', () => {
   it('lists each role with tokens and USD and a total', async () => {
@@ -63,13 +63,13 @@ describe('cost overview', () => {
   });
 });
 
-describe('cost route is admin only', () => {
-  it('an admin reaches /cost', async () => {
+describe('cost route is supervisor only', () => {
+  it('a supervisor reaches /cost', async () => {
     renderApp('/cost');
     expect(await screen.findByRole('heading', { level: 1, name: 'LLM cost' })).toBeTruthy();
   });
-  it('a supervisor does not (mutant: permission null)', async () => {
-    setFixtureUser('supervisor');
+  it('an admin does not (mutant: permission null)', async () => {
+    setFixtureUser('admin');
     renderApp('/cost');
     expect(await screen.findByText(/llm cost page/i)).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'LLM cost' })).toBeNull();

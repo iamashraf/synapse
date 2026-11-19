@@ -54,7 +54,7 @@ def test_duplicate_summary_lines_are_not_double_counted(env):  # mutant: no dedu
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()
     # same call+role+service twice counts once; a different service is a different producer and counts
     assert d["total_usd"] == pytest.approx(0.51)
-    o = env.admin.get("/api/cost?days=7").json()
+    o = env.sup.get("/api/cost?days=7").json()
     assert by_role(o)["voice"]["cost_usd"] == pytest.approx(0.51) and by_role(o)["voice"]["calls"] == 1
 
 
@@ -80,13 +80,13 @@ def test_unpriced_model_says_unpriced_not_zero(env):  # mutant: None shown as 0
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()
     assert by_role(d)["voice"]["cost_usd"] is None and by_role(d)["voice"]["priced"] is False
     assert d["unpriced"] is True and d["total_usd"] is None
-    o = env.admin.get("/api/cost").json()
+    o = env.sup.get("/api/cost").json()
     assert by_role(o)["voice"]["cost_usd"] is None and by_role(o)["observer"]["cost_usd"] == 0.001
 
 
 def test_no_call_text_in_any_cost_payload(env):  # mutant: payload carries text
     put(env, row(voice=0.01, text=SAY))
-    bodies = [env.sup.get(f"/api/calls/{CALL}/cost").text, env.admin.get("/api/cost").text]
+    bodies = [env.sup.get(f"/api/calls/{CALL}/cost").text, env.sup.get("/api/cost").text]
     assert all(p not in b for b in bodies for p in PLANTED) and all('"text"' not in b and "my pin" not in b for b in bodies)
 
 
@@ -94,14 +94,14 @@ def test_roles_are_gated(env):
     put(env, row(voice=0.01))
     assert env.agent.get(f"/api/calls/{CALL}/cost").status_code == 403
     assert env.admin.get(f"/api/calls/{CALL}/cost").status_code == 403  # calls.watch, not admin
-    assert env.sup.get("/api/cost").status_code == 403 and env.agent.get("/api/cost").status_code == 403
-    assert env.admin.get("/api/cost").status_code == 200
+    assert env.admin.get("/api/cost").status_code == 403 and env.agent.get("/api/cost").status_code == 403
+    assert env.sup.get("/api/cost").status_code == 200
 
 
 def test_period_filters_the_overview(env):
     put(env, row(voice=0.01), row(call=OTHER, at=now(30), voice=0.5))
-    assert by_role(env.admin.get("/api/cost?days=7").json())["voice"]["cost_usd"] == pytest.approx(0.01)
-    assert env.admin.get("/api/cost?days=0").status_code == 422
+    assert by_role(env.sup.get("/api/cost?days=7").json())["voice"]["cost_usd"] == pytest.approx(0.01)
+    assert env.sup.get("/api/cost?days=0").status_code == 422
 
 
 def test_unconfigured_empty_and_bad_id(env, monkeypatch):
@@ -109,7 +109,7 @@ def test_unconfigured_empty_and_bad_id(env, monkeypatch):
     assert env.sup.get("/api/calls/not-an-id/cost").status_code == 404
     monkeypatch.delenv("USAGE_SUMMARY_FILE")
     assert env.sup.get(f"/api/calls/{CALL}/cost").status_code == 503
-    assert env.admin.get("/api/cost").status_code == 503
+    assert env.sup.get("/api/cost").status_code == 503
 
 
 def test_garbage_lines_are_skipped(env):

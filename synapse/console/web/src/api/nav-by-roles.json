@@ -3,34 +3,6 @@
     "home": "/overview",
     "nav": [
       {
-        "group": "Monitor",
-        "icon": "list",
-        "id": "audit",
-        "label": "Audit log",
-        "path": "/audit"
-      },
-      {
-        "group": "Monitor",
-        "icon": "overview",
-        "id": "cost",
-        "label": "LLM cost",
-        "path": "/cost"
-      },
-      {
-        "group": "Monitor",
-        "icon": "quote",
-        "id": "quality",
-        "label": "Quality",
-        "path": "/quality"
-      },
-      {
-        "group": "Monitor",
-        "icon": "quote",
-        "id": "answers",
-        "label": "Answers",
-        "path": "/knowledge/answers"
-      },
-      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -115,10 +87,8 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "teams.assign",
       "routing.mode",
-      "reviews.read",
-      "reviews.score",
-      "answer.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -130,8 +100,6 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read",
-      "audit.read",
       "document.read",
       "document.approve"
     ]
@@ -152,34 +120,6 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
-      },
-      {
-        "group": "Monitor",
-        "icon": "list",
-        "id": "audit",
-        "label": "Audit log",
-        "path": "/audit"
-      },
-      {
-        "group": "Monitor",
-        "icon": "overview",
-        "id": "cost",
-        "label": "LLM cost",
-        "path": "/cost"
-      },
-      {
-        "group": "Monitor",
-        "icon": "quote",
-        "id": "quality",
-        "label": "Quality",
-        "path": "/quality"
-      },
-      {
-        "group": "Monitor",
-        "icon": "quote",
-        "id": "answers",
-        "label": "Answers",
-        "path": "/knowledge/answers"
       },
       {
         "group": "Set up",
@@ -268,10 +208,8 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "teams.assign",
       "routing.mode",
-      "reviews.read",
-      "reviews.score",
-      "answer.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -283,8 +221,6 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read",
-      "audit.read",
       "document.read",
       "document.approve"
     ]
@@ -436,10 +372,13 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "teams.assign",
       "routing.mode",
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "cost.read",
+      "audit.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -451,8 +390,6 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read",
-      "audit.read",
       "document.read",
       "document.approve"
     ]
@@ -503,6 +440,20 @@
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
       },
       {
         "group": "Monitor",
@@ -579,10 +530,13 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "teams.assign",
       "routing.mode",
       "reviews.read",
       "reviews.score",
-      "answer.read"
+      "answer.read",
+      "cost.read",
+      "audit.read"
     ]
   },
   "superuser": {
@@ -659,11 +613,11 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "audit.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "audit.read",
       "erasure.run"
     ]
   },
@@ -676,6 +630,20 @@
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
       },
       {
         "group": "Monitor",
@@ -751,10 +719,13 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "teams.assign",
       "routing.mode",
       "reviews.read",
       "reviews.score",
-      "answer.read"
+      "answer.read",
+      "cost.read",
+      "audit.read"
     ]
   }
 }

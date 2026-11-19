@@ -7,7 +7,7 @@ describe('rolesFor', () => {
     expect(rolesFor('flows.read')).toBe('a supervisor, an administrator or a superuser');
     expect(rolesFor('flows.draft')).toBe('an administrator or a superuser');
     expect(rolesFor('desk.handle')).toBe('an agent');
-    expect(rolesFor('audit.read')).toBe('an administrator or a superuser');
+    expect(rolesFor('audit.read')).toBe('a supervisor or a superuser');
     expect(rolesFor('tools.read')).toBe('an administrator');
     expect(rolesFor('users.manage')).toBe('an administrator or a superuser');
   });

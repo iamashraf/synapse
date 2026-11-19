@@ -51,21 +51,17 @@ async function createUser(name: string) {
 }
 
 describe('users list by viewer', () => {
-  it('admin sees everyone, with buttons only where the server allows them', async () => {
+  it('admin sees only supervisors, with buttons only where the server allows them', async () => {
     renderApp('/users');
     await screen.findByRole('heading', { level: 1, name: 'Users' });
-    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Reset password for demo-agent-6', 'Disable demo-agent-6', 'Assign a team to demo-agent-6']);
     expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Reset password for demo-agent-3', 'Disable demo-agent-3', 'Change roles of demo-agent-3', 'Assign a team to demo-agent-3']);
-    expect(buttonsIn(await rowOf('demo-agent-7'))).toEqual(['Enable demo-agent-7', 'Assign a team to demo-agent-7']);
-    expect(buttonsIn(await rowOf('demo-admin'))).toEqual([]);
-    expect(buttonsIn(await rowOf('demo-agent-1'))).toEqual([]);
+    for (const hidden of ['demo-agent-6', 'demo-agent-7', 'demo-agent-8', 'demo-agent-9', 'demo-admin', 'demo-agent-1']) expect(within(await table()).queryByText(hidden)).toBeNull();
     expect(screen.getByRole('button', { name: 'Add supervisor' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teams' })).toBeTruthy();
   });
 
   it('shows Active, Invited with time left, Invite expired with the time, and Disabled in words', async () => {
     renderApp('/users');
-    expect(within(await rowOf('demo-agent-6')).getByText('Active')).toBeTruthy();
     const invited = within(await rowOf('demo-agent-4'));
     expect(invited.getByText('Invited')).toBeTruthy();
     expect(invited.getByText(/expires in 2\d h|expires in 22 h 5\d min/)).toBeTruthy();
@@ -73,20 +69,25 @@ describe('users list by viewer', () => {
     const expired = within(await rowOf('demo-agent-5'));
     expect(expired.getByText('Invite expired')).toBeTruthy();
     expect(expired.getByRole('button', { name: 'Send a new invite to demo-agent-5' })).toBeTruthy();
+  });
+
+  it('shows Active and Disabled in words for a supervisor viewer', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/users');
+    expect(within(await rowOf('demo-agent-6')).getByText('Active')).toBeTruthy();
     expect(within(await rowOf('demo-agent-7')).getByText('Disabled')).toBeTruthy();
   });
 
-  it('shows a supervisor only the agents of their own team, with no team controls', async () => {
+  it('shows a supervisor only the agents of their own team, with a team button and no Teams button', async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
     await rowOf('demo-agent-6');
     expect(within(await table()).queryByText('demo-agent-8')).toBeNull();
     expect(within(await table()).queryByText('demo-agent-3')).toBeNull();
-    expect(buttonsIn(await rowOf('demo-agent-9'))).toEqual(['Send a new invite to demo-agent-9', 'Disable demo-agent-9']);
-    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Reset password for demo-agent-6', 'Disable demo-agent-6']);
+    expect(buttonsIn(await rowOf('demo-agent-9'))).toEqual(['Send a new invite to demo-agent-9', 'Disable demo-agent-9', 'Assign a team to demo-agent-9']);
+    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Reset password for demo-agent-6', 'Disable demo-agent-6', 'Assign a team to demo-agent-6']);
     expect(screen.getByRole('button', { name: 'Add agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Teams' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Assign a team/ })).toBeNull();
   });
 
   it('shows a superuser the admins, and asks for the typed username before disabling one', async () => {
@@ -120,7 +121,7 @@ describe('list states', () => {
     expect(screen.getByText('Error ref e-7f31c2')).toBeTruthy();
     setTransport(base);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await rowOf('demo-agent-6');
+    await rowOf('demo-agent-3');
   });
 
   it('shows a forbidden notice and no header buttons when the server refuses', async () => {
@@ -206,6 +207,7 @@ describe('invite: shown once, never kept', () => {
   });
 
   it('reset password: confirms first, then shows a new code', async () => {
+    setFixtureUser('supervisor');
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Reset password for demo-agent-6' }));
     const confirm = await dialogEl();
@@ -292,6 +294,7 @@ describe('actions', () => {
   });
 
   it('disable: plain confirm names the person, then the row shows Disabled and Enable', async () => {
+    setFixtureUser('supervisor');
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Disable demo-agent-6' }));
     const dialog = await dialogEl();
@@ -303,6 +306,7 @@ describe('actions', () => {
   });
 
   it('enable needs no confirm and toasts after the server answers', async () => {
+    setFixtureUser('supervisor');
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-7')).getByRole('button', { name: 'Enable demo-agent-7' }));
     expect(await screen.findByText('demo-agent-7 can sign in again.')).toBeTruthy();
@@ -311,7 +315,6 @@ describe('actions', () => {
 
   it('change roles: the main role is fixed, lower roles toggle, and an agent has no Change roles', async () => {
     renderApp('/users');
-    expect(buttonsIn(await rowOf('demo-agent-6')).join()).not.toContain('Change roles');
     await userEvent.click(within(await rowOf('demo-agent-4')).getByRole('button', { name: 'Change roles of demo-agent-4' }));
     const dialog = await dialogEl();
     const main = within(dialog).getByRole('checkbox', { name: 'Supervisor (main role)' });
@@ -323,14 +326,27 @@ describe('actions', () => {
     await waitFor(() => { expect(within(rowNow('demo-agent-4')).queryByText('Supervisor')).toBeTruthy(); });
   });
 
-  it('assign team moves a person; teams can be created and a duplicate is refused on the field', async () => {
+  it('a supervisor assigns an agent of their team, and is offered only their own team', async () => {
+    setFixtureUser('supervisor');
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Assign a team to demo-agent-6' }));
     const dialog = await dialogEl();
-    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Team' }), 'South');
+    const select = await within(dialog).findByRole('combobox', { name: 'Team' });
+    await waitFor(() => { expect(within(select).queryByRole('option', { name: 'North' })).toBeTruthy(); });
+    expect(within(select).queryByRole('option', { name: 'South' })).toBeNull();
+    await userEvent.selectOptions(select, '');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-6' }));
-    expect(await screen.findByText('demo-agent-6 is in South.')).toBeTruthy();
-    await waitFor(() => { expect(within(rowNow('demo-agent-6')).getByText('South')).toBeTruthy(); });
+    await waitFor(() => { expect(within(screen.getByRole('table')).queryByText('demo-agent-6')).toBeNull(); });  // unassigned, so out of this supervisor's scope
+  });
+
+  it('an admin assigns a supervisor to any team; teams can be created and a duplicate is refused on the field', async () => {
+    renderApp('/users');
+    await userEvent.click(within(await rowOf('demo-agent-3')).getByRole('button', { name: 'Assign a team to demo-agent-3' }));
+    const dialog = await dialogEl();
+    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Team' }), 'South');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-3' }));
+    expect(await screen.findByText('demo-agent-3 is in South.')).toBeTruthy();
+    await waitFor(() => { expect(within(rowNow('demo-agent-3')).getByText('South')).toBeTruthy(); });
     await userEvent.click(screen.getByRole('button', { name: 'Teams' }));
     const teams = await dialogEl();
     await userEvent.type(within(teams).getByLabelText('New team name'), 'East');
@@ -344,6 +360,7 @@ describe('actions', () => {
 
 describe('mapped errors', () => {
   const disable = async () => {
+    setFixtureUser('supervisor');
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Disable demo-agent-6' }));
     const dialog = await dialogEl();
@@ -371,6 +388,7 @@ describe('mapped errors', () => {
   });
 
   it('enable refused for a demo account toasts the demo_posture sentence', async () => {
+    setFixtureUser('supervisor');
     setTransport(failing('POST', /enable/, 409, 'demo_posture'));
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-7')).getByRole('button', { name: 'Enable demo-agent-7' }));

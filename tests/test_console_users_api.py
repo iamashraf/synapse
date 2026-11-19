@@ -167,7 +167,7 @@ def test_control_matrix(w, actor, target, action):
     if action == "enable":
         w.users.disable(w.t[target]) if target != "superuser" else w.users.add_user("su2", PW, "superuser") and w.users.disable(w.t[target])
     r = w.post(actor, f"/api/users/{w.t[target]}/{action}")
-    if actor == "supervisor" and target != "agent":
+    if {"supervisor": "agent", "admin": "supervisor"}.get(actor, target) != target:  # not visible
         assert r.status_code == 404 and err(r) == "not_found"  # not visible
     elif authz.controls(actor, target):
         assert r.status_code == 200, (actor, target, action, r.text)
@@ -237,20 +237,45 @@ def test_reset_makes_the_user_invited_kills_password_sessions_and_lockout(w):
 
 
 # ---- list ----------------------------------------------------------------------------------------------------
-def test_supervisor_sees_only_agents_admin_sees_all_with_can(w):
+def test_supervisor_sees_only_agents_admin_sees_only_supervisors(w):
     items = w.c["supervisor"].get("/api/users").json()["items"]
     assert {i["role"] for i in items} == {"agent"} and w.c["supervisor"].get("/api/users").json()["next"] is None
     assert all(i["can"] == ["disable", "reset_password"] for i in items if i["id"] != str(w.id["agent"]))
     items = w.c["admin"].get("/api/users").json()["items"]
-    assert {i["role"] for i in items} == set(R)
-    by = {i["name"]: i for i in items}
-    assert by["tgtagent"]["can"] == ["disable", "reset_password"] and by["tgtadmin"]["can"] == [] and by["actadmin"]["can"] == []
-    assert by["tgtsupervisor"]["can"] and by["tgtsuperuser"]["can"] == []
+    assert {i["role"] for i in items} == {"supervisor"} and {i["name"] for i in items} == {"actsupervisor", "tgtsupervisor"}
+    assert all(i["can"] == ["disable", "reset_password"] for i in items)
+    assert {i["role"] for i in w.c["superuser"].get("/api/users").json()["items"]} == set(R)  # unchanged: the superuser sees everyone
 
 
-def test_admin_recovery_reaches_agents(w):
-    assert w.post("admin", f"/api/users/{w.t['agent']}/reset-password").status_code == 200
-    assert w.post("superuser", f"/api/users/{w.t['agent']}/reset-password").status_code == 403
+def test_admin_cannot_see_or_touch_an_agent_server_side(w):
+    for path in ("disable", "enable", "reset-password"):
+        r = w.post("admin", f"/api/users/{w.t['agent']}/{path}")
+        assert r.status_code == 404 and err(r) == "not_found"
+    assert w.post("admin", f"/api/users/{w.t['agent']}/roles", {"roles": ["agent"]}).status_code == 404
+    assert w.post("admin", f"/api/users/{w.t['agent']}/team", {"team_id": None}).status_code == 404
+    assert w.users.status(w.t["agent"]) == "active"
+    assert not [r for r in w.audit.rows if r["action"] in ("users.disable", "users.reset")]  # no attempt row, no oracle
+    same = w.post("admin", "/api/users/99999/disable").json()["error"]; same.pop("ref")
+    got = w.post("admin", f"/api/users/{w.t['agent']}/disable").json()["error"]; got.pop("ref")
+    assert got == same
+
+
+def test_admin_who_is_also_agent_is_an_admin_and_a_supervisor_agent_is_a_supervisor(w):
+    both = w.users.add_user("sa", PW, "supervisor", roles=("supervisor", "agent")).id
+    adm = w.users.add_user("aa", PW, "admin", roles=("admin", "agent")).id
+    assert str(both) in {i["id"] for i in w.c["admin"].get("/api/users").json()["items"]}
+    assert w.post("admin", f"/api/users/{both}/reset-password").status_code == 200
+    assert w.post("admin", f"/api/users/{adm}/disable").status_code == 404  # an admin, whatever else they hold
+    assert w.post("supervisor", f"/api/users/{both}/disable").status_code == 404  # a supervisor, not an agent
+
+
+def test_role_escalation_is_refused(w):
+    sup = w.t["supervisor"]
+    assert w.post("admin", f"/api/users/{sup}/roles", {"roles": ["supervisor", "admin"]}).status_code == 403
+    assert w.post("admin", "/api/users", {"name": "newadm", "role": "admin"}).status_code == 403
+    assert w.post("admin", "/api/users", {"name": "newagt", "role": "agent"}).status_code == 403
+    assert w.post("supervisor", "/api/users", {"name": "newsup", "role": "supervisor"}).status_code == 403
+    assert w.post("supervisor", f"/api/users/{w.t['agent']}/roles", {"roles": ["agent", "supervisor"]}).status_code == 403
 
 
 # ---- roles ---------------------------------------------------------------------------------------------------
@@ -269,7 +294,7 @@ def test_change_roles_rules(w):
     assert w.post("admin", f"/api/users/{both}/roles", {"roles": []}).status_code == 400
     assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["root"]}).status_code == 400
     assert w.post("supervisor", f"/api/users/{both}/roles", {"roles": ["supervisor"]}).status_code == 404
-    assert w.post("admin", f"/api/users/{w.t['admin']}/roles", {"roles": ["admin", "agent"]}).status_code == 403
+    assert w.post("admin", f"/api/users/{w.t['admin']}/roles", {"roles": ["admin", "agent"]}).status_code == 404
 
 
 def test_a_roles_change_may_add_roles_strictly_below_the_caller(w):
@@ -397,7 +422,7 @@ def test_staff_ids_in_me_items_and_audit_and_never_reused(w):
 
 def test_refusals_are_audited_with_role_denied(w):
     w.post("admin", "/api/users", {"name": "newone", "role": "admin"})
-    w.post("admin", f"/api/users/{w.t['admin']}/disable")
+    w.post("admin", f"/api/users/{w.t['supervisor']}/roles", {"roles": ["supervisor", "admin"]})
     assert [r["reason"] for r in w.audit.rows if r["outcome"] == "refused"] == ["role_denied", "role_denied"]
 
 
@@ -405,9 +430,9 @@ def test_audit_failure_is_503_and_nothing_changes(w):
     w.audit.fail = True
     r = w.post("admin", "/api/users", {"name": "newone", "role": "supervisor"})
     assert r.status_code == 503 and err(r) == "audit_unavailable" and w.users.find("newone") is None
-    assert w.post("admin", f"/api/users/{w.t['agent']}/disable").status_code == 503
-    assert w.users.status(w.t["agent"]) == "active"
-    assert w.post("admin", f"/api/users/{w.t['agent']}/reset-password").status_code == 503
+    assert w.post("admin", f"/api/users/{w.t['supervisor']}/disable").status_code == 503
+    assert w.users.status(w.t["supervisor"]) == "active"
+    assert w.post("admin", f"/api/users/{w.t['supervisor']}/reset-password").status_code == 503
     assert w.users.status(w.t["agent"]) == "active"
 
 

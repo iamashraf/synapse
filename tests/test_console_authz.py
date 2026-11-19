@@ -3,16 +3,16 @@ import itertools
 
 import pytest
 
-from synapse.console.authz import ACTIONS, authorize, permissions
+from synapse.console.authz import ACTIONS, authorize, nav, permissions
 from synapse.console.users import User
 
 TABLE = {
     "agent": {"calls.read", "desk.handle", "sim.run"},
-    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "sim.run"},
+    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset", "teams.assign",
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
+              "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve", "sim.run"},   # admin ONLY: no other role holds either
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run", "sim.run"},
@@ -87,3 +87,14 @@ def test_require_refuses_an_action_not_in_the_table():
 def test_me_permissions_come_from_the_table():
     from synapse.console.routes_table import ROLE_PERMISSIONS
     assert set(permissions("admin")) == set(ROLE_PERMISSIONS["admin"])
+
+
+# Owner decision: the Monitor nav group is supervisor-only (superuser keeps audit.read); admin builds, it does not monitor.
+def test_admin_has_nothing_in_the_monitor_group_and_supervisor_has_cost_and_audit():
+    from synapse.console.routes_table import NAV, ROUTES
+    admin, sup = User(7, "a", "admin"), User(8, "s", "supervisor")
+    monitor = {a for _, _, g, _, a, _, _ in NAV if g == "Monitor"}
+    assert {"calls.watch", "cost.read", "audit.read", "reviews.read", "answer.read"} <= monitor
+    assert not [(m, p) for m, p, a in ROUTES if a in monitor | {"reviews.score", "calls.monitor"} and authorize(admin, a).allowed]
+    assert not [n for n in nav("admin") if n["group"] == "Monitor"]
+    assert all(authorize(sup, a).allowed for a in ("cost.read", "audit.read"))

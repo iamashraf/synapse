@@ -79,6 +79,17 @@ def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_pa
     assert not h.closed
 
 
+def test_a_slow_first_call_after_a_handoff_is_not_told_but_the_next_slow_call_is(tmp_path, monkeypatch):
+    # live: the new agent's first call (cold prompt) took 4.4 s with no error and the caller heard MODEL_TROUBLE first
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 1.0)
+    h = scripted(tmp_path, [0.6, 0.6])
+    h.session.current_agent._cold_prompt = True
+    h.run("hi")
+    assert lines.MODEL_TROUBLE not in spoken(h)[-1] and h.deps.failures.take()["llm_deadline"] == 0
+    h.run("hi")
+    assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go." and h.deps.failures.take()["llm_deadline"] == 1
+
+
 def test_a_fast_answer_says_nothing_extra(tmp_path):
     h = scripted(tmp_path, ["ok"])
     h.run("hi")

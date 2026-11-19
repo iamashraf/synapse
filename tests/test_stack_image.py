@@ -61,7 +61,7 @@ def test_up_rebuilds_with_the_label_and_never_removes_an_image():
     up = (ROOT / "scripts" / "stack.sh").read_text()
     build = (ROOT / "scripts" / "build_images.sh").read_text()
     assert 'build_images.sh" app' in up and "synapse.src" in build
-    assert "image rm" not in up + build and "prune" not in up + build
+    assert "image rm" not in up + build and "image prune" not in up + build and "system prune" not in up + build  # the help text only warns about volume prune
 
 
 def test_an_up_stack_on_a_stale_image_is_refused_before_call_state_is_recreated():

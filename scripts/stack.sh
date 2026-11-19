@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up [--test] | down | reset [--yes]  (down and reset need STACK_CONFIRM_DESTROY=1) | status | logs [service]
+# Usage: scripts/stack.sh up [--test] | down | reset [--yes] [--wipe-langfuse-instance]  (down and reset need STACK_CONFIRM_DESTROY=1) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
@@ -453,6 +453,7 @@ ready() {
 }
 
 down() {
+  [ $# -eq 0 ] || { echo "refusing 'down $*': down never removes volumes (-v/--volumes would delete every Langfuse tenant's traces); use reset" >&2; exit 64; }
   rc=0
   if [ ! -f "$ENV_FILE" ]; then
     echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
@@ -504,21 +505,51 @@ data_dir() {
 }
 
 reset() {
+  yes=0; wipe=0
+  for a in "$@"; do
+    case "$a" in --yes) yes=1 ;; --wipe-langfuse-instance) wipe=1 ;; *) echo "reset: unknown argument '$a'" >&2; exit 64 ;; esac
+  done
+  [ "$wipe" = 0 ] || confirm_wipe_instance
   [ -d "$OUT" ] || { echo "nothing to reset: $OUT does not exist (the stack has never been started)"; return 0; }
-  if [ "${1:-}" != --yes ]; then
-    printf 'This stops the stack and deletes its call data (%s and %s) and the compose volumes, including every Langfuse trace and its login. Continue? [y/N] ' "$OUT/callstate" "$OUT/memory"
+  if [ "$yes" = 0 ]; then
+    printf "This stops the stack and deletes its call data (%s and %s) and Synapse's own volumes. The Langfuse volumes (traces of every tenant) are kept. Continue? [y/N] " "$OUT/callstate" "$OUT/memory"
     read -r answer || answer=""
     case "$answer" in y | Y | yes) ;; *) echo "nothing changed"; return 0 ;; esac
   fi
   # check both folders before stopping or deleting anything
   data_dir callstate >/dev/null && data_dir memory >/dev/null || { echo "reset refused; nothing changed" >&2; exit 1; }
   down || { echo "down failed; nothing deleted" >&2; exit 1; }
-  compose down --volumes
+  remove_volumes $SYNAPSE_VOLUMES
+  [ "$wipe" = 0 ] || remove_volumes $LANGFUSE_VOLUMES
   for d in callstate memory; do
     real="$(data_dir "$d")" || exit 1
     if [ -n "$real" ]; then rm -rf -- "$real"; echo "removed $real"; fi
   done
   echo "reset done"
+}
+
+# Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
+# instance is shared with other tenants (ADR 0048), so its five volumes are not in SYNAPSE_VOLUMES.
+# tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
+SYNAPSE_VOLUMES="fixed_audio callstate_state knowledge-data callstate-audit studio-data studio-audit console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
+LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
+remove_volumes() {
+  for v in "$@"; do
+    command podman volume exists "synapse_$v" 2>/dev/null || continue
+    command podman volume rm "synapse_$v" >/dev/null && echo "removed volume synapse_$v" || echo "could not remove volume synapse_$v" >&2
+  done
+}
+
+# --wipe-langfuse-instance: needs a person at a terminal, shows who shares the instance (read-only), then the typed phrase.
+confirm_wipe_instance() {
+  [ -t 0 ] || { echo "refusing --wipe-langfuse-instance: stdin is not a terminal; nothing changed" >&2; exit 2; }
+  echo "This deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's."
+  t="$(PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" 2>/dev/null | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
+    && { echo "organization / project present:"; printf '%s\n' "$t" | sed 's/^/  /'; } \
+    || echo "Langfuse is not reachable, so the tenants cannot be listed"
+  printf 'Type WIPE-ALL-TENANTS to continue: '
+  read -r a || a=""
+  [ "$a" = WIPE-ALL-TENANTS ] || { echo "nothing changed"; exit 1; }
 }
 
 status() { demo_banner; rc=0; report || rc=$?; connectors_line; return "$rc"; }
@@ -664,8 +695,10 @@ studio() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed [--rotate] | studio" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
+  echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
+  echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64
 }
 
@@ -673,7 +706,7 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down "$@" ;;
   reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;

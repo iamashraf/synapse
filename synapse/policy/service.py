@@ -6,6 +6,7 @@ or a token: log lines carry a rule id, a route key, a listener name or an error 
 """
 import logging
 import time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
@@ -23,6 +24,9 @@ from synapse.policy.rules import ACTIONS, RULES
 log = logging.getLogger("synapse.policy")
 
 _AUDIENCE_IDENTITY = {"capability": "agent", "memory": "memory", "knowledge": "knowledge", "caller": "browser"}
+# the certificate's agent identity for the request in flight: a per-request box, so a handler on a worker thread
+# (which runs on a copy of the context) still sees what the guard stored. Read by call-state's legacy audit rows.
+PEER_AGENT: ContextVar[dict | None] = ContextVar("peer_agent", default=None)
 PEER_ONLY = frozenset({"retention"})  # identities only a real peer certificate gives: plain HTTP never stands in for them
 
 
@@ -114,6 +118,8 @@ class DecisionGuard:
         key = route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
         state["decided"] = False
+        peer = state.get("peer")
+        PEER_AGENT.set({"agent": peer} if isinstance(peer, str) and peer.startswith("agent") else {})
         if spec is not None:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:
@@ -182,6 +188,20 @@ class Decider:
         listener = next(iter(listeners)) if len(listeners) == 1 else ("public" if audience == "caller" else "internal")
         return Subject(identity=_AUDIENCE_IDENTITY.get(audience), listener=listener, audience=audience,
                        bound_call=bound_call)
+
+    def identity_mismatch(self, subject: Subject, action: str, expected: str, *, enforced: bool,
+                          call_id: str | None = None, customer: str | None = None) -> None:
+        """The row for an agent certificate that is not the call's agent: P-IDS when the request is refused, P-IDL when
+        it only would be (log mode). The row names the certificate's identity and the one expected; nothing else."""
+        reason = f"identity_mismatch: expected {expected}" if expected else "identity_mismatch"
+        try:
+            if self.chain is not None:
+                self.chain.write(AuditEvent(kind="decision", action=action, decision="deny", rule_id="P-IDS" if enforced else "P-IDL",
+                                            reason=reason, subject=SubjectRef(identity=subject.identity, listener=subject.listener,
+                                                                              audience=subject.audience), call_id=call_id,
+                                            customer=customer))
+        except AuditUnavailable as e:  # a refusal stands without its row; log mode lets the request through
+            self._degrade(e)
 
     def ctx(self, call_facts: Any = None, **limits: float) -> Context:
         return Context(now=self.clock(), wall=self.wall(), call=call_facts, limits=limits)

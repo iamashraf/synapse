@@ -45,7 +45,8 @@ from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
-from synapse.policy.service import Decider, DecisionGuard, _app_keys, check_alignment, check_routes
+from synapse.policy import agent_identity
+from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, _app_keys, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
@@ -755,6 +756,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except (AuditUnavailable, OSError):
             raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
     decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
+    id_mode, id_legacy_ok = agent_identity.settings()  # off | log | strict, read once: a bad value stops startup
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
@@ -830,6 +832,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
+        if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
+            row["agent"] = who
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
@@ -1021,6 +1025,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # lenient mode with no peer is a test client: on the public listener the only identity is the browser
         return replace(s, identity="browser") if s.identity is None and s.listener == "public" else s
 
+    def identity_gate(request, subject, action, call_id, call, incoming=None):
+        """The certificate's agent identity against the call's active agent (policy/agent_identity.py), under the call's lock,
+        before the decision. `log` audits the mismatch and goes on; `strict` audits it and refuses with 403."""
+        if id_mode == "off":
+            return
+        rec = call["record"]
+        # the peer, not subject.identity: a lenient no-peer test client is named by its audience, not by a certificate
+        want = agent_identity.mismatch(request.scope.get("state", {}).get("peer"), action, rec.active, call["pending_handoff"], incoming=incoming,
+                                       legacy_ok=id_legacy_ok)
+        if want is None:
+            return
+        decider.identity_mismatch(subject, action, want, enforced=id_mode == "strict", call_id=call_id, customer=call["customer_id"])
+        if id_mode == "strict":
+            raise HTTPException(403, "identity not allowed")
+
     def deny(d, authed=True, headers=None):
         """Raise today's refusal for a denied decision. A request with no valid credential always answers "bad token"."""
         status, detail = HTTP.get(d.reason, (403, d.reason)) if authed else (403, "bad token")
@@ -1065,6 +1084,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             customer = call["customer_id"]
             with recorded(request, subject, action, call_id, customer) as armed:
                 with lock:
+                    identity_gate(request, subject, action, call_id, call)
                     d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
                                        decider.ctx(call_facts(call)), call_id=call_id, customer=customer)
                 if not d.allow:
@@ -1867,6 +1887,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
+            identity_gate(request, subject, "call.handoff", call_id, call)
             d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
                                decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
@@ -1902,6 +1923,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
+            identity_gate(request, subject, "call.joined", call_id, call, incoming=body.agent)
             d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer,
                                resource_ref=ref)
@@ -1948,6 +1970,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
             cust = call["customer_id"]
             owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone() if real else None
+            identity_gate(request, subject, action, call_id, call)
             res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None})
             # one decision, checked under the lock so an end cannot land after it; its attempt row precedes any bank write
             d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call), confirm_ttl=CONFIRM_TTL),
@@ -2040,6 +2063,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
+            identity_gate(request, subject, action, call_id, call)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
             if not d.allow:
@@ -2237,6 +2261,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else \
             "capability" if worker_token_ok(call, authorization) else None
         subject = subject_of(request, audience, call_id)
+        if audience == "capability":
+            with lock:
+                identity_gate(request, subject, "call.end", call_id, call)
         d = decider.decide(request, subject, "call.end", Resource("call", call_id), decider.ctx(), call_id=call_id,
                            customer=call["customer_id"])
         if not d.allow:

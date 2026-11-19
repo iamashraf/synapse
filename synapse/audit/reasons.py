@@ -12,7 +12,7 @@ class AuditRefused(ValueError):
     own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
 
 
-SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}", "error": "[A-Za-z]{1,60}"}
+SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}", "identity": "[a-z][a-z0-9-]{0,39}", "error": "[A-Za-z]{1,60}"}
 
 _TEMPLATES = [
     "", "ok", "unregistered",
@@ -45,6 +45,7 @@ _TEMPLATES = [
     "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended",
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
+    "identity_mismatch", "identity_mismatch: expected {identity}",
     "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
     # routing
     "route skill match", "route skill fallback", "route no skill needed", "route no agent",

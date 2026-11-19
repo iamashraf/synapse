@@ -512,7 +512,7 @@ reset() {
   [ "$wipe" = 0 ] || confirm_wipe_instance
   [ -d "$OUT" ] || { echo "nothing to reset: $OUT does not exist (the stack has never been started)"; return 0; }
   if [ "$yes" = 0 ]; then
-    printf "This stops the stack and deletes its call data (%s and %s) and Synapse's own volumes. The Langfuse volumes (traces of every tenant) are kept. Continue? [y/N] " "$OUT/callstate" "$OUT/memory"
+    printf "This stops the stack and deletes its call data (%s and %s) and Synapse's own volumes. The Langfuse volumes (traces of every tenant) are kept; the demo-overlay volumes (tools-export, tools-audit, customer_data, usage_summary, retrieval_cfg) are removed even when STACK_DEMO is off, and anonymous volumes of removed containers are left behind. Continue? [y/N] " "$OUT/callstate" "$OUT/memory"
     read -r answer || answer=""
     case "$answer" in y | Y | yes) ;; *) echo "nothing changed"; return 0 ;; esac
   fi
@@ -548,7 +548,7 @@ confirm_wipe_instance() {
     && { echo "organization / project present:"; printf '%s\n' "$t" | sed 's/^/  /'; } \
     || echo "Langfuse is not reachable, so the tenants cannot be listed"
   printf 'Type WIPE-ALL-TENANTS to continue: '
-  read -r a || a=""
+  read -r a </dev/tty || a=""
   [ "$a" = WIPE-ALL-TENANTS ] || { echo "nothing changed"; exit 1; }
 }
 

@@ -3,6 +3,7 @@ import os
 import pty
 import re
 import sys
+import time
 import subprocess
 from pathlib import Path
 
@@ -55,10 +56,25 @@ def harness(tmp_path, args, stdin=None, existing=(), exec_fails=False):
     if stdin is None:
         r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=env, stdin=subprocess.DEVNULL)
     else:
-        master, slave = pty.openpty()
+        # pty.fork gives the child a controlling terminal, which is what /dev/tty needs; stdout and stderr both land in the pty
+        pid, master = pty.fork()
+        if pid == 0:
+            os.execvpe("sh", ["sh", "-c", script], env)
+        time.sleep(1)  # type the line once the child waits for it
         os.write(master, stdin.encode())
-        r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=env, stdin=slave)
-        os.close(master); os.close(slave)
+        buf = b""
+        while True:
+            try:
+                d = os.read(master, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            buf += d
+        _, status = os.waitpid(pid, 0)
+        os.close(master)
+        out_text = buf.decode().replace("\r", "")
+        r = subprocess.CompletedProcess("sh", os.waitstatus_to_exitcode(status), out_text, out_text)
     calls = log.read_text().splitlines() if log.exists() else []
     return r, calls, out
 
@@ -110,7 +126,7 @@ def test_down_refuses_volume_flags_before_any_work(tmp_path):
     (tmp_path / "scripts" / "audit_verify.py").symlink_to(ROOT / "scripts" / "audit_verify.py")
     (tmp_path / ".venv").symlink_to(sys.prefix)  # the key helpers run .venv/bin/python
     env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_CONFIRM_DESTROY": "1"}
-    for flag in ("-v", "--volumes"):
+    for flag in ("-v", "--volumes", "-fv", "--volumes=x"):
         r = subprocess.run(["sh", str(stack), "down", flag], capture_output=True, text=True, timeout=30, env=env)
         assert r.returncode != 0 and "never removes volumes" in r.stderr
     r = subprocess.run(["sh", str(stack), "reset", "--yes", "--wipe-langfuse-instance"], capture_output=True, text=True, timeout=30, env=env, stdin=subprocess.DEVNULL)
@@ -126,3 +142,8 @@ def test_help_warns_about_prune(tmp_path):
 def test_script_never_prunes_or_passes_volumes_to_compose():
     code = "\n".join(l for l in TEXT.splitlines() if not l.lstrip().startswith("#") and "echo" not in l)
     assert not re.search(r"prune|--volumes|down\s+-v", code)
+
+
+def test_mtls_proof_project_is_not_the_real_stack():
+    text = (ROOT / "scripts" / "prove_mtls_compose.py").read_text()
+    assert re.search(r'^PROJECT = "(?!synapse")', text, re.M) and 'assert PROJECT != "synapse"' in text

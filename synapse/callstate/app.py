@@ -1147,10 +1147,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
         call["record"].tier = "unverified"
 
-    def check_caller(call, sid, read=False):
+    def check_caller(call, sid, read=False, chat_ok=False):
         """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
         here is kept when it refuses. A read with another sid is refused and changes nothing: only a report or a mutating
         request binds a new participant."""
+        if chat_ok and call.get("caller_sid") is None and call.get("channel") == "chat":
+            return  # a pure chat call never has a participant sid; chat+voice and voice keep the gate
         if call.get("caller_sid") is None:
             audit(call, "caller_check", "refused", "caller not joined")
             raise HTTPException(409, "caller not joined")
@@ -1782,7 +1784,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.get("/calls/{call_id}/state")
     def state(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_state")):
         with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
-            check_caller(call, x_caller_sid, read=True)
+            check_caller(call, x_caller_sid, read=True, chat_ok=True)
             out = {"state": call["state"], "tier": call["record"].tier}
             if call.get("guard_locked"):  # the memory service refuses a recall on a locked call
                 out["guard_locked"] = True
@@ -1861,7 +1863,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
             d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
@@ -1896,7 +1898,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
             d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
@@ -1928,7 +1930,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
         ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
-            check_caller(call, caller_sid)
+            check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
@@ -2036,7 +2038,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
         with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, chat_ok=True)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
             if not d.allow:
@@ -2082,7 +2084,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call left behind that cannot be read. A read (`read`) is refused on another sid; a report binds the new participant."""
         worker_call(call_id, authorization)
         with mutate(call_id) as c:
-            check_caller(c, sid, read=read)
+            check_caller(c, sid, read=read, chat_ok=True)
         call = calls[call_id]
         flush_loads()
         if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):

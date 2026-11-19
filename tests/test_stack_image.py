@@ -81,3 +81,8 @@ def test_a_missing_deploy_file_fails_loudly(tmp_path):
     (repo / "deploy/requirements-langgraph.lock").unlink()
     r = subprocess.run(["sh", str(SRC_ID), str(repo)], capture_output=True, text=True, timeout=30)
     assert r.returncode != 0 and "requirements-langgraph.lock is missing" in r.stderr
+
+
+def test_revision_label_is_passed_with_label_not_a_cached_build_arg():
+    build = (ROOT / "scripts" / "build_images.sh").read_text()
+    assert "--label org.opencontainers.image.revision=" in build and "--build-arg REVISION" not in build

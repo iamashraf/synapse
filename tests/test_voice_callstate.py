@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from peer import Peer
 
+from synapse.pki.spec import AGENTS
 from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.voiceprints import VoicePrints
@@ -609,7 +610,7 @@ def test_route_permissions_for_the_voice_routes():
     from synapse.tls.policies import CALLSTATE
     for key in ("POST /calls/{call_id}/voice/verify", "POST /calls/{call_id}/dob",
                 "POST /calls/{call_id}/reset_verification", "DELETE /calls/{call_id}/voiceprint"):
-        assert CALLSTATE[key] == {"agent"}
+        assert CALLSTATE[key] == AGENTS
     assert CALLSTATE["POST /admin/customers/{customer_id}/forget"] == {"retention"}
 
 

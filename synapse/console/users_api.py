@@ -256,8 +256,10 @@ def build_teams_router() -> APIRouter:
     r = APIRouter(prefix="/api")
 
     @r.get("/teams", response_model=TeamList)
-    def list_teams(request: Request, who: Subject = Depends(require("teams.manage"))):
-        return {"items": [{"id": str(i), "name": n} for i, n in _ctx(request).users.teams()]}
+    def list_teams(request: Request, who: Subject = Depends(require("teams.assign"))):
+        ctx = _ctx(request)
+        mine = ctx.users.team_of(who.user.id) if authz.highest(who.user.all_roles) == "supervisor" else None
+        return {"items": [{"id": str(i), "name": n} for i, n in ctx.users.teams() if authz.highest(who.user.all_roles) != "supervisor" or (mine and i == mine[0])]}
 
     @r.post("/teams", status_code=201, response_model=TeamOne)
     def create_team(body: TeamBody, request: Request, who: Subject = Depends(require("teams.manage"))):
@@ -273,7 +275,7 @@ def build_teams_router() -> APIRouter:
         return {"team": {"id": str(tid), "name": " ".join(body.name.split())}}
 
     @r.post("/users/{id}/team", response_model=UserOne)
-    def assign(id: str, body: AssignBody, request: Request, who: Subject = Depends(require("teams.manage"))):
+    def assign(id: str, body: AssignBody, request: Request, who: Subject = Depends(require("teams.assign"))):
         ctx = _ctx(request)
         t = _target(ctx, who, id)
         res = f"user:{t.staff_id}"
@@ -282,6 +284,9 @@ def build_teams_router() -> APIRouter:
         tid = int(body.team_id) if body.team_id is not None and body.team_id.isdigit() and len(body.team_id) <= 12 else None
         if body.team_id is not None and (tid is None or tid not in {i for i, _ in ctx.users.teams()}):
             raise ApiError(404, "not_found", "Nothing was found here.")
+        mine = ctx.users.team_of(who.user.id)
+        if authz.highest(who.user.all_roles) == "supervisor" and tid is not None and (mine is None or tid != mine[0]):
+            raise ApiError(404, "not_found", "Nothing was found here.")  # a supervisor places agents in their own team only
         audit(ctx, who.user.staff_id, "teams.assign", res, "attempt", "ok")
         ctx.users.assign_team(t.id, tid)
         _done(ctx, who, "teams.assign", res, "team_assigned")

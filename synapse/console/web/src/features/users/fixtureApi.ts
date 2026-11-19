@@ -44,7 +44,7 @@ const seedPeople = (): Person[] => {
     p('6', 'sup-0002', 'demo-agent-4', ['supervisor', 'agent'], 'invited', 12, '1', 23 * HOUR),
     p('7', 'sup-0003', 'demo-agent-5', ['supervisor'], 'invited', 1, null, -2 * HOUR),
     p('8', 'agt-0007', 'demo-agent-6', ['agent'], 'active', 4, '1'),
-    p('9', 'agt-0009', 'demo-agent-7', ['agent'], 'disabled', 2, '2'),
+    p('9', 'agt-0009', 'demo-agent-7', ['agent'], 'disabled', 2, '1'),
     p('10', 'agt-0010', 'demo-agent-8', ['agent'], 'active', 5, '2'),
     p('11', 'agt-0011', 'demo-agent-9', ['agent'], 'invited', 12, '1', 5 * HOUR),
   ];
@@ -77,8 +77,8 @@ function viewer(): Viewer {
   const fromUrl = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('viewer');
   if (viewerOverride === 'superuser' || fromUrl === 'superuser') return { staff: 'su-0001', role: 'superuser', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'users.manage'] };
   const key = getFixtureUser();
-  if (key === 'admin' || key === 'admin+supervisor') return { staff: 'adm-0005', role: 'admin', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'users.manage', 'teams.manage'] };
-  if (key === 'supervisor' || key === 'agent+supervisor') return { staff: 'sup-0001', role: 'supervisor', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset'] };
+  if (key === 'admin' || key === 'admin+supervisor') return { staff: 'adm-0005', role: 'admin', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'users.manage', 'teams.manage', 'teams.assign'] };
+  if (key === 'supervisor' || key === 'agent+supervisor') return { staff: 'sup-0001', role: 'supervisor', permissions: ['users.read', 'users.create', 'users.disable', 'users.reset', 'teams.assign'] };
   return { staff: 'agt-0007', role: 'agent', permissions: [] };
 }
 
@@ -112,7 +112,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
   if (req.method === 'GET' && path === '/api/users') {
     return need('users.read') ?? json(200, { items: req.scenario === 'empty' ? [] : people.filter((p) => visible(p, v)).map((p) => wire(p, v)), next: null });
   }
-  if (req.method === 'GET' && path === '/api/teams') return need('teams.manage') ?? json(200, { items: teams, next: null });
+  if (req.method === 'GET' && path === '/api/teams') return need('teams.assign') ?? json(200, { items: v.role === 'supervisor' ? teams.filter((t) => t.id === mine(v)?.team) : teams, next: null });
   if (req.method === 'POST' && path === '/api/teams') {
     const denied = need('teams.manage');
     if (denied) return denied;
@@ -142,7 +142,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
   const action = /^\/api\/users\/([^/]+)\/(disable|enable|reset-password|roles|team)$/.exec(path);
   if (req.method === 'POST' && action) {
     const [, id = '', verb = ''] = action;
-    const denied = need(verb === 'roles' ? 'users.create' : verb === 'team' ? 'teams.manage' : verb === 'reset-password' ? 'users.reset' : 'users.disable');
+    const denied = need(verb === 'roles' ? 'users.create' : verb === 'team' ? 'teams.assign' : verb === 'reset-password' ? 'users.reset' : 'users.disable');
     if (denied) return denied;
     const p = target(decodeURIComponent(id));
     if (!p) return fail(404, 'not_found', 'Nothing was found here.');
@@ -164,6 +164,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
     } else {
       const wanted = body['team_id'];
       if (wanted !== null && !teams.some((t) => t.id === wanted)) return fail(404, 'not_found', 'Nothing was found here.');
+      if (v.role === 'supervisor' && wanted !== null && wanted !== mine(v)?.team) return fail(404, 'not_found', 'Nothing was found here.');
       p.team = wanted as string | null;
     }
     return json(200, { user: wire(p, v) });

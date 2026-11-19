@@ -8,10 +8,10 @@ from synapse.console.users import User
 
 TABLE = {
     "agent": {"calls.read", "desk.handle"},
-    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
+    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve"},   # admin ONLY: no other role holds either
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",

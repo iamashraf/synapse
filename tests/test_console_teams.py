@@ -46,7 +46,8 @@ def test_only_an_admin_creates_lists_and_assigns(w):
     assert tid.isdigit()
     assert [t["name"] for t in w.c["admin"].get("/api/teams").json()["items"]][-1] == "Team Alpha"
     for role in ("superuser", "supervisor", "agent"):
-        assert w.post(role, "/api/teams", {"name": "Nope"}).status_code == 403
+        assert w.post(role, "/api/teams", {"name": "Nope"}).status_code == 403  # only an admin creates teams
+    for role in ("superuser", "agent"):
         assert w.c[role].get("/api/teams").status_code == 403
         assert w.post(role, f"/api/users/{w.t['agent']}/team", {"team_id": tid}).status_code == 403
     assert w.client().post("/api/teams", json={"name": "x"}).status_code == 401
@@ -139,3 +140,27 @@ def test_an_agent_created_by_a_supervisor_joins_their_team(w):
     r = w.post("supervisor", "/api/users", {"name": "newbie", "role": "agent"})
     assert r.json()["user"]["team"]["id"] == a
     assert "newbie" in listed(w, "supervisor")
+
+
+def test_supervisor_assigns_only_agents_of_their_own_team_scope(w):
+    a, b = setup_two_teams(w)
+    own, other = w.t["agent"], w.users.find("agentb")
+    def sup(uid, tid): return w.post("supervisor", f"/api/users/{uid}/team", {"team_id": tid})
+    assert sup(own, a).status_code == 200
+    assert sup(own, b).status_code == 404  # not their team
+    assert sup(own, None).status_code == 200  # unassigning is allowed
+    assert sup(other, a).status_code == 404 and w.users.team_of(other)[0] == int(b)  # another team's agent: same 404 as unknown
+    assert sup(other, a).json()["error"]["code"] == "not_found"
+    w.users.assign_team(own, int(a))
+    for uid in (w.t["supervisor"], w.t["admin"], w.t["superuser"]):
+        assert sup(uid, a).status_code == 404  # non-agents are not visible
+    assert sup(w.id["supervisor"], a).status_code == 403  # oneself
+    assert w.c["supervisor"].post("/api/teams", json={"name": "mine"}, headers=w.c["supervisor"].h).status_code == 403  # no team CRUD
+    assert [t["name"] for t in w.c["supervisor"].get("/api/teams").json()["items"]] == ["Team Alpha"]
+
+
+def test_admin_cannot_assign_agents_but_assigns_supervisors(w):
+    tid = team(w, "Team Alpha")
+    assert put(w, w.t["agent"], tid).status_code == 404
+    assert put(w, w.t["supervisor"], tid).status_code == 200
+    assert w.c["agent"].get("/api/teams").status_code == 403

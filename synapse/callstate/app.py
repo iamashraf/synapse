@@ -831,6 +831,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     store.secrets_of = lambda cid: (calls[cid].get("keypad_token") or "", calls[cid].get("worker_token") or "") if cid in calls else ()
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
     app.state.chat_raw = chat_raw  # exposed for tests
+    raw_lock = threading.Lock()
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None):
         set_outcome(outcome, reason)
@@ -1597,6 +1598,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             kill_code(call_id)
             rec = call["record"]
             call["state"], call["customer_id"] = "verified", cid
+            call.pop("chat_expect", None)  # verified by this route (the page's own form): no secret is wanted any more
             if rec.tier != "strong_verified":
                 rec.tier = "strong_verified"
             ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cid,))]
@@ -2238,8 +2240,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c.pop("chat_expect", None)
-            for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
-                del chat_raw[k]
+            with raw_lock:
+                for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
+                    del chat_raw[k]
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
@@ -2464,12 +2467,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         fold_chat(call, reason, CHAT_FOLD)
                     raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
-                    row = store.add_inbound_chat(call_id, CHAT_HELD[ask] if ask else mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
-                    for k in [k for k, v in chat_raw.items() if v[2] <= now]:
-                        del chat_raw[k]
-                    if ask:
-                        call.pop("chat_expect", None)  # one message per ask: the worker asks again before each
-                        chat_raw[(call_id, row["id"])] = (ask, body.text, now + CHAT_EXPECT_TTL)
+                    with raw_lock:  # the insert wakes the worker's long-poll: it must not read the row before its raw slot exists
+                        row = store.add_inbound_chat(call_id, CHAT_HELD[ask] if ask else mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                        for k in [k for k, v in chat_raw.items() if v[2] <= now]:
+                            del chat_raw[k]
+                        if ask:
+                            call.pop("chat_expect", None)  # one message per ask: the worker asks again before each
+                            chat_raw[(call_id, row["id"])] = (ask, body.text, now + CHAT_EXPECT_TTL)
                 except ValueError as e:
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
@@ -2510,7 +2514,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw,
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
               voice_status=voice_status if voice_enrol else None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests

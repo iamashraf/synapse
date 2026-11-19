@@ -15,6 +15,7 @@ from synapse.workers.verify import parse_customer_id
 log = logging.getLogger("synapse.workers.chat_verify")
 V = lines.CHAT.VERIFY
 LIFETIME = 360.0  # seconds one verification may take (call-state's ask also lives 360 s)
+TICK = 5.0  # seconds between looks at the call's tier (each GET /record writes one audit row): the page's own form can verify the call too
 MISSES = 3  # unreadable or wrong answers per step
 ASK = {"id": V.ASK_ID, "dob": V.ASK_DOB, "code": V.ASK_CODE}
 RETRY = {"id": V.ID_RETRY, "dob": V.DOB_RETRY, "code": V.CODE_RETRY}
@@ -39,7 +40,12 @@ class ChatVerifyGate:
         self._done = asyncio.get_running_loop().create_future()
         try:
             await self._ask("id")
-            await asyncio.wait_for(self._done, LIFETIME)
+            async with asyncio.timeout(LIFETIME):
+                while not self._done.done():
+                    try:
+                        await asyncio.wait_for(asyncio.shield(self._done), TICK)
+                    except TimeoutError:
+                        await self._verified_elsewhere()
         except TimeoutError:
             pass
         except Exception as e:  # the type only
@@ -50,6 +56,16 @@ class ChatVerifyGate:
                 await self._client.chat_expect("none")
             except Exception as e:
                 log.warning("chat verify could not close the ask: %s", type(e).__name__)
+
+    async def _verified_elsewhere(self) -> None:
+        """The page's secret form verifies through call-state's caller routes, never through a message: end when the tier says so."""
+        try:
+            tier = (await self._client.get_record()).get("tier")
+        except Exception as e:  # the type only; the next look retries
+            log.warning("chat verify could not read the call record: %s", type(e).__name__)
+            return
+        if tier == "strong_verified":
+            self._end()
 
     @staticmethod
     def kind_of(ev: dict) -> str | None:

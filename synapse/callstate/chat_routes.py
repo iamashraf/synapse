@@ -2,6 +2,7 @@
 
 A chat call has no participant sid (the caller never joins the room), so these routes check the worker token only."""
 import asyncio
+import contextlib
 import json
 import time
 
@@ -50,11 +51,13 @@ async def stream(ctx: Ctx, call_id: str, after: int):
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
         cid = call.get("customer_id")  # the call's own customer, never anything from the request; read fresh so an erase shows at once
         voice = await asyncio.to_thread(ctx.voice_status, cid) if ctx.voice_status and cid else None
+        ask = call.get("chat_expect")  # the secret the worker is waiting for: the page opens its form from this
+        ask = ask["kind"] if ask and ctx.clock() < ask["until"] else None
         now = ("ended" if call["state"] == "ended" else person_state(call)
-               or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier, voice)
+               or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier, voice, ask)
         if now != state:
-            state = now
-            yield _frame("state", {"state": now[0], "channel": channel, "verification": tier, **({"voice_status": voice} if voice else {}), **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
+            was, state = state and state[4], now
+            yield _frame("state", {"state": now[0], "channel": channel, "verification": tier, **({"voice_status": voice} if voice else {}), **({"expect": ask} if ask or was else {}), **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
         await asyncio.sleep(POLL_S)
@@ -88,7 +91,10 @@ def router(ctx: Ctx) -> APIRouter:
         ctx.worker_call(call_id, authorization)
         # an agent certificate that is not the active agent's (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
-        read = lambda: asyncio.to_thread(lambda: ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after)))
+        def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
+            with ctx.raw_lock or contextlib.nullcontext():
+                return ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after))
+        read = lambda: asyncio.to_thread(locked)
         if rows := await read() or not wait:
             return rows
         ev = asyncio.Event()
@@ -113,8 +119,9 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             # clamped to the newest stored message: an ack past it must not swallow a message that has not arrived
             call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
-        for k in [k for k in (ctx.chat_raw or {}) if k[0] == call_id and k[1] <= body.upto]:
-            del ctx.chat_raw[k]
+        with ctx.raw_lock or contextlib.nullcontext():  # the message route's TTL sweep iterates the same dict
+            for k in [k for k in (ctx.chat_raw or {}) if k[0] == call_id and k[1] <= body.upto]:
+                del ctx.chat_raw[k]
         return Response(status_code=204)
 
     async def counted(call_id: str, after: int):

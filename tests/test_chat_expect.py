@@ -130,3 +130,32 @@ def test_expect_is_for_the_worker_only(env):
     assert c.post(f"/calls/{call['call_id']}/chat/expect", json={"kind": "dob"}, headers={"X-Keypad-Token": call["keypad_token"]}).status_code in (401, 403)
     assert c.post(f"/calls/{call['call_id']}/chat/expect", json={"kind": "dob"}).status_code in (401, 403)
     assert c.post(f"/calls/{call['call_id']}/chat/expect", json={"kind": "pin"}, headers=call["worker"]).status_code == 422
+
+
+def test_ack_and_the_sweep_share_the_raw_dict_without_a_size_change_error(env):
+    """The message route sweeps and fills chat_raw under raw_lock; ack deletes from it: both go through the same lock."""
+    import threading
+    import time
+    c, clk, call = env
+    app, cid, errors, stop = c.app, call["call_id"], [], threading.Event()
+
+    def sweeper():  # what message() does under the lock
+        i = 0
+        while not stop.is_set():
+            with app.state.ctx.raw_lock:
+                for k in [k for k, v in app.state.chat_raw.items() if v[2] <= 0]:
+                    del app.state.chat_raw[k]
+                for n in range(50):
+                    app.state.chat_raw[(cid, i := i + 1)] = ("id", "x", 9e9)
+            time.sleep(0.001)  # the lock is not fair: let ack in
+    t = threading.Thread(target=sweeper)
+    t.start()
+    try:
+        for n in range(1, 40):
+            r = ack(c, call, n * 10)
+            if r.status_code != 204:
+                errors.append(r.text)
+    finally:
+        stop.set()
+        t.join()
+    assert errors == []

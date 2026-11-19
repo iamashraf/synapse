@@ -155,7 +155,7 @@ describe('security in the browser (spec 6.4)', () => {
   });
 
   it('names the caller endpoint paths only in callerEndpoints.ts', () => {
-    expect(filesContaining(/['"`]\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
+    expect(filesContaining(/['"`]\/api\/sim\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
   });
 
   it('renders caller and model text only through UntrustedText (it is the only <span class="untrusted">)', () => {

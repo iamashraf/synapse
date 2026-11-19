@@ -253,10 +253,7 @@ def test_every_worker_route_is_gated_by_the_identity_check(stack, monkeypatch, k
     assert r.status_code == 403 and r.json() == {"detail": "identity not allowed"}, (key, r.status_code, r.text)
     assert [x["action"] for x in id_rows(chain) if x["rule_id"] == "P-IDS"][-1] == action
     sw.peer = LC if action == "call.joined" else FD  # the incoming agent joins; the active one does the rest
-    try:
-        r = w.request(method, path, json=body if method != "GET" else None, headers=worker(call))
-    except Exception:  # past the identity gate and into the route's own failure (an unregistered tool name is an unhandled row error today)
-        return
+    r = w.request(method, path, json=body if method != "GET" else None, headers=worker(call))
     assert not (r.status_code == 403 and r.text == '{"detail":"identity not allowed"}'), key
 
 
@@ -291,3 +288,25 @@ def test_repeated_mismatches_fold(stack):
         w.get(f"/calls/{call['call_id']}/state", headers=worker(call))
     rows = id_rows(chain)
     assert len(rows) == 3 and [r.get("suppressed", 0) for r in rows] == [0, 49, 49]
+
+
+def connector_rows(chain):
+    return [r for r in all_rows(chain) if r.get("action") == "tool.connector_call"]
+
+
+@pytest.mark.parametrize("tool,ref,code", [("lookup_crm", "tool:lookup_crm", 200), ("no_such_tool", "tool:*", 403),
+                                           ("a" * 64, "tool:*", 403), ("Bad Name!", None, 422), ("a" * 65, None, 422)])
+def test_connector_call_audit_ref_is_the_grammar_form_and_never_a_raw_name(stack, monkeypatch, tmp_path, tool, ref, code):
+    """A registered tool is named `tool:<name>`; an unregistered one is `tool:*`; an odd or long name is a clean 422. Never a 500."""
+    export = tmp_path / "tools-export.json"
+    export.write_text(json.dumps({"exported_at": __import__("time").time(), "tools": [{"name": "lookup_crm", "connector": "crm"}]}))
+    monkeypatch.setenv("TOOLS_EXPORT", str(export))
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))  # tier floor: strong_verified, an unverified caller is refused
+    w, sw, call, chain, _ = stack("off", None)
+    sw.peer = FD
+    r = w.post(f"/calls/{call['call_id']}/action/connector_call", json={"tool": tool}, headers=worker(call))
+    assert r.status_code == code, r.text
+    rows = connector_rows(chain)
+    assert all(x.get("resource_ref") in (ref, None) for x in rows) and (ref is None or rows)
+    assert "no_such_tool" not in json.dumps(all_rows(chain)) and "Bad Name" not in json.dumps(all_rows(chain))
+    assert ai and __import__("synapse.audit.verify", fromlist=["verify_dir"]).verify_dir(chain.log_dir, chain.keys).ok

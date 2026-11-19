@@ -21,7 +21,7 @@ _TEMPLATES = [
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
     "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "no pending order for this card", "card not eligible", "already ordered", "not available",
-    "not confirmed", "call cap reached", "already verified", "not found", "too few samples", "already enrolled", "store unavailable", "bad credentials", "account locked",
+    "not confirmed", "call cap reached", "unknown tool", "already verified", "not found", "too few samples", "already enrolled", "store unavailable", "bad credentials", "account locked",
     "verification failed", "dispatch failed", "call ended", "line is final", "no such line", "too many requests", "bad token", "call refused", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify", "not a chat call", "too many open streams", "voice unavailable", "chat unavailable", "call not ended", "already sent",
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",

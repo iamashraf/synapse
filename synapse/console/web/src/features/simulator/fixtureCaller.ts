@@ -2,7 +2,7 @@ import { messages } from './messages';
 import type { CallerEvent, CallerMessage, CallerTransport, Sender } from './callerTransport';
 
 /** Fake values the fixture accepts. Made up; no real customer has them. */
-export const fixtureCredentials = { pin: '1234', last4: '4321' } as const;
+export const fixtureCredentials = { pin: '1234', last4: '4321', code: '123456' } as const;
 const PERSON_WORDS = /\b(person|human|agent)\b/i;
 
 /** Scripted AI, and a person who joins after a keyword. `delay` is the pause between beats in ms. */
@@ -50,8 +50,10 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
     switchToCall: () => new Promise((resolve) => {
       later(delay, resolve);
     }),
-    verify: ({ pin, card_last4: last4 }) =>
+    verify: ({ pin, card_last4: last4, dob, code }) =>
       new Promise((resolve) => {
+        if (dob !== undefined) { later(delay, () => { resolve({ ok: false, codeSent: true }); }); return; }
+        if (code !== undefined) { later(delay, () => { resolve({ ok: code === fixtureCredentials.code }); }); return; }
         later(delay, () => { resolve({ ok: (pin === undefined || pin === fixtureCredentials.pin) && (last4 === undefined || last4 === fixtureCredentials.last4) }); });
       }),
     identity: () => Promise.resolve({ card_last4: fixtureCredentials.last4 }),

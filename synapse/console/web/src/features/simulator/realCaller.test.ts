@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { setCsrfToken } from '@/api/client';
+import { MicDeniedError, type JoinRoom } from './livekit';
 import { createRealCaller } from './realCaller';
 import { TransportError, type CallerEvent } from './callerTransport';
 
@@ -19,7 +21,7 @@ function setup(handler: Handler, opts: { maxRetries?: number } = {}) {
   t.subscribe((e) => events.push(e));
   return { t, requests, events };
 }
-const created = (url: string) => (url === '/calls' ? json({ call_id: 'c1', room: 'r', keypad_token: 'tok' }) : undefined);
+const created = (url: string) => (url === '/api/sim/calls' ? json({ call_id: 'c1', room: 'r', keypad_token: 'tok' }) : undefined);
 const callers = { callers: [{ name: 'Marta Lindqvist', customer_id: 'C1001', card_last4: '1111' }, { name: 'Daniel Osei', customer_id: 'C1002', card_last4: '3333' }] };
 const demo = (url: string) => (url === '/api/demo/simulator' ? json(callers) : undefined);
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -30,12 +32,13 @@ describe('real caller: chat', () => {
   it('creates a chat call and keeps the keypad token out of the URL', async () => {
     const { t, requests } = setup((url) => created(url) ?? sseResponse([]), { maxRetries: 0 });
     expect(await t.create('chat', 'line', 'cust')).toEqual({ ref: 'c1' });
-    expect(requests[0]?.url).toBe('/calls');
-    expect(JSON.parse(bodyOf(requests[0]))).toEqual({ channel: 'chat' });
+    expect(requests[0]?.url).toBe('/api/sim/calls');
+    expect(JSON.parse(bodyOf(requests[0]))).toEqual({ line: 'line', channel: 'chat' });
     await settle();
     expect(requests.some((r) => r.url.includes('tok'))).toBe(false);
     expect(header(requests[1]?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     expect(header(requests[1]?.init ?? {}, 'Accept')).toBe('text/event-stream');
+    expect(requests[1]?.url).toBe('/api/sim/calls/c1/stream');
   });
 
   it('sends a message with the token header and maps refusals', async () => {
@@ -43,7 +46,7 @@ describe('real caller: chat', () => {
     const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/messages') ? new Response(status.body, { status: status.code }) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'c');
     await t.send('hi');
-    const sent = requests.find((r) => r.url === '/calls/c1/messages');
+    const sent = requests.find((r) => r.url === '/api/sim/calls/c1/messages');
     expect(JSON.parse(bodyOf(sent))).toEqual({ text: 'hi' });
     expect(header(sent?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     const fail = async (code: number, body = '') => {
@@ -51,10 +54,10 @@ describe('real caller: chat', () => {
       return t.send('x').then(() => undefined, (e: unknown) => e as TransportError);
     };
     expect((await fail(404))?.kind).toBe('session');
-    expect(await fail(409, JSON.stringify({ detail: 'This chat has ended.' }))).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
-    expect(await fail(422, JSON.stringify({ detail: 'Use the secure field.' }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
+    expect(await fail(409, JSON.stringify({ error: { code: 'conflict', message: 'This chat has ended.', ref: 'e-9' } }))).toMatchObject({ kind: 'session', ref: 'e-9', line: 'This chat has ended.' });
+    expect(await fail(422, JSON.stringify({ error: { message: 'Use the secure field.' } }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
     expect(await fail(409, 'not json')).toMatchObject({ kind: 'session', line: undefined });
-    expect(await fail(429, JSON.stringify({ detail: 'slow down' }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
+    expect(await fail(429, JSON.stringify({ error: { code: 'rate_limited', message: 'slow down' } }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
     expect(await fail(413)).toMatchObject({ kind: 'service', limit: 'size' });
     expect((await fail(500))?.limit).toBeUndefined();
   });
@@ -90,13 +93,13 @@ describe('real caller: chat', () => {
   it('resumes with Last-Event-ID after a drop, then ends as lost after the retries', async () => {
     let streams = 0;
     const { t, requests, events } = setup((url) => {
-      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      if (url === '/api/sim/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
       streams += 1;
       return streams === 1 ? sseResponse([msg(1, 'assistant', 'one')]) : Promise.reject(new Error('down'));
     }, { maxRetries: 2 });
     await t.create('chat', 'l', 'c');
     await settle();
-    const gets = requests.filter((r) => r.url.endsWith('/chat/stream'));
+    const gets = requests.filter((r) => r.url.endsWith('/stream'));
     expect(gets.length).toBe(3); // the first stream, then two failed retries, then give up
     expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('1');
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
@@ -107,7 +110,7 @@ describe('real caller: chat', () => {
     const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'Marta Lindqvist');
     expect(await t.verify({ pin: '1234', card_last4: '4321' })).toEqual({ ok: true });
-    const v = requests.find((r) => r.url === '/calls/c1/verify');
+    const v = requests.find((r) => r.url === '/api/sim/calls/c1/verify');
     expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     expect(JSON.parse(bodyOf(v))).toEqual({ customer_id: 'C1001', pin: '1234', card_last4: '4321' });
     for (const res of [() => json({ state: 'locked' }), () => json({}, 401), () => json({}, 500), () => json({ state: 'verified' }, 201)]) {
@@ -115,14 +118,14 @@ describe('real caller: chat', () => {
       expect(await t.verify({ pin: '1' })).toEqual({ ok: false });
     }
     await t.hangup();
-    expect(requests.some((r) => r.url === '/calls/c1/end' && r.init.method === 'POST')).toBe(true);
+    expect(requests.some((r) => r.url === '/api/sim/calls/c1/end' && r.init.method === 'POST')).toBe(true);
   });
 
   it('emits a state once across a reconnect replay, and no line for a person_left with no person_joined', async () => {
     const st = (state: string) => `event: state\ndata: {"state":"${state}","channel":"chat"}\n\n`;
     let streams = 0;
     const { t, events } = setup((url) => {
-      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      if (url === '/api/sim/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
       streams += 1;
       if (streams === 1) return sseResponse([st('person_left'), st('person_joined'), st('voice_leg')]);
       if (streams === 2) return sseResponse([st('voice_leg')]);
@@ -137,7 +140,7 @@ describe('real caller: chat', () => {
     for (const [status, ends] of [[408, false], [429, false], [403, true], [404, true], [409, true]] as const) {
       let streams = 0;
       const { t, events } = setup((url) => {
-        if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+        if (url === '/api/sim/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
         streams += 1;
         return streams === 1 ? json({}, status) : sseResponse([msg(1, 'assistant', 'back')]);
       });
@@ -149,11 +152,122 @@ describe('real caller: chat', () => {
     }
   });
 
-  it('leaves voice stubbed: voice create, switchToCall and mute say not wired', async () => {
-    const { t } = setup(() => json({}));
-    await expect(t.create('call', 'l', 'c')).rejects.toThrow(/not wired/);
-    await expect(t.switchToCall()).rejects.toThrow(/not wired/);
-    await expect(t.mute(true)).rejects.toBeInstanceOf(TransportError);
+  it('sends the CSRF header on every POST, not on the stream, and maps 410 to a session end', async () => {
+    setCsrfToken('csrf-1');
+    try {
+      const status = { code: 200 };
+      const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/messages') ? json({ error: { code: 'expired', message: 'gone', ref: 'e-5' } }, status.code) : new Promise<Response>(() => undefined)));
+      await t.create('chat', 'l', 'c');
+      status.code = 410;
+      await expect(t.send('x')).rejects.toMatchObject({ kind: 'session', ref: 'e-5' });
+      expect(requests.filter((r) => r.init.method === 'POST').every((r) => header(r.init, 'X-CSRF-Token') === 'csrf-1')).toBe(true);
+      expect(requests.find((r) => r.url.endsWith('/stream'))?.init.method).toBeUndefined();
+    } finally { setCsrfToken(undefined); }
+  });
+
+  it('chat verify: date of birth starts it, the code finishes it; the voice keypad route is not used', async () => {
+    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({}) : url.endsWith('/verify/code') ? json({ verified: true }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false, codeSent: true });
+    expect(await t.verify({ code: '123456' })).toEqual({ ok: true });
+    const start = requests.find((r) => r.url === '/api/sim/calls/c1/verify/start');
+    expect(JSON.parse(bodyOf(start))).toEqual({ customer_id: 'C1002', dob: '1990-02-03' });
+    expect(header(start?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(JSON.parse(bodyOf(requests.find((r) => r.url.endsWith('/verify/code'))))).toEqual({ code: '123456' });
+    expect(requests.some((r) => r.url.endsWith('/c1/verify'))).toBe(false);
+  });
+
+  it('chat verify: a wrong code or a refused start is a plain not-verified', async () => {
+    const { t } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({}, 429) : url.endsWith('/verify/code') ? json({ verified: false, attempts_left: 2 }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false });
+    expect(await t.verify({ code: '000000' })).toEqual({ ok: false });
+  });
+});
+
+describe('real caller: voice', () => {
+  const leg = { room: 'r', token: 'jwt', livekit: { ws_url: 'wss://call.localhost:9980' } };
+  const room = () => {
+    const log: string[] = [];
+    let lost = () => undefined as void;
+    const joinRoom = (url: string, token: string, onLost: () => void) => {
+      log.push(`join ${url} ${token}`);
+      lost = onLost;
+      return Promise.resolve({ setMuted: (on: boolean) => { log.push(on ? 'mute' : 'unmute'); return Promise.resolve(); }, leave: () => { log.push('leave'); return Promise.resolve(); } });
+    };
+    return { log, joinRoom, drop: () => { lost(); } };
+  };
+  const voiceHandler = (url: string) => (url === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok', ...leg }) : demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
+
+  const withRoom = (joinRoom: JoinRoom, handler: Handler = voiceHandler) => {
+    const requests: { url: string; init: RequestInit }[] = [];
+    const t = createRealCaller({ fetch: ((u: string, i: RequestInit = {}) => { requests.push({ url: u, init: i }); return Promise.resolve(handler(u, i)); }) as unknown as typeof fetch, joinRoom, backoff: () => 0 });
+    const events: CallerEvent[] = [];
+    t.subscribe((e) => events.push(e));
+    return { t, requests, events };
+  };
+
+  it('creates a voice call, joins the room with the token, opens no chat stream, and the token is never in a URL', async () => {
+    const r = room();
+    const h = withRoom(r.joinRoom);
+    const t = h.t;
+    expect(await t.create('call', 'main', 'Marta Lindqvist')).toEqual({ ref: 'c1' });
+    expect(JSON.parse(bodyOf(h.requests[0]))).toEqual({ line: 'main', channel: 'voice' });
+    expect(r.log).toEqual(['join wss://call.localhost:9980 jwt']);
+    expect(h.requests.some((x) => x.url.endsWith('/stream') || x.url.includes('jwt') || x.url.includes('tok'))).toBe(false);
+    await t.mute(true);
+    await t.mute(false);
+    expect(await t.verify({ pin: '1234', card_last4: '4321' })).toEqual({ ok: true });
+    await t.hangup();
+    expect(r.log).toEqual(['join wss://call.localhost:9980 jwt', 'mute', 'unmute', 'leave']);
+    expect(h.requests.some((x) => x.url === '/api/sim/calls/c1/end')).toBe(true);
+  });
+
+  it('a refused microphone is the mic failure and the call is ended, not left open', async () => {
+    const { t, requests } = withRoom(() => Promise.reject(new MicDeniedError()));
+    await expect(t.create('call', 'main', 'c')).rejects.toMatchObject({ kind: 'mic', ref: 'c1' });
+    expect(requests.some((r) => r.url === '/api/sim/calls/c1/end')).toBe(true);
+  });
+
+  it('a failed room join is a service failure; a lost room ends the call as lost', async () => {
+    const bad = withRoom(() => Promise.reject(new Error('ws down')));
+    await expect(bad.t.create('call', 'main', 'c')).rejects.toMatchObject({ kind: 'service' });
+    const r = room();
+    const ok = withRoom(r.joinRoom);
+    await ok.t.create('call', 'main', 'c');
+    r.drop();
+    expect(ok.events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
+    expect(r.log.at(-1)).toBe('leave');
+  });
+
+  it('a voice answer with no token or ws_url is a service failure', async () => {
+    const { t } = withRoom(() => Promise.reject(new Error('unused')), (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : json({})));
+    await expect(t.create('call', 'main', 'c')).rejects.toMatchObject({ kind: 'service' });
+  });
+
+  it('switches a chat to voice through voice-leg, keeps the stream, then verifies with the keypad route', async () => {
+    const r = room();
+    const { t, requests } = withRoom(r.joinRoom, (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : u.endsWith('/voice-leg') ? json(leg) : demo(u) ?? (u.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined))));
+    await t.create('chat', 'main', 'Marta Lindqvist');
+    await t.switchToCall();
+    expect(r.log).toEqual(['join wss://call.localhost:9980 jwt']);
+    const v = requests.find((x) => x.url === '/api/sim/calls/c1/voice-leg');
+    expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(await t.verify({ pin: '1', card_last4: '4321', dob: '1990-01-01' })).toEqual({ ok: true });
+    expect(requests.some((x) => x.url.endsWith('/verify/start'))).toBe(false);
+    await t.mute(true);
+    expect(r.log.at(-1)).toBe('mute');
+  });
+
+  it('a refused microphone on a switch leaves the chat call open', async () => {
+    const { t, requests } = withRoom(() => Promise.reject(new MicDeniedError()), (u) => (u === '/api/sim/calls' ? json({ call_id: 'c1', keypad_token: 'tok' }) : u.endsWith('/voice-leg') ? json(leg) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'main', 'c');
+    await expect(t.switchToCall()).rejects.toMatchObject({ kind: 'mic' });
+    expect(requests.some((r) => r.url.endsWith('/end'))).toBe(false);
+  });
+
+  it('mute with no voice room fails', async () => {
+    await expect(withRoom(() => Promise.reject(new Error('x'))).t.mute(true)).rejects.toBeInstanceOf(TransportError);
   });
 });
 
@@ -194,7 +308,7 @@ describe('real caller: verify identity from the demo route', () => {
 
   it.each([
     ['404', () => json({}, 404)],
-    ['403', () => json({ detail: 'forbidden' }, 403)],
+    ['403', () => json({ error: { code: 'forbidden' } }, 403)],
     ['network error', () => Promise.reject(new Error('down'))],
     ['malformed JSON', () => new Response('<html>', { status: 200 })],
     ['wrong shape', () => json({ callers: 'x' })],
@@ -287,14 +401,14 @@ describe('real caller: call id in paths', () => {
   it('encodes an id with / or ? in every request path', async () => {
     const id = 'a/b?c#d';
     const enc = encodeURIComponent(id);
-    const { t, requests } = setup((url) => (url === '/calls' ? json({ call_id: id, room: 'r', keypad_token: 'tok' }) : demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : url.endsWith('/end') || url.endsWith('/messages') ? json({}) : sseResponse([]))));
+    const { t, requests } = setup((url) => (url === '/api/sim/calls' ? json({ call_id: id, room: 'r', keypad_token: 'tok' }) : demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : url.endsWith('/end') || url.endsWith('/messages') ? json({}) : sseResponse([]))));
     await t.create('chat', 'l', 'Daniel Osei');
     await t.send('hi');
     await t.verify({ pin: '1' });
     await t.hangup();
     await settle();
-    const paths = requests.map((r) => r.url).filter((u) => u !== '/calls' && u !== '/api/demo/simulator');
-    expect(paths).toEqual(expect.arrayContaining([`/calls/${enc}/messages`, `/calls/${enc}/verify`, `/calls/${enc}/end`, `/calls/${enc}/chat/stream`]));
-    expect(paths.every((u) => u.startsWith(`/calls/${enc}/`))).toBe(true);
+    const paths = requests.map((r) => r.url).filter((u) => u !== '/api/sim/calls' && u !== '/api/demo/simulator');
+    expect(paths).toEqual(expect.arrayContaining([`/api/sim/calls/${enc}/messages`, `/api/sim/calls/${enc}/verify`, `/api/sim/calls/${enc}/end`, `/api/sim/calls/${enc}/stream`]));
+    expect(paths.every((u) => u.startsWith(`/api/sim/calls/${enc}/`))).toBe(true);
   });
 });

@@ -154,6 +154,11 @@ export const messages = {
     neverShown: 'Never shown in the transcript.',
     neverShownChat: 'Never shown in the chat. After you send, the chat only says they were received.',
     deleteDigit: 'Delete last digit',
+    dob: 'Date of birth',
+    code: 'One-time code (6 digits)',
+    sendCode: 'Send me a code',
+    checkCode: 'Check the code',
+    codeSent: 'A code was sent. Type it here.',
   },
   ended: {
     callHeading: 'The call has ended',

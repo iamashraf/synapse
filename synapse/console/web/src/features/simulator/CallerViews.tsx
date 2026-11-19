@@ -160,6 +160,47 @@ function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolea
   );
 }
 
+/** Chat verification: date of birth first, then the one-time code the bank sends. Neither goes into the chat. */
+function ChatVerifyForm({ who, onVerify }: { readonly who: string; readonly onVerify: Caller['verify'] }) {
+  const m = messages.verify;
+  const dobRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState<'dob' | 'code'>('dob');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed' | 'unavailable'>('idle');
+  const submit = async () => {
+    if (status === 'busy') return;
+    const dob = dobRef.current?.value ?? '';
+    const code = codeRef.current?.value ?? '';
+    if (step === 'dob' ? !/^\d{4}-\d{2}-\d{2}$/.test(dob) : code.length !== 6) return;
+    setStatus('busy');
+    if (codeRef.current) codeRef.current.value = '';
+    try {
+      const r = await onVerify(step === 'dob' ? { dob } : { code });
+      if (r === 'codeSent') { setStep('code'); setStatus('idle'); } else setStatus(r === 'unavailable' ? 'unavailable' : r ? 'ok' : 'failed');
+    } catch { setStatus('failed'); }
+  };
+  return (
+    <details className="verify" open>
+      <summary><Icon name="shield-check" /> {m.summary}</summary>
+      <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <p className="sm">{m.checkingAs(<UntrustedText text={who} />)} {m.chatWhere}</p>
+        {step === 'dob' ? (
+          <Field label={m.dob}>{(control) => <Input {...control} ref={dobRef} type="date" autoComplete="off" />}</Field>
+        ) : (
+          <Field label={m.code}>
+            {(control) => <Input {...control} ref={codeRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 6); }} />}
+          </Field>
+        )}
+        <div className="row g3 wrap">
+          <Button type="submit" loading={status === 'busy'}>{step === 'dob' ? m.sendCode : m.checkCode}</Button>
+          <span className="sm" role="status">{status === 'idle' ? (step === 'dob' ? m.notSent : m.codeSent) : status === 'busy' ? m.checking : status === 'ok' ? m.ok : status === 'unavailable' ? m.unavailable : m.failed}</span>
+        </div>
+        <p className="sm">{m.neverShownChat}</p>
+      </form>
+    </details>
+  );
+}
+
 function Strip({ c, chat }: { readonly c: Caller; readonly chat: boolean }) {
   const t = c.target;
   const who = t?.customer ?? '';
@@ -278,7 +319,7 @@ export function Live({ c }: { readonly c: Caller }) {
                     <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
                   </>
                 )}
-                <VerifyForm chat={chat} who={who} onVerify={c.verify} onIdentity={c.identity} />
+                {chat ? <ChatVerifyForm who={who} onVerify={c.verify} /> : <VerifyForm chat={false} who={who} onVerify={c.verify} onIdentity={c.identity} />}
                 <WallLink>{chat ? ch.watch : m.watch}</WallLink>
               </div>
             </Panel>

@@ -191,16 +191,16 @@ export function useCaller() {
     try { await t.mute(on); if (id === run.current) { setMuted(on); setMuteError(false); } } catch { if (id === run.current) setMuteError(true); } finally { if (muting.current === id) { muting.current = -1; setMutePending(false); } }
   }, []);
 
-  const verify = useCallback(async (input: VerifyInput): Promise<boolean | 'unavailable'> => {
+  const verify = useCallback(async (input: VerifyInput): Promise<boolean | 'unavailable' | 'codeSent'> => {
     // A session error means there was no call id, so no request went out; any other throw still counts as sent.
     const req = { sent: true };
-    const { ok, unavailable } = (await transport.current?.verify(input).catch((e: unknown) => { req.sent = !(e instanceof TransportError && e.kind === 'session'); return { ok: false, unavailable: undefined }; })) ?? { ok: false, unavailable: undefined };
+    const { ok, unavailable, codeSent } = (await transport.current?.verify(input).catch((e: unknown) => { req.sent = !(e instanceof TransportError && e.kind === 'session'); return { ok: false, unavailable: undefined, codeSent: undefined }; })) ?? { ok: false, unavailable: undefined, codeSent: undefined };
     if (ok) setVerified(true);
     if (channel === 'chat') {
       if (input.pin && req.sent && !unavailable) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
       if (input.card_last4 && req.sent && !unavailable) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
     }
-    return unavailable ? 'unavailable' : ok;
+    return unavailable ? 'unavailable' : codeSent ? 'codeSent' : ok;
   }, [append, channel]);
 
   const identity = useCallback(async () => (await transport.current?.identity?.().catch(() => undefined)) ?? undefined, []);
@@ -213,7 +213,12 @@ export function useCaller() {
     return () => { live = false; };
   }, [phase]);
 
-  useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
+  // Leaving the page hangs up a call that is still open, so no room or chat is left running.
+  useEffect(() => () => {
+    run.current += 1;
+    unsubscribe.current();
+    if (phaseRef.current === 'live' || phaseRef.current === 'switching' || phaseRef.current === 'connecting') void transport.current?.hangup().catch(() => undefined);
+  }, []);
 
   return { callers, phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify, identity };
 }

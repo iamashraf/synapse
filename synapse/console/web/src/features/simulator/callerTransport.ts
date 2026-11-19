@@ -28,6 +28,10 @@ export type CallerEvent =
 export interface VerifyInput {
   readonly pin?: string;
   readonly card_last4?: string;
+  /** Chat only, step 1: the date of birth as YYYY-MM-DD. The bank then sends a one-time code. */
+  readonly dob?: string;
+  /** Chat only, step 2: the 6-digit one-time code. */
+  readonly code?: string;
 }
 
 /** Why a transport call failed, in terms the page can explain. `ref` is the support reference. */
@@ -51,7 +55,7 @@ export interface CallerTransport {
   send(text: string): Promise<void>;
   switchToCall(): Promise<void>;
   /** The PIN and last 4 go here and nowhere else: never as a chat message. */
-  verify(input: VerifyInput): Promise<{ readonly ok: boolean; /** The caller's ids could not be found, so nothing was sent. */ readonly unavailable?: true }>;
+  verify(input: VerifyInput): Promise<{ readonly ok: boolean; /** Chat step 1 worked: ask for the code. */ readonly codeSent?: true; /** The caller's ids could not be found, so nothing was sent. */ readonly unavailable?: true }>;
   /** The chosen customer's card last 4 for the "Pretend to be" card; undefined when the demo cannot say. Never the customer id. */
   identity?(): Promise<{ readonly card_last4: string } | undefined>;
   /** Rejects when the microphone could not be changed. */

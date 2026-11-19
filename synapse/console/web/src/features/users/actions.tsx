@@ -67,7 +67,7 @@ export function useUserActions() {
     <>
       {dialog?.kind === 'add' && creates !== undefined && <AddDialog key={dialog.n} open={dialog.open} role={creates} onClose={close} onInvite={onInvite} />}
       {dialog?.kind === 'teams' && <TeamsDialog key={dialog.n} open={dialog.open} onClose={close} />}
-      {dialog?.user && dialog.kind === 'disable' && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} onInvite={onInvite} />}
+      {dialog?.user && dialog.kind === 'disable' && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} />}
       {dialog?.user && dialog.kind === 'roles' && <RolesDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       {dialog?.user && dialog.kind === 'team' && <TeamDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       <InviteDialog open={invite?.open ?? false} invite={invite} onCopied={() => { setInvite((i) => i && { ...i, copied: true }); }} onDone={done} />

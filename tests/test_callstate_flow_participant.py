@@ -64,3 +64,26 @@ def test_not_joined_is_refused_409(env):
     for m, tail, body in READS + WRITES:
         r = send(c, call, m, tail, body, hdrs(call, "PA_first"))
         assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"}), tail
+
+
+def chat_call(c, app):
+    call = c.post("/calls", json={"channel": "chat"}).json()
+    call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    return call
+
+
+@pytest.mark.parametrize("m,tail,body", [("GET", "/state", None), ("GET", "/flow", None), ("POST", "/handoff", {"to": "lost_card"})])
+def test_chat_call_without_a_sid_passes_the_caller_check(env, m, tail, body):
+    app, c, _, _ = env
+    call = chat_call(c, app)
+    r = send(c, call, m, tail, body, hdrs(call, None))
+    assert r.status_code not in (403, 409) or r.json().get("detail") not in ("caller not joined", "caller sid required")
+
+
+@pytest.mark.parametrize("m,tail,body", [("GET", "/state", None), ("GET", "/flow", None), ("POST", "/handoff", {"to": "lost_card"})])
+def test_voice_call_without_a_sid_is_still_refused(env, m, tail, body):
+    app, c, _, _ = env
+    call = c.post("/calls").json()
+    call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    r = send(c, call, m, tail, body, hdrs(call, None))
+    assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"})

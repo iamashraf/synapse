@@ -416,9 +416,12 @@ def test_enable_of_a_demo_account_is_refused_outside_the_demo_posture(env, monke
     run(env, "--forget")
     u = users(env)
     owner_pw = usersmod.generate_password("owner")
-    u.add_user("owner", owner_pw, "admin")  # an admin controls agents
+    owner = u.add_user("owner", owner_pw, "supervisor")  # a supervisor controls the agents of their team
     plain = u.add_user("plain", usersmod.generate_password("plain"), "agent")
     u.disable(plain.id)
+    tid = u.create_team("Seed team")
+    for x in (owner.id, plain.id, u.find("demo-agent-1")):
+        u.assign_team(x, tid)
     c = client(env)
     assert login(c, "owner", owner_pw).status_code == 204
     h = {"X-CSRF-Token": c.get("/api/me").json()["csrf"]}

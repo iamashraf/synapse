@@ -63,39 +63,39 @@ def test_team_names_are_checked(w):
 
 def test_assign_and_unassign_show_on_the_user_item(w):
     tid = team(w, "Team Alpha")
-    r = put(w, w.t["agent"], tid)
+    r = put(w, w.t["supervisor"], tid)  # an admin assigns supervisors only
     assert r.status_code == 200 and r.json()["user"]["team"] == {"id": tid, "name": "Team Alpha"}
-    assert listed(w, "admin")["tgtagent"]["team"] == {"id": tid, "name": "Team Alpha"}
+    assert listed(w, "admin")["tgtsupervisor"]["team"] == {"id": tid, "name": "Team Alpha"}
     tid2 = team(w, "Team Bravo")
-    assert put(w, w.t["agent"], tid2).json()["user"]["team"]["id"] == tid2  # one team per user: it moves
-    assert put(w, w.t["agent"], None).json()["user"]["team"] is None
-    assert listed(w, "admin")["tgtadmin"]["team"] is None
+    assert put(w, w.t["supervisor"], tid2).json()["user"]["team"]["id"] == tid2  # one team per user: it moves
+    assert put(w, w.t["supervisor"], None).json()["user"]["team"] is None
+    assert put(w, w.t["agent"], tid).status_code == 404  # an admin does not see agents
 
 
 def test_assign_refusals(w):
     tid = team(w, "Team Alpha")
-    assert put(w, w.t["agent"], "99999").status_code == 404
-    assert put(w, w.t["agent"], 5).status_code == 422
+    assert put(w, w.t["supervisor"], "99999").status_code == 404
+    assert put(w, w.t["supervisor"], 5).status_code == 422
     assert put(w, "99999", tid).status_code == 404
-    assert put(w, w.t["admin"], tid).status_code == 403  # an admin does not control a peer
-    assert put(w, w.id["admin"], tid).status_code == 403
+    assert put(w, w.t["admin"], tid).status_code == 404  # a peer admin is not visible
+    assert put(w, w.id["admin"], tid).status_code == 403  # oneself: visible, not controlled
 
 
 def test_changes_are_audited_without_names(w):
     tid = team(w, "Team Alpha")
-    put(w, w.t["agent"], tid)
+    put(w, w.t["supervisor"], tid)
     rows = [r for r in w.audit.rows if r["reason"] in ("team_created", "team_assigned")]
     assert [r["reason"] for r in rows] == ["team_created", "team_assigned"]
     dump = json.dumps(w.audit.rows)
-    assert "Team Alpha" not in dump and "tgtagent" not in dump
+    assert "Team Alpha" not in dump and "tgtsupervisor" not in dump
 
 
 # ---- scoping -------------------------------------------------------------------------------------------------
 def setup_two_teams(w):
     a, b = team(w, "Team Alpha"), team(w, "Team Bravo")
     w.users.add_user("agentb", PW, "agent")
-    put(w, w.users.find("agentb"), b)
-    put(w, w.users.find("tgtagent"), a)
+    w.users.assign_team(w.users.find("agentb"), int(b))  # an admin no longer assigns agents: set up directly
+    w.users.assign_team(w.users.find("tgtagent"), int(a))
     put(w, w.id["supervisor"], a)
     return a, b
 
@@ -104,7 +104,7 @@ def test_a_supervisor_sees_only_their_teams_agents(w):
     setup_two_teams(w)
     w.users.add_user("loose", PW, "agent")  # no team
     assert set(listed(w, "supervisor")) == {"tgtagent"}  # not team B, not unassigned, not admins or supervisors
-    assert set(listed(w, "admin")) >= {"tgtagent", "agentb", "loose", "tgtsupervisor", "tgtadmin"}
+    assert set(listed(w, "admin")) == {"actsupervisor", "tgtsupervisor"}  # supervisors only
 
 
 def test_a_supervisor_without_a_team_sees_nothing(w):
@@ -128,7 +128,7 @@ def test_another_teams_agent_is_the_same_404_as_an_unknown_id(w):
 def test_a_combined_agent_supervisor_sees_their_teams_agents_only(w):
     a, b = setup_two_teams(w)
     both = w.users.add_user("both", PW, "supervisor", roles=("supervisor", "agent")).id
-    put(w, both, a)
+    w.users.assign_team(both, int(a))
     c = w.session("both")
     got = {i["name"] for i in c.get("/api/users").json()["items"]}
     assert got == {"tgtagent"}

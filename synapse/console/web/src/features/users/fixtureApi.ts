@@ -25,7 +25,7 @@ const HOUR = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 const rank = (roles: readonly string[]) => Math.max(...roles.map((r) => ROLE_ORDER.indexOf(r as UserRole)));
 const top = (roles: readonly string[]): UserRole => ROLE_ORDER[rank(roles)] ?? 'agent';
-const CONTROLS: Record<string, readonly string[]> = { superuser: ['admin'], admin: ['supervisor', 'agent'], supervisor: ['agent'] };
+const CONTROLS: Record<string, readonly string[]> = { superuser: ['admin'], admin: ['supervisor'], supervisor: ['agent'] };
 const CREATES: Record<string, string> = { superuser: 'admin', admin: 'supervisor', supervisor: 'agent' };
 const FAKE_CODE = 'ABCD-2345-EFGH-JK67';
 
@@ -95,7 +95,7 @@ function wire(p: Person, v: Viewer) {
   };
 }
 const mine = (v: Viewer) => people.find((p) => p.staff_id === v.staff);
-const visible = (p: Person, v: Viewer) => v.role !== 'supervisor' || (top(p.roles) === 'agent' && p.team !== null && p.team === mine(v)?.team);
+const visible = (p: Person, v: Viewer) => v.role === 'superuser' || (v.role === 'admin' && top(p.roles) === 'supervisor') || v.role === 'agent' || v.role === 'supervisor' && (top(p.roles) === 'agent' && p.team !== null && p.team === mine(v)?.team);
 const controls = (v: Viewer, p: Person) => (CONTROLS[v.role] ?? []).includes(top(p.roles));
 const invite = () => ({ code: FAKE_CODE, expires_at: iso(Date.now() + 24 * HOUR) });
 

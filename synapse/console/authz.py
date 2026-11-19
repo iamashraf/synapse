@@ -47,7 +47,7 @@ def authorize(subject: User | None, action: str, resource: dict | None = None) -
 
 
 CREATES = {"superuser": "admin", "admin": "supervisor", "supervisor": "agent"}  # who creates which role (one each)
-CONTROLS = {"superuser": ("admin",), "admin": ("supervisor", "agent"), "supervisor": ("agent",)}  # disable / enable / reset
+CONTROLS = {"superuser": ("admin",), "admin": ("supervisor",), "supervisor": ("agent",)}  # disable / enable / reset
 
 
 def highest(roles) -> str:

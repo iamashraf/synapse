@@ -127,11 +127,16 @@ def _one(ctx, me: User, uid: int) -> dict:
 
 
 def _visible(ctx, me: User, t: User) -> bool:
-    """A supervisor sees only the agents of their own team; the wider roles see everyone their list allows."""
-    if authz.highest(me.all_roles) != "supervisor":
+    """Strict chain: superuser sees all; admin only supervisors; supervisor only the agents of their own team (by the target's highest role)."""
+    top = authz.highest(me.all_roles)
+    if top == "superuser":
+        return True
+    if not authz.controls(me.all_roles, t.all_roles):
+        return False
+    if top != "supervisor":
         return True
     mine = ctx.users.team_of(me.id)
-    return t.role == "agent" and mine is not None and ctx.users.team_of(t.id) == mine
+    return mine is not None and ctx.users.team_of(t.id) == mine
 
 
 def _target(ctx, who: Subject, raw: str) -> User:

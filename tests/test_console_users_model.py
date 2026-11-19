@@ -86,7 +86,7 @@ def test_migration_from_an_old_schema_file(tmp_path):
 def test_hierarchy_table():
     R = ("superuser", "admin", "supervisor", "agent")
     creates = {("superuser", "admin"), ("admin", "supervisor"), ("supervisor", "agent")}
-    controls = creates | {("admin", "agent")}
+    controls = creates
     for a in R:
         for t in R:
             assert authz.can_create(a, t) == ((a, t) in creates)

@@ -1,6 +1,6 @@
 """User management routes (contract v1.6a/b). The hierarchy lives in authz.py; every change writes an audit row first.
 
-An invite code is shown once, in the create or reset response, and nowhere else: not stored, logged or audited.
+An invite code is shown once, in the create response, and nowhere else: not stored, logged or audited.
 """
 import re
 from datetime import datetime, timezone
@@ -19,7 +19,7 @@ from .users import ROLES, LastSuperuser, User
 NAME = re.compile(r"[a-z0-9._-]{3,32}")
 Role = Literal["superuser", "admin", "supervisor", "agent"]
 Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
-Action = Literal["disable", "enable", "reset_password"]
+Action = Literal["disable", "enable"]
 
 
 TEAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
@@ -106,8 +106,7 @@ def _ts(t: float) -> str:
 def _can(me: User, target: User, status: str) -> list[str]:
     if not authz.controls(me.all_roles, target.all_roles) or target.id == me.id:
         return []
-    return ["disable", "reset_password"] if status == "active" else ["enable", "reset_password"] if status == "disabled" \
-        else ["disable", "reset_password"]
+    return ["enable"] if status == "disabled" else ["disable"]
 
 
 def _team(t) -> dict | None:
@@ -195,7 +194,7 @@ def build_router() -> APIRouter:
         return {"user": _one(ctx, who.user, t.id), "invite": {"code": code, "expires_at": _ts(exp)}}
 
     def change(request, who, raw, action, need):
-        """The shared front of disable / enable / reset: visible target, hierarchy, attempt row."""
+        """The shared front of disable / enable / roles: visible target, hierarchy, attempt row."""
         ctx = _ctx(request)
         t = _target(ctx, who, raw)
         res = f"user:{t.staff_id}"
@@ -227,16 +226,6 @@ def build_router() -> APIRouter:
         ctx.users.enable(t.id)
         _done(ctx, who, "users.enable", res, "user_enabled")
         return {"user": _one(ctx, who.user, t.id)}
-
-    @r.post("/{id}/reset-password", response_model=UserInvited)
-    def reset(id: str, request: Request, who: Subject = Depends(require("users.reset"))):
-        ctx, t, res = change(request, who, id, "users.reset", None)
-        ctx.users.reset_to_invited(t.id)
-        ctx.throttle.unlock(t.id)
-        _done(ctx, who, "users.reset", res, "password_reset")
-        code, exp = ctx.users.invite(t.id, ctx.sessions.clock())
-        _done(ctx, who, "invites.create", res, "invite_created")
-        return {"user": _one(ctx, who.user, t.id), "invite": {"code": code, "expires_at": _ts(exp)}}
 
     @r.post("/{id}/roles", response_model=UserOne)
     def roles(id: str, body: RolesBody, request: Request, who: Subject = Depends(require("users.create"))):

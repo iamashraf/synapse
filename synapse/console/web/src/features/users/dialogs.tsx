@@ -81,22 +81,17 @@ export function AddDialog({ open, onClose, role, onInvite }: Closing & { readonl
   );
 }
 
-/** Disable, or reset a password. Both end in the user's list refreshing; a reset also yields an invite. */
-export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closing & { readonly user: UserItem; readonly kind: 'disable' | 'reset' | 'invite'; readonly onInvite: InviteHandler }) {
+/** Disable a person; it ends in the user's list refreshing. */
+export function ConfirmUserDialog({ open, onClose, user, kind }: Closing & { readonly user: UserItem; readonly kind: 'disable' }) {
   const refresh = useRefresh();
   const { push } = useToast();
   const [problem, setProblem] = useState<Problem | null>(null);
   const privileged = user.role === 'admin' || user.role === 'superuser';
   const run = useMutation({
-    mutationFn: async () => {
-      if (kind === 'disable') return (await request(usersEndpoints.userDisable, { params: { id: user.id } })).user;
-      const result = await request(usersEndpoints.userReset, { params: { id: user.id } });
-      onInvite(result, kind === 'invite');
-      return result.user;
-    },
+    mutationFn: async () => (await request(usersEndpoints.userDisable, { params: { id: user.id } })).user,
     gcTime: 0,
     onSuccess: async () => {
-      if (kind === 'disable') push(messages.disable.done(user.name));
+      push(messages.disable.done(user.name));
       onClose();
       await refresh();
     },
@@ -107,15 +102,14 @@ export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closi
     },
   });
   const d = messages.disable;
-  const r = kind === 'invite' ? messages.reissue : messages.reset;
   return (
     <ConfirmDialog
       open={open}
       tone="danger"
-      title={kind === 'disable' ? d.title(user.name) : r.title(user.name)}
-      consequence={kind === 'disable' ? (privileged ? d.bodyAdmin : d.body)(user.name, user.staffId) : r.body}
-      confirmLabel={kind === 'disable' ? d.confirm(user.name) : r.confirm(user.name)}
-      {...(kind === 'disable' && privileged ? { requireText: user.name } : {})}
+      title={d.title(user.name)}
+      consequence={(privileged ? d.bodyAdmin : d.body)(user.name, user.staffId)}
+      confirmLabel={d.confirm(user.name)}
+      {...(privileged ? { requireText: user.name } : {})}
       busy={run.isPending}
       problem={problem && <ProblemBanner problem={problem} />}
       onConfirm={() => { run.mutate(); }}

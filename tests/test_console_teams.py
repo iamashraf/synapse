@@ -116,7 +116,7 @@ def test_another_teams_agent_is_the_same_404_as_an_unknown_id(w):
     setup_two_teams(w)
     other = w.users.find("agentb")
     unknown = w.post("supervisor", "/api/users/99999/disable")
-    for act in ("disable", "enable", "reset-password"):
+    for act in ("disable", "enable"):
         r = w.post("supervisor", f"/api/users/{other}/{act}")
         assert r.status_code == 404
         a, b = r.json(), unknown.json()

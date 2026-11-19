@@ -54,7 +54,7 @@ describe('users list by viewer', () => {
   it('admin sees only supervisors, with buttons only where the server allows them', async () => {
     renderApp('/users');
     await screen.findByRole('heading', { level: 1, name: 'Users' });
-    expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Reset password for demo-agent-3', 'Disable demo-agent-3', 'Change roles of demo-agent-3', 'Assign a team to demo-agent-3']);
+    expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Disable demo-agent-3', 'Change roles of demo-agent-3', 'Assign a team to demo-agent-3']);
     for (const hidden of ['demo-agent-6', 'demo-agent-7', 'demo-agent-8', 'demo-agent-9', 'demo-admin', 'demo-agent-1']) expect(within(await table()).queryByText(hidden)).toBeNull();
     expect(screen.getByRole('button', { name: 'Add supervisor' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teams' })).toBeTruthy();
@@ -65,10 +65,10 @@ describe('users list by viewer', () => {
     const invited = within(await rowOf('demo-agent-4'));
     expect(invited.getByText('Invited')).toBeTruthy();
     expect(invited.getByText(/expires in 2\d h|expires in 22 h 5\d min/)).toBeTruthy();
-    expect(invited.getByRole('button', { name: 'Send a new invite to demo-agent-4' })).toBeTruthy();
+    expect(invited.queryByRole('button', { name: /invite/i })).toBeNull();
     const expired = within(await rowOf('demo-agent-5'));
     expect(expired.getByText('Invite expired')).toBeTruthy();
-    expect(expired.getByRole('button', { name: 'Send a new invite to demo-agent-5' })).toBeTruthy();
+    expect(expired.queryByRole('button', { name: /invite/i })).toBeNull();
   });
 
   it('shows Active and Disabled in words for a supervisor viewer', async () => {
@@ -84,8 +84,8 @@ describe('users list by viewer', () => {
     await rowOf('demo-agent-6');
     expect(within(await table()).queryByText('demo-agent-8')).toBeNull();
     expect(within(await table()).queryByText('demo-agent-3')).toBeNull();
-    expect(buttonsIn(await rowOf('demo-agent-9'))).toEqual(['Send a new invite to demo-agent-9', 'Disable demo-agent-9', 'Assign a team to demo-agent-9']);
-    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Reset password for demo-agent-6', 'Disable demo-agent-6', 'Assign a team to demo-agent-6']);
+    expect(buttonsIn(await rowOf('demo-agent-9'))).toEqual(['Disable demo-agent-9', 'Assign a team to demo-agent-9']);
+    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Disable demo-agent-6', 'Assign a team to demo-agent-6']);
     expect(screen.getByRole('button', { name: 'Add agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Teams' })).toBeNull();
   });
@@ -206,37 +206,11 @@ describe('invite: shown once, never kept', () => {
     for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain('ABCD');
   });
 
-  it('reset password: confirms first, then shows a new code', async () => {
+  it('offers no password reset or re-invite button on any row', async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Reset password for demo-agent-6' }));
-    const confirm = await dialogEl();
-    expect(within(confirm).getByText(/Their current password stops working/)).toBeTruthy();
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Reset password for demo-agent-6' }));
-    const result = await screen.findByRole('dialog', { name: 'Invite for demo-agent-6' });
-    expect(within(result).getByText(FAKE_CODE)).toBeTruthy();
-    expect(within(result).queryByText(messages.invite.earlierStops)).toBeNull();
-    expect(within(result).getByText(messages.invite.keep)).toBeTruthy();
-  });
-
-  it('a new invite confirms first, says earlier codes stop, and Cancel sends nothing', async () => {
-    const posts: string[] = [];
-    setTransport((req) => { if (req.method === 'POST') posts.push(req.url); return base(req); });
-    renderApp('/users');
-    const button = () => within(rowNow('demo-agent-4')).getByRole('button', { name: 'Send a new invite to demo-agent-4' });
-    await rowOf('demo-agent-4');
-    await userEvent.click(button());
-    const confirm = await dialogEl();
-    expect(within(confirm).getByText(messages.reissue.body)).toBeTruthy();
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
-    expect(posts).toEqual([]);
-    await userEvent.click(button());
-    await userEvent.click(within(await dialogEl()).getByRole('button', { name: 'Send a new invite to demo-agent-4' }));
-    const result = await screen.findByRole('dialog', { name: 'Invite for demo-agent-4' });
-    expect(within(result).getByText(FAKE_CODE)).toBeTruthy();
-    expect(within(result).getByText(messages.invite.earlierStops)).toBeTruthy();
-    expect(posts).toHaveLength(1);
+    await rowOf('demo-agent-6');
+    expect(screen.queryAllByRole('button', { name: /reset password|new invite/i })).toEqual([]);
   });
 
   it('the fixture refuses to let the only active superuser disable themselves', async () => {

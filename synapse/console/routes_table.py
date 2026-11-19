@@ -6,14 +6,14 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "sim.run"),
-    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset", "teams.assign",
+    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
+              "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve", "sim.run"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run", "sim.run"),
+                  "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
@@ -32,7 +32,6 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/users", "users.create"),
     ("POST", "/api/users/{id}/disable", "users.disable"),
     ("POST", "/api/users/{id}/enable", "users.disable"),
-    ("POST", "/api/users/{id}/reset-password", "users.reset"),
     ("POST", "/api/users/{id}/roles", "users.create"),
     ("GET", "/api/teams", "teams.assign"),
     ("POST", "/api/teams", "teams.manage"),

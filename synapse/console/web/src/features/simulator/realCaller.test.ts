@@ -189,7 +189,7 @@ describe('real caller: voice', () => {
   const leg = { room: 'r', token: 'jwt', livekit: { ws_url: 'wss://call.localhost:9980' } };
   const room = () => {
     const log: string[] = [];
-    let lost = () => undefined as void;
+    let lost: () => void = () => undefined;
     const joinRoom = (url: string, token: string, onLost: () => void) => {
       log.push(`join ${url} ${token}`);
       lost = onLost;

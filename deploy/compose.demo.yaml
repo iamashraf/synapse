@@ -79,6 +79,7 @@ services:
       <<: *usage-env
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
       ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump
+      SYNAPSE_CHAT_VERIFY: "1"  # same switch as callstate: without it the worker has no chat gate and a chat caller gets the voice verify wording (workers/chat_verify.py:25)
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
       TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call

@@ -342,8 +342,8 @@ def test_the_provider_factory_clients_have_explicit_trust(monkeypatch):
     from synapse.providers.factory import make_async_sdk, make_sdk
     from synapse.providers.registry import Providers
     seen = {}
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", kw) and object())
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", kw) and object())
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: (seen.setdefault("async", kw), SimpleNamespace(messages=object()))[1])
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: (seen.setdefault("sync", kw), SimpleNamespace(messages=object()))[1])
     reg = Providers(load_config(), env={})
     make_async_sdk("summariser", registry=reg)
     make_sdk("eval.judge", registry=reg)

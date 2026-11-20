@@ -76,7 +76,7 @@ def test_only_the_two_runtime_models_are_priced():
     assert set(PRICES) == {"claude-haiku-5-5", "claude-sonnet-5-5"}
     assert (P.input, P.output) == (0.10, 0.50)
     S = PRICES["claude-sonnet-5-5"]
-    assert (S.input, S.cache_read, S.cache_write, S.output) == (2.0, 0.10, 2.50, 10.0)
+    assert (S.input, S.cache_read, S.cache_write, S.output) == (2.0, 0.20, 2.50, 10.0)
 
 
 def test_unknown_model_fails_budget_closed():

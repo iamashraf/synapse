@@ -1,6 +1,7 @@
 import ast
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import anthropic
@@ -15,7 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_default_sdk_has_timeout_and_bounded_retry(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or object())  # http_client: the error-body hook, added by the factory
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))  # http_client: the error-body hook, added by the factory
     ClaudeClient(budget_tokens=1000)
     assert seen =={"timeout": 30.0, "max_retries": 2}
 
@@ -102,7 +103,7 @@ def test_judge_outage_propagates():
 
 def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or object())  # http_client: the error-body hook, added by the factory
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))  # http_client: the error-body hook, added by the factory
     client = ClaudeClient(10)
     assert seen =={"timeout": 30.0, "max_retries": 2}
     assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"

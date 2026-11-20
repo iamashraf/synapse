@@ -24,10 +24,10 @@ class ModelPrice:
 
 # Source: Anthropic's published pricing table, checked by the controller (cached 2026-10-06). Base prices are for
 # prompts up to 100K tokens ($0.50 in / $2.50 out beyond); calls here stay far below that, so only the base tier is
-# priced. Cache read is 0.1x input (haiku) or 0.05x (sonnet); cache write is 1.25x input. A model without a row is "unpriced", never free.
+# priced. Cache read is 0.1x input; cache write is 1.25x input (the 5-minute cache). A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
-    "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.10, cache_write=2.50, output=10.0),
+    "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.20, cache_write=2.50, output=10.0),
 }
 
 
@@ -182,3 +182,28 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
         except OSError as e:
             log.warning("usage file unavailable: %s", type(e).__name__)
     return payload
+
+
+def cache_report(path: str) -> dict[str, dict]:
+    """Cache hit rate per role from the usage_summary lines in `path` (USAGE_SUMMARY_FILE): cache_read / all input.
+    python -m synapse.usage <file> prints it. A role at 0 with requests > 0 is not caching (prefix under the
+    model's minimum, an unstable prefix, or caching off for the role in deploy/providers.toml)."""
+    out: dict[str, Counter] = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+                if d["event"] != "usage_summary":
+                    continue
+                for role, u in d["agents"].items():
+                    out.setdefault(role, Counter()).update({k: _n(u.get(k)) for k in ("requests", "input", "cache_read", "cache_creation")})
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # a torn or foreign line
+    return {r: {**c, "hit_rate": round(c["cache_read"] / t, 4) if (t := c["input"] + c["cache_read"] + c["cache_creation"]) else 0.0}
+            for r, c in out.items()}
+
+
+if __name__ == "__main__":
+    import sys
+    for role, c in cache_report(sys.argv[1]).items():
+        print(f"{role}: requests {c['requests']}, input {c['input']}, cache_read {c['cache_read']}, cache_creation {c['cache_creation']}, hit_rate {c['hit_rate']}")

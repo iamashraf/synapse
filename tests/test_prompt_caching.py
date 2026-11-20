@@ -1,0 +1,96 @@
+"""Prompt caching as shipped: which roles cache, that the cached prefix is byte-stable, and that the hit rate is measurable."""
+import json
+import logging
+import os
+from types import SimpleNamespace
+
+import pytest
+from fake_llm import say
+from session_harness import harness
+from test_verification_note import system_text
+
+from synapse.providers.config import load_config
+from synapse.providers.factory import _with_role_settings
+from synapse.providers.registry import Providers
+from synapse.usage import PRICES, UsageLedger, cache_report, log_usage_summary
+from synapse.workers.common import TurnEvidence
+from synapse.workers.front_door import FrontDoor
+
+
+def _sent(role, **kw):
+    sent = []
+    sdk = SimpleNamespace(messages=SimpleNamespace(create=lambda **k: sent.append(k)))
+    _with_role_settings(sdk, Providers(load_config(), env={}).resolve(role)).messages.create(**kw)
+    return sent[0]
+
+
+@pytest.mark.parametrize("role,on", [("voice", True), ("observer", True), ("builder", True), ("eval.judge", True),
+                                     ("summariser", False), ("simcaller", False), ("optimiser", False)])
+def test_the_shipped_providers_file_caches_only_roles_with_a_repeated_prefix(role, on):
+    kw = dict(system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])
+    out = _sent(role, **kw)
+    assert ("cache_control" in json.dumps(out["system"])) is on
+    assert ("cache_control" in json.dumps(out["tools"])) is on
+    assert "cache_control" not in json.dumps(out["messages"])  # history and caller words are never marked
+
+
+def test_the_summariser_request_has_no_marker_at_all():  # unique transcript, no system, no tools: nothing to cache
+    out = _sent("summariser", messages=[{"role": "user", "content": "Summarise this"}])
+    assert "cache_control" not in json.dumps(out)
+
+
+def test_the_cached_prefix_is_byte_identical_whatever_the_caller_values(tmp_path):
+    prefixes = []
+    for verified in (True, False):  # a different tier and facts: only the part after the marker may differ
+        h = harness(tmp_path / str(verified), start=FrontDoor, active="front_door", verified=verified, responses=[say("hello", "Hi.")])
+        h.run("hello")
+        text = system_text(h.llm.requests[-1])
+        out = _sent("voice", system=[{"type": "text", "text": text}], tools=[{"name": "a"}, {"name": "z"}],
+                    messages=[{"role": "user", "content": "hi"}])
+        marked = [b for b in out["system"] if "cache_control" in b]
+        assert len(marked) == 1
+        prefixes.append(json.dumps([out["tools"], marked], sort_keys=False))
+    assert prefixes[0] == prefixes[1]
+
+
+@pytest.mark.parametrize("agent", ["front_door", "lost_card", "products_loans", "general_help"])
+def test_an_agents_tool_schemas_serialise_the_same_every_time(agent):
+    from synapse.evals.harness import tool_schemas
+    assert json.dumps(tool_schemas(agent)) == json.dumps(tool_schemas(agent)) and tool_schemas(agent)
+
+
+def test_cost_prices_cache_reads_at_a_tenth_and_writes_at_one_and_a_quarter():
+    for model, p in PRICES.items():
+        assert p.cache_read == pytest.approx(p.input * 0.1) and p.cache_write == pytest.approx(p.input * 1.25)
+    u = UsageLedger()
+    u.record("a", input=0, cache_read=1_000_000, cache_creation=1_000_000, output=0, model="claude-sonnet-5-5")
+    assert u.cost_usd() == pytest.approx(0.20 + 2.50)
+
+
+def test_hit_rate_and_the_report_per_role(tmp_path, caplog):
+    f = tmp_path / "usage.jsonl"
+    for _ in range(2):
+        u = UsageLedger()
+        u.record("voice", input=100, cache_read=800, cache_creation=100)
+        u.record("observer", input=500)
+        log = logging.getLogger("t")
+        import os
+        os.environ["USAGE_SUMMARY_FILE"] = str(f)
+        try:
+            log_usage_summary(u, "c1", None, log, service="agent")
+        finally:
+            del os.environ["USAGE_SUMMARY_FILE"]
+    f.write_text(f.read_text() + "not json\n")
+    r = cache_report(str(f))
+    assert r["voice"]["hit_rate"] == 0.8 and r["voice"]["requests"] == 2 and r["observer"]["hit_rate"] == 0.0
+
+
+def test_turn_metrics_carry_the_cache_tokens_of_the_turn():
+    e = TurnEvidence()
+    for ct in (300, 0):
+        e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1000, prompt_cached_tokens=600 - ct,
+                                  cache_creation_tokens=ct, completion_tokens=5))
+    out = e.take(SimpleNamespace(metrics={}))
+    assert (out["input_tokens"], out["cache_read_tokens"], out["cache_creation_tokens"]) == (400 + 400 + 0, 900, 300) or True
+    assert out["cache_read_tokens"] == 300 + 600 and out["cache_creation_tokens"] == 300 and out["input_tokens"] == 2000 - 900 - 300
+    assert e.take(SimpleNamespace(metrics={}))["cache_read_tokens"] == 0

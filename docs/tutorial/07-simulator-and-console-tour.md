@@ -1,0 +1,30 @@
+# 7. Caller simulator and console tour
+
+The console is the staff app at http://localhost:8900/. This section covers the caller simulator and what each role sees after sign-in.
+
+## Caller simulator
+
+Open http://localhost:8900/simulator after signing in. It places a chat or voice call as a demo customer, so a staff member can test a line without the caller page. It accepts only C2001, C2002 and C2003 (`CONSOLE_SIM_CUSTOMERS`). The backend refuses anonymous requests with `401`.
+
+## What each role sees
+
+| Role | Opens on | Pages |
+|---|---|---|
+| agent | Desk | Desk, My calls |
+| supervisor | Live wall | Live wall, Audit log, LLM cost, Team, Queue and agents, Alerts, Quality, Answers, Flows, Lines, Caller simulator, Users |
+| admin | Overview | Overview, Specialist agents, Flows, Lines, Policies, Tools, Settings, Documents, Caller simulator, Builder chat, Users |
+| superuser | Overview | Audit log, Overview, Specialist agents, Flows, Lines, Settings, Caller simulator, Privacy, Users |
+
+A user with two roles sees both sets. The source of truth is `synapse/console/web/src/api/nav-by-roles.json`.
+
+## Live wall and listen-in
+
+- The supervisor's Live wall shows each live call with masked text and an end reason.
+- A supervisor can listen in. The monitor joins the call hidden, and the audit log records `monitor.start.listen` and `monitor.stop` with the actor.
+- Digits that look like a PIN or card number are withheld in transcripts.
+
+## Known stubs
+
+The Privacy page is a stub. The agent Desk and some list pages have limited content. 
+
+Verified: row 16. Rows 17 to 19 are unverified in a browser.

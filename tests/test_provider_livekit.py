@@ -61,11 +61,14 @@ def capture(monkeypatch):
 
 def test_default_voice_llm_kwargs_equal_todays_literal(monkeypatch):
     seen = capture(monkeypatch)
+    client = types.SimpleNamespace(messages=object())
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or client)
     out = make_livekit_llm("voice", agent="front_door", registry=Providers(load_config(), env={}))
     assert out == "LLM"
     assert seen["client"] == [{"max_retries": 0}]  # no key argument: the login profile is used
-    assert seen["llm"] == [{"model": "claude-haiku-5-5", "max_tokens": 1024, "client": "CLIENT",
+    assert seen["llm"] == [{"model": "claude-haiku-5-5", "max_tokens": 1024, "client": client,
                             "api_key": "unused-profile-auth"}]
+    assert type(client.messages).__name__ == "_RequestDefaults"  # the shipped providers file turns static caching on for voice
 
 
 def test_caching_only_for_anthropic_kinds(monkeypatch):

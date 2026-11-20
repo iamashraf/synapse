@@ -4,6 +4,7 @@ import logging
 import os
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import anthropic
 import pytest
@@ -272,8 +273,8 @@ def no_http(kw):
 
 def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", no_http(kw)) and object())
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", no_http(kw)) and object())
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: (seen.setdefault("async", no_http(kw)), SimpleNamespace(messages=object()))[1])
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: (seen.setdefault("sync", no_http(kw)), SimpleNamespace(messages=object()))[1])
     reg = Providers(load_config(), env={})
     make_async_sdk("summariser", registry=reg)
     make_sdk("eval.judge", registry=reg)
@@ -285,7 +286,7 @@ def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeyp
 
 def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_path):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or SimpleNamespace(messages=object()))
     key = tmp_path / "k"
     key.write_text("sk-SENTINEL\n")
     key.chmod(0o600)
@@ -305,6 +306,6 @@ def test_existing_fake_claude_still_drives_the_client():
 def test_no_environment_leaks_into_the_default_client(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-SENTINEL")  # make_sdk does not refuse (startup_check does); it passes no key
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or SimpleNamespace(messages=object()))
     make_sdk("eval.judge", registry=Providers(load_config(), env=os.environ))
     assert "api_key" not in seen

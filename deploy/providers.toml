@@ -6,6 +6,7 @@ model = "claude-haiku-5-5"
 prices = "builtin"
 
 [roles.observer]
+caching = "static"
 retries = 0  # the caller owns the policy; a guard verdict must not wait on a backoff
 
 [roles.summariser]
@@ -13,6 +14,7 @@ timeout_s = 3.5
 retries = 1
 
 [roles."eval.judge"]
+caching = "static"  # the harness repeats one agent prefix across cases; the judge repeats its tool
 timeout_s = 30.0
 retries = 2
 
@@ -24,3 +26,13 @@ retries = 2
 timeout_s = 30.0
 retries = 2
 # Examples are in docs/model-providers.md. A key goes in a mode-600 file named by secret_file, never here.
+
+# Prompt caching ("static": system up to the caller section, and the last tool; never a message). Each prefix is
+# tools + system, over the model's minimum (512 tokens on haiku-5-5), and repeats within 5 minutes. voice carries every
+# agent turn; observer repeats per caller turn; builder is the studio assistant; eval.judge the harness and judges. A prefix
+# under the minimum is not cached and costs nothing extra. Not set for summariser, simcaller, optimiser: unique prompts.
+[roles.voice]
+caching = "static"
+
+[roles.builder]
+caching = "static"

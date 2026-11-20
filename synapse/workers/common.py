@@ -119,6 +119,7 @@ class TurnEvidence:
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
         self.model_cancelled = 0
+        self.model_tokens = [0, 0, 0]  # uncached input, cache read, cache creation: what the turn's requests sent
         self.tts_ttfb: list[float] = []
         self.stt_seconds: list[float] = []
         self.tools: dict[str, list[float]] = {}
@@ -142,6 +143,9 @@ class TurnEvidence:
             if hasattr(ev, "prompt_tokens"):
                 before = self._cost()
                 self.ledger.record_llm_metrics("voice", ev, self.model)
+                cr, cc = max(0, ev.prompt_cached_tokens or 0), max(0, ev.cache_creation_tokens or 0)
+                for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc)):
+                    self.model_tokens[i] += n
                 if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
                     emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
             self._add(self.model_ttft, ev.ttft)
@@ -177,7 +181,8 @@ class TurnEvidence:
         a turn only (the library's `started_speaking_at` is the moment the first frame was handed to the room)."""
         started = (getattr(item, "metrics", None) or {}).get("started_speaking_at")
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
-               "model_cancelled": self.model_cancelled, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
+               "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
+               "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2], "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
                "tool_s": self.tools, "call_s": self.calls}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)

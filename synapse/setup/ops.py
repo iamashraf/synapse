@@ -1,5 +1,6 @@
 """Thin wrappers over stack.sh, pki.py and the console's users command. Never prints or captures a password."""
 import os
+import subprocess
 
 from synapse.setup.ctx import Ctx, RunResult
 
@@ -25,6 +26,8 @@ def add_parser(sub) -> None:
 def _run(ctx: Ctx, argv: list[str], what: str, **kw) -> RunResult:
     try:
         return ctx.run(argv, **kw)
+    except subprocess.TimeoutExpired:
+        return RunResult(1, f"{what} timed out\n")
     except OSError as e:  # podman, sh or the venv python is missing
         return RunResult(1, f"{what} could not run: {e.strerror or type(e).__name__}\n")
 
@@ -70,7 +73,7 @@ def run_user_add(args, ctx: Ctx) -> int:
         return 2
     r = _run(ctx, ["podman", "inspect", "-f", "{{.State.Running}}", CONSOLE], "podman")
     if r.rc != 0 or r.stdout.strip() != "true":
-        print("console container is not running; start the stack first" + (f" ({r.stdout.strip()})" if "could not run" in r.stdout else ""), file=ctx.err)
+        print("console container is not running; start the stack first" + (f" ({r.stdout.strip()})" if r.stdout.strip() not in ("", "false") else ""), file=ctx.err)
         return 1
     flag = ["--role", args.role] if args.role is not None else ["--roles", args.roles]
     return _run(ctx, ["podman", "exec", "-it", CONSOLE, "python", "-m", "synapse.console", "users", "add", name, *flag], "podman exec", tty=True).rc

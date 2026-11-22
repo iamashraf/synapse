@@ -141,3 +141,31 @@ def test_wrappers_never_print_a_secret_value(tmp_path):
         go(ctx, *argv)
     assert_no_leak(ctx.out.getvalue() + ctx.err.getvalue(), {PW})
     assert "password" not in ctx.out.getvalue().lower()
+
+
+@pytest.mark.parametrize("argv", [["status"], ["seed", "demo"], ["user", "add", "bob", "--role", "admin"]])
+def test_a_runner_timeout_is_rc1_with_a_message_not_a_traceback(tmp_path, argv):
+    import subprocess
+
+    def slow(a):
+        raise subprocess.TimeoutExpired(a, 120)
+    ctx, paths, _ = world(tmp_path, slow)
+    paths.pki_dir.mkdir()
+    assert go(ctx, *argv) == 1
+    out = ctx.out.getvalue() + ctx.err.getvalue()
+    assert "timed out" in out and "Traceback" not in out
+    assert_no_leak(out, {PW})
+
+
+def test_real_runner_has_no_timeout_for_tty_and_120_otherwise(monkeypatch):
+    import subprocess
+    from synapse.setup.ctx import real_runner
+    seen = []
+
+    def fake(argv, **kw):
+        seen.append(kw["timeout"])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", fake)
+    real_runner(["x"], tty=True)
+    real_runner(["x"])
+    assert seen == [None, 120]

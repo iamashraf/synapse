@@ -19,7 +19,7 @@ Runner = Callable[..., RunResult]
 
 def real_runner(argv: Sequence[str], *, env: Mapping[str, str] | None = None, tty: bool = False) -> RunResult:
     if tty:
-        return RunResult(subprocess.run(list(argv), env=env, timeout=120).returncode, "")
+        return RunResult(subprocess.run(list(argv), env=env, timeout=None).returncode, "")  # interactive: no timeout, the user sets the pace
     p = subprocess.run(list(argv), env=env, capture_output=True, text=True, timeout=120)
     return RunResult(p.returncode, p.stdout + p.stderr)
 

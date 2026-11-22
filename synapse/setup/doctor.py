@@ -283,6 +283,7 @@ def add_parser(sub) -> None:
     p = sub.add_parser("doctor", help="read-only check of secrets and certificates")
     p.add_argument("--json", action="store_true")
     p.add_argument("--brief", action="store_true", help="presence checks only")
+    p.set_defaults(run=run)
 
 
 def run(args, ctx: Ctx) -> int:

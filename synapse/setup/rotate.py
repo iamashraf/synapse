@@ -33,6 +33,7 @@ def add_parser(sub) -> None:
     p.add_argument("--yes", action="store_true", help="apply the change")
     p.add_argument("--leaf-hours", type=int, help="leaf lifetime in hours (9 to 720); leaf only")
     p.add_argument("--list", action="store_true", help="print the classes and their safety")
+    p.set_defaults(run=run)
 
 
 def _overlay() -> str:

@@ -26,3 +26,17 @@ def test_wrapper_is_executable_and_execs_the_module():
 
 def test_main_module_exits_with_the_cli_code():
     assert "sys.exit(main())" in (REPO / "synapse/setup/__main__.py").read_text()
+
+
+def test_every_registered_subcommand_parses_to_a_run_callable(tmp_path):
+    import argparse
+    import importlib
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd")
+    for name in cli.MODULES:
+        importlib.import_module(f"synapse.setup.{name}").add_parser(sub)
+    for argv in (["doctor"], ["init"], ["rotate"], ["trust-ca"]):
+        assert callable(p.parse_args(argv).run)
+    assert sorted(sub.choices) == ["doctor", "init", "rotate", "trust-ca"]
+    ctx, _ = make_ctx(tmp_path)
+    assert cli.main(["bogus"], ctx) == 2

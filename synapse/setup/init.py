@@ -41,6 +41,7 @@ def add_parser(sub) -> None:
     p = sub.add_parser("init", help="create missing secrets and certificates; never overwrites")
     p.add_argument("--dry-run", action="store_true", help="list what would be created; run nothing")
     p.add_argument("--leaf-hours", type=int, help="certificate lifetime in hours (9 to 720), saved for later renewals")
+    p.set_defaults(run=run)
 
 
 def _names(names) -> str:

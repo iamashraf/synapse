@@ -1,4 +1,6 @@
 import os
+import shlex
+import subprocess
 
 from synapse.setup import cli
 from synapse.setup.ctx import RunResult
@@ -31,7 +33,7 @@ def test_trust_ca_prints_and_does_not_run_without_yes(tmp_path):
     _ca(paths)
     assert cli.main(["trust-ca"], ctx) == 0
     out = ctx.out.getvalue()
-    assert " ".join(trust_command(paths)) in out
+    assert shlex.join(trust_command(paths)) in out
     assert "run it yourself, or re-run with --yes" in out
     assert not _calls(r, "add-trusted-cert")
 
@@ -89,3 +91,36 @@ def test_trust_ca_output_has_no_secret_values(tmp_path):
     _ca(paths)
     cli.main(["trust-ca"], ctx)
     assert_no_leak(ctx.out.getvalue() + ctx.err.getvalue(), values)
+
+
+def test_printed_command_round_trips_with_a_space_in_the_path(tmp_path):
+    ctx, paths = make_ctx(tmp_path / "my dir", _runner(), platform="darwin")
+    _ca(paths)
+    assert cli.main(["trust-ca"], ctx) == 0
+    line = next(l for l in ctx.out.getvalue().splitlines() if l.startswith("security "))
+    assert shlex.split(line) == trust_command(paths)
+
+
+def _failing(effect):
+    def answer(argv):
+        if argv[:2] == ["security", "verify-cert"]:
+            return RunResult(1, "")
+        if isinstance(effect, Exception):
+            raise effect
+        return effect
+    return FakeRunner(answer)
+
+
+def test_yes_failures_are_rc_1_with_a_message_and_no_traceback(tmp_path):
+    for i, effect in enumerate((subprocess.TimeoutExpired(["security"], 120), FileNotFoundError("security"), RunResult(1, "SecKeychain failed at /x/ca.crt"))):
+        ctx, paths = make_ctx(tmp_path / str(i), _failing(effect), platform="darwin")
+        _ca(paths)
+        values = seed_secrets(paths)
+        assert cli.main(["trust-ca", "--yes"], ctx) == 1
+        err = ctx.err.getvalue()
+        assert err.strip() and "Traceback" not in err
+        if isinstance(effect, Exception):
+            assert type(effect).__name__ in err
+        else:
+            assert "SecKeychain failed" in err
+        assert_no_leak(ctx.out.getvalue() + err, values)

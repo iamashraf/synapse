@@ -64,7 +64,11 @@ class Repl(cmd.Cmd):
     def do_exit(self, arg: str) -> bool:
         return True
 
-    do_quit = do_EOF = do_exit
+    do_quit = do_exit
+
+    def do_EOF(self, arg: str) -> bool:
+        self.stdout.write("\n")  # ends the prompt line
+        return True
 
     def cmdloop(self, intro=None) -> None:
         while True:
@@ -75,10 +79,10 @@ class Repl(cmd.Cmd):
 
 
 def start(ctx: Ctx) -> int:
-    checks = run_checks(ctx, brief=True)  # presence checks only; never fails the session
+    checks = run_checks(ctx)  # never fails the session
     bad = [c for c in checks if c.status == "fail"]
     ctx.out.write(f"{len(checks)} checks, {len(bad)} failing\n")
-    step = next_step(run_checks(ctx))
+    step = next_step(checks)
     if step:
         ctx.out.write(f"next: {step}\n")
     Repl(ctx).cmdloop()

@@ -675,8 +675,35 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
+# Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
+ensure_secrets() {
+  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
+  STACK_DEMO=1 ensure_demo_pepper
+  echo "ensure-secrets ok"
+}
+
+# Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
+# Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
+recreate() {
+  [ $# -gt 0 ] || usage
+  known="$(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/compose.yaml" | tr '\n' ' ') livekit-tls langfuse-tls"
+  prof=""; list=""
+  for s in "$@"; do
+    case " $known " in *" $s "*) ;; *) echo "recreate: unknown service '$s'; nothing done" >&2; exit 2 ;; esac
+    case "$s" in studio | studio-assistant) prof=1 ;; esac
+    list="$list $s"
+  done
+  # langfuse-tls shares langfuse-web's network namespace, so it must follow web
+  if [ "${STACK_MTLS:-0}" = 1 ]; then case " $list " in *" langfuse-web "*) case " $list " in *" langfuse-tls "*) ;; *) list="$list langfuse-tls" ;; esac ;; esac; fi
+  placeholders_for_missing
+  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
+  export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
+  set -- $list
+  if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
+}
+
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | recreate SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -692,6 +719,8 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
+  ensure-secrets) ensure_secrets ;;
+  recreate) recreate "$@" ;;
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

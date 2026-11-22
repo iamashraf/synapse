@@ -20,7 +20,7 @@ Synapse is a multi-agent voice and chat platform on LangGraph and LiveKit. This 
 
 ## Recorded demo evidence
 
-Older case artifacts (health, supervisor, policies, flows, users, tools, WAV callers) are in `docs/demo/artifacts/`. `docs/demo/capture-notes.md` has the WAV command. They predate the role and identity changes, so the checklist is the current status.
+The older engineering case artifacts were removed. Curated demos are in [docs/demo](../demo/README.md). `docs/demo/capture-notes.md` has the WAV command. The checklist is the current status.
 
 ## Checklist
 

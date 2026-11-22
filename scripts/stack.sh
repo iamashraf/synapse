@@ -64,10 +64,10 @@ mtls_prepare() {
 
 # Secrets presence check (names only, never values). Runs before the ensure_* calls, which create what is missing, so it can say what is missing.
 init_check() {
-  [ -x "$ROOT/.venv/bin/python" ] || { echo "init check skipped: no .venv/bin/python (run scripts/synapse init once the venv exists)" >&2; return 0; }
+  [ -x "$ROOT/.venv/bin/python" ] || { [ "${SYNAPSE_REQUIRE_INIT:-0}" = 1 ] && { echo "run scripts/synapse init; nothing started" >&2; exit 1; }; echo "init check skipped: no .venv/bin/python (run scripts/synapse init once the venv exists)" >&2; return 0; }
   ( cd "$ROOT" && SYNAPSE_ROOT="$ROOT" .venv/bin/python -m synapse.setup doctor --brief >&2 ) && return 0
   [ "${SYNAPSE_REQUIRE_INIT:-0}" = 1 ] && { echo "run scripts/synapse init; nothing started" >&2; exit 1; }
-  echo "warning: secrets missing (above); run scripts/synapse init. up will still create them for now." >&2
+  echo "warning: secrets missing (above); up creates most of them, scripts/synapse init creates all" >&2
 }
 
 stt_pid() {

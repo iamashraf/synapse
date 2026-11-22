@@ -34,7 +34,7 @@ def test_init_check_silent_when_doctor_passes(tmp_path):
 def test_init_check_warns_and_continues_by_default(tmp_path):
     r = run_check(tmp_path, 1)
     assert r.returncode == 0 and "CONTINUED" in r.stdout
-    assert "warning: secrets missing (above); run scripts/synapse init. up will still create them for now." in r.stderr
+    assert "warning: secrets missing (above); up creates most of them, scripts/synapse init creates all" in r.stderr
 
 
 def test_init_check_fails_with_the_flag(tmp_path):
@@ -44,9 +44,15 @@ def test_init_check_fails_with_the_flag(tmp_path):
 
 
 def test_init_check_skips_with_one_note_when_python_is_missing(tmp_path):
-    r = run_check(tmp_path, None, require=True)
+    r = run_check(tmp_path, None)
     assert r.returncode == 0 and "CONTINUED" in r.stdout
     assert len(r.stderr.strip().splitlines()) == 1 and "skipped" in r.stderr
+
+
+def test_init_check_fails_under_the_flag_when_python_is_missing(tmp_path):
+    r = run_check(tmp_path, None, require=True)
+    assert r.returncode == 1 and "CONTINUED" not in r.stdout
+    assert "run scripts/synapse init; nothing started" in r.stderr
 
 
 def test_init_check_runs_after_mtls_prepare_and_before_ensure_env_in_up():

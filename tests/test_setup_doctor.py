@@ -91,6 +91,16 @@ def test_doctor_flags_a_missing_token_file(tree):
     assert c.status == "fail" and "knowledge-read" in c.detail
 
 
+def test_doctor_pepper_missing_is_reported_only_in_demo_mode(tree, monkeypatch):
+    ctx, paths, _ = tree
+    (paths.root / ".secrets/demo/dob_pepper").unlink()
+    monkeypatch.delenv("STACK_DEMO", raising=False)
+    assert by_id(ctx)["secret.files"].status == "ok"
+    monkeypatch.setenv("STACK_DEMO", "1")
+    c = by_id(ctx)["secret.files"]
+    assert c.status == "fail" and "dob-pepper (missing)" in c.detail
+
+
 def test_doctor_flags_an_expired_leaf(tree):
     ctx, _, _ = tree
     ctx.now = lambda: NOW + timedelta(days=400)

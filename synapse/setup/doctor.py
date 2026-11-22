@@ -83,6 +83,8 @@ def secret_files(ctx: Ctx) -> Check:
     for c, loc in _file_classes():
         p = ctx.paths.root / loc
         if not p.is_file():
+            if c.name == "dob-pepper" and os.environ.get("STACK_DEMO") != "1":  # up makes the pepper only in demo mode
+                continue
             bad.append(f"{c.name} (missing)")
         elif _mode(p) != 0o600:
             bad.append(f"{c.name} (mode {_mode(p):o})")

@@ -1,0 +1,253 @@
+import re
+import stat
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from synapse.pki.leafhours import read_leaf_hours
+from synapse.pki.local_ca import LocalCA
+from synapse.setup import cli
+from synapse.setup.ctx import RunResult, real_runner
+from synapse.setup.registry import REGISTRY, by_name
+from synapse.setup.rotate import new_value, refusal_text
+from tests.setup_helpers import FakeRunner, assert_no_leak, make_ctx, seed_secrets
+
+REPO = Path(__file__).resolve().parents[1]
+ROLL_SAFE = [c.name for c in REGISTRY if c.safety in ("roll-safe", "add-only")]
+FILE_ENV = [c.name for c in REGISTRY if c.kind in ("file", "env") and c.safety == "roll-safe"]
+
+
+class EnvRunner(FakeRunner):
+    def __init__(self, answers=None):
+        super().__init__(answers)
+        self.envs: list = []
+
+    def __call__(self, argv, *, env=None, tty=False):
+        self.envs.append(env)
+        return super().__call__(argv, env=env, tty=tty)
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def world(tmp_path, answers=None):
+    runner = EnvRunner(answers)
+    ctx, paths = make_ctx(tmp_path, run=runner)
+    return ctx, paths, runner, seed_secrets(paths)
+
+
+def go(ctx, *argv):
+    return cli.main(["rotate", *argv], ctx)
+
+
+def text(ctx):
+    return ctx.out.getvalue() + ctx.err.getvalue()
+
+
+def tree(root):
+    return {str(p): (stat.S_IMODE(p.stat().st_mode), p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+
+
+def with_ca(paths, nxt):
+    now = datetime(2026, 11, 22, tzinfo=timezone.utc)
+    ca = LocalCA.create(paths.pki_dir / "ca", now)
+    if nxt:
+        ca.prepare_next(now)
+
+
+def calls(runner):
+    return [" ".join(c) for c in runner.calls]
+
+
+@pytest.mark.parametrize("name", ROLL_SAFE)
+def test_rotate_without_yes_changes_nothing(tmp_path, name):
+    ctx, paths, runner, values = world(tmp_path)
+    with_ca(paths, True)
+    before = tree(tmp_path)
+    assert go(ctx, name) == 3
+    assert tree(tmp_path) == before and runner.calls == []
+    assert_no_leak(text(ctx), values)
+
+
+def test_rotate_staff_token_writes_new_value_mode_600_and_recreates_consumers(tmp_path):
+    ctx, paths, runner, values = world(tmp_path)
+    f = paths.root / "results/stack/staff_token"
+    old = f.read_text()
+    assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
+    new = f.read_text()
+    assert new != old and re.fullmatch(r"[0-9a-f]{48}\n", new) and stat.S_IMODE(f.stat().st_mode) == 0o600
+    c = calls(runner)
+    ens = next(i for i, x in enumerate(c) if x.endswith("stack.sh ensure-secrets"))
+    rec = next(i for i, x in enumerate(c) if x.endswith("stack.sh recreate callstate console memory observer"))
+    assert ens < rec
+    assert_no_leak(text(ctx), values | {new.strip()})
+
+
+def test_rotate_env_class_replaces_only_that_line(tmp_path):
+    ctx, paths, runner, values = world(tmp_path)
+    before = paths.env_file.read_text().splitlines(keepends=True)
+    assert go(ctx, "redis-auth", "--yes") == 0
+    after = paths.env_file.read_text().splitlines(keepends=True)
+    assert len(after) == len(before) and stat.S_IMODE(paths.env_file.stat().st_mode) == 0o600
+    diff = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+    assert len(diff) == 1 and after[diff[0]].startswith("LANGFUSE_REDIS_AUTH=") and after[diff[0]].endswith("\n")
+    assert re.fullmatch(r"LANGFUSE_REDIS_AUTH=[0-9a-f]{48}\n", after[diff[0]])
+    assert "stack.sh recreate langfuse-redis langfuse-web langfuse-worker" in " ".join(calls(runner))
+
+
+def test_rotate_env_class_keeps_a_missing_trailing_newline(tmp_path):
+    ctx, paths, _, _ = world(tmp_path)
+    paths.env_file.write_text(paths.env_file.read_text().rstrip("\n"))
+    assert go(ctx, "viewer-password", "--yes") == 0
+    t = paths.env_file.read_text()
+    assert not t.endswith("\n") or "LANGFUSE_VIEWER_PASSWORD" not in t.splitlines()[-1]
+    assert "run scripts/stack.sh up to re-seed the viewer login" in text(ctx)
+
+
+def test_rotate_livekit_replaces_both_lines_with_the_right_formats(tmp_path):
+    ctx, paths, _, _ = world(tmp_path)
+    assert go(ctx, "livekit", "--yes") == 0
+    kv = dict(line.split("=", 1) for line in paths.env_file.read_text().splitlines())
+    assert re.fullmatch(r"API[0-9a-f]{16}", kv["LIVEKIT_API_KEY"]) and re.fullmatch(r"[0-9a-f]{64}", kv["LIVEKIT_API_SECRET"])
+    assert re.fullmatch(r"API[0-9a-f]{16}", new_value(by_name("livekit"), "LIVEKIT_API_KEY"))
+
+
+def test_a_failed_recreate_exits_1_with_the_retry_command(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    ctx, _, runner, _ = world(tmp_path, lambda a: RunResult(1, "boom") if "recreate" in a else RunResult(0, ""))
+    assert go(ctx, "staff-token", "--yes") == 1
+    assert "value written; finish with: STACK_DEMO=1 scripts/stack.sh recreate callstate console memory observer" in ctx.err.getvalue()
+
+
+def test_rotate_without_podman_reports_and_exits_0(tmp_path):
+    def answers(a):
+        if a[0] == "podman":
+            raise FileNotFoundError(2, "No such file or directory")
+        return RunResult(0, "")
+
+    ctx, _, runner, _ = world(tmp_path, answers)
+    assert go(ctx, "staff-token", "--yes") == 0
+    assert "were not recreated" in ctx.out.getvalue() and "next up" in ctx.out.getvalue()
+    assert not any("recreate" in x for x in calls(runner))
+
+
+def test_rotate_passes_overlay_env_and_prints_it_in_plan_and_retry_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, _, runner, _ = world(tmp_path, lambda a: RunResult(1, "") if "recreate" in a else RunResult(0, ""))
+    assert go(ctx, "staff-token") == 3
+    assert "STACK_DEMO=1 STACK_MTLS=1" in ctx.out.getvalue()
+    assert go(ctx, "staff-token", "--yes") == 1
+    assert "STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh recreate" in ctx.err.getvalue()
+    rec = [e for a, e in zip(runner.calls, runner.envs) if "recreate" in a][0]
+    assert rec["STACK_DEMO"] == "1" and rec["STACK_MTLS"] == "1"
+
+
+@pytest.mark.parametrize("name", ["leaf", "ca"])
+@pytest.mark.parametrize("mtls", [False, True])
+def test_restart_langfuse_runs_only_with_stack_mtls(tmp_path, monkeypatch, name, mtls):
+    if mtls:
+        monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, paths, runner, _ = world(tmp_path)
+    with_ca(paths, True)
+    assert go(ctx, name, "--yes") == 0, text(ctx)
+    assert any("restart_langfuse.sh" in x for x in calls(runner)) is mtls
+    if not mtls:
+        assert "no TLS stack" in ctx.out.getvalue()
+
+
+@pytest.mark.parametrize("name", [c.name for c in REGISTRY if c.safety in ("data-tied", "external")])
+def test_every_data_tied_class_refuses_with_rc_3_even_with_yes(tmp_path, name):
+    ctx, paths, runner, values = world(tmp_path)
+    before = tree(tmp_path)
+    assert go(ctx, name, "--yes") == 3
+    assert tree(tmp_path) == before and runner.calls == []
+    assert refusal_text(by_name(name)) in ctx.err.getvalue()
+    if by_name(name).safety == "data-tied":
+        assert "cannot" in ctx.err.getvalue()
+    assert_no_leak(text(ctx), values)
+
+
+class Hybrid(EnvRunner):
+    """Real audit_verify.py, everything else faked."""
+
+    def __call__(self, argv, *, env=None, tty=False):
+        if any(a.endswith("audit_verify.py") for a in argv):
+            self.calls.append(list(argv))
+            return real_runner(argv, env=env)
+        return super().__call__(argv, env=env, tty=tty)
+
+
+def test_audit_rotate_adds_a_key_and_keeps_the_old_kid(tmp_path):
+    (tmp_path / ".venv").symlink_to(REPO / ".venv")
+    (tmp_path / "scripts").symlink_to(REPO / "scripts")
+    ctx, paths = make_ctx(tmp_path, run=Hybrid())
+    kdir = paths.secrets_dir / "audit/callstate"
+    first = real_runner([str(REPO / ".venv/bin/python"), str(REPO / "scripts/audit_verify.py"), "keygen", "--key-dir", str(kdir)])
+    assert first.stdout.strip() == "k0001"
+    old = (kdir / "k0001.key").read_bytes()
+    assert go(ctx, "audit-callstate") == 3 and sorted(p.name for p in kdir.iterdir()) == ["k0001.key"]
+    assert go(ctx, "audit-callstate", "--yes") == 0, text(ctx)
+    assert sorted(p.name for p in kdir.iterdir()) == ["k0001.key", "k0002.key"]
+    assert (kdir / "k0001.key").read_bytes() == old
+    assert "k0002" in ctx.out.getvalue() and "stack.sh recreate callstate" in " ".join(calls(ctx.run))
+
+
+def test_rotate_leaf_forces_renew_then_restarts_langfuse_and_honours_leaf_hours(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, paths, runner, _ = world(tmp_path)
+    assert go(ctx, "leaf", "--yes", "--leaf-hours", "168") == 0
+    assert read_leaf_hours(paths.pki_dir) == "168"
+    c = calls(runner)
+    renew = next(i for i, x in enumerate(c) if x.endswith("pki.py renew --force"))
+    assert c[renew + 1].endswith("restart_langfuse.sh")
+    assert runner.envs[renew]["SYNAPSE_PKI_DIR"] == str(paths.pki_dir)
+    assert "Whisper" in ctx.out.getvalue()
+    assert go(ctx, "leaf", "--yes", "--leaf-hours", "5") == 2
+
+
+def test_rotate_ca_calls_switch_issuer_then_says_retrust(tmp_path):
+    ctx, paths, runner, _ = world(tmp_path)
+    with_ca(paths, True)
+    assert go(ctx, "ca", "--yes") == 0
+    assert any(x.endswith("pki.py renew --switch-issuer") for x in calls(runner))
+    assert "trust-ca" in ctx.out.getvalue().strip().splitlines()[-1]
+
+
+def test_rotate_ca_refuses_with_the_window_date_when_no_next_ca(tmp_path):
+    ctx, paths, runner, _ = world(tmp_path)
+    with_ca(paths, False)
+    assert go(ctx, "ca", "--yes") == 3
+    ca = LocalCA.load(paths.pki_dir / "ca")
+    assert f"no next CA yet: the roll window opens {ca.not_after - timedelta(days=30):%Y-%m-%d}" in ctx.err.getvalue()
+    assert runner.calls == []
+
+
+def test_rotate_unknown_class_is_rc_2_and_lists_names(tmp_path, capsys):
+    ctx, _, _, _ = world(tmp_path)
+    assert go(ctx, "bogus") == 2
+    assert "staff-token" in capsys.readouterr().err
+
+
+def test_rotate_list(tmp_path):
+    ctx, _, runner, _ = world(tmp_path)
+    assert go(ctx, "--list") == 0
+    out = ctx.out.getvalue()
+    assert re.search(r"^staff-token  roll-safe  callstate,console,memory,observer$", out, re.M)
+    assert re.search(r"^dob-pepper  data-tied", out, re.M) and len(out.splitlines()) == len(REGISTRY)
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+@pytest.mark.parametrize("name", [c.name for c in REGISTRY])
+def test_rotate_never_prints_a_secret_value(tmp_path, name, yes):
+    ctx, paths, _, values = world(tmp_path)
+    with_ca(paths, True)
+    go(ctx, name, *yes)
+    assert_no_leak(text(ctx), values)
+    if yes and by_name(name).kind == "env":
+        assert_no_leak(text(ctx), set(re.findall(r"=([0-9a-fAPI]{20,})", paths.env_file.read_text())))

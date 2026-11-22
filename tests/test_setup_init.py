@@ -52,7 +52,11 @@ def test_init_dry_run_runs_nothing_and_lists_names(tmp_path):
     ctx, paths, runner, _, _ = world(tmp_path)
     values = seed_secrets(paths)
     (paths.secrets_dir / "knowledge/read_token").unlink()
+    snap = lambda: sorted((str(p.relative_to(tmp_path)), stat.S_IMODE(p.stat().st_mode), p.read_bytes() if p.is_file() else None)
+                          for p in tmp_path.rglob("*") if not p.is_symlink() and "bin" not in p.relative_to(tmp_path).parts[:1])
+    before = snap()
     assert go(ctx, "--dry-run") == 0
+    assert snap() == before
     out = ctx.out.getvalue()
     assert runner.calls == []
     assert "would create: " in out and "knowledge-read" in out
@@ -88,9 +92,10 @@ def test_init_refuses_a_missing_nonregenerable_key_when_volumes_exist(tmp_path):
     lines = [ln for ln in paths.env_file.read_text().splitlines() if not ln.startswith("LANGFUSE_SALT=")]
     paths.env_file.write_text("\n".join(lines) + "\n")
     before = paths.env_file.read_bytes()
-    assert go(ctx) == 1
+    assert go(ctx, "--leaf-hours", "336") == 3
+    assert not (paths.pki_dir / "leaf_hours").exists()
     text = ctx.out.getvalue() + ctx.err.getvalue()
-    assert "LANGFUSE_SALT" in text and HINT not in text
+    assert "init refused: LANGFUSE_SALT" in text and HINT not in text and "init stopped" not in text
     assert paths.env_file.read_bytes() == before
     assert_no_leak(text, values)
 
@@ -138,3 +143,23 @@ def test_init_sets_modes_600_700(tmp_path):
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
     for d in (paths.secrets_dir / "studio", paths.secrets_dir / "knowledge", paths.secrets_dir / "audit/callstate"):
         assert stat.S_IMODE(d.stat().st_mode) == 0o700, d
+
+
+def test_init_dry_run_validates_leaf_hours_too(tmp_path):
+    ctx, paths, runner, _, _ = world(tmp_path)
+    assert go(ctx, "--dry-run", "--leaf-hours", "5") == 2
+    assert runner.calls == [] and "would create" not in ctx.out.getvalue()
+
+
+def test_init_a_non_refusal_failure_returns_1(tmp_path):
+    ctx, paths, _, state, _ = world(tmp_path, renew_rc=1)
+    assert go(ctx) == 1
+    assert "init stopped at" in ctx.err.getvalue() and "refused" not in ctx.err.getvalue()
+
+
+def test_init_an_oserror_from_a_step_returns_1_without_a_traceback(tmp_path):
+    def boom(argv):
+        raise FileNotFoundError(2, "No such file or directory")
+    ctx, paths = make_ctx(tmp_path, run=FakeRunner(boom))
+    assert go(ctx) == 1
+    assert "init stopped at" in ctx.err.getvalue() and "No such file" in ctx.err.getvalue()

@@ -176,7 +176,7 @@ It cannot be generated again: the store and login values apply only on first ini
 ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back in .env from a copy.
 If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
 MSG
-  exit 1
+  exit "${SYNAPSE_REFUSE_RC:-1}"  # ensure-secrets sets 3 (refused); up keeps 1
 }
 
 # Creates .env if absent, then appends every missing Langfuse key (mode 600, existing lines untouched). Prints names, never values.
@@ -719,7 +719,7 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
-  ensure-secrets) ensure_secrets ;;
+  ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   recreate) recreate "$@" ;;
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;

@@ -1,8 +1,9 @@
 """Create what is missing, never overwrite. Prints class names and paths; never a value."""
 import os
+import re
 
 from scripts.pki import folders
-from synapse.pki.leafhours import write_leaf_hours
+from synapse.pki.leafhours import validate_hours, write_leaf_hours
 from synapse.setup.ctx import Ctx
 from synapse.setup.doctor import _env_values
 from synapse.setup.paths import Paths
@@ -62,6 +63,12 @@ def _report(ctx: Ctx, before: set[str]) -> None:
 
 
 def run(args, ctx: Ctx) -> int:
+    if args.leaf_hours is not None:
+        try:
+            validate_hours(str(args.leaf_hours))
+        except ValueError as e:
+            print(str(e), file=ctx.err)
+            return 2
     before = present(ctx.paths)
     if args.dry_run:
         missing = {c.name for c in _TRACKED} - before
@@ -69,16 +76,8 @@ def run(args, ctx: Ctx) -> int:
         print(f"exists: {_names(before) or 'nothing'}", file=ctx.out)
         _paths(ctx, missing | before)
         return 0
-    if args.leaf_hours is not None:
-        try:
-            write_leaf_hours(ctx.paths.pki_dir, args.leaf_hours)
-        except ValueError as e:
-            print(str(e), file=ctx.err)
-            return 2
-        print(f"leaf hours {args.leaf_hours}: {ctx.paths.pki_dir / 'leaf_hours'}", file=ctx.out)
     root = ctx.paths.root
-    py = str(root / ".venv/bin/python")
-    pki = [py, str(root / "scripts/pki.py")]
+    pki = [str(root / ".venv/bin/python"), str(root / "scripts/pki.py")]
     env = {**os.environ, "SYNAPSE_PKI_DIR": str(ctx.paths.pki_dir)}
     steps = (
         (["sh", str(root / "scripts/stack.sh"), "ensure-secrets"], None),
@@ -86,14 +85,29 @@ def run(args, ctx: Ctx) -> int:
         ([*pki, "renew"], env),
     )
     for argv, e in steps:
-        r = ctx.run(argv, env=e) if e else ctx.run(argv)
+        step = " ".join(argv[-2:])
+        try:
+            r = ctx.run(argv, env=e) if e else ctx.run(argv)
+        except OSError as ex:
+            print(f"init stopped at {step}: {ex.strerror or type(ex).__name__}", file=ctx.err)
+            _report(ctx, before)
+            return 1
         if r.rc != 0:
-            print(r.stdout.rstrip(), file=ctx.err)
-            if argv[-1] == "ensure-secrets" and not _podman_ok(ctx):
+            if r.stdout.strip():
+                print(r.stdout.rstrip(), file=ctx.err)
+            down = argv[-1] == "ensure-secrets" and not _podman_ok(ctx)
+            if down:
                 print(HINT, file=ctx.err)
             _report(ctx, before)
-            print(f"init stopped at {' '.join(argv[-2:])}; fix the cause and re-run init", file=ctx.err)
+            if r.rc == 3 and not down:  # with podman down stack.sh assumes volumes exist, so a "refusal" would be false
+                m = re.search(r"^(\w+) is missing or empty", r.stdout, re.M)
+                print(f"init refused: {m.group(1) if m else 'a value that cannot be generated'}; nothing was changed", file=ctx.err)
+                return 3
+            print(f"init stopped at {step}; fix the cause and re-run init", file=ctx.err)
             return 1
+        if argv[-1] == "ensure-secrets" and args.leaf_hours is not None:  # after a refusal check, before leaves are issued
+            write_leaf_hours(ctx.paths.pki_dir, args.leaf_hours)
+            print(f"leaf hours {args.leaf_hours}: {ctx.paths.pki_dir / 'leaf_hours'}", file=ctx.out)
     _report(ctx, before)
     return 0
 

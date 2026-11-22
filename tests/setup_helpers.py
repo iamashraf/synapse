@@ -55,6 +55,7 @@ def seed_secrets(paths: Paths) -> set[str]:
 
     def write(path: Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.parent.chmod(0o700)  # mkdir mode only reaches the leaf and is masked by umask; doctor asserts dir modes
         path.write_text(text)
         path.chmod(0o600)
 

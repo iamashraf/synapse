@@ -18,7 +18,7 @@ class Paths:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Paths":
         env = os.environ if env is None else env
-        root = Path(env.get("SYNAPSE_ROOT") or Path(__file__).resolve().parents[2])
+        root = Path(env.get("SYNAPSE_ROOT") or Path(__file__).resolve().parents[2]).resolve()
         out = root / "results/stack"
         return cls(
             root=root,

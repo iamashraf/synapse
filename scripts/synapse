@@ -1,0 +1,6 @@
+#!/bin/sh
+# Secrets and certificate setup CLI: scripts/synapse doctor | init | rotate | ... (see scripts/synapse --help)
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$ROOT"
+exec .venv/bin/python -m synapse.setup "$@"

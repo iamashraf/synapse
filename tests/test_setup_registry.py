@@ -71,3 +71,8 @@ def test_fake_runner_and_ctx_helpers(tmp_path):
     assert_no_leak("clean", vals)
     with pytest.raises(AssertionError):
         assert_no_leak(f"oops {next(iter(vals))}", vals)
+
+
+def test_paths_resolve_a_relative_synapse_root(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert Paths.from_env({"SYNAPSE_ROOT": "."}).root == tmp_path.resolve()

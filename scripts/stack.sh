@@ -62,6 +62,14 @@ mtls_prepare() {
   fi
 }
 
+# Secrets presence check (names only, never values). Runs before the ensure_* calls, which create what is missing, so it can say what is missing.
+init_check() {
+  [ -x "$ROOT/.venv/bin/python" ] || { [ "${SYNAPSE_REQUIRE_INIT:-0}" = 1 ] && { echo "run scripts/synapse init; nothing started" >&2; exit 1; }; echo "init check skipped: no .venv/bin/python (run scripts/synapse init once the venv exists)" >&2; return 0; }
+  ( cd "$ROOT" && SYNAPSE_ROOT="$ROOT" .venv/bin/python -m synapse.setup doctor --brief >&2 ) && return 0
+  [ "${SYNAPSE_REQUIRE_INIT:-0}" = 1 ] && { echo "run scripts/synapse init; nothing started" >&2; exit 1; }
+  echo "warning: secrets missing (above); up creates most of them, scripts/synapse init creates all" >&2
+}
+
 stt_pid() {
   # prints the Whisper pid only if the recorded process is alive and is the Whisper server
   [ -f "$PIDFILE" ] || return 1
@@ -176,7 +184,7 @@ It cannot be generated again: the store and login values apply only on first ini
 ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back in .env from a copy.
 If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
 MSG
-  exit 1
+  exit "${SYNAPSE_REFUSE_RC:-1}"  # ensure-secrets sets 3 (refused); up keeps 1
 }
 
 # Creates .env if absent, then appends every missing Langfuse key (mode 600, existing lines untouched). Prints names, never values.
@@ -260,6 +268,8 @@ app_image_ids() {
   have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
 }
 
+stale_image_refusal() { echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2; }
+
 # The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
 # Compose reads it as a secret file, so every command that runs compose calls this first.
 ensure_staff_token() {
@@ -304,6 +314,7 @@ up() {
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+  init_check
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
     command podman machine start
@@ -329,7 +340,7 @@ up() {
     # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
     app_image_ids
     if app_image_stale "$have" "$want"; then
-      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2
+      stale_image_refusal
       exit 1
     fi
     # compose recreates call-state only if its posture changed
@@ -675,8 +686,57 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
+# Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
+ensure_secrets() {
+  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
+  STACK_DEMO=1 ensure_demo_pepper
+  echo "ensure-secrets ok"
+}
+
+# Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
+# Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
+recreate() {
+  [ $# -gt 0 ] || usage
+  # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
+  # because rotate's fallback line lists livekit-tls without an overlay
+  known=" livekit-tls langfuse-tls"
+  for f in compose.yaml \
+    $([ "${STACK_MTLS:-0}" = 1 ] && echo compose.mtls.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml); do
+    known="$known $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
+  done
+  prof=""; list=""
+  for s in "$@"; do
+    [ -n "$(printf %s "$s" | tr -d ' \t')" ] || { echo "recreate: empty service name; nothing done" >&2; exit 2; }
+    case " $known " in *" $s "*) ;; *) echo "recreate: unknown service '$s'; nothing done" >&2; echo "accepted: $known" >&2; exit 2 ;; esac
+    case "$s" in studio | studio-assistant) prof=1 ;; esac
+    list="$list $s"
+  done
+  # langfuse-tls and livekit-tls share their upstream's network namespace, so each must follow it
+  if [ "${STACK_MTLS:-0}" = 1 ]; then
+    for pair in langfuse-web:langfuse-tls livekit:livekit-tls; do
+      case " $list " in *" ${pair%:*} "*) case " $list " in *" ${pair#*:} "*) ;; *) list="$list ${pair#*:}" ;; esac ;; esac
+    done
+  fi
+  # as in up: recreating call-state or a worker onto a newer image alone would leave the others on older code
+  case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "*)
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      stale_image_refusal
+      exit 1
+    fi ;;
+  esac
+  placeholders_for_missing
+  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
+  export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
+  set -- $list
+  if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
+}
+
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | recreate SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -692,6 +752,8 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
+  ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
+  recreate) recreate "$@" ;;
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

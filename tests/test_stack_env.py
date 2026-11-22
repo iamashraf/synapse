@@ -66,7 +66,7 @@ def test_a_missing_salt_is_not_regenerated_when_langfuse_volumes_exist(tmp_path)
     env = full_env(tmp_path, "LANGFUSE_SALT=")
     before = env.read_text()
     r = run(tmp_path, VOLS)
-    assert r.returncode != 0 and "LANGFUSE_SALT" in r.stderr and "unreadable" in r.stderr and "original value" in r.stderr
+    assert r.returncode == 1 and "LANGFUSE_SALT" in r.stderr and "unreadable" in r.stderr and "original value" in r.stderr
     assert env.read_text() == before  # nothing written
     assert run(tmp_path).returncode == 0 and "LANGFUSE_SALT=" in env.read_text()  # no volumes: generated
 

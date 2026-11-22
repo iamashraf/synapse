@@ -11,6 +11,8 @@ security add-trusted-cert -p ssl -r trustRoot \
   -k ~/Library/Keychains/login.keychain-db <repo>/.pki/ca/ca.crt
 ```
 
+`scripts/synapse trust-ca` prints this command and runs it with `--yes`; re-run it after a CA roll.
+
 Check it with `curl`. Langfuse answers `200` on its health route.
 
 ```sh

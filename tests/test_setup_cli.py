@@ -35,8 +35,8 @@ def test_every_registered_subcommand_parses_to_a_run_callable(tmp_path):
     sub = p.add_subparsers(dest="cmd")
     for name in cli.MODULES:
         importlib.import_module(f"synapse.setup.{name}").add_parser(sub)
-    for argv in (["doctor"], ["init"], ["rotate"], ["trust-ca"]):
+    for argv in (["doctor"], ["init"], ["rotate"], ["trust-ca"], ["status"], ["seed", "demo"], ["user", "add", "bob", "--role", "admin"]):
         assert callable(p.parse_args(argv).run)
-    assert sorted(sub.choices) == ["doctor", "init", "rotate", "trust-ca"]
+    assert sorted(sub.choices) == ["doctor", "init", "rotate", "seed", "status", "trust-ca", "user"]
     ctx, _ = make_ctx(tmp_path)
     assert cli.main(["bogus"], ctx) == 2

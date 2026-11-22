@@ -11,7 +11,8 @@ from synapse.setup.paths import Paths
 from synapse.setup.registry import REGISTRY, SecretClass, by_name
 
 OVERLAYS = ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN")
-PY_SERVICES = "callstate console memory knowledge observer tts"  # Python TLS services; they reload leaves on their own
+PY_SERVICES = "callstate console memory knowledge observer tts livekit-tls studio studio-assistant agent"  # services that mount live leaves
+CUSTOMER = "customer"  # demo+mtls only: file-mounts the CA, so a CA rotation needs a recreate
 
 
 def new_value(cls: SecretClass, key: str | None = None) -> str:
@@ -116,12 +117,14 @@ def _restart_langfuse(ctx: Ctx) -> int:
     return r.rc
 
 
-def _after_pki(ctx: Ctx, with_agent: bool) -> None:
-    names = PY_SERVICES + (" agent" if with_agent else "")
+def _after_pki(ctx: Ctx, is_ca: bool) -> None:
+    customer = is_ca and os.environ.get("STACK_DEMO") == "1" and os.environ.get("STACK_MTLS") == "1"
+    names = PY_SERVICES + (f" {CUSTOMER}" if customer else "")
     print("services pick up the new leaves within 30 seconds (Python TLS services, tts and Whisper reload on their own)", file=ctx.out)
     print("Langfuse is restarted by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
-    if with_agent:
+    if is_ca:
         print("the agent reads its trust bundle only at start: recreate it before the old CA retires", file=ctx.out)
+        print("customer needs a recreate only under the demo overlay (STACK_DEMO=1 and STACK_MTLS=1): it file-mounts the CA", file=ctx.out)
     print("if a service still serves the old certificate: " + f"{_overlay()} scripts/stack.sh recreate {names}".strip(), file=ctx.out)
     print("run `synapse doctor` (check services.certs) to confirm", file=ctx.out)
 

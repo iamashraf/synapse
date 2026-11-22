@@ -252,9 +252,15 @@ def test_rotate_never_prints_a_secret_value(tmp_path, name, yes):
         assert_no_leak(text(ctx), set(re.findall(r"=([0-9a-fAPI]{20,})", paths.env_file.read_text())))
 
 
-@pytest.mark.parametrize("name,agent", [("leaf", False), ("ca", True)])
-def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypatch, name, agent):
-    monkeypatch.setenv("STACK_DEMO", "1")
+BASE = "callstate console memory knowledge observer tts livekit-tls studio studio-assistant agent".split()
+
+
+@pytest.mark.parametrize("name", ["leaf", "ca"])
+@pytest.mark.parametrize("demo,mtls", [(False, False), (False, True), (True, False), (True, True)])
+def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypatch, name, demo, mtls):
+    for k, on in (("STACK_DEMO", demo), ("STACK_MTLS", mtls)):
+        if on:
+            monkeypatch.setenv(k, "1")
     ctx, paths, _, _ = world(tmp_path)
     with_ca(paths, True)
     assert go(ctx, name, "--yes") == 0
@@ -262,9 +268,24 @@ def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypa
     assert "within 30 seconds" in out and "synapse doctor" in out and "services.certs" in out
     assert "Whisper" in out and "unverified" not in out
     fb = [ln for ln in out.splitlines() if "scripts/stack.sh recreate" in ln]
-    assert len(fb) == 1 and "STACK_DEMO=1 scripts/stack.sh recreate" in fb[0]
-    assert ("agent" in fb[0].split("recreate")[1].split()) is agent
-    assert ("agent" in out) is agent
+    assert len(fb) == 1
+    names = fb[0].split("recreate")[1].split()
+    customer = name == "ca" and demo and mtls
+    assert names == BASE + (["customer"] if customer else [])
+    assert (("STACK_DEMO=1" in fb[0]) is demo) and (("STACK_MTLS=1" in fb[0]) is mtls)
+    assert ("customer needs a recreate only under the demo overlay" in out) is (name == "ca")
+
+
+def test_the_fallback_services_cover_every_compose_service_that_mounts_pki_material():
+    import yaml
+    from synapse.setup.rotate import CUSTOMER, PY_SERVICES
+
+    mounting = set()
+    for f in ("compose.mtls.yaml", "compose.demo-mtls.yaml"):
+        for n, svc in yaml.safe_load((REPO / "deploy" / f).read_text())["services"].items():
+            if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-"):
+                mounting.add(n)
+    assert mounting <= set(PY_SERVICES.split()) | {CUSTOMER}
 
 
 def test_a_failed_ensure_secrets_prints_the_ensure_secrets_retry(tmp_path, monkeypatch):

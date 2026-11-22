@@ -6,12 +6,12 @@ from datetime import timedelta
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
 from synapse.pki.local_ca import LocalCA
 from synapse.pki.spec import CA_ROLL_BEFORE
-from synapse.setup.ctx import Ctx
+from synapse.setup.ctx import Ctx, RunResult
 from synapse.setup.paths import Paths
 from synapse.setup.registry import REGISTRY, SecretClass, by_name
 
 OVERLAYS = ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN")
-WHISPER = "Whisper (serve_stt) may need a manual restart; it is unverified that it reloads certificates."
+PY_SERVICES = "callstate console memory knowledge observer tts"  # Python TLS services; they reload leaves on their own
 
 
 def new_value(cls: SecretClass, key: str | None = None) -> str:
@@ -67,9 +67,12 @@ def _podman_ok(ctx: Ctx) -> bool:
         return False
 
 
-def _sh(ctx: Ctx, *argv: str, pki: bool = False):
+def _sh(ctx: Ctx, *argv: str, pki: bool = False, step: str = ""):
     env = {**os.environ, **({"SYNAPSE_PKI_DIR": str(ctx.paths.pki_dir)} if pki else {})}
-    return ctx.run(list(argv), env=env)
+    try:
+        return ctx.run(list(argv), env=env)
+    except OSError as e:  # a missing .venv/bin/python or script
+        return RunResult(1, f"{step or argv[-1]} could not run: {e.strerror or type(e).__name__}")
 
 
 def _stack(paths: Paths, *args: str) -> list[str]:
@@ -82,15 +85,13 @@ def _apply_recreate(ctx: Ctx, c: SecretClass) -> int:
     if not _podman_ok(ctx):
         print(f"podman is not answering: {services} were not recreated; they pick the new value up at the next up", file=ctx.out)
         return 0
-    for argv in (_stack(ctx.paths, "ensure-secrets"), _stack(ctx.paths, "recreate", *c.consumers)):
-        try:
-            r = _sh(ctx, *argv)
-        except OSError as e:
-            r = type("R", (), {"rc": 1, "stdout": e.strerror or type(e).__name__})()
+    ensure = f"{_overlay()} scripts/stack.sh ensure-secrets".strip()
+    for argv, line in ((_stack(ctx.paths, "ensure-secrets"), ensure), (_stack(ctx.paths, "recreate", *c.consumers), retry)):
+        r = _sh(ctx, *argv, step=f"stack.sh {argv[2]}")
         if r.rc != 0:
             if r.stdout.strip():
                 print(r.stdout.rstrip(), file=ctx.err)
-            print(f"value written; finish with: {retry}", file=ctx.err)
+            print(f"value written; finish with: {line}", file=ctx.err)
             return 1
     print(f"recreated: {services}", file=ctx.out)
     return 0
@@ -98,7 +99,7 @@ def _apply_recreate(ctx: Ctx, c: SecretClass) -> int:
 
 def _pki(ctx: Ctx, *args: str):
     root = ctx.paths.root
-    r = _sh(ctx, str(root / ".venv/bin/python"), str(root / "scripts/pki.py"), *args, pki=True)
+    r = _sh(ctx, str(root / ".venv/bin/python"), str(root / "scripts/pki.py"), *args, pki=True, step="pki.py " + " ".join(args))
     if r.stdout.strip():
         print(r.stdout.rstrip(), file=ctx.out if r.rc == 0 else ctx.err)
     return r
@@ -109,10 +110,20 @@ def _restart_langfuse(ctx: Ctx) -> int:
         print("no TLS stack is running (STACK_MTLS is not 1); nothing to restart", file=ctx.out)
         return 0
     print("restarting Langfuse onto the new certificates", file=ctx.out)
-    r = _sh(ctx, "sh", str(ctx.paths.root / "scripts/restart_langfuse.sh"))
+    r = _sh(ctx, "sh", str(ctx.paths.root / "scripts/restart_langfuse.sh"), step="restart_langfuse.sh")
     if r.rc != 0:
         print("Langfuse restart failed; run: STACK_MTLS=1 scripts/restart_langfuse.sh", file=ctx.err)
     return r.rc
+
+
+def _after_pki(ctx: Ctx, with_agent: bool) -> None:
+    names = PY_SERVICES + (" agent" if with_agent else "")
+    print("services pick up the new leaves within 30 seconds (Python TLS services, tts and Whisper reload on their own)", file=ctx.out)
+    print("Langfuse is restarted by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
+    if with_agent:
+        print("the agent reads its trust bundle only at start: recreate it before the old CA retires", file=ctx.out)
+    print("if a service still serves the old certificate: " + f"{_overlay()} scripts/stack.sh recreate {names}".strip(), file=ctx.out)
+    print("run `synapse doctor` (check services.certs) to confirm", file=ctx.out)
 
 
 def _plan(ctx: Ctx, c: SecretClass, what: str, then: str) -> int:
@@ -142,6 +153,7 @@ def _rotate_pki(ctx: Ctx, c: SecretClass, args) -> int:
             return 1
         if _restart_langfuse(ctx):
             return 1
+        _after_pki(ctx, True)
         print("re-trust the new CA: synapse trust-ca", file=ctx.out)
         return 0
     if args.leaf_hours is not None:
@@ -157,7 +169,7 @@ def _rotate_pki(ctx: Ctx, c: SecretClass, args) -> int:
         print(f"leaf hours {args.leaf_hours}: {ctx.paths.pki_dir / 'leaf_hours'}", file=ctx.out)
     if _pki(ctx, "renew", "--force").rc != 0 or _restart_langfuse(ctx):
         return 1
-    print(WHISPER, file=ctx.out)
+    _after_pki(ctx, False)
     return 0
 
 
@@ -185,8 +197,10 @@ def run(args, ctx: Ctx) -> int:
         for k in c.location.split(","):
             _set_env_line(ctx.paths.env_file, k, new_value(c, k))
     else:
-        r = _sh(ctx, str(root / ".venv/bin/python"), str(root / "scripts/audit_verify.py"), "keygen", "--key-dir", str(root / c.location))
+        r = _sh(ctx, str(root / ".venv/bin/python"), str(root / "scripts/audit_verify.py"), "keygen", "--key-dir", str(root / c.location), step="audit_verify.py keygen")
         if r.rc != 0:
+            if r.stdout.strip():
+                print(r.stdout.rstrip(), file=ctx.err)
             print("audit key was not added", file=ctx.err)
             return 1
         print(f"added key id {r.stdout.strip()}; older key ids are kept", file=ctx.out)

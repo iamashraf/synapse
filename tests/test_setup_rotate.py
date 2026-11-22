@@ -101,10 +101,9 @@ def test_rotate_env_class_replaces_only_that_line(tmp_path):
 
 def test_rotate_env_class_keeps_a_missing_trailing_newline(tmp_path):
     ctx, paths, _, _ = world(tmp_path)
-    paths.env_file.write_text(paths.env_file.read_text().rstrip("\n"))
+    paths.env_file.write_text("A=1\nLANGFUSE_VIEWER_PASSWORD=old")
     assert go(ctx, "viewer-password", "--yes") == 0
-    t = paths.env_file.read_text()
-    assert not t.endswith("\n") or "LANGFUSE_VIEWER_PASSWORD" not in t.splitlines()[-1]
+    assert re.fullmatch(r"A=1\nLANGFUSE_VIEWER_PASSWORD=[0-9a-f]{48}", paths.env_file.read_text())
     assert "run scripts/stack.sh up to re-seed the viewer login" in text(ctx)
 
 
@@ -251,3 +250,39 @@ def test_rotate_never_prints_a_secret_value(tmp_path, name, yes):
     assert_no_leak(text(ctx), values)
     if yes and by_name(name).kind == "env":
         assert_no_leak(text(ctx), set(re.findall(r"=([0-9a-fAPI]{20,})", paths.env_file.read_text())))
+
+
+@pytest.mark.parametrize("name,agent", [("leaf", False), ("ca", True)])
+def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypatch, name, agent):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    ctx, paths, _, _ = world(tmp_path)
+    with_ca(paths, True)
+    assert go(ctx, name, "--yes") == 0
+    out = ctx.out.getvalue()
+    assert "within 30 seconds" in out and "synapse doctor" in out and "services.certs" in out
+    assert "Whisper" in out and "unverified" not in out
+    fb = [ln for ln in out.splitlines() if "scripts/stack.sh recreate" in ln]
+    assert len(fb) == 1 and "STACK_DEMO=1 scripts/stack.sh recreate" in fb[0]
+    assert ("agent" in fb[0].split("recreate")[1].split()) is agent
+    assert ("agent" in out) is agent
+
+
+def test_a_failed_ensure_secrets_prints_the_ensure_secrets_retry(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    ctx, _, runner, _ = world(tmp_path, lambda a: RunResult(1, "no") if "ensure-secrets" in a else RunResult(0, ""))
+    assert go(ctx, "staff-token", "--yes") == 1
+    err = ctx.err.getvalue()
+    assert "finish with: STACK_DEMO=1 scripts/stack.sh ensure-secrets" in err and "scripts/stack.sh recreate" not in err
+    assert not any("recreate" in x for x in calls(runner))
+
+
+@pytest.mark.parametrize("args,step", [(("leaf",), "pki.py renew --force"), (("audit-callstate",), "audit_verify.py keygen")])
+def test_a_missing_python_or_script_is_one_line_not_a_traceback(tmp_path, args, step):
+    def answers(a):
+        if a[0].endswith("python"):
+            raise FileNotFoundError(2, "No such file or directory")
+        return RunResult(0, "")
+
+    ctx, _, _, _ = world(tmp_path, answers)
+    assert go(ctx, *args, "--yes") == 1
+    assert step in ctx.err.getvalue() and "Traceback" not in text(ctx)

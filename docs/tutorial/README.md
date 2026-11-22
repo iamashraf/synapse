@@ -60,7 +60,7 @@ Counts: VERIFIED LIVE 18, UNVERIFIED 18, NOT BUILT 4 (total 40).
 | 28 | Identities on, log mode | Call-state audit | No mismatch rows, chain verifies | VERIFIED LIVE (identities-live-log-mode) |
 | 29 | Identities strict flip | Recreate callstate | No refused rows | UNVERIFIED |
 | 30 | mTLS on every hop | `scripts/prove_mtls_compose.py` | Plain http refused | UNVERIFIED (the script starts its own compose project, so it was not run on the shared machine) |
-| 31 | Certificate renew (agent clients) | `scripts/synapse rotate leaf --yes` | 4 certs, CA unchanged | VERIFIED LIVE (merge-deploy-round5) |
+| 31 | Certificate renew (agent clients) | `scripts/pki.py renew` | 4 certs, CA unchanged | VERIFIED LIVE (merge-deploy-round5) |
 | 32 | Leaf renew before 2026-12-06 | `scripts/synapse rotate leaf --yes` | New 14-day leaves | UNVERIFIED (due) |
 | 33 | Rollback: image tag, flow bind | `podman tag`, `flow bind` | Previous version serves | UNVERIFIED |
 | 34 | Image hygiene (rmi by tag, no prune) | `podman images` | Only keep-set remains | VERIFIED LIVE (merge-deploy-round8) |

@@ -62,6 +62,14 @@ mtls_prepare() {
   fi
 }
 
+# Secrets presence check (names only, never values). Runs before the ensure_* calls, which create what is missing, so it can say what is missing.
+init_check() {
+  [ -x "$ROOT/.venv/bin/python" ] || { echo "init check skipped: no .venv/bin/python (run scripts/synapse init once the venv exists)" >&2; return 0; }
+  ( cd "$ROOT" && SYNAPSE_ROOT="$ROOT" .venv/bin/python -m synapse.setup doctor --brief >&2 ) && return 0
+  [ "${SYNAPSE_REQUIRE_INIT:-0}" = 1 ] && { echo "run scripts/synapse init; nothing started" >&2; exit 1; }
+  echo "warning: secrets missing (above); run scripts/synapse init. up will still create them for now." >&2
+}
+
 stt_pid() {
   # prints the Whisper pid only if the recorded process is alive and is the Whisper server
   [ -f "$PIDFILE" ] || return 1
@@ -304,6 +312,7 @@ up() {
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+  init_check
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
     command podman machine start

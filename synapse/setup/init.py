@@ -1,12 +1,10 @@
 """Create what is missing, never overwrite. Prints class names and paths; never a value."""
-import os
 import re
 
 from scripts.pki import folders
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
-from synapse.setup.ctx import Ctx
-from synapse.setup.doctor import _env_values
-from synapse.setup.paths import Paths
+from synapse.setup.ctx import Ctx, podman_ok
+from synapse.setup.paths import Paths, env_values, pki_argv, pki_env, stack_argv
 from synapse.setup.registry import REGISTRY
 
 HINT = "podman is not answering; start the podman machine, then re-run init"
@@ -14,7 +12,7 @@ _TRACKED = [c for c in REGISTRY if c.kind != "external" and not c.optional]  # t
 
 
 def present(paths: Paths) -> set[str]:
-    env = _env_values_from(paths)
+    env = env_values(paths.env_file)
     out = set()
     for c in _TRACKED:
         p = paths.root / c.location
@@ -31,10 +29,6 @@ def present(paths: Paths) -> set[str]:
         if ok:
             out.add(c.name)
     return out
-
-
-def _env_values_from(paths: Paths) -> dict[str, str]:
-    return _env_values(type("C", (), {"paths": paths})())  # doctor's parser only reads ctx.paths
 
 
 def add_parser(sub) -> None:
@@ -77,13 +71,11 @@ def run(args, ctx: Ctx) -> int:
         print(f"exists: {_names(before) or 'nothing'}", file=ctx.out)
         _paths(ctx, missing | before)
         return 0
-    root = ctx.paths.root
-    pki = [str(root / ".venv/bin/python"), str(root / "scripts/pki.py")]
-    env = {**os.environ, "SYNAPSE_PKI_DIR": str(ctx.paths.pki_dir)}
+    env = pki_env(ctx.paths, args.leaf_hours)  # the flag wins over an exported SYNAPSE_PKI_LEAF_HOURS
     steps = (
-        (["sh", str(root / "scripts/stack.sh"), "ensure-secrets"], None),
-        ([*pki, "init", "--if-absent"], env),
-        ([*pki, "renew"], env),
+        (stack_argv(ctx.paths, "ensure-secrets"), None),
+        (pki_argv(ctx.paths, "init", "--if-absent"), env),
+        (pki_argv(ctx.paths, "renew"), env),
     )
     for argv, e in steps:
         step = " ".join(argv[-2:])
@@ -96,13 +88,13 @@ def run(args, ctx: Ctx) -> int:
         if r.rc != 0:
             if r.stdout.strip():
                 print(r.stdout.rstrip(), file=ctx.err)
-            down = argv[-1] == "ensure-secrets" and not _podman_ok(ctx)
+            down = argv[-1] == "ensure-secrets" and not podman_ok(ctx)
             if down:
                 print(HINT, file=ctx.err)
             _report(ctx, before)
             if r.rc == 3 and not down:  # with podman down stack.sh assumes volumes exist, so a "refusal" would be false
                 m = re.search(r"^(\w+) is missing or empty", r.stdout, re.M)
-                print(f"init refused: {m.group(1) if m else 'a value that cannot be generated'}; nothing was changed", file=ctx.err)
+                print(f"init refused: {m.group(1) if m else 'a value that cannot be generated'}; no Langfuse value was written", file=ctx.err)
                 return 3
             print(f"init stopped at {step}; fix the cause and re-run init", file=ctx.err)
             return 1
@@ -112,9 +104,3 @@ def run(args, ctx: Ctx) -> int:
     _report(ctx, before)
     return 0
 
-
-def _podman_ok(ctx: Ctx) -> bool:
-    try:
-        return ctx.run(["podman", "volume", "ls"]).rc == 0
-    except OSError:  # podman is not installed
-        return False

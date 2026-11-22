@@ -28,7 +28,7 @@ Leaf certificates last 24 hours by default. This stack sets `SYNAPSE_PKI_LEAF_HO
 
 ```sh
 scripts/synapse init --leaf-hours 336
-scripts/synapse rotate leaf --yes
+STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --yes
 .venv/bin/python scripts/pki.py status
 ```
 

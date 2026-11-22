@@ -1,4 +1,3 @@
-import hashlib
 import io
 import json
 import os
@@ -15,19 +14,21 @@ from tests.setup_helpers import assert_no_leak
 from tests.test_stack_setup_cmds import REPO, make_root
 
 NAMES = (".pki", ".secrets", ".env", "results")
-# results/ of the live checkout is written by the running stack, so only the worktree's results/ is guarded
-GUARDED = [(REPO / n) for n in NAMES] + [Path("/Users/user/github_space/synapse") / n for n in NAMES[:3]]
+# the live checkout is opt-in (SYNAPSE_E2E_LIVE_ROOT=<path>); its results/ is written by the running stack, so only the first three are guarded there
+GUARDED = [(REPO / n) for n in NAMES]
+if os.environ.get("SYNAPSE_E2E_LIVE_ROOT"):
+    GUARDED += [Path(os.environ["SYNAPSE_E2E_LIVE_ROOT"]) / n for n in NAMES[:3]]
 
 
 def fingerprint():
-    """Name, mtime and a content hash of each guarded path in the worktree and the live checkout (names only)."""
+    """Name, size and mtime of each guarded file (never content). .pki/live is skipped: a running watcher renews it."""
     out = {}
     for p in GUARDED:
         if not p.exists():
             out[str(p)] = None
             continue
-        files = [p] if p.is_file() else sorted(q for q in p.rglob("*") if q.is_file() and not q.is_symlink())
-        out[str(p)] = [(str(q), q.stat().st_mtime_ns, hashlib.sha256(q.read_bytes()).hexdigest()) for q in files]
+        files = [p] if p.is_file() else sorted(q for q in p.rglob("*") if q.is_file() and not q.is_symlink() and not (p.name == ".pki" and q.relative_to(p).parts[0] == "live"))
+        out[str(p)] = [(str(q), q.stat().st_size, q.stat().st_mtime_ns) for q in files]
     return out
 
 

@@ -33,3 +33,10 @@ class Ctx:
     err: TextIO
     tty: bool
     platform: str = sys.platform
+
+
+def podman_ok(ctx: Ctx) -> bool:
+    try:
+        return ctx.run(["podman", "volume", "ls"]).rc == 0
+    except OSError:  # podman is not installed
+        return False

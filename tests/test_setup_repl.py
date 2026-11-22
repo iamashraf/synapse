@@ -56,7 +56,7 @@ def test_repl_trust_ca_without_yes_prints_the_command_and_does_not_run_it(tmp_pa
     drive(ctx, "trust-ca\nexit\n")
     out = ctx.out.getvalue() + ctx.err.getvalue()
     assert "unknown command" not in out and "re-run with --yes" in out
-    assert not any("add-trusted-cert" in " ".join(c) and "-d" in c and "security" == c[0] and c[1] == "add-trusted-cert" for c in runner.calls)
+    assert not any(c[:2] == ["security", "add-trusted-cert"] for c in runner.calls)
 
 
 def test_repl_rotate_still_refuses_without_yes(tmp_path):
@@ -66,10 +66,10 @@ def test_repl_rotate_still_refuses_without_yes(tmp_path):
     shown = drive(ctx, "rotate dob-pepper\nexit\n")
     assert "dob-pepper cannot rotate" in ctx.out.getvalue() + ctx.err.getvalue()
     ctx.out.seek(0), ctx.out.truncate(), ctx.err.seek(0), ctx.err.truncate()
-    drive(ctx, "rotate staff-token\nexit\n")
+    plan = drive(ctx, "rotate staff-token\nexit\n")
     assert "--yes" in ctx.out.getvalue() + ctx.err.getvalue()
-    assert "rc 3" in shown and runner.calls == []
-    assert_no_leak(shown + ctx.out.getvalue() + ctx.err.getvalue(), values)
+    assert "rc 3" in shown and "rc 3" in plan and runner.calls == []
+    assert_no_leak(shown + plan + ctx.out.getvalue() + ctx.err.getvalue(), values)
 
 
 @pytest.mark.parametrize("word", ["exit", "quit", "EOF"])
@@ -109,8 +109,6 @@ def test_repl_handler_crash_does_not_end_the_session_or_leak(tmp_path, monkeypat
     shown = drive(ctx, "doctor\nexit\n")
     assert "crashed: RuntimeError" in shown and "secret-value" not in shown
     assert shown.count("synapse> ") == 2
-    r = repl.Repl(ctx, stdin=io.StringIO("exit\n"), stdout=io.StringIO())
-    assert r.cmdloop() is None
 
 
 def test_bare_synapse_on_a_non_tty_prints_usage_rc_2(tmp_path):

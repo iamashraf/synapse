@@ -6,8 +6,9 @@ from datetime import timedelta
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
 from synapse.pki.local_ca import LocalCA
 from synapse.pki.spec import CA_ROLL_BEFORE
-from synapse.setup.ctx import Ctx, RunResult
-from synapse.setup.paths import Paths
+from synapse.setup.ctx import Ctx, RunResult, podman_ok
+from synapse.setup.init import _names, present
+from synapse.setup.paths import pki_argv, pki_env, stack_argv
 from synapse.setup.registry import REGISTRY, SecretClass, by_name
 
 OVERLAYS = ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN")
@@ -42,11 +43,12 @@ def _overlay() -> str:
 
 def _write_file(path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp.unlink(missing_ok=True)  # a stale tmp (any mode, even a symlink) is replaced, never reused
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), 0o600)  # the umask can only tighten the create mode; this makes it exact before any byte is written
         f.write(text)
     os.replace(tmp, path)
-    path.chmod(0o600)
 
 
 def _set_env_line(path, key: str, value: str) -> None:
@@ -62,46 +64,62 @@ def _set_env_line(path, key: str, value: str) -> None:
     _write_file(path, "".join(lines))
 
 
-def _podman_ok(ctx: Ctx) -> bool:
-    try:
-        return ctx.run(["podman", "volume", "ls"]).rc == 0
-    except OSError:
-        return False
-
-
-def _sh(ctx: Ctx, *argv: str, pki: bool = False, step: str = ""):
-    env = {**os.environ, **({"SYNAPSE_PKI_DIR": str(ctx.paths.pki_dir)} if pki else {})}
+def _sh(ctx: Ctx, *argv: str, pki: bool = False, step: str = "", leaf_hours: int | None = None):
+    env = pki_env(ctx.paths, leaf_hours) if pki else dict(os.environ)
     try:
         return ctx.run(list(argv), env=env)
     except OSError as e:  # a missing .venv/bin/python or script
         return RunResult(1, f"{step or argv[-1]} could not run: {e.strerror or type(e).__name__}")
 
 
-def _stack(paths: Paths, *args: str) -> list[str]:
-    return ["sh", str(paths.root / "scripts/stack.sh"), *args]
-
-
 def _apply_recreate(ctx: Ctx, c: SecretClass) -> int:
     services = " ".join(c.consumers)
     retry = f"{_overlay()} scripts/stack.sh recreate {services}".strip()
-    if not _podman_ok(ctx):
+    if not podman_ok(ctx):
         print(f"podman is not answering: {services} were not recreated; they pick the new value up at the next up", file=ctx.out)
         return 0
     ensure = f"{_overlay()} scripts/stack.sh ensure-secrets".strip()
-    for argv, line in ((_stack(ctx.paths, "ensure-secrets"), ensure), (_stack(ctx.paths, "recreate", *c.consumers), retry)):
+    before = present(ctx.paths)
+    for argv, line in ((stack_argv(ctx.paths, "ensure-secrets"), ensure), (stack_argv(ctx.paths, "recreate", *c.consumers), retry)):
         r = _sh(ctx, *argv, step=f"stack.sh {argv[2]}")
         if r.rc != 0:
             if r.stdout.strip():
                 print(r.stdout.rstrip(), file=ctx.err)
             print(f"value written; finish with: {line}", file=ctx.err)
             return 1
+        if argv[2] == "ensure-secrets" and (made := present(ctx.paths) - before):
+            print(f"created: {_names(made)}", file=ctx.out)  # ensure-secrets can make other missing secrets (the demo pepper, a token file)
     print(f"recreated: {services}", file=ctx.out)
     return 0
 
 
-def _pki(ctx: Ctx, *args: str):
-    root = ctx.paths.root
-    r = _sh(ctx, str(root / ".venv/bin/python"), str(root / "scripts/pki.py"), *args, pki=True, step="pki.py " + " ".join(args))
+def _stack_prefix(ctx: Ctx) -> str | None:
+    """The overlay env a RUNNING stack needs when the caller's differs; None when nothing is detected (no podman, no such containers)."""
+    try:
+        r = ctx.run(["podman", "ps", "--format", "{{.Names}}"])
+    except OSError:
+        return None
+    if r.rc != 0:
+        return None
+    up = set(r.stdout.split())
+    need = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1")) if name in up]
+    if all(os.environ.get(k) == "1" for k in need):
+        return None
+    return " ".join([f"{k}=1" for k in need] + (["STUDIO_USE_ANT_LOGIN=1"] if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else []))
+
+
+def _refuse_posture(ctx: Ctx, c: SecretClass, args) -> bool:
+    prefix = _stack_prefix(ctx)
+    if prefix is None:
+        return False
+    flag = f" --leaf-hours {args.leaf_hours}" if args.leaf_hours is not None else ""
+    print(f"a running stack was started with {prefix}; this shell does not have it, so nothing was changed. "
+          f"Re-run: {prefix} scripts/synapse rotate {c.name}{flag} --yes", file=ctx.err)
+    return True
+
+
+def _pki(ctx: Ctx, *args: str, leaf_hours: int | None = None):
+    r = _sh(ctx, *pki_argv(ctx.paths, *args), pki=True, step="pki.py " + " ".join(args), leaf_hours=leaf_hours)
     if r.stdout.strip():
         print(r.stdout.rstrip(), file=ctx.out if r.rc == 0 else ctx.err)
     return r
@@ -109,7 +127,7 @@ def _pki(ctx: Ctx, *args: str):
 
 def _restart_langfuse(ctx: Ctx) -> int:
     if os.environ.get("STACK_MTLS") != "1":
-        print("no TLS stack is running (STACK_MTLS is not 1); nothing to restart", file=ctx.out)
+        print("no mTLS stack detected (STACK_MTLS is not 1); nothing to restart", file=ctx.out)
         return 0
     print("restarting Langfuse onto the new certificates", file=ctx.out)
     r = _sh(ctx, "sh", str(ctx.paths.root / "scripts/restart_langfuse.sh"), step="restart_langfuse.sh")
@@ -124,7 +142,10 @@ def _after_pki(ctx: Ctx, is_ca: bool) -> None:
     print("services pick up the new leaves within 30 seconds (Python TLS services, tts and Whisper reload on their own)", file=ctx.out)
     print("Langfuse is restarted by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
     if is_ca:
-        print("the agent reads its trust bundle only at start: recreate it before the old CA retires", file=ctx.out)
+        agent = "agent" + (f" {CUSTOMER}" if customer else "")
+        print("livekit-tls serves a leaf from the new CA within 30 seconds and an agent started earlier trusts only the old CA: "
+              "recreate it right now, not later", file=ctx.out)
+        print(f"{_overlay()} scripts/stack.sh recreate {agent}".strip(), file=ctx.out)
         print("customer needs a recreate only under the demo overlay (STACK_DEMO=1 and STACK_MTLS=1): it file-mounts the CA", file=ctx.out)
     print("if a service still serves the old certificate: " + f"{_overlay()} scripts/stack.sh recreate {names}".strip(), file=ctx.out)
     print("run `synapse doctor` (check services.certs) to confirm", file=ctx.out)
@@ -148,10 +169,18 @@ def _rotate_pki(ctx: Ctx, c: SecretClass, args) -> int:
             print(f"no CA at {ca_dir}; run synapse init", file=ctx.err)
             return 3
         if not ca.has_next:
-            print(f"no next CA yet: the roll window opens {(ca.not_after - CA_ROLL_BEFORE):%Y-%m-%d}", file=ctx.err)
+            opens = ca.not_after - CA_ROLL_BEFORE
+            if ctx.now() < opens:
+                print(f"no next CA yet: the roll window opens {opens:%Y-%m-%d}", file=ctx.err)
+            else:  # the renewer prepares it, and only a running renewer or a renew does
+                leaf = f"{_overlay()} scripts/synapse rotate leaf --yes".strip()
+                print(f"the roll window is open but no next CA is prepared (no renewer is running): run `{leaf}` "
+                      "(or `.venv/bin/python scripts/pki.py renew`) to prepare it, then run rotate ca again", file=ctx.err)
             return 3
         if not args.yes:
             return _plan(ctx, c, f"{ca_dir}: the next CA becomes the issuer (pki.py renew --switch-issuer)", lf)
+        if _refuse_posture(ctx, c, args):
+            return 3
         r = _pki(ctx, "renew", "--switch-issuer")
         if r.rc != 0:
             return 1
@@ -168,10 +197,12 @@ def _rotate_pki(ctx: Ctx, c: SecretClass, args) -> int:
             return 2
     if not args.yes:
         return _plan(ctx, c, f"{ctx.paths.pki_dir / 'live'}: every leaf is re-issued (pki.py renew --force)", lf)
+    if _refuse_posture(ctx, c, args):
+        return 3
     if args.leaf_hours is not None:
         write_leaf_hours(ctx.paths.pki_dir, args.leaf_hours)
         print(f"leaf hours {args.leaf_hours}: {ctx.paths.pki_dir / 'leaf_hours'}", file=ctx.out)
-    if _pki(ctx, "renew", "--force").rc != 0 or _restart_langfuse(ctx):
+    if _pki(ctx, "renew", "--force", leaf_hours=args.leaf_hours).rc != 0 or _restart_langfuse(ctx):
         return 1
     _after_pki(ctx, False)
     return 0
@@ -193,8 +224,13 @@ def run(args, ctx: Ctx) -> int:
         return _rotate_pki(ctx, c, args)
     where = {"file": c.location, "env": f"{ctx.paths.env_file.name} ({c.location})", "audit": f"{c.location}: a new key id is added, old ones stay"}[c.kind]
     if not args.yes:
-        return _plan(ctx, c, where, f"recreates: {' '.join(c.consumers)}")
+        return _plan(ctx, c, where, f"recreates: {' '.join(c.consumers) or 'nothing'}")
     root = ctx.paths.root
+    if (c.kind == "env" and not ctx.paths.env_file.is_file()) or (c.kind == "file" and not (root / c.location).parent.is_dir()):
+        print(f"{c.name}: {ctx.paths.env_file if c.kind == 'env' else (root / c.location).parent} is missing; run synapse init", file=ctx.err)
+        return 1
+    if c.consumers and _refuse_posture(ctx, c, args):
+        return 3
     if c.kind == "file":
         _write_file(root / c.location, new_value(c) + "\n")
     elif c.kind == "env":
@@ -209,7 +245,8 @@ def run(args, ctx: Ctx) -> int:
             return 1
         print(f"added key id {r.stdout.strip()}; older key ids are kept", file=ctx.out)
     print(f"rotated {c.name}: {where}", file=ctx.out)
-    rc = _apply_recreate(ctx, c)
-    if c.name == "viewer-password":
-        print("run scripts/stack.sh up to re-seed the viewer login", file=ctx.out)
-    return rc
+    if not c.consumers:  # nothing reads it from a running container
+        print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
+               "test-reset-token": "no service was recreated: the value takes effect at the next `scripts/stack.sh up --test`"}[c.name], file=ctx.out)
+        return 0
+    return _apply_recreate(ctx, c)

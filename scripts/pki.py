@@ -79,7 +79,7 @@ def renew(root: Path, now: datetime, *, force: bool = False, switch: bool = Fals
             print("issuer switched to the next CA")
         elif ca.not_after - now < CA_ROLL_BEFORE and not ca.has_next:
             ca.prepare_next(now)
-            print("next CA prepared; it becomes the issuer at the next cold stack up")
+            print("next CA prepared; run `synapse rotate ca` to make it the issuer")
         import certifi
         public = Path(certifi.where()).read_bytes()
         bundle = ca.bundle_pem(now)

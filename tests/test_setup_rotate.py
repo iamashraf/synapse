@@ -156,7 +156,7 @@ def test_restart_langfuse_runs_only_with_stack_mtls(tmp_path, monkeypatch, name,
     assert go(ctx, name, "--yes") == 0, text(ctx)
     assert any("restart_langfuse.sh" in x for x in calls(runner)) is mtls
     if not mtls:
-        assert "no TLS stack" in ctx.out.getvalue()
+        assert "no mTLS stack detected" in ctx.out.getvalue()
 
 
 @pytest.mark.parametrize("name", [c.name for c in REGISTRY if c.safety in ("data-tied", "external")])
@@ -249,7 +249,9 @@ def test_rotate_never_prints_a_secret_value(tmp_path, name, yes):
     go(ctx, name, *yes)
     assert_no_leak(text(ctx), values)
     if yes and by_name(name).kind == "env":
-        assert_no_leak(text(ctx), set(re.findall(r"=([0-9a-fAPI]{20,})", paths.env_file.read_text())))
+        assert_no_leak(text(ctx), set(re.findall(r"=((?:API)?[0-9a-f]{16,})", paths.env_file.read_text())))  # API + 16 hex is the LiveKit key
+    if yes and by_name(name).kind == "file" and (f := paths.root / by_name(name).location).read_text().strip() not in values:
+        assert_no_leak(text(ctx), {f.read_text().strip()})
 
 
 BASE = "callstate console memory knowledge observer tts livekit-tls studio studio-assistant agent".split()
@@ -267,7 +269,7 @@ def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypa
     out = ctx.out.getvalue()
     assert "within 30 seconds" in out and "synapse doctor" in out and "services.certs" in out
     assert "Whisper" in out and "unverified" not in out
-    fb = [ln for ln in out.splitlines() if "scripts/stack.sh recreate" in ln]
+    fb = [ln for ln in out.splitlines() if "scripts/stack.sh recreate" in ln and ln.startswith("if a service still serves")]
     assert len(fb) == 1
     names = fb[0].split("recreate")[1].split()
     customer = name == "ca" and demo and mtls
@@ -276,16 +278,19 @@ def test_leaf_and_ca_print_the_reload_window_and_the_fallback(tmp_path, monkeypa
     assert ("customer needs a recreate only under the demo overlay" in out) is (name == "ca")
 
 
-def test_the_fallback_services_cover_every_compose_service_that_mounts_pki_material():
+def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_material():
     import yaml
     from synapse.setup.rotate import CUSTOMER, PY_SERVICES
 
-    mounting = set()
+    mounting, every = set(), set()
     for f in ("compose.mtls.yaml", "compose.demo-mtls.yaml"):
         for n, svc in yaml.safe_load((REPO / "deploy" / f).read_text())["services"].items():
+            every.add(n)
             if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-"):
                 mounting.add(n)
-    assert mounting <= set(PY_SERVICES.split()) | {CUSTOMER}
+    listed = set(PY_SERVICES.split()) | {CUSTOMER}
+    assert mounting == listed  # a new mounting service and a stale entry both fail
+    assert listed <= every
 
 
 def test_a_failed_ensure_secrets_prints_the_ensure_secrets_retry(tmp_path, monkeypatch):
@@ -307,3 +312,134 @@ def test_a_missing_python_or_script_is_one_line_not_a_traceback(tmp_path, args, 
     ctx, _, _, _ = world(tmp_path, answers)
     assert go(ctx, *args, "--yes") == 1
     assert step in ctx.err.getvalue() and "Traceback" not in text(ctx)
+
+
+def ps(*names):
+    return lambda a: RunResult(0, "\n".join(names) + "\n") if a[:2] == ["podman", "ps"] else RunResult(0, "")
+
+
+@pytest.mark.parametrize("name", ["staff-token", "livekit", "leaf", "ca"])
+@pytest.mark.parametrize("running,prefix", [
+    (("synapse-langfuse-tls-1",), "STACK_MTLS=1"),
+    (("synapse-demo-crm-1",), "STACK_DEMO=1"),
+    (("synapse-demo-crm-1", "synapse-langfuse-tls-1"), "STACK_DEMO=1 STACK_MTLS=1"),
+])
+def test_rotate_refuses_when_a_running_stack_has_an_overlay_the_shell_lacks(tmp_path, name, running, prefix):
+    ctx, paths, runner, values = world(tmp_path, ps("synapse-callstate-1", *running))
+    with_ca(paths, True)
+    before = tree(tmp_path)
+    assert go(ctx, name, "--yes") == 3
+    assert tree(tmp_path) == before
+    assert f"Re-run: {prefix} scripts/synapse rotate {name} --yes" in ctx.err.getvalue() and "nothing was changed" in ctx.err.getvalue()
+    assert not any(x.endswith(("pki.py renew --force", "pki.py renew --switch-issuer")) or "recreate" in x or "ensure-secrets" in x for x in calls(runner))
+    assert_no_leak(text(ctx), values)
+
+
+def test_rotate_proceeds_when_the_shell_overlay_matches_the_running_stack(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_MTLS", "1")
+    monkeypatch.setenv("STACK_DEMO", "1")
+    ctx, _, runner, _ = world(tmp_path, ps("synapse-demo-crm-1", "synapse-langfuse-tls-1"))
+    assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
+    assert any("recreate" in x for x in calls(runner))
+
+
+def test_rotate_leaf_proceeds_without_podman_and_the_plan_never_asks_podman(tmp_path):
+    def gone(a):
+        if a[0] == "podman":
+            raise FileNotFoundError(2, "No such file or directory")
+        return RunResult(0, "")
+
+    ctx, _, runner, _ = world(tmp_path, gone)
+    assert go(ctx, "leaf") == 3 and runner.calls == []
+    assert go(ctx, "leaf", "--yes") == 0, text(ctx)
+
+
+def test_rotate_ca_tells_the_user_to_recreate_the_agent_right_after_the_switch(tmp_path, monkeypatch):
+    ctx, paths, _, _ = world(tmp_path)
+    with_ca(paths, True)
+    assert go(ctx, "ca", "--yes") == 0
+    out = ctx.out.getvalue()
+    assert "scripts/stack.sh recreate agent\n" in out and "customer needs a recreate only under" in out
+    assert "right now" in out and "before the old CA retires" not in out
+    monkeypatch.setenv("STACK_DEMO", "1")
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, paths, _, _ = world(tmp_path / "b")
+    with_ca(paths, True)
+    assert go(ctx, "ca", "--yes") == 0
+    assert "\nSTACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh recreate agent customer\n" in ctx.out.getvalue()
+
+
+def test_rotate_ca_with_the_window_open_and_no_next_ca_says_to_prepare_it(tmp_path, monkeypatch):
+    ctx, paths, runner, _ = world(tmp_path)
+    with_ca(paths, False)
+    ctx.now = lambda: datetime(2027, 1, 31, tzinfo=timezone.utc)  # 70 days in: past the window that opens at day 60
+    assert go(ctx, "ca", "--yes") == 3
+    err = ctx.err.getvalue()
+    assert "scripts/synapse rotate leaf --yes" in err and "pki.py renew" in err and "window opens" not in err
+    assert runner.calls == []
+
+
+def test_pki_py_no_longer_says_the_next_ca_takes_over_at_a_cold_up():
+    src = (REPO / "scripts/pki.py").read_text()
+    assert "cold stack up" not in src and "run `synapse rotate ca` to make it the issuer" in src
+
+
+def test_a_rotate_that_creates_a_missing_secret_prints_it(tmp_path):
+    def answers(a):
+        if a[-1] == "ensure-secrets":
+            f = paths.root / ".secrets/knowledge/write_token"
+            f.write_text("made\n")
+            f.chmod(0o600)
+        return RunResult(0, "")
+
+    ctx, paths, _, values = world(tmp_path, answers)
+    (paths.root / ".secrets/knowledge/write_token").unlink()
+    assert go(ctx, "staff-token", "--yes") == 0
+    assert "created: knowledge-write\n" in ctx.out.getvalue()
+    assert_no_leak(text(ctx), values | {"made"})
+
+
+def test_leaf_hours_flag_beats_an_exported_env_value_in_the_renew_child(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_PKI_LEAF_HOURS", "48")
+    ctx, _, runner, _ = world(tmp_path)
+    assert go(ctx, "leaf", "--yes", "--leaf-hours", "168") == 0
+    renew = next(i for i, x in enumerate(calls(runner)) if x.endswith("pki.py renew --force"))
+    assert runner.envs[renew]["SYNAPSE_PKI_LEAF_HOURS"] == "168"
+
+
+def test_the_temp_file_is_exclusive_private_and_a_stale_one_is_replaced(tmp_path):
+    from synapse.setup.rotate import _write_file
+
+    target = tmp_path / "tok"
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    (tmp_path / "tok.tmp").symlink_to(victim)  # a stale tmp that is a symlink must not be written through
+    _write_file(target, "new\n")
+    assert victim.read_text() == "keep" and target.read_text() == "new\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600 and not (tmp_path / "tok.tmp").exists()
+    stale = tmp_path / "tok.tmp"
+    stale.write_text("old")
+    stale.chmod(0o644)
+    _write_file(target, "newer\n")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600 and target.read_text() == "newer\n" and not stale.exists()
+
+
+def test_env_tmp_is_gitignored():
+    import subprocess
+    assert subprocess.run(["git", "check-ignore", "-q", ".env.tmp"], cwd=REPO).returncode == 0
+
+
+@pytest.mark.parametrize("name", ["staff-token", "redis-auth", "knowledge-read", "livekit"])
+def test_rotate_with_nothing_initialised_is_rc_1_and_says_to_run_init(tmp_path, name):
+    runner = EnvRunner()
+    ctx, _ = make_ctx(tmp_path, run=runner)
+    assert go(ctx, name, "--yes") == 1
+    assert "run synapse init" in ctx.err.getvalue() and "Traceback" not in text(ctx) and runner.calls == []
+
+
+@pytest.mark.parametrize("name,note", [("test-reset-token", "next `scripts/stack.sh up --test`"), ("viewer-password", "run scripts/stack.sh up to re-seed")])
+def test_classes_without_consumers_recreate_nothing(tmp_path, name, note):
+    ctx, _, runner, values = world(tmp_path)
+    assert go(ctx, name, "--yes") == 0, text(ctx)
+    assert note in ctx.out.getvalue() and runner.calls == []
+    assert go(ctx, name) == 3 and "recreates: nothing" in ctx.out.getvalue()

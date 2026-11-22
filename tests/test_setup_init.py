@@ -95,7 +95,7 @@ def test_init_refuses_a_missing_nonregenerable_key_when_volumes_exist(tmp_path):
     assert go(ctx, "--leaf-hours", "336") == 3
     assert not (paths.pki_dir / "leaf_hours").exists()
     text = ctx.out.getvalue() + ctx.err.getvalue()
-    assert "init refused: LANGFUSE_SALT" in text and HINT not in text and "init stopped" not in text
+    assert "init refused: LANGFUSE_SALT; no Langfuse value was written" in text and HINT not in text and "init stopped" not in text
     assert paths.env_file.read_bytes() == before
     assert_no_leak(text, values)
 
@@ -163,3 +163,16 @@ def test_init_an_oserror_from_a_step_returns_1_without_a_traceback(tmp_path):
     ctx, paths = make_ctx(tmp_path, run=FakeRunner(boom))
     assert go(ctx) == 1
     assert "init stopped at" in ctx.err.getvalue() and "No such file" in ctx.err.getvalue()
+
+
+def test_init_leaf_hours_flag_beats_an_exported_env_value_in_the_pki_children(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_PKI_LEAF_HOURS", "48")
+    ctx, _, runner, _, _ = world(tmp_path)
+    seen, inner = [], ctx.run
+    ctx.run = lambda argv, *, env=None, tty=False: (seen.append((argv, env)), inner(argv, env=env, tty=tty))[1]
+    assert go(ctx, "--leaf-hours", "336") == 0
+    pki_envs = [e for a, e in seen if any(x.endswith("pki.py") for x in a)]
+    assert len(pki_envs) == 2 and all(e["SYNAPSE_PKI_LEAF_HOURS"] == "336" for e in pki_envs)
+    seen.clear()
+    assert go(ctx) == 0  # without the flag the exported value is left alone
+    assert all(e["SYNAPSE_PKI_LEAF_HOURS"] == "48" for a, e in seen if any(x.endswith("pki.py") for x in a))

@@ -14,8 +14,10 @@ from scripts.pki import folders
 from synapse.audit.keys import KeyRing
 from synapse.pki.leafhours import read_leaf_hours, validate_hours
 from synapse.pki.local_ca import LocalCA
+from synapse.pki.spec import LEAF_RENEW_BEFORE
 from synapse.pki.store import expiry
 from synapse.setup.ctx import Ctx
+from synapse.setup.paths import env_values
 from synapse.setup.registry import ENV_KEYS, REGISTRY
 from synapse.setup.trust import keychain_trusted
 
@@ -43,19 +45,6 @@ def _names(items) -> str:
     return ", ".join(items)
 
 
-def _env_values(ctx: Ctx) -> dict[str, str]:
-    out = {}
-    try:
-        text = ctx.paths.env_file.read_text()
-    except OSError:
-        return out
-    for line in text.splitlines():
-        k, sep, v = line.partition("=")
-        if sep:
-            out[k.strip()] = v.strip().strip("'\"")
-    return out
-
-
 def _file_classes():
     return [(c, ctx_path) for c in REGISTRY if c.kind == "file" and (ctx_path := c.location)]
 
@@ -71,7 +60,7 @@ def env_file(ctx: Ctx) -> Check:
 
 
 def env_keys(ctx: Ctx) -> Check:
-    have = _env_values(ctx)
+    have = env_values(ctx.paths.env_file)
     bad = [k for k in ENV_KEYS if not have.get(k)]
     if bad:
         return Check("env.keys", "fail", f"missing or empty: {_names(bad)}", "run `synapse init` (data-tied keys need the original value put back)")
@@ -100,7 +89,7 @@ def tokens_distinct(ctx: Ctx) -> Check:
     for c, loc in _file_classes():
         if c.name != "dob-pepper" and (p := ctx.paths.root / loc).is_file():
             vals[c.name] = p.read_text().strip()
-    if (v := _env_values(ctx).get("TEST_RESET_TOKEN")):
+    if (v := env_values(ctx.paths.env_file).get("TEST_RESET_TOKEN")):
         vals["test-reset-token"] = v
     same = [f"{a} = {b}" for a, b in combinations(vals, 2) if vals[a] and vals[a] == vals[b]]
     if same:
@@ -158,16 +147,21 @@ def pki_leaves(ctx: Ctx) -> Check:
     now = ctx.now()
     missing = [f for f, _, _ in folders() if f not in have]
     short = [f for f, t in have.items() if t - now < timedelta(hours=1)]
-    soon = [f for f, t in have.items() if timedelta(hours=1) <= t - now < timedelta(hours=72)]
+    soon = [f for f, t in have.items() if timedelta(hours=1) <= t - now < LEAF_RENEW_BEFORE]
     if missing or short:
         return Check("pki.leaves", "fail", _names([f"{f} (missing)" for f in missing] + [f"{f} (expires within 1h)" for f in short]),
                      "run `synapse init` (or `scripts/pki.py renew`)")
     if soon:
-        return Check("pki.leaves", "warn", f"{len(soon)} leaves expire within 72h", "the watcher renews them; run `scripts/pki.py renew` if it is down")
+        return Check("pki.leaves", "warn", f"{len(soon)} leaves expire within {LEAF_RENEW_BEFORE.total_seconds() / 3600:g}h, so the renewer is not renewing them", "the watcher renews them; run `scripts/pki.py renew` if it is down")
     return Check("pki.leaves", "ok", f"{len(have)} leaves valid")
 
 
 def pki_leaf_hours(ctx: Ctx) -> Check:
+    if (env := os.environ.get("SYNAPSE_PKI_LEAF_HOURS")):  # the renewer reads the environment first, so it is the source when set
+        try:
+            return Check("pki.leaf_hours", "ok", f"leaf hours {validate_hours(env)} (from SYNAPSE_PKI_LEAF_HOURS)")
+        except ValueError as e:
+            return Check("pki.leaf_hours", "fail", str(e), "fix or unset SYNAPSE_PKI_LEAF_HOURS")
     try:
         raw = read_leaf_hours(ctx.paths.pki_dir)
     except OSError as e:

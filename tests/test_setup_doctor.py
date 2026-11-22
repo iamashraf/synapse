@@ -33,6 +33,7 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(doctor, "fetch_cert", refuse)
     monkeypatch.delenv("STACK_MTLS", raising=False)
+    monkeypatch.delenv("SYNAPSE_PKI_LEAF_HOURS", raising=False)
 
 
 @pytest.fixture
@@ -107,6 +108,15 @@ def test_doctor_flags_an_expired_leaf(tree):
     assert by_id(ctx)["pki.leaves"].status == "fail"
 
 
+def test_leaves_warn_only_when_the_renewer_is_overdue(tree):
+    ctx, _, _ = tree  # 24 h leaves, renewed 8 h before expiry
+    for hours, want in ((0, "ok"), (10, "ok"), (17, "warn"), (23.5, "fail")):
+        ctx.now = lambda h=hours: NOW + timedelta(hours=h)
+        assert by_id(ctx)["pki.leaves"].status == want, hours
+    ctx.now = lambda: NOW + timedelta(hours=17)
+    assert "within 8h" in by_id(ctx)["pki.leaves"].detail
+
+
 def test_doctor_flags_a_missing_leaf_folder(tree):
     ctx, paths, _ = tree
     shutil.rmtree(paths.pki_dir / "live/langfuse-server")
@@ -178,6 +188,19 @@ def test_leaf_hours_check(tree, tmp_path, monkeypatch):
     assert by_id(ctx)["pki.leaf_hours"].status == "warn"
 
 
+def test_leaf_hours_reports_the_environment_as_the_source_when_set(tree, monkeypatch):
+    ctx, paths, _ = tree
+    assert not (paths.pki_dir / "leaf_hours").exists()
+    monkeypatch.setenv("SYNAPSE_PKI_LEAF_HOURS", "336")
+    ctx.now = lambda: NOW + timedelta(hours=1)
+    c = by_id(ctx)["pki.leaf_hours"]
+    assert c.status == "ok" and "from SYNAPSE_PKI_LEAF_HOURS" in c.detail and "336" in c.detail
+    (paths.pki_dir / "leaf_hours").write_text("abc")  # the env wins, as it does in pki.py
+    assert by_id(ctx)["pki.leaf_hours"].status == "ok"
+    monkeypatch.setenv("SYNAPSE_PKI_LEAF_HOURS", "5")
+    assert by_id(ctx)["pki.leaf_hours"].status == "fail"
+
+
 def test_watcher_alive(tree):
     ctx, paths, _ = tree
     assert by_id(ctx)["watcher.alive"].status == "warn"  # live dir, no pidfile
@@ -205,10 +228,36 @@ def test_services_certs_compare_the_served_leaf(tree, monkeypatch):
 
 
 def test_doctor_reports_the_root_it_checked(tree, monkeypatch, tmp_path_factory):
+    from synapse.setup import cli
+    from synapse.setup.ctx import Ctx
+    from synapse.setup.paths import Paths
+
     ctx, paths, _ = tree
     monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))
-    out = doctor.render_text(paths.root, doctor.run_checks(ctx))
-    assert out.splitlines()[0] == f"checking {paths.root}"
+    monkeypatch.setenv("SYNAPSE_ROOT", str(paths.root))
+    other = Ctx(Paths.from_env(), FakeRunner(), ctx.now, ctx.out, ctx.err, False, platform="linux")
+    cli.main(["doctor"], other)
+    assert ctx.out.getvalue().splitlines()[0] == f"checking {paths.root}"
+
+
+def test_failure_paths_through_json_name_the_problem_and_leak_nothing(tree):
+    from synapse.setup import cli
+
+    ctx, paths, values = tree
+    bad_key = paths.root / ".secrets/audit/callstate"
+    for f in bad_key.iterdir():
+        f.write_text("SENTINEL-short-key\n")
+    values.add("SENTINEL-short-key")
+    (paths.root / ".secrets/studio/token").write_text("SENTINEL-twin\n")
+    (paths.root / ".secrets/studio/gateway_token").write_text("SENTINEL-twin\n")
+    values.add("SENTINEL-twin")
+    (paths.pki_dir / "live/langfuse-server/tls.key").chmod(0o640)
+    assert cli.main(["doctor", "--json"], ctx) == 1
+    got = {c["id"]: c for c in json.loads(ctx.out.getvalue())["checks"]}
+    assert got["audit.keys"]["status"] == "fail" and "callstate" in got["audit.keys"]["detail"]
+    assert got["tokens.distinct"]["status"] == "fail" and all(n in got["tokens.distinct"]["detail"] for n in ("studio-token", "studio-gateway"))
+    assert got["pki.modes"]["status"] == "fail" and "langfuse-server" in got["pki.modes"]["detail"]
+    assert_no_leak(ctx.out.getvalue() + ctx.err.getvalue(), values)
 
 
 def test_doctor_never_prints_a_secret_value(tree, capsys):

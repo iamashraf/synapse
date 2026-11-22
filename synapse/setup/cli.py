@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from synapse.setup.ctx import Ctx, real_runner
 from synapse.setup.paths import Paths
 
-MODULES = ("doctor", "init", "rotate")
+MODULES = ("doctor", "init", "rotate", "trust")
 
 
 def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:
@@ -23,4 +23,4 @@ def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:
     if not args.cmd:
         p.print_usage(ctx.err)  # shortcut: the interactive prompt arrives with Task 9
         return 2
-    return mods[args.cmd].run(args, ctx)
+    return mods[args.cmd.split("-")[0]].run(args, ctx)  # trust-ca lives in the trust module

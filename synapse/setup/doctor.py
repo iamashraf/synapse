@@ -200,7 +200,7 @@ def pki_modes(ctx: Ctx) -> Check:
 def ant_login(ctx: Ctx) -> Check:
     p = ctx.paths.ant_dir / "credentials/default.json"
     if not p.is_file():
-        return Check("ant.login", "fail", f"{p} is missing", "log in with the ant CLI")
+        return Check("ant.login", "warn", f"{p} is missing", "log in with the ant CLI if you use the ant profile")
     if _mode(p) != 0o600:
         return Check("ant.login", "fail", f"{p} has mode {_mode(p):o}, expected 600", f"chmod 600 {p}")
     return Check("ant.login", "ok", f"{p} mode 600")
@@ -248,13 +248,21 @@ def services_certs(ctx: Ctx) -> Check:
     return Check("services.certs", "ok" if seen else "skip", "served certificates match" if seen else "no service listening")
 
 
-CHECKS = (env_file, env_keys, secret_files, tokens_distinct, audit_keys, pki_ca, pki_phase2, pki_leaves, pki_leaf_hours,
-          pki_modes, ant_login, keychain_trust, watcher_alive, services_certs)
+CHECKS = {f.__name__.replace("_", ".", 1): f for f in (
+    env_file, env_keys, secret_files, tokens_distinct, audit_keys, pki_ca, pki_phase2, pki_leaves, pki_leaf_hours,
+    pki_modes, ant_login, keychain_trust, watcher_alive, services_certs)}
 
 
 def run_checks(ctx: Ctx, *, brief: bool = False) -> list[Check]:
     ids = set(BRIEF) | ({"pki.ca"} if os.environ.get("STACK_MTLS") == "1" else set())
-    out = [c for f in CHECKS if (c := f(ctx)) is not None and (not brief or c.id in ids)]
+    out = []
+    for cid, f in CHECKS.items():
+        if brief and cid not in ids:
+            continue
+        try:
+            out.append(f(ctx))
+        except Exception as e:  # class name only: a message could carry a path or a value
+            out.append(Check(cid, "fail", f"check crashed: {type(e).__name__}", "fix the file it reads, then run doctor again"))
     return out
 
 

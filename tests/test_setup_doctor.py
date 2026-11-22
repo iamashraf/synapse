@@ -240,3 +240,41 @@ def test_doctor_is_read_only(tree):
     before = snap()
     doctor.run_checks(ctx)
     assert snap() == before
+
+
+def test_brief_touches_neither_network_nor_runner(tree, monkeypatch):
+    ctx, _, _ = tree
+    calls = []
+    monkeypatch.setattr(doctor, "fetch_cert", lambda *a, **k: calls.append("net"))
+    ctx.run = FakeRunner()
+    ctx.platform = "darwin"
+    assert list(by_id(ctx, brief=True)) == ["env.file", "env.keys", "secret.files", "audit.keys"]
+    monkeypatch.setenv("STACK_MTLS", "1")
+    assert list(by_id(ctx, brief=True)) == ["env.file", "env.keys", "secret.files", "audit.keys", "pki.ca"]
+    assert calls == [] and ctx.run.calls == []
+
+
+def test_ant_login_missing_warns_present_ok_bad_mode_fails(tree):
+    ctx, paths, _ = tree
+    cred = paths.ant_dir / "credentials/default.json"
+    assert by_id(ctx)["ant.login"].status == "ok"
+    cred.chmod(0o644)
+    assert by_id(ctx)["ant.login"].status == "fail"
+    cred.unlink()
+    assert by_id(ctx)["ant.login"].status == "warn"
+
+
+def test_a_crashing_check_becomes_a_fail_without_a_traceback(tree, monkeypatch):
+    from synapse.setup import cli
+
+    ctx, paths, values = tree
+    monkeypatch.setattr(doctor, "fetch_cert", lambda addr, **kw: (paths.pki_dir / "live/langfuse-server/tls.crt").read_text())
+    (paths.pki_dir / "live/langfuse-server/tls.crt").write_text("not a certificate")
+    paths.watcher_pidfile.parent.mkdir(parents=True, exist_ok=True)
+    paths.watcher_pidfile.mkdir()  # reading it raises OSError
+    got = by_id(ctx)
+    assert got["watcher.alive"].status == "fail" and "IsADirectoryError" in got["watcher.alive"].detail
+    assert got["services.certs"].status == "fail"
+    assert cli.main(["doctor"], ctx) == 1
+    assert "Traceback" not in ctx.out.getvalue() + ctx.err.getvalue()
+    assert_no_leak(ctx.out.getvalue(), values)

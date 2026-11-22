@@ -8,7 +8,8 @@ export { expect };
 const REPO = resolve(import.meta.dirname, '../..');
 export const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
 export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
-export const ARTIFACTS = `${REPO}/docs/demo/artifacts`;
+// Recordings and screenshots go outside git: DEMO_OUT, default results/demo-out in the repo (gitignored).
+export const ARTIFACTS = process.env.DEMO_OUT ?? `${REPO}/results/demo-out`;
 export { ROLES };
 // secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
@@ -49,7 +50,7 @@ export async function signIn(context, role) {
 }
 
 // `kase` -> { id, dir, open(label), shot(page, name) }: open() gives a fresh signed-out browser context with video on (no trace: traces embed session cookies) and a page;
-// at teardown each label gets <label>.webm in docs/demo/artifacts/<case-id>/ (the case id is the title's first word).
+// at teardown each label gets <label>.webm in $DEMO_OUT/<case-id>/ (the case id is the title's first word).
 export const test = base.extend({
   kase: async ({ browser }, use, testInfo) => {
     const id = testInfo.title.split(/[ :]/)[0];

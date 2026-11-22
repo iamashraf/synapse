@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import { resolve } from 'node:path';
 
 // Demo capture: watched by a human, so slow, 1280x720, video always on, trace never (traces embed session cookies). Run: npx playwright test -c demo/playwright.config.mjs
-// The `kase` fixture (lib.mjs) writes each case to docs/demo/artifacts/<case-id>/. Do not use the built-in `page`/`context` fixtures.
+// The `kase` fixture (lib.mjs) writes each case to $DEMO_OUT/<case-id>/. Do not use the built-in `page`/`context` fixtures.
 const CALLER_WAV = process.env.CALLER_WAV; // optional: 16 kHz mono wav the fake microphone plays once (see README)
 export default defineConfig({
   testDir: '.',
@@ -15,7 +15,7 @@ export default defineConfig({
   metadata: { video: 'on', trace: 'off', size: { width: 1280, height: 720 } },
   use: {
     viewport: { width: 1280, height: 720 },
-    // video is always on, but started by the `kase` fixture so they land in docs/demo/artifacts/<case-id>/ (Playwright's own go to outputDir only)
+    // video is always on, but started by the `kase` fixture so they land in $DEMO_OUT/<case-id>/ (Playwright's own go to outputDir only)
     video: 'off', trace: 'off', // never enable trace: it records Cookie/CSRF headers
     launchOptions: {
       slowMo: Number(process.env.DEMO_SLOWMO ?? 250),

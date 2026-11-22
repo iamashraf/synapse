@@ -13,6 +13,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
+if __name__ == "__main__":
+    # Script path only, and BEFORE the first synapse.pki import below: spec reads SYNAPSE_PKI_LEAF_HOURS at import. Importing scripts.pki never applies the file.
+    from synapse.pki.leafhours import apply_to_env
+
+    try:
+        apply_to_env(Path(os.environ.get("SYNAPSE_PKI_DIR") or Path(__file__).resolve().parent.parent / ".pki"), os.environ)
+    except ValueError as e:
+        sys.exit(str(e))
 from synapse.pki.local_ca import CAExistsError, LocalCA  # noqa: E402
 from synapse.pki.spec import CA_ROLL_BEFORE, IDENTITIES  # noqa: E402
 from synapse.pki.store import expiry, issuer_key_id, make_private_dir, needs_renewal, write_identity  # noqa: E402
@@ -99,7 +107,7 @@ def problems(root: Path, now: datetime, min_hours: float) -> list[str]:
     if ca.not_after - now < timedelta(hours=min_hours):
         out.append(f"ca expires {iso(ca.not_after)}")
     if ca.has_next and ca.not_after - now < timedelta(days=PHASE_TWO_DEADLINE_DAYS):
-        out.append(f"ca expires {iso(ca.not_after)} and the next CA is not the issuer yet; restart the stack so renew --switch-issuer runs")
+        out.append(f"ca expires {iso(ca.not_after)} and the next CA is not the issuer yet; run `synapse rotate ca` (a stack restart alone does not switch it)")
     have = expiry(live)
     for folder, _, _ in folders():
         if folder not in have:

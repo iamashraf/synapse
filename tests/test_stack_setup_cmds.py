@@ -15,7 +15,11 @@ def make_root(tmp_path):
     (root / "scripts").mkdir(parents=True)
     (root / "deploy").mkdir()
     shutil.copy(STACK, root / "scripts" / "stack.sh")
-    shutil.copy(REPO / "deploy" / "compose.yaml", root / "deploy" / "compose.yaml")
+    for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml", "compose.studio-ant-login.yaml"):
+        shutil.copy(REPO / "deploy" / f, root / "deploy" / f)
+    app_id = root / "scripts" / "app_src_id.sh"  # the real one needs a git tree; the fake podman's label matches this id
+    app_id.write_text("#!/bin/sh\necho src1\n")
+    app_id.chmod(0o755)
     for name, target in ((".venv", REPO / ".venv"), ("synapse", REPO / "synapse"), ("scripts/audit_verify.py", REPO / "scripts" / "audit_verify.py")):
         (root / name).symlink_to(target)
     (root / "flows").mkdir()
@@ -24,11 +28,12 @@ def make_root(tmp_path):
     log = tmp_path / "podman.log"
     (b / "podman").write_text(
         '#!/bin/sh\n[ "$1 $2" = "volume ls" ] && exit 0\n'
+        '[ "$1 $2" = "image inspect" ] && { echo "${FAKE_IMAGE_LABEL-src1}"; exit 0; }\n'
         f'echo "$*" >> "{log}"\n'
         f'echo "ENV POSTURE=[$SYNAPSE_TEST_POSTURE] RESET=[$TEST_RESET_TOKEN] TRACE=[$CONSOLE_TRACE_URL] DEMO=[$STACK_DEMO] MTLS=[$STACK_MTLS]" >> "{log}"\n')
     (b / "podman").chmod(0o755)
     env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path)}
-    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS"):
+    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS", "FAKE_IMAGE_LABEL"):
         env.pop(k, None)
     return root, env, log
 
@@ -118,3 +123,83 @@ def test_dispatcher_and_usage_list_the_new_commands():
     t = STACK.read_text()
     assert re.search(r"^  ensure-secrets\) ", t, re.M) and re.search(r"^  recreate\) ", t, re.M)
     assert "ensure-secrets | recreate SERVICE" in t
+
+
+def test_recreate_with_no_args_is_usage_rc_64(tmp_path):
+    root, env, log = make_root(tmp_path)
+    r = run(root, env, "recreate")
+    assert r.returncode == 64 and "usage:" in r.stderr
+    assert not log.exists()
+
+
+def test_recreate_passes_the_ant_login_overlay_and_the_mtls_overlay_reaches_compose(tmp_path):
+    root, env, log = make_root(tmp_path)
+    assert run(root, env, "recreate", "console", STACK_DEMO="1", STUDIO_USE_ANT_LOGIN="1").returncode == 0
+    assert "compose.studio-ant-login.yaml" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "console", STACK_MTLS="1").returncode == 0
+    assert "-f " + str(root / "deploy/compose.mtls.yaml") in log.read_text()
+
+
+def test_the_leak_scan_looks_at_whole_lines_not_just_values(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    r = run(root, env, "ensure-secrets")
+    secrets = [ln.split("=", 1)[1] for ln in (root / ".env").read_text().splitlines() if "=" in ln]
+    assert secrets and all(len(v) >= 16 for v in secrets)
+    assert not any(v in r.stdout + r.stderr or "=" + v in r.stdout + r.stderr for v in secrets)
+
+
+def _yaml_services(path):
+    import yaml
+    return set(yaml.safe_load(path.read_text())["services"])
+
+
+OVERLAY_FILES = (("compose.mtls.yaml", {"STACK_MTLS": "1"}), ("compose.demo.yaml", {"STACK_DEMO": "1"}),
+                 ("compose.demo-mtls.yaml", {"STACK_DEMO": "1", "STACK_MTLS": "1"}))
+
+
+def test_recreate_accepts_exactly_the_services_of_the_layered_compose_files(tmp_path):
+    """An unknown name prints the accepted list: it must equal base + the layered overlays + the two proxies rotate may name."""
+    root, env, _ = make_root(tmp_path)
+    dep = REPO / "deploy"
+    for extra in ({}, {"STACK_MTLS": "1"}, {"STACK_DEMO": "1"}, {"STACK_DEMO": "1", "STACK_MTLS": "1"}):
+        want = _yaml_services(dep / "compose.yaml") | {"livekit-tls", "langfuse-tls"}
+        if extra.get("STACK_MTLS"):
+            want |= _yaml_services(dep / "compose.mtls.yaml")
+        if extra.get("STACK_DEMO"):
+            want |= _yaml_services(dep / "compose.demo.yaml")
+        if len(extra) == 2:
+            want |= _yaml_services(dep / "compose.demo-mtls.yaml")
+        r = run(root, env, "recreate", "nope", **extra)
+        assert r.returncode == 2
+        assert set(re.search(r"accepted: (.*)", r.stderr).group(1).split()) == want, extra
+
+
+def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo_mtls(tmp_path):
+    from synapse.setup.rotate import CUSTOMER, PY_SERVICES
+    root, env, log = make_root(tmp_path)
+    names = PY_SERVICES.split() + [CUSTOMER]
+    r = run(root, env, "recreate", *names, STACK_DEMO="1", STACK_MTLS="1")
+    assert r.returncode == 0, r.stderr
+    assert "up -d --no-deps --force-recreate" in log.read_text() and "customer" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "customer").returncode == 2  # not defined without the demo overlay
+
+
+def test_recreate_adds_livekit_tls_with_livekit_only_under_stack_mtls(tmp_path):
+    root, env, log = make_root(tmp_path)
+    assert run(root, env, "recreate", "livekit").returncode == 0
+    assert "livekit-tls" not in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "livekit", STACK_MTLS="1").returncode == 0
+    assert "--force-recreate livekit livekit-tls" in log.read_text()
+
+
+def test_recreate_refuses_a_stale_app_image_for_the_app_services(tmp_path):
+    root, env, log = make_root(tmp_path)
+    for svc in ("callstate", "console", "memory", "agent"):
+        r = run(root, env, "recreate", svc, FAKE_IMAGE_LABEL="old")
+        assert r.returncode == 1 and "the stack is up on a stale synapse-app image (label old, code src1)" in r.stderr, svc
+    assert not log.exists()
+    assert run(root, env, "recreate", "langfuse-redis", FAKE_IMAGE_LABEL="old").returncode == 0  # not an app-image service
+    assert run(root, env, "recreate", "callstate").returncode == 0  # matching label

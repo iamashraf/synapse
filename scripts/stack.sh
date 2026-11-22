@@ -268,6 +268,8 @@ app_image_ids() {
   have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
 }
 
+stale_image_refusal() { echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2; }
+
 # The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
 # Compose reads it as a secret file, so every command that runs compose calls this first.
 ensure_staff_token() {
@@ -338,7 +340,7 @@ up() {
     # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
     app_image_ids
     if app_image_stale "$have" "$want"; then
-      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2
+      stale_image_refusal
       exit 1
     fi
     # compose recreates call-state only if its posture changed
@@ -695,15 +697,36 @@ ensure_secrets() {
 # Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
-  known="$(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/compose.yaml" | tr '\n' ' ') livekit-tls langfuse-tls"
+  # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
+  # because rotate's fallback line lists livekit-tls without an overlay
+  known=" livekit-tls langfuse-tls"
+  for f in compose.yaml \
+    $([ "${STACK_MTLS:-0}" = 1 ] && echo compose.mtls.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
+    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml); do
+    known="$known $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
+  done
   prof=""; list=""
   for s in "$@"; do
-    case " $known " in *" $s "*) ;; *) echo "recreate: unknown service '$s'; nothing done" >&2; exit 2 ;; esac
+    case " $known " in *" $s "*) ;; *) echo "recreate: unknown service '$s'; nothing done" >&2; echo "accepted: $known" >&2; exit 2 ;; esac
     case "$s" in studio | studio-assistant) prof=1 ;; esac
     list="$list $s"
   done
-  # langfuse-tls shares langfuse-web's network namespace, so it must follow web
-  if [ "${STACK_MTLS:-0}" = 1 ]; then case " $list " in *" langfuse-web "*) case " $list " in *" langfuse-tls "*) ;; *) list="$list langfuse-tls" ;; esac ;; esac; fi
+  # langfuse-tls and livekit-tls share their upstream's network namespace, so each must follow it
+  if [ "${STACK_MTLS:-0}" = 1 ]; then
+    for pair in langfuse-web:langfuse-tls livekit:livekit-tls; do
+      case " $list " in *" ${pair%:*} "*) case " $list " in *" ${pair#*:} "*) ;; *) list="$list ${pair#*:}" ;; esac ;; esac
+    done
+  fi
+  # as in up: recreating call-state or a worker onto a newer image alone would leave the others on older code
+  case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "*)
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      stale_image_refusal
+      exit 1
+    fi ;;
+  esac
   placeholders_for_missing
   ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
   export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up

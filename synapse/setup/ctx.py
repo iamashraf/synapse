@@ -38,5 +38,5 @@ class Ctx:
 def podman_ok(ctx: Ctx) -> bool:
     try:
         return ctx.run(["podman", "volume", "ls"]).rc == 0
-    except OSError:  # podman is not installed
+    except (OSError, subprocess.SubprocessError):  # podman is not installed, or it hung
         return False

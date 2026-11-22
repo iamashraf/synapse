@@ -1,6 +1,7 @@
 """Rotate one secret class. Prints class names and paths; never a value. Without --yes it only prints the plan."""
 import os
 import secrets
+import subprocess
 from datetime import timedelta
 
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
@@ -94,18 +95,19 @@ def _apply_recreate(ctx: Ctx, c: SecretClass) -> int:
 
 
 def _stack_prefix(ctx: Ctx) -> str | None:
-    """The overlay env a RUNNING stack needs when the caller's differs; None when nothing is detected (no podman, no such containers)."""
+    """The overlay env the RUNNING stack was started with when the shell's differs; None when nothing is detected
+    (no podman, a podman timeout, or no synapse container running: a stopped or fresh stack is never refused)."""
     try:
         r = ctx.run(["podman", "ps", "--format", "{{.Names}}"])
-    except OSError:
-        return None
-    if r.rc != 0:
+    except (OSError, subprocess.SubprocessError):
         return None
     up = set(r.stdout.split())
-    need = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1")) if name in up]
-    if all(os.environ.get(k) == "1" for k in need):
+    if r.rc != 0 or not any(n.startswith("synapse-") for n in up):
         return None
-    return " ".join([f"{k}=1" for k in need] + (["STUDIO_USE_ANT_LOGIN=1"] if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else []))
+    want = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1")) if name in up]
+    if want == [k for k in ("STACK_DEMO", "STACK_MTLS") if os.environ.get(k) == "1"]:
+        return None
+    return " ".join(f"{k}=1" for k in want) + (" STUDIO_USE_ANT_LOGIN=1" if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else "")
 
 
 def _refuse_posture(ctx: Ctx, c: SecretClass, args) -> bool:
@@ -113,8 +115,9 @@ def _refuse_posture(ctx: Ctx, c: SecretClass, args) -> bool:
     if prefix is None:
         return False
     flag = f" --leaf-hours {args.leaf_hours}" if args.leaf_hours is not None else ""
-    print(f"a running stack was started with {prefix}; this shell does not have it, so nothing was changed. "
-          f"Re-run: {prefix} scripts/synapse rotate {c.name}{flag} --yes", file=ctx.err)
+    cmd = f"{prefix} scripts/synapse rotate {c.name}{flag} --yes".strip()
+    print(f"a running stack was started with {prefix.strip() or 'no STACK_DEMO or STACK_MTLS overlay'}; this shell differs, "
+          f"so nothing was changed. Re-run: {cmd}", file=ctx.err)
     return True
 
 

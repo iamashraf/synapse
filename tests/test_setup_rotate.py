@@ -443,3 +443,46 @@ def test_classes_without_consumers_recreate_nothing(tmp_path, name, note):
     assert go(ctx, name, "--yes") == 0, text(ctx)
     assert note in ctx.out.getvalue() and runner.calls == []
     assert go(ctx, name) == 3 and "recreates: nothing" in ctx.out.getvalue()
+
+
+@pytest.mark.parametrize("name", ["staff-token", "leaf", "ca"])
+def test_rotate_refuses_when_the_shell_has_an_overlay_the_running_stack_lacks(tmp_path, monkeypatch, name):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, paths, runner, values = world(tmp_path, ps("synapse-callstate-1", "synapse-console-1"))
+    with_ca(paths, True)
+    before = tree(tmp_path)
+    assert go(ctx, name, "--yes") == 3
+    assert tree(tmp_path) == before
+    assert f"Re-run: scripts/synapse rotate {name} --yes" in ctx.err.getvalue()
+    assert calls(runner) == ["podman ps --format {{.Names}}"]
+    assert_no_leak(text(ctx), values)
+
+
+def test_rotate_reverse_direction_keeps_the_marker_that_is_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, _, runner, _ = world(tmp_path, ps("synapse-callstate-1", "synapse-langfuse-tls-1"))
+    assert go(ctx, "staff-token", "--yes") == 3
+    assert "Re-run: STACK_MTLS=1 scripts/synapse rotate staff-token --yes" in ctx.err.getvalue()
+
+
+def test_rotate_proceeds_with_an_overlay_when_nothing_is_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("STACK_DEMO", "1")
+    monkeypatch.setenv("STACK_MTLS", "1")
+    ctx, _, runner, _ = world(tmp_path, ps("sibling-agent-ee-1"))
+    assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
+    assert any("recreate" in x for x in calls(runner))
+
+
+def test_a_podman_timeout_is_treated_like_podman_absent(tmp_path):
+    import subprocess
+
+    def slow(a):
+        if a[0] == "podman":
+            raise subprocess.TimeoutExpired(a, 120)
+        return RunResult(0, "")
+
+    ctx, _, runner, _ = world(tmp_path, slow)
+    assert go(ctx, "staff-token", "--yes") == 0, text(ctx)
+    assert "Traceback" not in text(ctx) and "were not recreated" in ctx.out.getvalue()

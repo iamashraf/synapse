@@ -83,7 +83,7 @@ scripts/synapse init --leaf-hours 336
 STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --leaf-hours 336 --yes
 ```
 
-Both write `<pki dir>/leaf_hours` and pass the value to the certificate steps, so it wins over an exported `SYNAPSE_PKI_LEAF_HOURS`. A running `pki.py watch` renewer reads the lifetime at start: restart it to pick the file up. `init` writes it after the secrets step and before the certificate steps. The lifetime comes from the first of these:
+Both write `<pki dir>/leaf_hours` and pass the value to the certificate steps, so it wins over an exported `SYNAPSE_PKI_LEAF_HOURS`. A running `pki.py watch` renewer reads the lifetime at start: restart it to pick the file up. A renewer started with `SYNAPSE_PKI_LEAF_HOURS` exported keeps that value because the variable wins over the file, so restart it without the variable to use the file. `init` writes it after the secrets step and before the certificate steps. The lifetime comes from the first of these:
 
 1. The environment variable `SYNAPSE_PKI_LEAF_HOURS`
 2. The `leaf_hours` file

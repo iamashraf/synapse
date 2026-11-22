@@ -203,3 +203,11 @@ def test_recreate_refuses_a_stale_app_image_for_the_app_services(tmp_path):
     assert not log.exists()
     assert run(root, env, "recreate", "langfuse-redis", FAKE_IMAGE_LABEL="old").returncode == 0  # not an app-image service
     assert run(root, env, "recreate", "callstate").returncode == 0  # matching label
+
+
+def test_recreate_rejects_an_empty_service_name_before_any_podman_call(tmp_path):
+    root, env, log = make_root(tmp_path)
+    for args in (("",), ("callstate", ""), ("  ",)):
+        r = run(root, env, "recreate", *args)
+        assert r.returncode == 2 and "empty service name; nothing done" in r.stderr, args
+    assert not log.exists()

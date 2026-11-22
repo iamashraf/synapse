@@ -709,6 +709,7 @@ recreate() {
   done
   prof=""; list=""
   for s in "$@"; do
+    [ -n "$(printf %s "$s" | tr -d ' \t')" ] || { echo "recreate: empty service name; nothing done" >&2; exit 2; }
     case " $known " in *" $s "*) ;; *) echo "recreate: unknown service '$s'; nothing done" >&2; echo "accepted: $known" >&2; exit 2 ;; esac
     case "$s" in studio | studio-assistant) prof=1 ;; esac
     list="$list $s"

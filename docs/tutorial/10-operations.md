@@ -24,15 +24,16 @@ podman compose --env-file .env -f deploy/compose.yaml -f deploy/compose.mtls.yam
 
 ## Certificates
 
-Leaf certificates last 24 hours by default. This stack sets `SYNAPSE_PKI_LEAF_HOURS=336` (14 days), so the current leaves expire on 2026-12-02 and 2026-12-03.
+Leaf certificates last 24 hours by default. This stack sets `SYNAPSE_PKI_LEAF_HOURS=336` (14 days), so the current leaves expire on 2026-12-06.
 
 ```sh
-SYNAPSE_PKI_LEAF_HOURS=336 .venv/bin/python scripts/pki.py renew
+scripts/synapse init --leaf-hours 336
+scripts/synapse rotate leaf --yes
 .venv/bin/python scripts/pki.py status
 ```
 
 - Renewal keeps the CA and issues new leaves. The renewer started by `stack.sh up` restarts Langfuse's TLS proxy after a renewal.
-- The CA roll window opens on 2027-01-17. Tell every project that trusts the public `ca.crt` before you roll it.
+- The CA roll window opens on 2027-01-17. Tell every project that trusts the public `ca.crt` before you roll it, then run `scripts/synapse trust-ca`.
 - An expired client certificate fails closed: the call is refused.
 
 ## Agent identities

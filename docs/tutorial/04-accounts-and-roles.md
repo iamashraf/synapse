@@ -12,7 +12,7 @@ Read credentials from these files. They never appear in docs, logs or chat.
 | Demo caller accounts C2001 to C2003 | the demo accounts file written by `python -m synapse.callstate seed-callers` |
 | Langfuse admin password | `LANGFUSE_ADMIN_PASSWORD` in the stack `.env` |
 
-On the author's machine the caller file is `.claude/worktrees/integration-3/.secrets/demo/seed-callers.env`. On yours, it is wherever you pointed `--out` (see `synapse/callstate/demo_seed.py`).
+On the author's machine the caller file is `<repo>/.secrets/demo/seed-callers.env`. On yours, it is wherever you pointed `--out` (see `synapse/callstate/demo_seed.py`).
 
 ## First user
 

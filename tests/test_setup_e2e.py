@@ -13,11 +13,12 @@ from synapse.setup.paths import Paths
 from tests.setup_helpers import assert_no_leak
 from tests.test_stack_setup_cmds import REPO, make_root
 
-NAMES = (".pki", ".secrets", ".env", "results")
-# the live checkout is opt-in (SYNAPSE_E2E_LIVE_ROOT=<path>); its results/ is written by the running stack, so only the first three are guarded there
+# results/ is deliberately not guarded: a running stack writes there
+NAMES = (".pki", ".secrets", ".env")
 GUARDED = [(REPO / n) for n in NAMES]
+# the live checkout is opt-in (SYNAPSE_E2E_LIVE_ROOT=<path>)
 if os.environ.get("SYNAPSE_E2E_LIVE_ROOT"):
-    GUARDED += [Path(os.environ["SYNAPSE_E2E_LIVE_ROOT"]) / n for n in NAMES[:3]]
+    GUARDED += [Path(os.environ["SYNAPSE_E2E_LIVE_ROOT"]) / n for n in NAMES]
 
 
 def fingerprint():

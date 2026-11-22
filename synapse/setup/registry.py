@@ -41,6 +41,7 @@ _FILES = (
 REGISTRY: tuple[SecretClass, ...] = (
     *(SecretClass(n, "file", loc, "roll-safe", cons, 24) for n, loc, cons in _FILES),
     SecretClass("test-reset-token", "env", "TEST_RESET_TOKEN", "roll-safe", ("callstate",), 24, optional=True),
+    # hex_bytes and prefix describe the secret only; the key is API + 16 hex (stack.sh make_env)
     SecretClass("livekit", "env", "LIVEKIT_API_KEY,LIVEKIT_API_SECRET", "roll-safe", ("livekit", "callstate", "agent"), 32, prefix="API"),
     SecretClass("nextauth", "env", "LANGFUSE_NEXTAUTH_SECRET", "roll-safe", ("langfuse-web",), 32),
     SecretClass("redis-auth", "env", "LANGFUSE_REDIS_AUTH", "roll-safe", ("langfuse-redis", "langfuse-web", "langfuse-worker"), 24),

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from synapse.setup.ctx import Ctx, real_runner
 from synapse.setup.paths import Paths
 
-MODULES = ("doctor",)
+MODULES = ("doctor", "init")
 
 
 def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:

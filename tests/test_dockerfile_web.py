@@ -58,3 +58,9 @@ def test_each_mutant_is_caught():
     }
     for name, args in mutants.items():
         assert problems(*args), name
+
+
+def test_demo_build_passes_the_demo_phone_arg():
+    sh = (ROOT / "scripts/build_images.sh").read_text()
+    assert '"${STACK_DEMO:-0}" = 1' in sh and "--build-arg VITE_DEMO_PHONE=1" in sh
+    assert re.search(r"^ARG VITE_DEMO_PHONE$", (ROOT / "deploy/synapse.Dockerfile").read_text(), re.M)

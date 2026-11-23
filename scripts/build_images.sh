@@ -17,7 +17,7 @@ meta() { printf -- '--label org.opencontainers.image.revision=%s --label org.ope
 # the app build uses the context's .containerignore (no models/); tts and livekit pass their own allowlists with --ignorefile (this podman ignores a
 # per-Containerfile name such as deploy/livekit.Dockerfile.containerignore)
 # shellcheck disable=SC2046
-app() { command podman build $(meta "$ROOT") --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
+app() { command podman build $(meta "$ROOT") $([ "${STACK_DEMO:-0}" = 1 ] && echo --build-arg VITE_DEMO_PHONE=1) --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
 echo "LiveKit source: $src at $(git -C "$src" rev-parse --short HEAD)"
 
 # The images install deploy/requirements.lock (+ requirements-langgraph.lock) and deploy/tts/requirements.lock with pip --require-hashes (no uv in any

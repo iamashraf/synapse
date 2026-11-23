@@ -2,6 +2,9 @@
 // Spends model calls and changes live demo state (the card ends up frozen, a replacement is ordered). Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/01-lost-card-chat.spec.mjs
 // Persona values (customer id, date of birth) are read at run time from the seeded callers file; nothing is hard-coded or logged.
+// Before each take, reseed (the bank has no unfreeze and the persona's debit card stays frozen after a run), then clear memory:
+//   podman run --rm --network none --read-only --tmpfs /tmp --user app -e SYNAPSE_DEMO_SEED=1 -e DOB_PEPPER_FILE=/run/demo/dob_pepper -v synapse_callstate_state:/state -v <repo>/.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro -v <private dir holding a copy of seed-callers.env>:/out localhost/synapse-app:latest python -m synapse.callstate seed-callers --db /state/state.db --out /out/seed-callers.env --reset
+//   then copy that file back over .secrets/demo/seed-callers.env (mode 0600) and clear the callers' memory (console erasure page). No safe browser read of the card status exists, so the spec cannot check it.
 // The one-time code is read from the page's demo phone panel and blurred on screen. Output: $DEMO_OUT/demo-01/ (video, screenshots).
 import { readFileSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';

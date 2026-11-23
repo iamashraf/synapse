@@ -35,6 +35,7 @@ The chat runs on the `main` line (the page's default). Its flow hands the caller
 - Caller page open at `http://help.localhost:8901/`. The page is plain http on loopback. The CA matters only for Langfuse and call-state (tutorial section 3).
 - The page is a demo build: it shows a demo phone panel with the one-time code.
 - A seeded customer with an unfrozen debit card. The bank has no unfreeze. After one run the card stays frozen until the bank is reset (test posture) or the callers are reseeded.
+  Before each take, reseed: `python -m synapse.callstate seed-callers --db /state/state.db --out <private copy of seed-callers.env> --reset` in a one-shot container on the `synapse_callstate_state` volume (command in the spec header), copy the file back over `.secrets/demo/seed-callers.env`, then clear the callers' memory (console erasure page).
 - Model access works. Speech is not used in chat.
 - Staff account for the review step: the demo supervisor, from the roster.
 

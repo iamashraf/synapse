@@ -41,6 +41,10 @@ export type Action =
   | { readonly type: 'updateNode'; readonly id: string; readonly patch: Readonly<Record<string, JsonValue>> }
   | { readonly type: 'updateEdge'; readonly id: string; readonly patch: EdgePatch }
   | { readonly type: 'setStart'; readonly id: string }
+  /** A new layout for every step: one undo step, never dirty. */
+  | { readonly type: 'tidy'; readonly layout: Layout }
+  /** The selected step's fields under the next free id, no edges, selected. */
+  | { readonly type: 'duplicateSelection' }
   | { readonly type: 'undo' }
   | { readonly type: 'redo' };
 
@@ -190,6 +194,18 @@ export function reduce(state: EditorState, action: Action): EditorState {
     }
     case 'setStart':
       return graph.nodes.some((n) => n.id === action.id) && action.id !== graph.start ? commit(state, { graph: { ...graph, start: action.id } }, null) : state;
+    case 'tidy':
+      return commit(state, { layout: action.layout }, null);
+    case 'duplicateSelection': {
+      const source = state.selection.kind === 'node' ? graph.nodes.find((n) => n.id === state.selection.id) : undefined;
+      if (!source) return state;
+      const id = smallestId(graph, source.type);
+      return commit(
+        state,
+        { graph: { ...graph, nodes: [...graph.nodes, { ...source, id }] }, layout: { ...layout, [id]: nextSlot(layout, source.id) }, selection: { kind: 'node', id } },
+        messages.editor.notice.added(id),
+      );
+    }
     case 'undo': {
       const previous = state.past.at(-1);
       return previous ? restore(state, previous, state.past.slice(0, -1), [snap(state), ...state.future].slice(0, HISTORY_CAP), messages.editor.notice.undone) : state;

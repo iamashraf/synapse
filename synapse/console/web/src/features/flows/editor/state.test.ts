@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
+import { lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { parseFlowGraph } from '@/api/schemas';
 import { initEditor, isDirty, nextSlot, reduce, same, type Action, type EditorState } from './state';
 
@@ -133,6 +134,27 @@ describe('editor state', () => {
     const refused = run(s, { type: 'connect', from: 'confirm_block', to: 'blocked', fixedEvents: fixed('confirm'), event: 'unclear' });
     expect(refused.graph.edges).toHaveLength(s.graph.edges.length);
     expect(refused.notice).toMatch(/already has an edge/);
+  });
+
+  it('tidies the layout as one undo step that does not make the page dirty', () => {
+    const tidy = { greet: { x: 1, y: 2 } };
+    const s = run(fresh(), { type: 'tidy', layout: tidy });
+    expect(s.layout).toEqual(tidy);
+    expect(s.past).toHaveLength(1);
+    expect(isDirty(s)).toBe(false);
+    expect(run(s, { type: 'undo' }).layout).toEqual(fresh().layout);
+  });
+
+  it('duplicates the selected step under the next free id, with its fields and no edges, and selects it', () => {
+    const v5 = initEditor(lostCardV5, null, 'k');
+    const s = run(v5, sel('node', 'lost_card'), { type: 'duplicateSelection' });
+    const copy = s.graph.nodes.at(-1);
+    expect(copy).toEqual({ ...lostCardV5.nodes.find((n) => n.id === 'lost_card'), id: 'agent-1' });
+    expect(s.graph.edges).toEqual(lostCardV5.edges);
+    expect(s.selection).toEqual({ kind: 'node', id: 'agent-1' });
+    expect(run(v5, { type: 'duplicateSelection' })).toBe(v5);
+    const edge = run(v5, sel('edge', 'front:timeout:bye'));
+    expect(run(edge, { type: 'duplicateSelection' })).toBe(edge);
   });
 
   it('produces a graph the contract parser accepts', () => {

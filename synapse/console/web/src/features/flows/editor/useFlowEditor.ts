@@ -1,6 +1,6 @@
 import { useCallback, useReducer } from 'react';
 import type { Catalogue, JsonValue, FlowGraph, FlowLayout } from '@/api';
-import { initEditor, isDirty, reduce, type EdgePatch, type Position, type Selection } from './state';
+import { initEditor, isDirty, reduce, type EdgePatch, type Layout, type Position, type Selection } from './state';
 
 interface Source {
   readonly graph: FlowGraph;
@@ -37,6 +37,8 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
     updateNode: useCallback((id: string, patch: Readonly<Record<string, JsonValue>>) => { dispatch({ type: 'updateNode', id, patch }); }, []),
     updateEdge: useCallback((id: string, patch: EdgePatch) => { dispatch({ type: 'updateEdge', id, patch }); }, []),
     setStart: useCallback((id: string) => { dispatch({ type: 'setStart', id }); }, []),
+    tidy: useCallback((layout: Layout) => { dispatch({ type: 'tidy', layout }); }, []),
+    duplicate: useCallback(() => { dispatch({ type: 'duplicateSelection' }); }, []),
     undo: useCallback(() => { dispatch({ type: 'undo' }); }, []),
     redo: useCallback(() => { dispatch({ type: 'redo' }); }, []),
   };

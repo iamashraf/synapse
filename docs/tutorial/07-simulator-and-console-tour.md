@@ -23,6 +23,15 @@ A user with two roles sees both sets. The source of truth is `synapse/console/we
 - A supervisor can listen in. The monitor joins the call hidden, and the audit log records `monitor.start.listen` and `monitor.stop` with the actor.
 - Digits that look like a PIN or card number are withheld in transcripts.
 
+## Actions on a call
+
+The call detail has an Account actions panel. It lists the card acts that ran on the call, each with a time and an outcome (Done or Refused). Examples are "Card frozen" and "Replacement ordered".
+
+- Only a supervisor sees it. An agent, admin or superuser gets a 403.
+- It shows what call-state recorded when each act ran. It does not read the bank, so a reseed that unfreezes the card does not change the panel.
+- It shows no card id, customer id or refusal reason. Each view writes one audit row (`calls.watch`, reason `ok`).
+- It does not prove anything. It is not a check of the audit chain.
+
 ## Known stubs
 
 The Privacy page is a stub. The agent Desk and some list pages have limited content. 

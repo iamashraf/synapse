@@ -28,19 +28,19 @@ A customer chats with the help page about a lost debit card. The assistant check
 
 ## Chapters
 
-From `chapters.txt` of the recording. The video opens with the outcome and a title card (0:00 to 0:22).
+From `chapters.txt` of the recording. The video opens with the outcome and a title card (0:00 to 0:23).
 
 | Time | Chapter |
 |---|---|
-| 0:22 | Ask for help |
-| 0:32 | Prove who you are |
-| 1:20 | Freeze the card |
+| 0:23 | Ask for help |
+| 0:33 | Prove who you are |
+| 1:19 | Freeze the card |
 | 1:39 | Order a replacement |
-| 2:08 | Supervisor view |
+| 2:09 | Supervisor view |
 
 ## Demo data
 
-Synapse Bank, the customer ("Cy Demo") and the account are fictional. The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id and trace id on the supervisor screen are not blurred in this take (they are identifiers, not credentials).
+Synapse Bank, the customer ("Cy Demo") and the account are fictional. The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id, its short form and the trace ids on the supervisor screen are blurred from the first frame they enter the page.
 
 ## Timing notes
 
@@ -63,7 +63,8 @@ export DEMO_OUT=$HOME/synapse-run/demo-out
 DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$DEMO_OUT scripts/demo_reseed.sh   # see ../reseed-demo-callers.md
 scripts/demo_narration.sh j1-lost-card-chat
 cd e2e && DEMO_CONFIRM=1 perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j1-lost-card-chat.spec.mjs
-cd .. && node scripts/demo_narrated_mux.mjs $DEMO_OUT/j1-lost-card-chat demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4 \
+cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j1-lost-card-chat   # fails if any quiet between lines is under 0.5 s
+node scripts/demo_narrated_mux.mjs $DEMO_OUT/j1-lost-card-chat demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4 \
   --seat customer=$DEMO_OUT/j1-lost-card-chat/customer.webm --seat supervisor=$DEMO_OUT/j1-lost-card-chat/supervisor.webm
 ```
 

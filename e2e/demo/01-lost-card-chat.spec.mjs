@@ -51,10 +51,23 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   const bots = page.locator('.msg.bot .b');
   const reply = async (n, what) => { // wait for the n-th agent message, the typing dots to go, then a beat
     await expect(bots.nth(n - 1), what).toBeVisible({ timeout: 120000 });
+    await settle();
+    return (await bots.last().innerText()).trim();
+  };
+  const settle = async () => {
     await expect(page.locator('.typing')).toHaveCount(0, { timeout: 120000 });
     await page.evaluate(() => window.scrollTo(0, 0)); // keep the top of the chat in frame
     await pause(page, THINK);
-    return (await bots.last().innerText()).trim();
+  };
+  // the agent's latest message once the typing dots are gone and it matches `re`; the last message, not a count, so a hand-over line or a repeat cannot shift it
+  const lastMatching = async (re, what, timeout = 120000) => {
+    let text = '';
+    await expect.poll(async () => {
+      text = (await bots.last().innerText().catch(() => '')).trim();
+      return re.test(text) && (await page.locator('.typing').count()) === 0;
+    }, { message: what, timeout, intervals: [500] }).toBe(true);
+    await settle();
+    return text;
   };
   const say = async (text) => { await page.locator('#msg').click(); await typeSlow(page, text); await page.keyboard.press('Enter'); };
   const secret = async (label, value, why) => {
@@ -103,31 +116,32 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await kase.shot(page, '03-verified');
   });
 
-  let n = 1;
   await test.step('4 hand over to the lost-card team and freeze the card after a read-back', async () => {
     await caption(page, 'Verified. The agent goes straight to freezing the card');
-    let readback = await reply(++n, 'the read-back'); // the topic button already said the card is lost
-    if (/put you through/i.test(readback)) { // the model sometimes adds a hand-over line first
+    // the topic button already said the card is lost; the model sometimes adds a hand-over line first, then the code-driven read-back
+    let readback = await lastMatching(/freeze/i, 'the read-back', 45000).catch(async () => {
       await say('Please freeze my debit card.');
-      readback = await reply(++n, 'the read-back');
-    }
-    expect(readback, 'the agent reads the card back and asks').toMatch(/freeze/i);
+      return lastMatching(/freeze/i, 'the read-back after asking');
+    });
+    expect(readback, 'the agent reads the card back and asks').toMatch(/go ahead/i);
     await caption(page, 'The agent reads it back. Nothing changes until she says yes');
     await say('Yes, freeze it.');
-    const done = await reply(++n, 'the freeze outcome');
+    const done = await lastMatching(/frozen|already|sorry|can't tell/i, 'the freeze outcome');
     expect(done, 'the freeze is confirmed').toMatch(/frozen/i);
     await kase.shot(page, '04-frozen');
   });
 
   await test.step('5 order a replacement after a second read-back', async () => {
+    // the agent does not offer a replacement after the freeze: the caller asks. Its yes must be a plain one: "yes, please order it" is judged unclear (order is not a restating word)
     await caption(page, 'She asks for a replacement card');
     await say('I would also like a replacement card, please.');
-    const readback = await reply(++n, 'the order read-back');
-    expect(readback, 'the agent reads the order back and asks').toMatch(/replacement|new card/i);
-    await say('Yes, please order it.');
-    const done = await reply(++n, 'the order outcome');
+    const readback = await lastMatching(/(replacement|new card)[\s\S]*go ahead/i, 'the order read-back');
+    await caption(page, 'The agent reads the order back. Nothing happens until she says yes');
+    await say('Yes, please go ahead.');
+    const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome');
     expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i); // a card_orders row left by an earlier run
-    expect(done, 'the order read-back says a replacement is ordered').toMatch(/(replacement|new card)[^.]*\border(ed)?\b|\border(ed)?\b[^.]*(replacement|new card)/i);
+    expect(done, 'the order is placed').toMatch(/replacement[^.]*on its way/i);
+    expect(done, 'a new message, not the read-back again').not.toBe(readback);
     await kase.shot(page, '05-replacement-ordered');
   });
 

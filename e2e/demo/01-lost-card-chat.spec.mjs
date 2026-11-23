@@ -103,12 +103,8 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
 
   let n = 1;
   await test.step('4 hand over to the lost-card team and freeze the card after a read-back', async () => {
-    await caption(page, 'Verified. The agent puts her through to the lost-card team');
-    const transfer = await reply(++n, 'the transfer line');
-    expect(transfer).toMatch(/put you through|lost or stolen/i);
-    await caption(page, 'She asks to freeze the card');
-    await say('Please freeze my debit card.');
-    const readback = await reply(++n, 'the read-back');
+    await caption(page, 'Verified. The agent goes straight to freezing the card');
+    const readback = await reply(++n, 'the read-back'); // the topic button already said the card is lost
     expect(readback, 'the agent reads the card back and asks').toMatch(/freeze/i);
     await caption(page, 'The agent reads it back. Nothing changes until she says yes');
     await say('Yes, freeze it.');

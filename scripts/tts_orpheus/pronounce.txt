@@ -1,0 +1,7 @@
+# word<TAB>spoken form. Applied to the text sent to the model only, never to captions. Whole words, case-insensitive.
+id	I D
+ids	I Ds
+sha	S H A
+api	A P I
+url	U R L
+json	jason

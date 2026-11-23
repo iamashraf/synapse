@@ -64,7 +64,7 @@ Times are epoch ms. A cue's time on the video is its start minus `marker`.
 ## Clips: `scripts/demo_narration.sh`
 
 - `scripts/demo_narration.sh <id>` writes `$DEMO_OUT/<id>/narration/<line id>.wav` and `durations.json` (`{ "<line id>": seconds }`). `DEMO_OUT` defaults to `results/demo-out`.
-- The narrator voice alternates between demos by the demo's leading number: 04 `af_nicole`, 05 `bf_emma`, 06 `am_eric`, 07 `af_nicole`, and so on. `NARRATOR_VOICE` overrides it. Ids without a leading number use `af_nicole`.
+- Engine: Orpheus (voice `tara`, one voice for all demos) by default, Kokoro with `NARRATOR_ENGINE=kokoro`; see `demos/narration-voice.md`. Kokoro: the narrator voice alternates between demos by the demo's leading number: 04 `af_nicole`, 05 `bf_emma`, 06 `am_eric`, 07 `af_nicole`, and so on. `NARRATOR_VOICE` overrides it. Ids without a leading number use `af_nicole`.
 - `scripts/demo_narration.sh --sample` writes one clip each for `af_nicole`, `bf_emma` and `am_eric` into `$DEMO_OUT/narrator-sample/`, to choose from.
 - The demo id and every line id must match `^[a-z0-9][a-z0-9-]*$`. It exits non-zero if a clip fails or none were made.
 - It runs one throwaway `podman run --rm` per line, like `demo_caller_wavs.sh`. `PKI_DIR`, `TTS_URL`, `TTS_NET` and `APP_IMAGE` work the same.

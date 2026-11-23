@@ -6,6 +6,8 @@
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
 # Delivery: each line is split into sentences (. ? !), each sentence is spoken on its own, and the clips are joined with a pause set by the closing mark
 # (0.45 s after a full stop or !, 0.8 s after a question). Then highpass 70 Hz, light compression, loudnorm to -18 LUFS, 30 ms fades. See demos/narration-voice.md.
+# Engine: NARRATOR_ENGINE=orpheus (default when scripts/tts_orpheus/setup.sh has been run; local, no podman) or kokoro (the tts service, below).
+#   Orpheus needs no stack; if it is not set up or fails to start, this script says so and falls back to Kokoro. See scripts/tts_orpheus/ and demos/narration-voice.md.
 # Usage: scripts/demo_narration.sh <demo-id>      env: NARRATOR_VOICE (default: alternates by demo number), NARRATOR_SPEED (default 0.95, tts accepts 0.5-2.0),
 #        PKI_DIR, TTS_URL, TTS_NET, APP_IMAGE, DEMO_OUT. The tts service accepts only a single named voice (no a+b blends).
 #        scripts/demo_narration.sh --sample       one short clip each for af_nicole, bf_emma, am_eric into $DEMO_OUT/narrator-sample/, to pick a voice
@@ -39,6 +41,14 @@ ok_id "$ARG" || { echo "bad demo id \"$ARG\": lowercase letters, digits and - on
 SRC="$REPO/demos/$ARG/narration.json"
 [ -r "$SRC" ] || { echo "no narration file at $SRC" >&2; exit 1; }
 D="$OUTROOT/$ARG/narration"; mkdir -p "$D"
+ENGINE="${NARRATOR_ENGINE:-orpheus}"
+if [ "$ENGINE" = orpheus ]; then
+  rc=0; sh "$REPO/scripts/tts_orpheus/run.sh" "$ARG" "$D" || rc=$?
+  [ "$rc" -eq 0 ] && exit 0
+  # an explicit NARRATOR_ENGINE=orpheus must not silently turn into another voice
+  [ -n "${NARRATOR_ENGINE:-}" ] && { echo "orpheus failed (exit $rc), not falling back because NARRATOR_ENGINE is set" >&2; exit "$rc"; }
+  echo "orpheus unavailable (exit $rc, see above): falling back to Kokoro. Set NARRATOR_ENGINE=kokoro to silence this." >&2
+fi
 # the voice alternates between demos by the demo's leading number (04 nicole, 05 emma, 06 eric, 07 nicole ...); NARRATOR_VOICE overrides
 N=$(printf '%s' "$ARG" | sed -n 's/^\([0-9][0-9]*\).*/\1/p'); N=$((10#${N:-4}))
 set -- af_nicole bf_emma am_eric; shift $(((N + 2) % 3)); VOICE="${NARRATOR_VOICE:-$1}"

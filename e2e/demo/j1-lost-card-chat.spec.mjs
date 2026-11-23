@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause } from './ui.mjs';
+import { pause, demoTag } from './ui.mjs';
 
 const ID = 'j1-lost-card-chat';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -31,9 +31,9 @@ function personaFrom(text, name) {
 // the one-time code is blurred the moment it enters the DOM, so no frame shows it
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
 
-// call ids and trace ids on the supervisor page (12+ hex digits, or the short form "Call ab12") are blurred as soon as they enter the DOM, so no frame shows them
-const BLUR_IDS = `const hit = (el) => !el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()));
-const run = () => { for (const el of document.querySelectorAll('h1, h2, h3, span, code, div, td, a, p, li')) if (hit(el) && el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; };
+// call ids and trace ids on the supervisor page (12+ hex digits, or the short form "Call ab12") are cut to dots plus their last 4 characters as soon as they enter the DOM, so no frame shows a full id and a lit row stays legible
+const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replace(/^(\s*Call )[0-9a-f]{4}(\s*)$/, '$1••••$2');
+const run = () => { for (const el of document.querySelectorAll('h1, h2, h3, span, code, div, td, a, p, li')) if (!el.children.length && mask(el.textContent) !== el.textContent) el.textContent = mask(el.textContent); };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
 
 // several locators as one spotlight target (their bounding box together)
@@ -56,41 +56,41 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
   const { page } = await kase.open('customer', { initScript: BLUR_CODE });
   const sup = await kase.open('supervisor', { initScript: BLUR_IDS });
   const s = sup.page;
-  const top = { top: 12 }, tailMs = 600; // tailMs: >= 0.5 s between a bare line and the next cue // captions go to the top band: the bottom of both pages holds content
-  const nc = narrator(kase, lines, { page, dir: kase.dir, seat: 'customer', log, captionPos: top, tailMs });
-  const ns = narrator(kase, lines, { page: s, dir: kase.dir, seat: 'supervisor', log, captionPos: top, tailMs });
+  const top = { top: 12 }, tailMs = 1100; // tailMs: >= 1.0 s between lines, also in the cold open // captions go to the top band (they move to the other edge when they would cover the lit target)
+  const nc = narrator(kase, lines, { page, dir: kase.dir, seat: 'customer', log, captionPos: top, tailMs, gap: 0 });
+  const ns = narrator(kase, lines, { page: s, dir: kase.dir, seat: 'supervisor', log, captionPos: top, tailMs, gap: 0 });
 
   const bots = page.locator('.msg.bot .b');
   const typing = page.locator('.typing');
   const composer = page.locator('#msg').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
   const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
-  const settle = async () => { // typing dots gone and no new agent message for 3 s
+  const settle = async () => { // typing dots gone and no new agent message for 1 s
     let seen = -1;
     for (;;) {
       await expect(typing).toHaveCount(0, { timeout: 120000 });
       const c = await bots.count();
       if (c === seen) return;
       seen = c;
-      await pause(page, 3000);
+      await pause(page, 1000);
     }
   };
   // the agent's latest message once it matches `re` and the typing dots are gone
-  const lastMatching = async (re, what, timeout = 120000) => {
+  const lastMatching = async (re, what, timeout = 120000, after = 0) => { // after: only a message beyond this many agent messages counts (not the read-back itself)
     let text = '';
     await expect.poll(async () => {
       text = (await bots.last().innerText().catch(() => '')).trim();
-      return re.test(text) && (await typing.count()) === 0;
+      return (await bots.count()) > after && re.test(text) && (await typing.count()) === 0;
     }, { message: what, timeout, intervals: [500] }).toBe(true);
     await pause(page, 300);
     return text;
   };
   // typing is the beat's action; Enter comes after the line, so the typed text (dots for a secret) stays lit while it is spoken
   // pressSequentially is one action (slowMo applies once), so a short reply is typed in about a second: the caller's yes must reach a read-back within its 20 s window
-  const typeIn = (sel, text, enter) => async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); if (enter) await page.keyboard.press('Enter'); };
+  const typeIn = (sel, text) => async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); };
   const typed = async (n, id, target, sel, text, opts) => { await n.show(id, target, typeIn(sel, text), opts); await page.keyboard.press('Enter'); };
-  const answered = (n, id, target, sel, text, opts) => n.show(id, target, typeIn(sel, text, true), opts); // typed and sent inside the beat, so its message is on screen while the line plays
   const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
-  const mark = (p) => p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); // room for the caption band, so it covers no content
+  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays on screen for the whole video
+  const captionPx = async (p) => { const px = await p.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize); console.log(`caption font size ${px}`); expect(px, 'captions are 22 px').toBe('22px'); };
 
   try {
     await page.goto(CALLER);
@@ -104,9 +104,11 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
 
     await test.step('open: the outcome, the title, the risk', async () => {
       await card(page, { title: 'A lost card is frozen in minutes', subtitle: 'A new card is on its way', tag: 'Demo data' }, { n: nc, say: 'cold-1' });
+      await captionPx(page);
       await card(page, { title: 'Staff can check every step', subtitle: 'Here is how', tag: 'Demo data' }, { n: nc, say: 'cold-2' });
       await card(page, { title: 'Lost card in chat', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: nc, say: 'title' });
       await nc.say('risk');
+      await nc.say('scope');
       const status = page.getByRole('status', { name: 'Verification status' });
       await expect(status.getByText('Not yet verified')).toBeVisible();
       await nc.point('status', status, { hold: 2000 });
@@ -118,7 +120,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       const wide = (await tab.count()) === 0;
       await nc.show('tab', wide ? page.getByRole('heading', { name: 'Chat with us' }) : tab, wide ? null : () => tab.click());
       await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
-      await nc.show('topic', page.getByRole('button', { name: 'Lost or stolen card' }), () => page.getByRole('button', { name: 'Lost or stolen card' }).click());
+      await nc.show('topic', page.getByRole('button', { name: 'Lost or stolen card' }), () => page.getByRole('button', { name: 'Lost or stolen card' }).click(), { actAt: 1900 }); // lit first, clicked once the topic is named
       await expect(page.locator('.msg.me .b').first()).toHaveText('I lost my debit card.');
       await expect(s.getByTestId('wall-row').first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
       await kase.shot(page, '01-topic');
@@ -138,6 +140,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await expect(dobMsg).toBeVisible();
       await settle();
       await nc.point('dob-hidden', dobMsg, { hold: 2000 });
+      await nc.point('masked', dobMsg, { hold: 1500 });
       const phone = page.getByRole('group', { name: /^Demo phone/ });
       await expect(phone, 'the demo phone panel is missing: the customer bundle must be the STACK_DEMO=1 build').toBeVisible({ timeout: 120000 });
       const code = page.locator('.phone .code');
@@ -155,10 +158,16 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
 
     await test.step('3 freeze the card', async () => {
       await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' });
-      await lastMatching(/freeze[\s\S]*go ahead/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified
+      const hand = bots.filter({ hasText: /put you through/i }).first();
+      await expect(hand, 'the hand-off message "I\'ll put you through to the team"').toBeVisible({ timeout: 120000 });
+      await nc.point('handoff', hand, { hold: 1500 });
+      await lastMatching(/freeze[\s\S]*\?\s*$/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified
       await nc.point('readback', bots.last(), { hold: 300 });
-      await answered(nc, 'yes-1', composer, '#msg', 'Yes, freeze it.', { hold: 1500 });
-      const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome');
+      const asked = await bots.count();
+      await typed(nc, 'yes-1', composer, '#msg', 'Yes, freeze it.', { hold: 400 }); // sent only after the line, so the reply lands on its own line
+      const wait = await nc.say('wait-freeze', { wait: false });
+      const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome', 120000, asked);
+      await wait.done();
       expect(done, 'the freeze is confirmed').toMatch(/\b(is|been|now) frozen/i);
       expect(done, 'the confirmation did not time out').not.toMatch(/haven't/i);
       await kase.shot(page, '03-frozen');
@@ -169,10 +178,15 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await chapterCard(page, nc, { num: 4, title: 'Order a replacement', subtitle: 'The customer\'s screen' });
       // the caller's yes must be a plain one: "yes, please order it" is judged unclear
       await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 1500 });
-      const readback = await lastMatching(/(replacement|new card)[\s\S]*go ahead/i, 'the order read-back');
+      const wait1 = await nc.say('wait-reply', { wait: false });
+      const readback = await lastMatching(/(replacement|new card)[\s\S]*\?\s*$/i, 'the order read-back');
+      await wait1.done();
       await nc.point('order-readback', bots.last(), { hold: 3000 });
-      await answered(nc, 'yes-2', composer, '#msg', 'Yes, please go ahead.', { hold: 1500 });
-      const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome');
+      const askedOrder = await bots.count();
+      await typed(nc, 'yes-2', composer, '#msg', 'Yes, please go ahead.', { hold: 400 });
+      const wait2 = await nc.say('wait-order', { wait: false });
+      const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome', 120000, askedOrder);
+      await wait2.done();
       expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i);
       expect(done, 'the order is placed').toMatch(/replacement[^.]*on its way/i);
       expect(done, 'a new message, not the read-back again').not.toBe(readback);
@@ -184,7 +198,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
         await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
       }, { hold: 1500 });
       await expect(page.getByText('Chat ended')).toBeVisible({ timeout: 30000 });
-      await pause(page, 2000);
+      await pause(page, 1500);
     });
 
     await test.step('5 supervisor view: check the record', async () => {
@@ -195,14 +209,28 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await ns.show('sup-ended', ended, () => ended.click(), { hold: 1500 });
       const row = s.getByTestId('wall-row').first(); // newest first
       await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
+      await expect.soft(row, 'the wall row says Chat, not Call').toContainText('Chat');
+      await expect.soft(row, 'the wall row shows the verified tier once the chat ended').toContainText('strong_verified');
       await ns.show('sup-row', row, () => row.click(), { hold: 1500 });
-      await expect(s.getByText('Call ended')).toBeVisible({ timeout: 30000 });
+      await captionPx(s);
+      const banner = s.getByTestId('call-detail-ended');
+      await expect(banner, 'the call page says the chat ended').toContainText('Chat ended', { timeout: 30000 });
+      await expect(banner).toContainText('Customer ended the chat');
       await expect(s.getByTestId('call-detail-turn').first(), 'the transcript is shown').toBeVisible();
       const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
       expect(transcript, 'the date of birth is masked').not.toContain(persona.dob);
       expect(transcript, 'the customer id is masked').not.toContain(persona.id);
       await kase.shot(s, '05-call-detail');
-      await ns.point('sup-path', s.getByTestId('call-detail-path-item').first().locator('xpath=..'), { hold: 3000 });
+      const verification = s.locator('dt').filter({ hasText: /^Verification$/ });
+      const verificationValue = verification.locator('xpath=following-sibling::dd[1]');
+      await expect(verificationValue, 'the call page shows the verification tier').toContainText('strong_verified');
+      await ns.point('sup-verified', together(verification, verificationValue), { hold: 2000 });
+      const path = s.getByRole('region', { name: 'Path', exact: true });
+      await path.evaluate((el) => el.scrollIntoView({ block: 'start' })); // the whole Path card, heading included; the graph above stays out of frame
+      await ns.point('sup-path', path, { hold: 1500 });
+      const pathStep = (re) => s.getByTestId('call-detail-path-item').filter({ hasText: re }).first();
+      await ns.point('sup-step-hand', pathStep(/handoff_lost_card/), { hold: 1000 });
+      await ns.point('sup-step-freeze', pathStep(/freeze_confirm/), { hold: 1000 });
       const withheld = s.getByTestId('call-detail-turn').filter({ hasText: /withheld/ }).first();
       await expect(withheld, 'a withheld value in the transcript').toBeVisible();
       await ns.point('sup-transcript', withheld, { hold: 3000 });
@@ -214,10 +242,9 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await ns.point('sup-freeze', together(rows('request_freeze'), rows('confirm_freeze'), rows('freeze_card')), { hold: 3000 });
       await ns.point('sup-order', rows('order_card'), { hold: 3000 });
       await ns.say('recap');
-      const tail = { title: 'Lost card in chat', subtitle: 'What this does not show: a freeze refused before verification, a phone call, the audit log entry for the freeze, a real bank.', tag: 'Demo data' };
-      await card(s, tail, { n: ns, say: 'limits' });
-      await card(s, tail, { n: ns, say: 'next' });
-      await pause(s, 1500);
+      const tail = { title: 'Lost card in chat', subtitle: 'What this does not show: a freeze refused before verification, a phone call, the audit log entry for the freeze, a real bank. The record shown is the call page, not the audit log.', tag: 'Demo data' };
+      await card(s, tail, { n: ns, say: ['limits', 'limits-2', 'record', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
+      await pause(s, 800);
     });
   } finally {
     nc.write();

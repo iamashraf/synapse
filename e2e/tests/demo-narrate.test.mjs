@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { captionTop } from '../demo/ui.mjs';
 import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk } from '../demo/narrate.mjs';
 
 test('parseLines accepts { id, text } and rejects bad or duplicate ids', () => {
@@ -136,3 +137,23 @@ test('show: ripple only when there is an action; the spotlight fades out before 
   assert.equal(acted, 1);
   assert.equal(evals.filter((e) => e === 'ripple').length, 1);
 }));
+
+test('show: actAt delays the action until the name is spoken, and gap sets the quiet after the beat', () => withEnv(true, async () => {
+  const waits = [];
+  const page = { evaluate: async () => 1000, waitForTimeout: async (ms) => { waits.push(ms); }, viewportSize: () => ({ width: 1280, height: 720 }) };
+  const target = { scrollIntoViewIfNeeded: async () => {}, boundingBox: async () => ({ x: 10, y: 10, width: 100, height: 30 }) };
+  const n = narrator(page, [{ id: 'a', text: 'x' }], { dir: '/nowhere', durations: { a: 0.1 }, tailMs: 0 });
+  await n.marker();
+  let when = -1;
+  await n.show('a', target, async () => { when = waits.length; }, { actAt: 1500, gap: 0, hold: 0 });
+  assert.ok(waits.slice(0, when).some((ms) => ms > 1000 && ms <= 1500), 'waited for actAt before acting');
+  assert.equal(waits.at(-1), 0, 'gap 0');
+}));
+
+test('captionTop moves the caption to the other edge only when it overlaps the lit cut-out', () => {
+  const vp = { width: 1280, height: 720 }, cap = { x: 500, y: 12, width: 280, height: 42 };
+  assert.equal(captionTop(cap, { x: 100, y: 300, width: 200, height: 100 }, vp), null);
+  assert.equal(captionTop(cap, { x: 600, y: 20, width: 100, height: 50 }, vp), 666);
+  assert.equal(captionTop({ ...cap, y: 666 }, { x: 600, y: 650, width: 100, height: 50 }, vp), 12);
+  assert.equal(captionTop(cap, { x: 600, y: 0, width: 100, height: 720 }, vp), null, 'both edges overlap: leave it');
+});

@@ -29,12 +29,29 @@ export function cursorSpot(b, vp, pad = spotPad(b), arrow = { w: 22, h: 30 }) {
   const right = b.x + b.width + pad, bottom = b.y + b.height + pad;
   return { x: right + arrow.w > vp.width ? b.x - pad : right, y: bottom + arrow.h > vp.height ? b.y - pad : bottom, flipX: right + arrow.w > vp.width, flipY: bottom + arrow.h > vp.height };
 }
+// The caption covers no lit target: when its band overlaps the cut-out it moves to the other edge (returns the new top in px), else null. Pure, for node --test.
+export function captionTop(cap, cut, vp, edge = 12) {
+  const hit = (r) => r.x < cut.x + cut.width && cut.x < r.x + r.width && r.y < cut.y + cut.height && cut.y < r.y + r.height;
+  if (!cap || !hit(cap)) return null;
+  const top = cap.y < vp.height / 2 ? vp.height - cap.height - edge : edge;
+  return hit({ ...cap, y: top }) ? null : top;
+}
+// small "Demo data" tag in the bottom-left corner for the whole video (the console's sidebar and the help page's margin are empty there)
+export const demoTag = (page, text = 'Demo data') => page.evaluate((t) => {
+  if (document.getElementById('demo-tag')) return;
+  const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
+  el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#E4ECFA;color:#1F5BC4;border:1px solid #D5DAD4;font:600 13px system-ui;padding:3px 10px;border-radius:999px';
+  document.body.append(el);
+}, text);
 export async function pointAt(page, target, { glide = 700 } = {}) {
   await target.scrollIntoViewIfNeeded();
   const b = await target.boundingBox();
   if (!b) return;
   const vp = page.viewportSize?.() ?? { width: 1280, height: 720 };
   const pad = spotPad(b), tip = cursorSpot(b, vp, pad);
+  const cap = await page.evaluate(() => { const e = document.getElementById('demo-caption'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const top = captionTop(cap, { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad }, vp);
+  if (typeof top === 'number') await page.evaluate((t) => { const e = document.getElementById('demo-caption'); if (e) { e.style.top = `${t}px`; e.style.bottom = 'auto'; } }, top);
   await page.evaluate(([b, pad, tip, g, fade]) => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || (dark ? '#7FA8FF' : '#1F5BC4'); // console tokens

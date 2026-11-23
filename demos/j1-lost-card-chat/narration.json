@@ -1,125 +1,211 @@
 [
-  { "id": "cold-1",
+  {
+    "id": "cold-1",
     "text": "A customer lost a debit card. Minutes later, it's frozen.",
     "caption": "Lost card, frozen"
   },
-  { "id": "cold-2",
+  {
+    "id": "cold-2",
     "text": "A new card is on its way too. Staff can check every step. Here's how.",
     "caption": "A new card is ordered"
   },
-  { "id": "title",
+  {
+    "id": "title",
     "text": "This is Lost card in chat. The bank and its customers are made up.",
     "caption": "Demo data"
   },
-  { "id": "risk",
+  {
+    "id": "risk",
     "text": "The risk is simple. An assistant must never freeze a card for a stranger.",
     "caption": "No freeze for a stranger"
   },
-  { "id": "status",
+  {
+    "id": "scope",
+    "text": "This demo shows the safe path. The refusal for a stranger is not shown here. See j6.",
+    "caption": "Refusal for a stranger: see j6"
+  },
+  {
+    "id": "status",
     "text": "So the help page starts with this status: Not yet verified.",
     "caption": "Status: Not yet verified"
   },
-  { "id": "tab",
+  {
+    "id": "tab",
     "text": "The customer goes to Chat with us.",
     "caption": "Open the chat"
   },
-  { "id": "topic",
+  {
+    "id": "topic",
     "text": "Then they choose a topic: Lost or stolen card.",
     "caption": "Choose a topic"
   },
-  { "id": "id-ask",
+  {
+    "id": "id-ask",
     "text": "The assistant asks for a Customer ID, in a private field.",
     "caption": "Customer ID, typed as dots"
   },
-  { "id": "id-hidden",
+  {
+    "id": "id-hidden",
     "text": "Now look at the chat. It shows only: customer ID withheld.",
     "caption": "The chat shows: withheld"
   },
-  { "id": "dob-ask",
+  {
+    "id": "dob-ask",
     "text": "Next, a private field asks for a Date of birth.",
     "caption": "Date of birth, typed as dots"
   },
-  { "id": "dob-hidden",
+  {
+    "id": "dob-hidden",
     "text": "Again the chat shows only this: date of birth withheld.",
     "caption": "The chat shows: withheld"
   },
-  { "id": "phone",
+  {
+    "id": "masked",
+    "text": "Card numbers are withheld in this demo, in the chat as well.",
+    "caption": "Withheld in the chat as well"
+  },
+  {
+    "id": "phone",
     "text": "A one-time code comes next. This Demo phone panel stands in for the customer's phone.",
     "caption": "Demo phone. Code blurred in this video"
   },
-  { "id": "code",
+  {
+    "id": "code",
     "text": "The customer types it into the One-time code field.",
     "caption": "One-time code, typed as dots"
   },
-  { "id": "verified",
+  {
+    "id": "verified",
     "text": "Now watch the status: We have confirmed it is you.",
     "caption": "The status has changed"
   },
-  { "id": "readback",
-    "text": "The assistant doesn't act yet. It reads the request back: Shall I go ahead?",
+  {
+    "id": "handoff",
+    "text": "The assistant hands this to its lost-card specialist.",
+    "caption": "Hand-off to the specialist"
+  },
+  {
+    "id": "readback",
+    "text": "The assistant doesn't act yet. It reads the request back and asks first.",
     "caption": "Read-back before any change"
   },
-  { "id": "yes-1",
+  {
+    "id": "yes-1",
     "text": "The customer answers yes.",
     "caption": "The customer says yes"
   },
-  { "id": "done-1",
+  {
+    "id": "wait-freeze",
+    "text": "The assistant is freezing the card now.",
+    "caption": "Freezing the card"
+  },
+  {
+    "id": "done-1",
     "text": "Here is the assistant's reply: Done. The card is now frozen.",
     "caption": "Reply: card frozen"
   },
-  { "id": "order-ask",
+  {
+    "id": "order-ask",
     "text": "Next the customer asks for a replacement card.",
     "caption": "Ask for a replacement"
   },
-  { "id": "order-readback",
+  {
+    "id": "wait-reply",
+    "text": "The assistant is writing its reply.",
+    "caption": "The assistant is typing"
+  },
+  {
+    "id": "order-readback",
     "text": "Same pattern. The assistant reads the order back first.",
     "caption": "Read-back before the order"
   },
-  { "id": "yes-2",
+  {
+    "id": "yes-2",
     "text": "The customer answers yes again.",
     "caption": "The customer says yes"
   },
-  { "id": "done-2",
+  {
+    "id": "wait-order",
+    "text": "The assistant is placing the order now.",
+    "caption": "Placing the order"
+  },
+  {
+    "id": "done-2",
     "text": "This time the reply says a replacement is on its way.",
     "caption": "Reply: replacement on its way"
   },
-  { "id": "end-chat",
+  {
+    "id": "end-chat",
     "text": "Last, the customer presses End chat.",
     "caption": "End the chat"
   },
-  { "id": "sup-ended",
+  {
+    "id": "sup-ended",
     "text": "A different seat now. The supervisor filters the Live wall to Ended.",
     "caption": "Live wall: Ended"
   },
-  { "id": "sup-row",
-    "text": "There's the chat. The supervisor opens that row.",
+  {
+    "id": "sup-row",
+    "text": "There's the chat, with its type and verification tier. The supervisor opens that row.",
     "caption": "Open the call"
   },
-  { "id": "sup-path",
-    "text": "On the call page, the path shows each step it took.",
+  {
+    "id": "sup-verified",
+    "text": "On the call page, Verification reads strong verified. The lost-card specialist needs that top tier.",
+    "caption": "Verification: strong_verified"
+  },
+  {
+    "id": "sup-path",
+    "text": "Here is the path: the steps this call took, in order.",
     "caption": "The path"
   },
-  { "id": "sup-transcript",
+  {
+    "id": "sup-step-hand",
+    "text": "The handoff lost card step passed the chat to the lost-card specialist.",
+    "caption": "handoff_lost_card: the hand-off"
+  },
+  {
+    "id": "sup-step-freeze",
+    "text": "Then freeze confirm waited for the customer's yes. Its event is confirm request freeze.",
+    "caption": "freeze_confirm: waits for yes"
+  },
+  {
+    "id": "sup-transcript",
     "text": "Below that is the transcript. Private values are still withheld here.",
     "caption": "The transcript"
   },
-  { "id": "sup-freeze",
+  {
+    "id": "sup-freeze",
     "text": "Here's the proof: Account actions. The freeze was read back, confirmed, then done.",
     "caption": "Account actions: the freeze"
   },
-  { "id": "sup-order",
+  {
+    "id": "sup-order",
     "text": "The replacement order is listed the same way: Done.",
     "caption": "Account actions: the order"
   },
-  { "id": "recap",
+  {
+    "id": "recap",
     "text": "So: identity checked, each change confirmed, every step on record.",
     "caption": "Checked, confirmed, recorded"
   },
-  { "id": "limits",
-    "text": "What this video does not show: a refused freeze, a phone call, or a real bank.",
-    "caption": "What this does not show"
+  {
+    "id": "limits",
+    "text": "What this video does not show: a freeze refused before verification, and a phone call.",
+    "caption": "Not shown: refusal, phone call"
   },
-  { "id": "next",
+  {
+    "id": "limits-2",
+    "text": "Also not shown: the audit log entry for the freeze, and a real bank.",
+    "caption": "Not shown: audit log, real bank"
+  },
+  {
+    "id": "record",
+    "text": "The record shown here was the call page, not the audit log. Demo j6 covers the log.",
+    "caption": "Record shown: the call page"
+  },
+  {
+    "id": "next",
     "text": "To try it yourself, follow section 5 of the tutorial.",
     "caption": "Tutorial, section 5"
   }

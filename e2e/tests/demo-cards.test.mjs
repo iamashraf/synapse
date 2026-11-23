@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { card, chapterCard, chip, cardModel, LOOK } from '../demo/cards.mjs';
 import { narrator } from '../demo/narrate.mjs';
+import { caption } from '../demo/ui.mjs';
 
 // a page that runs the evaluate callbacks against a tiny fake DOM
 function fakePage() {
@@ -40,6 +41,21 @@ test('chapterCard logs the chapter with its seat and a narrated card stays while
   assert.deepEqual(shared.chapters.map((c) => [c.title, c.seat]), [['Ask for help', 'customer']]);
   assert.equal(shared.cues[0].id, 'c1');
   assert.ok(p.waited.some((ms) => ms >= 1000), 'waited for the clip');
+});
+
+test('a silent card clears the caption; a narrated card with several lines plays them all and keep leaves it up', async () => {
+  const p = fakePage();
+  await caption(p, 'old caption');
+  assert.equal(p.byId['demo-caption'].textContent, 'old caption');
+  await card(p, { title: 'Chapter' });
+  assert.equal(p.byId['demo-caption'], undefined, 'no caption on a silent card');
+  const shared = { marker: 0, cues: [] };
+  const n = narrator(p, [{ id: 'a', text: 'x', caption: 'A' }, { id: 'b', text: 'y', caption: 'B' }], { page: p, dir: '.', durations: { a: 1, b: 1 }, seat: 's', log: shared });
+  await n.marker();
+  await card(p, { title: 'End' }, { n, say: ['a', 'b'], keep: true });
+  assert.deepEqual(shared.cues.map((c) => c.id), ['a', 'b']);
+  assert.equal(p.byId['demo-caption'].textContent, 'B');
+  assert.ok(p.byId['demo-card'], 'the end card stays');
 });
 
 test('chip sets and clears', async () => {

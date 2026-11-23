@@ -89,6 +89,7 @@ export async function marker(page) {
 //                       mixer's recorder started (it reuses __mix.t0); the mux fails if it differs from call-audio.json t0 by more than 150 ms
 //   n.say(id, opts)     log the cue, show the line's caption (if it has one), wait the clip's length; { wait: false } returns at once with .done()
 //   opts.tailMs         quiet after each line (default TAIL_MS); 600 keeps a bare line >= 0.5 s from the next cue (scripts/check_demo_gaps.mjs)
+//   opts.gap            quiet after each show/point beat (default GAP_MS); 0 with tailMs 1100 gives about 1.5 s between lines
 //   opts.captionPos     { top } or { bottom } px: where the caption band sits (default bottom 12)
 //   n.write()           write cues.json to the case dir (call it in `finally`)
 export function narrator(target, lines, opts = {}) {
@@ -125,14 +126,19 @@ export function narrator(target, lines, opts = {}) {
     },
     write: () => writeCueLog(dir, log),
     // one beat: the line starts, the spotlight and cursor glide to the target, the action runs, the result is held, then the line ends
-    async show(id, target, action, { hold = 1200, glide = 700 } = {}) {
+    // actAt: the action waits until this many ms after the line began (say the name, then click); gap: quiet after the beat (default GAP_MS)
+    async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt = 0 } = {}) {
       const s = await this.say(id, { wait: false });
       await pointAt(page, target, { glide });
-      if (action) { await clickRipple(page); await action(); }
+      if (action) {
+        const early = actAt - (Date.now() - s.start);
+        if (early > 0) await page.waitForTimeout(early);
+        await clickRipple(page); await action();
+      }
       await page.waitForTimeout(hold);
       await s.done();
       await clearPointer(page);
-      await page.waitForTimeout(GAP_MS);
+      await page.waitForTimeout(gap);
     },
     // narration that only names something: highlight it while the words play
     point(id, target, opts) { return this.show(id, target, null, opts); },

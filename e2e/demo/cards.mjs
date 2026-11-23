@@ -1,7 +1,7 @@
 // Full-viewport title and chapter cards, and a small chapter chip, drawn in the page in the console's light look (tokens.css).
 // Styled through element.style only, so a strict CSP is fine. A card is narratable: pass { say: '<line id>' } and the card stays up while n.say plays.
 // Each chapter card records a chapter in cues.json (chapters: [{ title, start, seat? }]) through n.chapter(); the muxer prints the times.
-import { pause } from './ui.mjs';
+import { pause, caption } from './ui.mjs';
 
 export const CARD_MS = 2000; // a silent card (chapter title card in the strategy: 2 s, no narration)
 // light-theme values of synapse/console/web/src/styles/tokens.css
@@ -29,11 +29,13 @@ async function draw(page, m) {
 }
 const erase = (page) => page.evaluate(() => document.getElementById('demo-card')?.remove());
 
-// Shows a card. With { say } and a narrator `n` the card stays while that line plays; otherwise for `ms`.
-export async function card(page, spec, { n, say, ms = CARD_MS } = {}) {
+// Shows a card. With { say } (a line id or a list of ids) and a narrator `n` the card stays while those lines play, each with its own caption;
+// otherwise it shows alone for `ms`, with the caption cleared. { keep: true } leaves the card up (the last card of a video).
+export async function card(page, spec, { n, say, ms = CARD_MS, keep = false } = {}) {
   await draw(page, cardModel(spec));
-  if (say) await n.say(say); else await pause(page, ms);
-  await erase(page);
+  if (say) for (const id of [].concat(say)) await n.say(id);
+  else { await caption(page, ''); await pause(page, ms); }
+  if (!keep) await erase(page);
 }
 
 // A chapter card: records the chapter start (cues.json) as the card appears, then shows it

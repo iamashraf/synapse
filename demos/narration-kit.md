@@ -36,7 +36,7 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 
 | Call | What it does |
 |---|---|
-| `n.show(id, target, action, { hold = 1200, glide = 700 })` | Starts the line, scrolls to `target` (a locator), fades in a spotlight and glides an arrow cursor to it, shows a click ripple and runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, fades the spotlight out (0.4 s), waits 0.7 s. |
+| `n.show(id, target, action, { hold = 1200, glide = 700, gap = 700, actAt = 0 })` | Starts the line, scrolls to `target` (a locator), fades in a spotlight and glides an arrow cursor to it, waits until `actAt` ms after the line began (so the name is spoken before the click), shows a click ripple and runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, fades the spotlight out (0.4 s), waits `gap` ms (the narrator option `gap` sets the default). |
 | `n.point(id, target)` | Same with no action: the line only names something, which is highlighted while it is spoken. |
 
 The spotlight dims the rest of the page (black at 45%) around a rounded cut-out with 8 px padding and a 2 px ring in the console's accent colour (`--accent`, else blue; never orange). The arrow cursor lands on the cut-out's bottom-right corner, so it never covers the text. Targets under 160 px wide or 40 px high get 16 px padding (no zoom).
@@ -48,7 +48,9 @@ Rules:
 - One narration line per on-screen action. Never act before the sentence that introduces it.
 - A line is at most about 8 s (about 20 words). Split longer ones.
 - The thing named is highlighted when the words name it.
-- At least 1 s of quiet between lines (the 0.4 s tail plus the 0.7 s gap).
+- At least 1 s of quiet between lines. Default: the 0.4 s tail plus the 0.7 s gap. A demo that sets `tailMs: 1100, gap: 0` gets about 1.5 s after a beat and 1.1 s after a bare line, also in the cold open.
+- The caption covers no lit target: when the caption band would overlap the spotlight, it moves to the other edge for that beat.
+- `demoTag(page)` (`ui.mjs`) puts a small "Demo data" tag in the bottom-left corner for the whole video; call it once per page.
 - Captions keep working: `show` and `point` call `say`.
 
 Clip length comes from `<case dir>/narration/durations.json`. If it is missing, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
@@ -104,9 +106,11 @@ node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,ca
 - It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.
 - The single-video form (`DIR video.webm out.mp4`) is unchanged.
 
+Check the gaps after a take: `node scripts/check_demo_gaps.mjs $DEMO_OUT/<id>` fails on a quiet under 0.5 s, or under 1.0 s between cold-open lines, and prints every narration-free stretch over 3 s (a 2 s chapter card is not counted).
+
 Cards: `e2e/demo/cards.mjs`, console light look, `element.style` only (CSP-safe).
 
-- `card(page, { title, subtitle?, num?, tag? }, { n, say, ms })`: full-viewport card. With `{ n, say: '<line id>' }` it stays while that line plays (narrated); otherwise for `ms` (default 2 s). `num` adds the kicker "Chapter N"; `tag` is a pill such as "Demo data".
+- `card(page, { title, subtitle?, num?, tag? }, { n, say, ms, keep })`: full-viewport card. With `{ n, say: '<line id>' }` (or a list of ids) it stays while those lines play (narrated, each with its caption); otherwise it shows alone for `ms` (default 2 s) with the caption cleared. `keep: true` leaves the card up (the end card). `num` adds the kicker "Chapter N"; `tag` is a pill such as "Demo data".
 - `chapterCard(page, n, spec, opts)`: the same, and logs the chapter in `cues.json` for the timestamps.
 - `chip(page, 'Chapter 2: Prove who you are')`: small chip top-left while the chapter runs. `chip(page, '')` removes it.
 

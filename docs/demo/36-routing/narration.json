@@ -1,0 +1,37 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the Settings page. An admin or a supervisor also sees a panel called Call routing. It is where you choose how the system picks a person when the assistant hands a call to staff.",
+    "caption": "Settings: the Call routing panel"
+  },
+  {
+    "id": "modes",
+    "text": "There are three modes. Round robin offers the call to the next free agent in turn, and it is the default. Rules lets your routing rules decide, for example by skill or by line. Scored ranks the agents by a score and uses the rules as a fallback. The panel marks the mode that is current right now.",
+    "caption": "Three modes, one is current"
+  },
+  {
+    "id": "scope",
+    "text": "This console only switches the mode. It has no editor for the routing rules themselves, so this demo does not build any.",
+    "caption": "The mode only: no rules editor here"
+  },
+  {
+    "id": "pick",
+    "text": "We pick a different mode and press Change routing mode. Nothing has changed yet. A dialog first says what will happen: routing changes from one mode to the other, and it applies to the next call handed to staff.",
+    "caption": "The dialog says what changes, and when"
+  },
+  {
+    "id": "saved",
+    "text": "We confirm. The panel now marks the new mode as current, and it names who changed it and when. The server saves the change and records it.",
+    "caption": "Saved: current mode, who and when"
+  },
+  {
+    "id": "restore",
+    "text": "A demo should leave things as it found them, so we switch back to the first mode, with the same confirmation step.",
+    "caption": "Switching back"
+  },
+  {
+    "id": "end",
+    "text": "The panel shows the original mode as current again. The change applies to the next call that goes to a person, so pick a quiet moment, and read the confirmation text before you press the button.",
+    "caption": "Restored"
+  }
+]

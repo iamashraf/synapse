@@ -1,0 +1,37 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the detail page of a call where the caller lost a card. Below the facts there is a panel called Account actions.",
+    "caption": "A lost card call"
+  },
+  {
+    "id": "what",
+    "text": "It lists the account actions that the system ran during the call. Each row has a time, the action, and an outcome, which is either done or refused.",
+    "caption": "Account actions: time, action, outcome"
+  },
+  {
+    "id": "freeze",
+    "text": "Here we see the freeze read back to the caller, then the caller's confirmation, then the card frozen. Each one is its own row, and each says done.",
+    "caption": "Freeze read back, confirmed, frozen"
+  },
+  {
+    "id": "footer",
+    "text": "The footer is honest about what this is. It is what the call service recorded when each action ran. It is not a live card status.",
+    "caption": "A record, not a live card status"
+  },
+  {
+    "id": "private",
+    "text": "The panel shows only the time, the action and the outcome. It leaves out the card details, the reason and the agent.",
+    "caption": "Only time, action and outcome"
+  },
+  {
+    "id": "audit",
+    "text": "Opening this panel is itself recorded in the audit log.",
+    "caption": "Viewing is audited"
+  },
+  {
+    "id": "end",
+    "text": "A supervisor can use it to check what the assistant actually did on an account, and not only what it said.",
+    "caption": "What it did, not what it said"
+  }
+]

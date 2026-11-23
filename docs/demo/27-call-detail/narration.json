@@ -1,0 +1,32 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the detail page of a call that has already ended. A supervisor reaches it from the live wall, or from a link on the team, queue or alerts pages. The banner at the top says the call is over, says why it ended, and says that the path and the transcript below are final.",
+    "caption": "An ended call"
+  },
+  {
+    "id": "facts",
+    "text": "The first panel holds the facts. It shows the state of the call, whether the caller was verified, the line, the flow and its version, and which agent handled it. For a finished call the length runs from the start to the last step.",
+    "caption": "The facts"
+  },
+  {
+    "id": "flow",
+    "text": "The Flow panel draws the workflow this call ran on. Arrows show how a call can move from one step to another.",
+    "caption": "The flow it ran on"
+  },
+  {
+    "id": "path",
+    "text": "The Path panel lists the steps this call went through, with the newest last. Each entry has a time, the step and the event.",
+    "caption": "The path it took"
+  },
+  {
+    "id": "transcript",
+    "text": "The transcript shows what was said. Card numbers and PINs are hidden. Text from callers is shown exactly as said, and the console never acts on it.",
+    "caption": "The transcript"
+  },
+  {
+    "id": "end",
+    "text": "With these three views a supervisor can see which route a call took and what was said, after the call is over.",
+    "caption": "Facts, flow, path, transcript"
+  }
+]

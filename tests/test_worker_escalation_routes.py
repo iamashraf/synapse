@@ -1,8 +1,10 @@
 """Worker-side escalation routes: escalate, long-poll directives, cancel. Authenticated with the call's worker token."""
 import asyncio
 import json
+import subprocess
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -146,6 +148,10 @@ def test_directives_query_bounded(w, q):
 def test_escalate_hits_rule_P40_and_audits_the_same_action(tmp_path, monkeypatch):
     from tests.test_callstate_policy import chain_rows, make_chain
     chain = make_chain(tmp_path)
+    root = tmp_path / "committed"  # the committed flows, so live edits in the repo's flows/ cannot add rows
+    root.mkdir()
+    subprocess.run(f"git archive HEAD flows | tar -x -C {root}", shell=True, check=True, cwd=Path(__file__).parent.parent)
+    monkeypatch.setenv("FLOWS_ROOT", str(root / "flows"))
     w = World(tmp_path, monkeypatch, audit_chain=chain)
     cid, h = call_of(w)
     assert esc(w, cid, h).status_code == 200

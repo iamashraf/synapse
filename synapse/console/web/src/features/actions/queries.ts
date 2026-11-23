@@ -13,6 +13,6 @@ export const callActionsEndpoint: Endpoint<'/api/calls/{id}/actions', never, Cal
   key: 'callActions', method: 'GET', path: '/api/calls/{id}/actions', parse: callActions,
 };
 
-/** A live call refetches every 5 s; an ended call is read once. */
+/** A live call refetches every 30 s (each load writes one audit row); an ended call is read once. */
 export const useCallActions = (id: string, live: boolean) =>
-  useQuery({ ...apiQuery(callActionsEndpoint, { params: { id } }), refetchInterval: live ? 5000 : false });
+  useQuery({ ...apiQuery(callActionsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });

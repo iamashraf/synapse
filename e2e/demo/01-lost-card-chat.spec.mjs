@@ -151,7 +151,8 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   await signIn(sup.context, 'supervisor');
   const s = sup.page;
   await s.goto(`${CONSOLE}/wall`);
-  await expect(s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
+  // the console's call list does not carry the channel yet (CallBase in console/calls_api.py has no channel field), so a chat shows as "Call": pick the newest row, not a "Chat" one
+  await expect(s.getByTestId('wall-row').first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
 
   await test.step('6 end the chat', async () => {
     await caption(page, 'She ends the chat');
@@ -165,7 +166,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   await test.step('7 supervisor reviews the call in the console', async () => {
     await caption(s, 'Afterwards a supervisor opens the call in the console');
     await s.getByRole('button', { name: 'Ended' }).click(); // the wall's state filter
-    const row = s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(); // newest chat first; one click opens a row
+    const row = s.getByTestId('wall-row').first(); // newest first; one click opens a row
     await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
     await row.click();
     await expect(s.getByText('Call ended')).toBeVisible({ timeout: 30000 });

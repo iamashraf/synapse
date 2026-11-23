@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
+import { lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { FlowCanvas, type CanvasSelection } from './index';
 
 const v = (name: string, version: string) => {
@@ -25,7 +26,8 @@ describe('FlowCanvas', () => {
     expect(within(group).getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ })).toHaveLength(8);
     expect(within(group).getAllByText('done').length).toBe(3);
     expect(within(group).getByText('yes')).toBeTruthy();
-    expect(within(group).getByText('sorry-again')).toBeTruthy();
+    // An edge that says a line (failed says sorry-again) shows a say icon on its chip.
+    expect(within(group).getAllByText('failed').some((chip) => chip.querySelector('svg') !== null)).toBe(true);
   });
 
   it('names a step "<label>, <type>" and selects it by click and by Enter', async () => {
@@ -90,6 +92,95 @@ describe('FlowCanvas', () => {
   it('renders the 40-step chain without error', () => {
     show({}, 'branch-hours', 'v001');
     expect(screen.getAllByRole('button', { name: /, (Say|Collect|End)$/ })).toHaveLength(40);
+  });
+
+  describe('lost_card_line v5', () => {
+    const v5 = (extra: Partial<Parameters<typeof FlowCanvas>[0]> = {}) => {
+      const onSelect = vi.fn();
+      render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly={false} selection={none} onSelect={onSelect} {...extra} />);
+      return onSelect;
+    };
+    const stubs = () => [...document.querySelectorAll('.flows-canvas-stub')];
+
+    it('draws 7 cards with a summary line and a Start tag', () => {
+      v5();
+      expect(screen.getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End)$/ })).toHaveLength(7);
+      expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).getByText('Lost card · 4 tools')).toBeTruthy();
+      // front's first text field is its entry line, so that is its name (the naming rule is unchanged).
+      expect(within(screen.getByRole('button', { name: 'GREETING, AI' })).getByText('Start')).toBeTruthy();
+      expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).queryByText('Start')).toBeNull();
+    });
+
+    it('draws 8 bundled chips and 4 return stubs; return paths only when asked', () => {
+      v5();
+      expect(screen.getAllByRole('button', { name: /^Connection: / })).toHaveLength(8);
+      // front to bye and lost_card to bye carry the same two fallback events.
+      for (const chip of screen.getAllByRole('button', { name: 'Connection: timeout, max_turns' })) expect(chip.textContent).toBe('timeout · max_turns');
+      expect(stubs()).toHaveLength(4);
+      for (const stub of stubs()) expect(stub.textContent).toMatch(/^(lost_card|front) /);
+      expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
+    });
+
+    it('draws the 4 return paths with showReturns', () => {
+      v5({ showReturns: true });
+      expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(4);
+    });
+
+    it('selects the first edge of a bundle from its chip', () => {
+      const onSelect = v5();
+      fireEvent.click(screen.getByRole('button', { name: 'Connection: confirm_request_freeze' }));
+      expect(onSelect).toHaveBeenLastCalledWith({ kind: 'edge', id: 'lost_card:confirm_request_freeze:freeze_confirm' });
+    });
+
+    it('draws 8 attachments, none focusable, state-changing ones marked by more than colour', () => {
+      v5();
+      const all = [...document.querySelectorAll<HTMLElement>('.flows-canvas-attach')];
+      expect(all).toHaveLength(8);
+      for (const a of all) expect(a.matches('button, [tabindex], a, input') || a.querySelector('button, [tabindex], a, input') !== null).toBe(false);
+      const changing = all.filter((a) => a.classList.contains('is-state-changing'));
+      expect(changing).toHaveLength(2);
+      for (const a of changing) {
+        expect(within(a).getByText('changes state')).toBeTruthy();
+        expect(a.querySelector('.flows-canvas-attach-mark')).not.toBeNull();
+      }
+    });
+
+    it('marks the call path on chips and draws a taken return solid with returns off', () => {
+      v5({ path: [{ step: 'front', event: 'handoff_lost_card', at: 't1' }, { step: 'lost_card', event: 'confirm_request_freeze', at: 't2' }, { step: 'freeze_confirm', event: 'no', at: 't3' }, { step: 'lost_card', event: '', at: 't4' }] });
+      expect(screen.getAllByRole('button', { name: /^Connection: / }).filter((c) => c.classList.contains('is-path')).map((c) => c.getAttribute('aria-label'))).toEqual(['Connection: handoff_lost_card', 'Connection: confirm_request_freeze']);
+      const returns = [...document.querySelectorAll('.flows-canvas-return')];
+      expect(returns).toHaveLength(1);
+      expect(returns[0]?.classList.contains('is-path')).toBe(true);
+    });
+
+    it('gives the selected step a toolbar when editable, none when read only', () => {
+      const actions = { onDuplicate: vi.fn(), onDelete: vi.fn(), onMakeStart: vi.fn() };
+      v5({ selection: { kind: 'node', id: 'lost_card' }, ...actions });
+      for (const name of ['Duplicate', 'Delete step', 'Make start step']) fireEvent.click(screen.getByRole('button', { name }));
+      for (const act of Object.values(actions)) expect(act).toHaveBeenCalledOnce();
+      cleanup();
+      v5({ selection: { kind: 'node', id: 'lost_card' }, readOnly: true, ...actions });
+      for (const name of ['Duplicate', 'Delete step', 'Make start step']) expect(screen.queryByRole('button', { name })).toBeNull();
+    });
+
+    it('has a zoom readout, Tidy and a Return paths toggle', () => {
+      const onTidy = vi.fn();
+      const onToggleReturns = vi.fn();
+      v5({ onTidy, onToggleReturns, showReturns: true });
+      expect(document.querySelector('.flows-canvas-zoom')?.textContent).toMatch(/^\d+%$/);
+      fireEvent.click(screen.getByRole('button', { name: /^Tidy/ }));
+      expect(onTidy).toHaveBeenCalledOnce();
+      const toggle = screen.getByRole('button', { name: 'Return paths' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(toggle);
+      expect(onToggleReturns).toHaveBeenCalledOnce();
+    });
+
+    it('says when a flow has no steps', () => {
+      render(<FlowCanvas graph={{ ...lostCardV5, nodes: [], edges: [] }} layout={null} readOnly={false} selection={none} onSelect={vi.fn()} />);
+      expect(screen.getByText('This flow has no steps yet')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Add first step' })).toBeNull();
+    });
   });
 
   describe('keyboard', () => {

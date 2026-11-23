@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import type { FixtureUserKey } from './control';
 import { lostCardV4, lostCardV5 } from './lostCardLine';
+import { mainLineV5 } from './realFlows';
 import type { RetrievalBody } from '../types';
 
 /** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
@@ -407,6 +408,10 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
       stored('v004', 'active', fakeSha('lost_card_line-v004'), T(14), lostCardV4, null),
       stored('v005', 'candidate', fakeSha('lost_card_line-v005'), T(15), lostCardV5, null),
     ],
+  },
+  main_line: {
+    description: 'The main line: front door and every team.',
+    versions: [stored('v005', 'candidate', fakeSha('main_line-v005'), T(16), mainLineV5, null)],
   },
   'long-names': {
     description: 'A flow with very long step and agent names.',

@@ -1,10 +1,10 @@
-import { Background, BackgroundVariant, Handle, Position, ReactFlow, useNodesInitialized, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath } from '@xyflow/react';
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { BaseEdge, Background, BackgroundVariant, ConnectionMode, EdgeLabelRenderer, Handle, MiniMap, Position, ReactFlow, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
-import { cx, Icon, IconButton, stepTypeLabel } from '@/ui';
+import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, toViewModel, type Direction, type PathStep, type ViewNode } from './model';
+import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, toViewModel, type Direction, type PathStep } from './model';
+import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
 
@@ -22,7 +22,7 @@ export interface FlowCanvasProps {
   readonly graph: FlowGraph;
   readonly layout: FlowLayout;
   readonly catalogue?: Catalogue | undefined;
-  /** False turns on dragging, connecting and the Delete key. The canvas still holds no document state. */
+  /** False turns on dragging, connecting, the step toolbar and the Delete key. The canvas still holds no document state. */
   readonly readOnly: boolean;
   readonly selection: CanvasSelection;
   readonly onSelect: (selection: CanvasSelection) => void;
@@ -36,101 +36,212 @@ export interface FlowCanvasProps {
   readonly onMoveEnd?: (() => void) | undefined;
   /** A handle-to-handle drag, source step id to target step id. */
   readonly onConnect?: ((from: string, to: string) => void) | undefined;
-  /** Delete or Backspace with focus on the canvas and something selected. */
+  /** Delete or Backspace with focus on the canvas and something selected, or the step toolbar's Delete step. */
   readonly onDelete?: (() => void) | undefined;
+  /** Draw every return curve, not only the hovered or taken ones. */
+  readonly showReturns?: boolean | undefined;
+  readonly onToggleReturns?: (() => void) | undefined;
+  /** Tidy (or the L key): the canvas fits the new layout once it arrives. */
+  readonly onTidy?: (() => void) | undefined;
+  /** The step toolbar of the selected step. */
+  readonly onDuplicate?: (() => void) | undefined;
+  readonly onMakeStart?: (() => void) | undefined;
+  /** Floating tools, top left, before Tidy and Return paths. */
+  readonly tools?: ReactNode;
+}
+
+interface StepTools {
+  readonly lift: number;
+  readonly onDuplicate: (() => void) | undefined;
+  readonly onDelete: (() => void) | undefined;
+  readonly onMakeStart: (() => void) | undefined;
 }
 
 interface NodeData extends Record<string, unknown> {
   label: string;
   type: string;
-  subtitle: string;
+  summary: string;
   group: string;
   icon: ReturnType<typeof kindOf>['icon'];
+  start: boolean;
   current: boolean;
   visited: boolean;
+  /** A hovered stub points here. */
+  target: boolean;
   issues: readonly CanvasIssue[];
   editable: boolean;
   /** The one node in the Tab order; arrow keys move between the others. */
   tabStop: boolean;
+  /** Relative to the node. */
+  attachments: readonly PlacedAttachment[];
+  tools: StepTools | null;
   select: () => void;
 }
 
-interface EdgeData extends Record<string, unknown> {
-  event: string;
-  line: string | undefined;
+interface RouteData extends Record<string, unknown> {
+  route: Route;
+  name: string;
   taken: boolean;
+  selected: boolean;
+  /** Leaves the selected step. */
+  lit: boolean;
   editable: boolean;
   select: () => void;
 }
 
-/** An edge label longer than this is cut with an ellipsis (CSS max-width is the same number in ch). */
-const EVENT_CHARS = 16;
+interface ReturnData extends Record<string, unknown> {
+  stub: Stub;
+  name: string;
+  taken: boolean;
+  selected: boolean;
+  /** Points at the selected step. */
+  lit: boolean;
+  curve: boolean;
+  editable: boolean;
+  select: () => void;
+  hover: (on: boolean) => void;
+}
 
 const worst = (issues: readonly CanvasIssue[]) => (issues.some((i) => i.severity === 'error') ? 'error' : 'warning');
+const onEnter = (act: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  act();
+};
+const names = (events: readonly string[]) => events.join(', ');
+
+/** Dashed tethers from the card bottom to each circle, in node coordinates. Ports stay left of the last circle, so a tether keeps inside the band routing leaves clear. */
+function tethers(list: readonly PlacedAttachment[]): string[] {
+  const last = list.at(-1)?.cx ?? NODE_W / 2;
+  const [x0, x1] = [16, Math.max(16, Math.min(NODE_W - 16, last))];
+  return list.map((a, i) => {
+    const px = list.length > 1 ? x0 + ((x1 - x0) * i) / (list.length - 1) : Math.min(x1, Math.max(x0, a.cx));
+    const top = a.cy - a.r;
+    return `M${String(px)} ${String(NODE_H)} C${String(px)} ${String(NODE_H + 16)}, ${String(a.cx)} ${String(top - 16)}, ${String(a.cx)} ${String(top)}`;
+  });
+}
 
 function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    data.select();
-  };
   const issue = data.issues.length > 0 ? worst(data.issues) : null;
+  const t = messages.canvas;
   return (
-    <div
-      className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', issue && `has-${issue}`)}
-      tabIndex={data.tabStop ? 0 : -1}
-      role="button"
-      aria-label={messages.canvas.nodeLabel(data.label, stepTypeLabel(data.type))}
-      aria-pressed={selected}
-      aria-current={data.current ? 'step' : undefined}
-      onKeyDown={onKey}
-    >
-      <Handle type="target" position={Position.Left} isConnectable={data.editable} />
-      <Icon name={data.icon} />
-      <span className="flows-canvas-title">{data.label}</span>
-      {issue && (
-        <span className="flows-canvas-badge">
-          <Icon name={issue === 'error' ? 'x' : 'alert'} size="sm" />
-          <span className="sr">{data.issues.map((i) => `${messages.canvas.issue[i.severity]}: ${i.message}`).join('. ')}</span>
-        </span>
+    <div className="flows-canvas-step">
+      {data.tools && (
+        <div className="flows-canvas-steptools nodrag nopan" role="toolbar" aria-label={t.stepTools} style={{ top: -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
+          {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
+          {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
+          {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
+        </div>
       )}
-      <span className="flows-canvas-sub">{data.subtitle}</span>
-      {data.current && <span className="flows-canvas-now">{messages.canvas.now}</span>}
-      <Handle type="source" position={Position.Right} isConnectable={data.editable} />
+      <div
+        className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
+        tabIndex={data.tabStop ? 0 : -1}
+        role="button"
+        aria-label={t.nodeLabel(data.label, stepTypeLabel(data.type))}
+        aria-pressed={selected}
+        aria-current={data.current ? 'step' : undefined}
+        title={data.label}
+        onKeyDown={onEnter(data.select)}
+      >
+        {(['l', 'r', 't', 'b'] as const).map((id) => <Handle key={id} id={id} type={id === 'l' ? 'target' : 'source'} position={sides[id]} isConnectable={data.editable} />)}
+        {data.start && <span className="flows-canvas-start">{t.start}</span>}
+        <span className="flows-canvas-icon"><Icon name={data.icon} /></span>
+        <span className="flows-canvas-text">
+          <span className="flows-canvas-title">{data.label}</span>
+          <span className="flows-canvas-sub">{data.summary}</span>
+        </span>
+        {issue && (
+          <span className="flows-canvas-badge">
+            <Icon name={issue === 'error' ? 'x' : 'alert'} size="sm" />
+            <span className="sr">{data.issues.map((i) => `${t.issue[i.severity]}: ${i.message}`).join('. ')}</span>
+          </span>
+        )}
+        {data.current && <span className="flows-canvas-now">{t.now}</span>}
+      </div>
+      {data.attachments.length > 0 && (
+        <svg className="flows-canvas-tethers" aria-hidden="true" focusable="false">
+          {tethers(data.attachments).map((d, i) => <path key={data.attachments[i]?.id} d={d} />)}
+        </svg>
+      )}
+      {data.attachments.map((a) => (
+        <span key={a.id} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing')} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
+          <Icon name={a.kind === 'prompt' ? 'file' : a.kind === 'more' ? 'plus' : 'sliders'} size="sm" />
+          {a.stateChanging && <span className="flows-canvas-attach-mark"><Icon name="alert" size="sm" /></span>}
+          <span className="flows-canvas-attach-label" title={a.label}>{a.label}</span>
+          {a.stateChanging && <span className="sr">{t.attachment.changesState}</span>}
+        </span>
+      ))}
     </div>
   );
 }
 
-const textEntry = (target: EventTarget) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+const sides = { l: Position.Left, r: Position.Right, t: Position.Top, b: Position.Bottom } as const;
+const handles = [
+  // Edges end on 'l'. It is a target so the first render (before the store has the loose mode) finds it too.
+  { id: 'l', type: 'target' as const, position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
+  { id: 'r', type: 'source' as const, position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
+  { id: 't', type: 'source' as const, position: Position.Top, x: NODE_W / 2, y: 0, width: 1, height: 1 },
+  { id: 'b', type: 'source' as const, position: Position.Bottom, x: NODE_W / 2, y: NODE_H, width: 1, height: 1 },
+];
 
-function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected, markerEnd }: EdgeProps<Edge<EdgeData>>) {
-  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+const textEntry = (target: EventTarget) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+const centre = (box: Box) => `translate(-50%, -50%) translate(${String(box.x + box.w / 2)}px, ${String(box.y + box.h / 2)}px)`;
+
+/** One drawn bundle: our own path from the layout model, and its chip. */
+function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
   if (!data) return null;
+  const { route } = data;
+  const on = data.taken || data.selected || data.lit;
   return (
     <>
-      <BaseEdge path={path} {...(markerEnd === undefined ? {} : { markerEnd })} className={cx('flows-canvas-edge', data.taken && 'is-path', selected && 'is-selected')} interactionWidth={16} />
+      <BaseEdge path={route.path} {...(markerEnd === undefined ? {} : { markerEnd })} className={cx('flows-canvas-edge', route.bundle.fallback && 'is-fallback', data.taken && 'is-path', (data.selected || data.lit) && 'is-selected')} interactionWidth={12} />
       <EdgeLabelRenderer>
         <span
-          className={cx('flows-canvas-edge-label nodrag nopan', data.taken && 'is-path', selected && 'is-selected')}
-          style={{ transform: `translate(-50%, -50%) translate(${String(labelX)}px, ${String(labelY)}px)` }}
+          className={cx('flows-canvas-edge-label nodrag nopan', data.taken && 'is-path', data.selected && 'is-selected', on && 'is-on')}
+          style={{ transform: centre(route.chip) }}
+          title={route.chipText === names(route.bundle.events) ? undefined : names(route.bundle.events)}
           onClick={data.select}
           {...(data.editable
             ? {
                 role: 'button',
                 // Not a Tab stop: the canvas is one stop; edges are reached from the Steps list.
                 tabIndex: -1,
-                'aria-label': messages.canvas.edgeLabel(data.event),
-                'aria-pressed': selected,
-                onKeyDown: (event: KeyboardEvent) => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault();
-                  data.select();
-                },
+                'aria-label': data.name,
+                'aria-pressed': data.selected,
+                onKeyDown: onEnter(data.select),
               }
             : {})}
         >
-          <span className="flows-canvas-event" title={data.event.length > EVENT_CHARS ? data.event : undefined}>{data.event}</span>
-          {data.line !== undefined && <span className="flows-canvas-chip">{data.line}</span>}
+          {route.chipText}
+          {route.says && <Icon name="message" size="sm" />}
+        </span>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+/** A return bundle: a stub by its source; the dashed curve back only while shown, hovered or taken. */
+function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
+  if (!data) return null;
+  const { stub } = data;
+  const events = stub.text.slice(stub.bundle.to.length + 1);
+  return (
+    <>
+      {data.curve && <BaseEdge path={stub.curve} className={cx('flows-canvas-return', data.taken && 'is-path')} interactionWidth={0} />}
+      <EdgeLabelRenderer>
+        <span
+          className={cx('flows-canvas-stub nodrag nopan', stub.above && 'is-above', (data.lit || data.selected) && 'is-on', data.taken && 'is-path')}
+          style={{ transform: `translate(${String(stub.box.x)}px, ${String(stub.box.y)}px)`, maxWidth: Math.max(0, stub.box.w) }}
+          title={stub.text}
+          onClick={data.select}
+          onMouseEnter={() => { data.hover(true); }}
+          onMouseLeave={() => { data.hover(false); }}
+          onFocus={() => { data.hover(true); }}
+          onBlur={() => { data.hover(false); }}
+          {...(data.editable ? { role: 'button', tabIndex: -1, 'aria-label': data.name, 'aria-pressed': data.selected, onKeyDown: onEnter(data.select) } : {})}
+        >
+          <Icon name="undo" size="sm" />
+          <b>{stub.bundle.to}</b> {events}
         </span>
       </EdgeLabelRenderer>
     </>
@@ -138,82 +249,166 @@ function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
 }
 
 const nodeTypes = { step: StepNode };
-const edgeTypes = { step: StepEdge };
-
-const handles = [
-  { type: 'target' as const, position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
-  { type: 'source' as const, position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
-];
-
-function Tools({ nodes, start }: { readonly nodes: readonly ViewNode[]; readonly start: string }) {
-  const flow = useReactFlow();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
-  const initialized = useNodesInitialized();
-  // A graph too big to read at the minimum zoom opens on its start and is panned; a small one is fitted whole.
-  const fit = () => {
-    const ids = startWindow(nodes, start, width, height);
-    void flow.fitView({ ...FIT, duration: 0, ...(ids ? { nodes: ids.map((id) => ({ id })) } : {}) });
-  };
-  const latest = useRef(fit);
-  useEffect(() => { latest.current = fit; });
-  const sized = width > 0 && height > 0;
-  useEffect(() => {
-    if (initialized && sized) latest.current();
-  }, [initialized, sized]);
-  return (
-    <div className="flows-canvas-tools" role="toolbar" aria-label="Zoom">
-      <IconButton icon="plus" label={messages.canvas.zoomIn} onClick={() => void flow.zoomIn({ duration: 0 })} />
-      <IconButton icon="minus" label={messages.canvas.zoomOut} onClick={() => void flow.zoomOut({ duration: 0 })} />
-      <IconButton icon="fit" label={messages.canvas.fit} onClick={fit} />
-    </div>
-  );
-}
+const edgeTypes = { route: RouteEdge, return: ReturnEdge };
 
 const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
 
+interface ViewProps {
+  readonly bounds: Box;
+  readonly start: { readonly x: number; readonly y: number } | undefined;
+  readonly selected: { readonly x: number; readonly y: number } | undefined;
+  /** Bumped to ask for a fit (Tidy, the 0 key, a new read-only graph). */
+  readonly fits: number;
+  /** False once the user pans or zooms; a resize then only keeps the selection in view. */
+  readonly fitted: { readonly get: () => boolean; readonly set: (on: boolean) => void };
+}
+
+/** Fit, zoom controls, the zoom readout and the overview map. Inside ReactFlow for its store. */
+function View({ bounds, start, selected, fits, fitted }: ViewProps) {
+  const flow = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const zoom = useStore((state) => state.transform[2]);
+  const fit = () => {
+    const v = startWindow(bounds, start, width, height);
+    void flow.setViewport({ x: v.x, y: v.y, zoom: v.zoom }, { duration: 0 });
+    fitted.set(true);
+  };
+  // On a resize after the user moved the view: pan just enough to keep the selected step in view.
+  const keep = () => {
+    if (!selected) return;
+    const { x, y, zoom: z } = flow.getViewport();
+    const pad = FIT.padding;
+    const shift = (lo: number, hi: number, size: number) => (lo < pad ? pad - lo : hi > size - pad ? Math.max(size - pad - hi, pad - lo) : 0);
+    const dx = shift(selected.x * z + x, (selected.x + NODE_W) * z + x, width);
+    const dy = shift(selected.y * z + y, (selected.y + NODE_H) * z + y, height);
+    if (dx !== 0 || dy !== 0) void flow.setViewport({ x: x + dx, y: y + dy, zoom: z }, { duration: 0 });
+  };
+  const latest = useRef({ fit, keep });
+  useEffect(() => { latest.current = { fit, keep }; });
+  const sized = width > 0 && height > 0;
+  // Load and every request fit (the scene bounds are known before xyflow measures anything); size changes go through the next effect.
+  useEffect(() => {
+    if (sized) latest.current.fit();
+  }, [sized, fits]);
+  useEffect(() => {
+    if (!sized) return;
+    if (fitted.get()) latest.current.fit();
+    else latest.current.keep();
+  }, [width, height, sized, fitted]);
+  const moved = (act: () => Promise<boolean>) => () => { fitted.set(false); void act(); };
+  const t = messages.canvas;
+  // The overview shows only when the scene does not fit at the current zoom.
+  const over = bounds.w * zoom > width || bounds.h * zoom > height;
+  return (
+    <>
+      <div className="flows-canvas-float is-zoom" role="toolbar" aria-label={t.zoom}>
+        <IconButton icon="minus" label={t.zoomOut} onClick={moved(() => flow.zoomOut({ duration: 0 }))} />
+        <span className="flows-canvas-zoom" aria-live="off">{t.zoomValue(Math.round(zoom * 100))}</span>
+        <IconButton icon="plus" label={t.zoomIn} onClick={moved(() => flow.zoomIn({ duration: 0 }))} />
+        <IconButton icon="fit" label={t.fit} onClick={fit} />
+      </div>
+      {over && <MiniMap className="flows-canvas-minimap" ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
+    </>
+  );
+}
+
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, tools }: FlowCanvasProps) {
   const root = useRef<HTMLDivElement>(null);
-  const { model, nodes, edges } = useMemo(() => {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [fits, setFits] = useState(0);
+  const isFitted = useRef(true);
+  const moveFrom = useRef<{ readonly x: number; readonly y: number; readonly zoom: number } | null>(null);
+  const fitted = useMemo(() => ({ get: () => isFitted.current, set: (on: boolean) => { isFitted.current = on; } }), []);
+  // A read-only canvas gets a new graph only when another version is shown: fit that. An edited graph never refits.
+  const [shown, setShown] = useState(graph);
+  if (readOnly && shown !== graph) {
+    setShown(graph);
+    setFits((n) => n + 1);
+  }
+  const { model, scene } = useMemo(() => {
     const model = toViewModel(graph, layout, catalogue);
+    const positions = Object.fromEntries(model.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+    return { model, scene: sceneOf(graph, positions, catalogue) };
+  }, [graph, layout, catalogue]);
+  const { nodes, edges } = useMemo(() => {
     // Exactly one node is tabbable: the selected one, else the current step, else the start.
     const known = (id: string | null | undefined) => model.nodes.some((n) => n.id === id);
     const tabStop = [selection.kind === 'node' ? selection.id : null, current, graph.start].find(known) ?? model.nodes[0]?.id;
     const marks = pathMarks(model.edges, path);
+    const picked = selection.kind === 'node' ? selection.id : null;
+    const hoveredTo = scene.stubs.find((s) => s.bundle.id === hovered)?.bundle.to;
+    const above = new Map<string, number>();
+    for (const s of scene.stubs) if (s.above) above.set(s.bundle.from, (above.get(s.bundle.from) ?? 0) + 1);
+    const edgeSelected = (ids: readonly string[]) => selection.kind === 'edge' && selection.id !== null && ids.includes(selection.id);
+    const taken = (ids: readonly string[]) => ids.some((id) => marks.edges.has(id));
+    const pick = (id: string | undefined) => () => { if (id !== undefined) onSelect({ kind: 'edge', id }); };
     return {
-      model,
-      nodes: model.nodes.map<Node<NodeData>>((n) => ({
-        id: n.id,
-        type: 'step',
-        position: { x: n.x, y: n.y },
-        width: NODE_W,
-        height: NODE_H,
-        handles,
-        focusable: false,
-        selected: selection.kind === 'node' && selection.id === n.id,
-        data: {
-          label: n.label, type: n.type, subtitle: n.subtitle, ...kindOf(n.type),
-          current: n.id === current, visited: marks.nodes.has(n.id), issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop,
-          select: () => { onSelect({ kind: 'node', id: n.id }); },
-        },
-      })),
-      edges: model.edges.map<Edge<EdgeData>>((e) => ({
-        id: e.id, source: e.from, target: e.to, type: 'step', focusable: false,
-        selected: selection.kind === 'edge' && selection.id === e.id,
-        markerEnd: { type: 'arrowclosed' as const, color: marks.edges.has(e.id) ? 'var(--accent)' : 'var(--text-3)' },
-        data: { event: e.event, line: e.line, taken: marks.edges.has(e.id), editable: !readOnly, select: () => { onSelect({ kind: 'edge', id: e.id }); } },
-      })),
+      nodes: model.nodes.map<Node<NodeData>>((n) => {
+        const attachments = scene.attachments.filter((a) => a.step === n.id).map((a) => ({ ...a, cx: a.cx - n.x, cy: a.cy - n.y }));
+        const isPicked = picked === n.id;
+        // C1c: an AI step's node box takes its attachment row; the box itself lets clicks through, the card and circles do not.
+        const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : NODE_H;
+        return {
+          id: n.id,
+          type: 'step',
+          position: { x: n.x, y: n.y },
+          width: NODE_W,
+          height,
+          // The size is fixed, so it is given as measured: a controlled node is then draggable without onNodesChange.
+          measured: { width: NODE_W, height },
+          style: { pointerEvents: 'none' },
+          handles,
+          focusable: false,
+          selected: isPicked,
+          data: {
+            label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type),
+            start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: n.id === hoveredTo,
+            issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
+            tools: isPicked && !readOnly ? { lift: 6 + STUB_SLOT * (above.get(n.id) ?? 0), onDuplicate, onDelete, onMakeStart } : null,
+            select: () => { onSelect({ kind: 'node', id: n.id }); },
+          },
+        };
+      }),
+      edges: [
+        ...scene.routes.map<Edge<RouteData>>((route) => {
+          const { bundle } = route;
+          const on = taken(bundle.edgeIds);
+          return {
+            id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'route', focusable: false,
+            markerEnd: { type: 'arrowclosed' as const, width: 14, height: 14, color: on || picked === bundle.from || edgeSelected(bundle.edgeIds) ? 'var(--accent)' : 'var(--text-3)' },
+            data: { route, name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly, select: pick(bundle.edgeIds[0]) },
+          };
+        }),
+        ...scene.stubs.map<Edge<ReturnData>>((stub) => {
+          const { bundle } = stub;
+          const on = taken(bundle.edgeIds);
+          return {
+            id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'return', focusable: false,
+            data: {
+              stub, name: messages.canvas.returnLabel(bundle.to, names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.to,
+              curve: showReturns || on || hovered === bundle.id, editable: !readOnly, select: pick(bundle.edgeIds[0]),
+              hover: (h: boolean) => { setHovered((was) => (h ? bundle.id : was === bundle.id ? null : was)); },
+            },
+          };
+        }),
+      ],
     };
-  }, [graph, layout, catalogue, readOnly, selection, onSelect, issues, current, path]);
+  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart]);
 
+  const startAt = model.nodes.find((n) => n.id === graph.start) ?? model.nodes[0];
+  const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;
+  const tidy = onTidy && (() => { onTidy(); setFits((n) => n + 1); });
+  const t = messages.canvas;
+  const hasTools = tools !== undefined || tidy !== undefined || onToggleReturns !== undefined;
   return (
     <div
       ref={root}
       className="flows-canvas"
       role="group"
       tabIndex={-1}
-      aria-label={messages.canvas.label}
+      aria-label={t.label}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node') && !textEntry(event.target)) {
           if (event.key === 'Escape') { root.current?.focus(); return; }
@@ -226,7 +421,10 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
             return;
           }
         }
-        if (readOnly || !onDelete || selection.kind === null || textEntry(event.target)) return;
+        if (textEntry(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.key === '0') { event.preventDefault(); setFits((n) => n + 1); return; }
+        if ((event.key === 'l' || event.key === 'L') && tidy) { event.preventDefault(); tidy(); return; }
+        if (readOnly || !onDelete || selection.kind === null) return;
         if (event.key !== 'Delete' && event.key !== 'Backspace') return;
         event.preventDefault();
         onDelete();
@@ -239,6 +437,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         edgeTypes={edgeTypes}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
+        connectionMode={ConnectionMode.Loose}
         onNodeDrag={(_, node) => { onMoveNode?.(node.id, node.position); }}
         onNodeDragStop={(_, node) => {
           onMoveNode?.(node.id, node.position);
@@ -246,19 +445,38 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         }}
         onConnect={(connection) => { onConnect?.(connection.source, connection.target); }}
         elementsSelectable={false}
-        // Also what gives the node wrappers pointer events when nothing is draggable or selectable.
+        // Also what gives the node wrappers and edges pointer events when nothing is draggable or selectable.
         onNodeClick={(_, node) => { onSelect({ kind: 'node', id: node.id }); }}
+        onEdgeClick={(_, edge) => { edge.data?.select(); }}
+        // Only a real pan or zoom by the user (an event, and the view changed) stops resizes from refitting.
+        onMoveStart={(_, viewport) => { moveFrom.current = viewport; }}
+        onMoveEnd={(event, viewport) => {
+          const from = moveFrom.current;
+          if (event && (from?.x !== viewport.x || from.y !== viewport.y || from.zoom !== viewport.zoom)) fitted.set(false);
+        }}
         disableKeyboardA11y
         deleteKeyCode={null}
-        minZoom={0.5}
-        maxZoom={1}
+        minZoom={0.3}
+        maxZoom={1.6}
         elevateNodesOnSelect={false}
         // The owner chose to hide the xyflow attribution on 2026-11-13.
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
-        <Tools nodes={model.nodes} start={graph.start} />
+        <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
+        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} />
       </ReactFlow>
+      {hasTools && (
+        <div className="flows-canvas-float is-tools" role="group" aria-label={t.tools}>
+          {tools}
+          {tidy && <Button variant="quiet" icon="layout" aria-keyshortcuts="L" onClick={tidy}>{t.tidy}<kbd>L</kbd></Button>}
+          {onToggleReturns && <Button variant="quiet" icon="undo" aria-pressed={showReturns} onClick={onToggleReturns}>{t.returns}</Button>}
+        </div>
+      )}
+      {model.nodes.length === 0 && (
+        <div className="flows-canvas-empty">
+          <p>{t.empty}</p>
+        </div>
+      )}
     </div>
   );
 }

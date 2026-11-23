@@ -47,6 +47,7 @@ describe('flow fixtures', () => {
       'dispute-intake': ['rejected', 'candidate'],
       'long-names': ['candidate'],
       lost_card_line: ['active', 'candidate'],
+      main_line: ['candidate'],
     });
     expect(items[0]?.active).toBe('v002');
   });

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request } from '@/api';
 import { Banner, Button, IconButton, IdText, PanelErrorBoundary, Pill, UntrustedText, useToast } from '@/ui';
-import { FlowCanvas, VersionData } from '../canvas';
+import { FlowCanvas, layoutFlow, VersionData } from '../canvas';
 import { messages } from '../messages';
 import { useCatalogue } from '../queries';
 import { AddStep } from './AddStep';
@@ -91,6 +91,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const reload = () => { setReloading(true); void onReload().finally(() => { setReloading(false); }); };
   const saveReason = !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
   const [asList, setAsList] = useState(false);
+  const [showReturns, setShowReturns] = useState(false);
   const [dismissed, setDismissed] = useState<object | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
@@ -127,6 +128,14 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     return () => { window.removeEventListener('keydown', onKey); };
   }, [undo, redo, readOnly]);
 
+  const { setStart } = editor;
+  const makeStart = useCallback(() => { if (selection.kind === 'node' && selection.id !== null) setStart(selection.id); }, [selection, setStart]);
+  const tools = (
+    <>
+      {!readOnly && <AddStep onAdd={(type) => { editor.addStep(type); }} />}
+      <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
+    </>
+  );
   const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove };
   // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
   const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : check.current && errors === 0 ? sv.checked : '';
@@ -152,9 +161,12 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
       >
         <div className="flows-stage-main" ref={main} tabIndex={-1}>
           {asList ? (
-            <div className="flows-stage-list">
-              <StepList graph={state.graph} catalogue={catalogue} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} onConnect={readOnly ? undefined : editor.connect} issues={readOnly ? undefined : placed.byId} />
-            </div>
+            <>
+              <div className="flows-stage-list">
+                <StepList graph={state.graph} catalogue={catalogue} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} onConnect={readOnly ? undefined : editor.connect} issues={readOnly ? undefined : placed.byId} />
+              </div>
+              <div className="flows-stage-tools" role="group" aria-label={messages.editor.tools.label}>{tools}</div>
+            </>
           ) : (
             <div className="flows-stage-canvas">
               <FlowCanvas
@@ -169,13 +181,16 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
                 onMoveEnd={readOnly ? undefined : editor.moveEnd}
                 onConnect={readOnly ? undefined : editor.connect}
                 onDelete={readOnly ? undefined : remove}
+                onDuplicate={readOnly ? undefined : editor.duplicate}
+                onMakeStart={readOnly ? undefined : makeStart}
+                // Read only, Tidy changes only this view: nothing can be saved.
+                onTidy={() => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}
+                showReturns={showReturns}
+                onToggleReturns={() => { setShowReturns((on) => !on); }}
+                tools={tools}
               />
             </div>
           )}
-          <div className="flows-stage-tools" role="group" aria-label={messages.editor.tools.label}>
-            {!readOnly && <AddStep onAdd={(type) => { editor.addStep(type); }} />}
-            <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
-          </div>
           <div className="flows-stage-float">
             {problem && (
               <Banner tone="danger" title={problem.title} action={problem.kind === 'stale' ? <Button size="sm" loading={reloading} onClick={reload}>{sv.reload}</Button> : undefined}>

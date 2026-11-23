@@ -3,18 +3,18 @@ import type { FlowGraph } from '@/api';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { accountLineV1, generalLineV2, mainLineV5 } from '@/api/fixtures/realFlows';
-import { CARD_H, layoutFlow, NODE_W, type Positions } from './model';
+import { NODE_H, layoutFlow, NODE_W, type Positions } from './model';
 import { chipText, sceneOf, type Box, type Scene } from './routes';
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** An attachment's column: from its step's card bottom (the band its dashed line crosses) through the circle and the 44 px label, to 157 px. */
-const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: (positions[a.step]?.y ?? 0) + CARD_H, w: 44, h: 157 - CARD_H });
+const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: (positions[a.step]?.y ?? 0) + NODE_H, w: 44, h: 157 - NODE_H });
 
 /** Every card, chip, stub and attachment (circle and label) as a named box. */
 function boxesOf(scene: Scene, positions: Positions): [string, Box][] {
   return [
-    ...Object.entries(positions).map(([id, p]): [string, Box] => [`card ${id}`, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }]),
+    ...Object.entries(positions).map(([id, p]): [string, Box] => [`card ${id}`, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }]),
     ...scene.routes.filter((r) => !r.bundle.isReturn).map((r): [string, Box] => [`chip ${r.bundle.id}`, r.chip]),
     ...scene.stubs.map((s): [string, Box] => [`stub ${s.bundle.id}`, s.box]),
     ...scene.attachments.map((a): [string, Box] => [`attachment ${a.id}`, rowBox(a, positions)]),
@@ -61,7 +61,7 @@ describe('sceneOf on lost_card_line', () => {
       for (const seg of segments(r.path)) {
         for (const [id, p] of Object.entries(at)) {
           if (id === r.bundle.from || id === r.bundle.to) continue;
-          expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }), `${r.bundle.id} through ${id}`).toBe(false);
+          expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }), `${r.bundle.id} through ${id}`).toBe(false);
         }
         for (const a of s.attachments) expect(touches(seg, { x: a.cx - a.r, y: a.cy - a.r, w: 2 * a.r, h: 2 * a.r }), `${r.bundle.id} under ${a.id}`).toBe(false);
         for (const stub of s.stubs) expect(touches(seg, stub.box), `${r.bundle.id} through stub ${stub.bundle.id}`).toBe(false);
@@ -84,7 +84,7 @@ describe('sceneOf on lost_card_line', () => {
     expect((stub('lost_card')?.box.y ?? NaN) + (stub('lost_card')?.box.h ?? NaN)).toBeLessThanOrEqual(top('lost_card'));
     for (const id of ['freeze', 'freeze_confirm', 'order_confirm']) {
       expect(stub(id)?.above, id).toBe(false);
-      expect(stub(id)?.box.y, id).toBeGreaterThanOrEqual(top(id) + CARD_H);
+      expect(stub(id)?.box.y, id).toBeGreaterThanOrEqual(top(id) + NODE_H);
     }
     expect(stub('order_confirm')?.text).toBe('lost_card yes +4');
   });
@@ -93,6 +93,12 @@ describe('sceneOf on lost_card_line', () => {
     const shown = sceneOf(lostCardV5, at, fixtureCatalogue, { showReturns: true });
     expect(shown.routes).toHaveLength(12);
     expect(shown.routes.filter((r) => r.bundle.isReturn).map((r) => r.path)).toEqual(s.stubs.map((x) => x.curve));
+  });
+
+  it('ends the 3 return curves into lost_card at 3 different heights on its right side', () => {
+    const ends = s.stubs.filter((x) => x.bundle.to === 'lost_card').map((x) => x.curve.split(' ').slice(-2).join(' '));
+    expect(ends).toHaveLength(3);
+    expect(new Set(ends).size).toBe(3);
   });
 
   it('v4: 7 routes, 3 stubs, 8 attachments, no overlaps', () => {
@@ -143,7 +149,7 @@ describe('dense and large flows', () => {
     expect(lanes.size).toBe(4);
     for (const r of s.routes) {
       for (const seg of segments(r.path)) {
-        for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to) expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }), `${r.bundle.id} through ${id}`).toBe(false);
+        for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to) expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H }), `${r.bundle.id} through ${id}`).toBe(false);
       }
     }
   });
@@ -192,7 +198,7 @@ describe('real flows under layoutFlow', () => {
       const crossings: string[] = [];
       for (const r of s.routes) {
         for (const seg of segments(r.path)) {
-          for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to && touches(seg, { x: p.x, y: p.y, w: NODE_W, h: CARD_H })) crossings.push(`${r.bundle.id} through ${id}`);
+          for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to && touches(seg, { x: p.x, y: p.y, w: NODE_W, h: NODE_H })) crossings.push(`${r.bundle.id} through ${id}`);
           for (const a of s.attachments) if (touches(seg, rowBox(a, at))) crossings.push(`${r.bundle.id} under ${a.id}`);
         }
       }

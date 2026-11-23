@@ -1,7 +1,7 @@
 /** Lines, chips, return stubs and attachment circles of the redesigned canvas, drawn from step positions. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
 import {
-  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, CARD_H, CHIP_H, chipText, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
+  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, NODE_H, CHIP_H, chipText, groupBy, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
   type Attachment, type Bundle, type Point, type Positions,
 } from './model';
 
@@ -91,7 +91,7 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
   const plan = planOf(graph, positions, bundles, attached);
   const taken: Box[] = graph.nodes.flatMap((node) => {
     const p = positions[node.id];
-    return p ? [{ x: p.x, y: p.y, w: NODE_W, h: CARD_H }] : [];
+    return p ? [{ x: p.x, y: p.y, w: NODE_W, h: NODE_H }] : [];
   });
 
   const attachments: PlacedAttachment[] = [];
@@ -100,10 +100,10 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     const left = plan.rows[step];
     if (!p || left === undefined) continue;
     list.forEach((a, i) => {
-      const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + CARD_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
+      const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + NODE_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
       attachments.push(placed);
       // The circle, its label below it, and the band above it that its dashed line crosses.
-      taken.push({ x: placed.cx - LABEL_W / 2, y: p.y + CARD_H, w: LABEL_W, h: ATTACH_BELOW });
+      taken.push({ x: placed.cx - LABEL_W / 2, y: p.y + NODE_H, w: LABEL_W, h: ATTACH_BELOW });
     });
   }
 
@@ -111,22 +111,32 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
   const stubs: Stub[] = [];
   const curves: Point[] = [];
   const perStep = new Map<string, number>();
+  const placed: { b: Bundle; s: { x: number; y: number }; box: Box; above: boolean; text: string; sy: number }[] = [];
   for (const b of bundles) {
     const s = positions[b.from];
     if (!b.isReturn || !s) continue;
     const k = perStep.get(b.from) ?? 0;
     perStep.set(b.from, k + 1);
     const above = (attached[b.from]?.length ?? 0) > 0;
-    const y = above ? s.y - 6 - STUB_H - STUB_SLOT * k : s.y + CARD_H + 6 + STUB_SLOT * k;
+    const y = above ? s.y - 6 - STUB_H - STUB_SLOT * k : s.y + NODE_H + 6 + STUB_SLOT * k;
     const lines = (above ? plan.verticals[b.from]?.top : plan.verticals[b.from]?.bottom) ?? [];
     const room = lines.length > 0 ? Math.min(...lines) - 8 - s.x : Infinity;
     const text = stubText(b);
     // The canvas cuts the text at the box width.
-    const box = { x: s.x, y, w: Math.min(textWidth(text), room), h: STUB_H };
+    placed.push({ b, s, box: { x: s.x, y, w: Math.min(textWidth(text), room), h: STUB_H }, above, text, sy: y + STUB_H / 2 });
+  }
+  // Curves into one step end at their own heights on its right side, top to bottom in the order their stubs sit.
+  const ends = new Map<Bundle, number>();
+  for (const list of groupBy(placed, (p) => p.b.to).values()) {
+    const t = positions[list[0]?.b.to ?? ''];
+    if (!t) continue;
+    const sorted = [...list].sort((a, b) => a.sy - b.sy);
+    sorted.forEach((p, i) => { ends.set(p.b, sorted.length > 1 ? t.y + 10 + ((NODE_H - 20) * i) / (sorted.length - 1) : Math.min(Math.max(p.sy, t.y + 10), t.y + NODE_H - 10)); });
+  }
+  for (const { b, s, box, above, text, sy } of placed) {
     const t = positions[b.to];
-    const sy = y + STUB_H / 2;
     const ex = (t?.x ?? 0) + NODE_W + 4;
-    const ey = t ? Math.min(Math.max(sy, t.y + 10), t.y + CARD_H - 10) : sy;
+    const ey = ends.get(b) ?? sy;
     const curve = t ? `M${num(s.x)} ${num(sy)} C ${num(s.x - 56)} ${num(sy)}, ${num(ex + 64)} ${num(ey)}, ${num(ex)} ${num(ey)}` : `M${num(s.x)} ${num(sy)}`;
     stubs.push({ bundle: b, box, above, text, curve });
     if (t && options?.showReturns) curves.push([s.x, sy], [s.x - 56, sy], [ex + 64, ey], [ex, ey]);

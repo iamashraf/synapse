@@ -42,6 +42,33 @@ describe('flow editing', () => {
     expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
   });
 
+  it('tidies as one undo step without unsaved changes, and toggles return paths', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: /^Tidy/ }));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);
+    const returns = screen.getByRole('button', { name: 'Return paths' });
+    await userEvent.click(returns);
+    expect(returns.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('duplicates and makes start from the selected step toolbar', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
+    await userEvent.click(within(await screen.findByRole('toolbar', { name: 'Step tools' })).getByRole('button', { name: 'Duplicate' }));
+    expect(screen.getByRole('button', { name: 'end-1, End' })).toBeTruthy();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Step tools' })).getByRole('button', { name: 'Make start step' }));
+    expect(within(screen.getByRole('button', { name: 'end-1, End' })).getByText('Start')).toBeTruthy();
+  });
+
+  it('keeps Tidy and Return paths on a read-only version', async () => {
+    await open('admin', '/flows/card-lost?version=v001');
+    expect(screen.getByRole('button', { name: /^Tidy/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Return paths' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+  });
+
   it('opens the latest version from the read-only notice', async () => {
     await open('admin', '/flows/card-lost?version=v001');
     await userEvent.click(screen.getByRole('button', { name: 'Open latest (v3)' }));

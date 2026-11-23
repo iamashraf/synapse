@@ -4,11 +4,10 @@ import { formatVersion, stepTypeLabel, type IconName } from '@/ui';
 import { messages } from '../messages';
 
 export const NODE_W = 176;
-/** From FlowCanvas.css: 2x8 padding + 2x18 title lines + 2 gap + 16 subtitle + 2x2 border. */
-export const NODE_H = 74;
-/** One layer step. Wide enough that an edge label sits between two nodes instead of under them. */
+/** The card height; FlowCanvas.css sets the same. An AI step's attachments hang below it. */
+export const NODE_H = 60;
+/** One layer step where a new step is placed by hand (nextSlot). */
 export const COLUMN_GAP = 320;
-const ROW_GAP = 100;
 /** A long chain wraps after this many layers, so it never becomes one unreadable row. */
 const LAYERS_PER_BAND = 8;
 const BAND_GAP = 80;
@@ -21,6 +20,8 @@ export interface ViewNode {
   readonly label: string;
   /** The step type name. */
   readonly subtitle: string;
+  /** The card's one summary line. */
+  readonly summary: string;
   readonly x: number;
   readonly y: number;
 }
@@ -40,46 +41,9 @@ export interface ViewModel {
 
 export type Positions = Readonly<Record<string, { readonly x: number; readonly y: number }>>;
 
-/** Layered left to right: depth is the BFS distance from `start`; steps start cannot reach go last. Wraps into bands of 8 layers. */
+/** Positions from layoutFlow, without a catalogue. */
 export function autoLayout(graph: FlowGraph): Positions {
-  const ids = graph.nodes.map((node) => node.id);
-  const known = new Set(ids);
-  const depth = new Map<string, number>();
-  const order: string[] = [];
-  if (known.has(graph.start)) {
-    depth.set(graph.start, 0);
-    order.push(graph.start);
-    // A for-of over an array sees items pushed while it runs, which is the BFS queue.
-    for (const current of order) {
-      for (const edge of graph.edges) {
-        if (edge.from !== current || !known.has(edge.to) || depth.has(edge.to)) continue;
-        depth.set(edge.to, (depth.get(current) ?? 0) + 1);
-        order.push(edge.to);
-      }
-    }
-  }
-  const last = Math.max(-1, ...depth.values()) + 1;
-  for (const id of ids) if (!depth.has(id)) { depth.set(id, last); order.push(id); }
-  const rows = new Map<number, number>();
-  const placed: { id: string; layer: number; row: number }[] = [];
-  for (const id of order) {
-    const layer = depth.get(id) ?? 0;
-    const row = rows.get(layer) ?? 0;
-    rows.set(layer, row + 1);
-    placed.push({ id, layer, row });
-  }
-  // Each band is as tall as its tallest layer; the next band starts below it.
-  const bandTop: number[] = [0];
-  for (const [layer, count] of [...rows].sort((a, b) => a[0] - b[0])) {
-    const band = Math.floor(layer / LAYERS_PER_BAND);
-    const bottom = (bandTop[band] ?? 0) + count * ROW_GAP;
-    bandTop[band + 1] = Math.max(bandTop[band + 1] ?? 0, bottom + BAND_GAP);
-  }
-  const positions: Record<string, { x: number; y: number }> = {};
-  for (const { id, layer, row } of placed) {
-    positions[id] = { x: (layer % LAYERS_PER_BAND) * COLUMN_GAP, y: (bandTop[Math.floor(layer / LAYERS_PER_BAND)] ?? 0) + row * ROW_GAP };
-  }
-  return positions;
+  return layoutFlow(graph).positions;
 }
 
 function truncate(text: string): string {
@@ -112,7 +76,8 @@ export function edgeIds(graph: FlowGraph): (string | null)[] {
 
 export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Catalogue): ViewModel {
   const saved = layout ?? {};
-  const fallback = graph.nodes.every((node) => saved[node.id]) ? {} : autoLayout(graph);
+  // A step without a saved position takes its layoutFlow one, so dragging one step of an unsaved layout keeps the rest.
+  const fallback = graph.nodes.every((node) => saved[node.id]) ? {} : layoutFlow(graph, catalogue).positions;
   const keys = edgeIds(graph);
   const edges: ViewEdge[] = [];
   graph.edges.forEach((edge, index) => {
@@ -123,7 +88,7 @@ export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Ca
   return {
     nodes: graph.nodes.map((node) => {
       const at = saved[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 };
-      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: stepTypeLabel(node.type), x: at.x, y: at.y };
+      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: stepTypeLabel(node.type), summary: summaryOf(node, catalogue), x: at.x, y: at.y };
     }),
     edges,
   };
@@ -185,25 +150,34 @@ export function neighbour(model: ViewModel, id: string, direction: Direction): s
   return layer[layer.findIndex((n) => n.id === id) + (direction === 'up' ? -1 : 1)]?.id;
 }
 
-export const FIT = { padding: 0.1, minZoom: 0.6, maxZoom: 1 } as const;
+/** Fit: px per side, and the zoom range a fit may pick (manual zoom goes 0.3 to 1.6). */
+export const FIT = { padding: 16, minZoom: 0.75, maxZoom: 1 } as const;
 
-/** Steps to fit when the whole graph cannot be shown at the minimum zoom: the start and what follows it that does fit, so the view opens at the start and the reader pans. Undefined means fit everything. */
-export function startWindow(nodes: readonly ViewNode[], start: string, width: number, height: number): string[] | undefined {
-  const room = (size: number) => (size * (1 - 2 * FIT.padding)) / FIT.minZoom;
-  const left = Math.min(...nodes.map((n) => n.x));
-  const top = Math.min(...nodes.map((n) => n.y));
-  const right = Math.max(...nodes.map((n) => n.x)) + NODE_W;
-  const bottom = Math.max(...nodes.map((n) => n.y)) + NODE_H;
-  if (right - left <= room(width) && bottom - top <= room(height)) return undefined;
-  const from = nodes.find((n) => n.id === start) ?? { x: left, y: top };
-  const shown = nodes.filter((n) => n.x >= from.x && n.y >= from.y && n.x + NODE_W - from.x <= room(width) && n.y + NODE_H - from.y <= room(height));
-  return shown.length > 0 ? shown.map((n) => n.id) : undefined;
+export interface FitView { readonly x: number; readonly y: number; readonly zoom: number; readonly floored: boolean }
+
+/**
+ * The viewport that fits the scene bounds in a width x height canvas, at most 100 percent, centred.
+ * When that needs less than FIT.minZoom it opens at FIT.minZoom on the start step instead (floored):
+ * the scene's left edge if the start card still fits, else the start card, at the left; the start card's middle
+ * at the view's middle, kept inside the scene's top and bottom.
+ */
+export function startWindow(bounds: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, start: { readonly x: number; readonly y: number } | undefined, width: number, height: number): FitView {
+  const pad = FIT.padding;
+  const fit = Math.min(FIT.maxZoom, (width - 2 * pad) / Math.max(bounds.w, 1), (height - 2 * pad) / Math.max(bounds.h, 1));
+  if (fit >= FIT.minZoom || !start) {
+    const zoom = Math.max(fit, 0);
+    return { x: width / 2 - (bounds.x + bounds.w / 2) * zoom, y: height / 2 - (bounds.y + bounds.h / 2) * zoom, zoom, floored: false };
+  }
+  const zoom = FIT.minZoom;
+  const [viewW, viewH, edge] = [width / zoom, height / zoom, pad / zoom];
+  const left = start.x + NODE_W - bounds.x <= viewW - 2 * edge ? bounds.x - edge : start.x - edge;
+  const centred = start.y + NODE_H / 2 - viewH / 2;
+  const top = bounds.h + 2 * edge <= viewH ? bounds.y + bounds.h / 2 - viewH / 2 : Math.min(Math.max(centred, bounds.y - edge), bounds.y + bounds.h + edge - viewH);
+  return { x: -left * zoom, y: -top * zoom, zoom, floored: true };
 }
 
-/* Layout and routing model for the redesigned canvas. Pure, and not used by the canvas until it switches over. */
+/* Layout and routing model for the canvas. Pure. */
 
-/** The new card height; NODE_H stays until the canvas switches over. */
-export const CARD_H = 60;
 /** Card bottom to the attachment row. */
 export const ATTACH_GAP = 36;
 /** 904 px canvas minus 16 px fit padding per side: fold the tail when the layout is wider. */
@@ -419,11 +393,11 @@ export interface Plan {
 
 /** Offsets for n ports spread around 0, at most `step` apart and inside the card's height less 6 px each end. */
 function spread(n: number, step: number): number[] {
-  const gap = n > 1 ? Math.min(step, (CARD_H - 12) / (n - 1)) : 0;
+  const gap = n > 1 ? Math.min(step, (NODE_H - 12) / (n - 1)) : 0;
   return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * gap);
 }
 
-function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) {
     const k = key(item);
@@ -467,7 +441,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
 
   // What a line must keep clear of: cards, stubs (full text width) and attachment rows with their labels (wherever the row may slide).
   const obstacles: { readonly owner: string; readonly card: boolean; readonly box: Rect; readonly line?: boolean }[] = [];
-  for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: CARD_H } });
+  for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: NODE_H } });
   const stubCount = new Map<string, number>();
   for (const b of bundles) {
     const p = positions[b.from];
@@ -475,14 +449,14 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const k = stubCount.get(b.from) ?? 0;
     stubCount.set(b.from, k + 1);
     const above = (attachments[b.from]?.length ?? 0) > 0;
-    obstacles.push({ owner: b.from, card: false, box: { x: p.x, y: above ? p.y - 6 - STUB_H - STUB_SLOT * k : p.y + CARD_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H } });
+    obstacles.push({ owner: b.from, card: false, box: { x: p.x, y: above ? p.y - 6 - STUB_H - STUB_SLOT * k : p.y + NODE_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H } });
   }
   for (const [step, list] of Object.entries(attachments)) {
     const p = positions[step];
     if (!p || list.length === 0) continue;
     const left = rowReach(p.x, list.length);
     // From the card bottom: the band down to the circles carries the dashed attachment lines.
-    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + CARD_H, w: p.x + NODE_W - left, h: ATTACH_BELOW } });
+    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + NODE_H, w: p.x + NODE_W - left, h: ATTACH_BELOW } });
   }
   const outer = Math.min(0, ...obstacles.map((o) => o.box.y)) - 12;
   /** Clear of everything but the source's own boxes and the target's card. Crossing another line is fine; running along it is not. */
@@ -498,8 +472,8 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   // Entry heights on each target's left side. Lines from above enter higher the closer their source, lines from below lower, so none cross.
   const entry = new Map<string, number>();
   for (const [to, list] of groupBy(drawn.filter((b) => !isFold(b)), (b) => b.to)) {
-    const centre = at(to).y + CARD_H / 2;
-    const side = (b: Bundle) => Math.sign(at(b.from).y + CARD_H / 2 - centre);
+    const centre = at(to).y + NODE_H / 2;
+    const side = (b: Bundle) => Math.sign(at(b.from).y + NODE_H / 2 - centre);
     const sorted = [...list].sort((a, b) => side(a) - side(b) || (side(a) < 0 ? at(b.from).x - at(a.from).x : at(a.from).x - at(b.from).x) || at(a.from).y - at(b.from).y);
     spread(sorted.length, 20).forEach((offset, i) => { const b = sorted[i]; if (b) entry.set(b.id, centre + offset); });
   }
@@ -518,11 +492,11 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const list = bySource.get(from) ?? [];
     const s = at(from);
     const right = s.x + NODE_W;
-    const bottom = s.y + CARD_H;
-    const mid = s.y + CARD_H / 2;
+    const bottom = s.y + NODE_H;
+    const mid = s.y + NODE_H / 2;
     const into = (b: Bundle) => entry.get(b.id) ?? at(b.to).y;
     // The right side faces a target that is level with the card and not past another column.
-    const faces = list.some((b) => !isFold(b) && at(b.to).x >= right && !skips(s.x, at(b.to).x) && Math.abs(at(b.to).y - s.y) < CARD_H);
+    const faces = list.some((b) => !isFold(b) && at(b.to).x >= right && !skips(s.x, at(b.to).x) && Math.abs(at(b.to).y - s.y) < NODE_H);
     const sideOf = (y: number) => (y < s.y - 6 ? 'top' : y > bottom + 6 ? 'bottom' : undefined);
     const edge = (side: 'top' | 'bottom') => (side === 'top' ? s.y : bottom);
     const choose = (b: Bundle): Choice => {
@@ -530,7 +504,7 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
       if (isFold(b)) return { kind: 'fold' };
       if (t.x < right) return { kind: 'back' };
       const skip = skips(s.x, t.x);
-      if (!skip && !(ai.has(from) && faces && Math.abs(t.y - s.y) >= CARD_H)) return { kind: 'right' };
+      if (!skip && !(ai.has(from) && faces && Math.abs(t.y - s.y) >= NODE_H)) return { kind: 'right' };
       const e = into(b);
       const cx = right - 12;
       const direct = sideOf(e);
@@ -682,7 +656,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
       colOf.set(id, c);
       cursor += above(id);
       y.set(id, cursor);
-      cursor += CARD_H + below(id) + ROW_SPACE + (child.has(id) ? CHIP_H + 6 : 0);
+      cursor += NODE_H + below(id) + ROW_SPACE + (child.has(id) ? CHIP_H + 6 : 0);
     }
   });
   const yOf = (id: string) => y.get(id) ?? 0;
@@ -706,7 +680,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   for (let first = 0; first < cols.length; first += LAYERS_PER_BAND) {
     const ids = cols.slice(first, first + LAYERS_PER_BAND).flat();
     const top = Math.min(...ids.map((id) => yOf(id) - above(id)));
-    const bottom = Math.max(...ids.map((id) => yOf(id) + CARD_H + below(id)));
+    const bottom = Math.max(...ids.map((id) => yOf(id) + NODE_H + below(id)));
     for (const id of ids) y.set(id, yOf(id) - top + bandTop);
     bandTop += bottom - top + BAND_GAP;
   }
@@ -723,7 +697,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   for (const leg of trial.legs) {
     const target = column(leg.points.at(-1)?.[0] ?? 0);
     const n = fanIn.get(leg.bundle.to) ?? 1;
-    const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (CARD_H - 12)) : 1;
+    const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (NODE_H - 12)) : 1;
     const w = textWidth(chipText(leg.bundle.events));
     if (leg.kind !== 'fold') chips[target] = Math.max(chips[target] ?? 0, staggers * (w + 14) - 14);
   }
@@ -750,7 +724,7 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
     const pad = LABEL_W / 2 - ATTACH_R;
     const left = rowLeft === undefined ? p.x : Math.min(p.x, rowLeft - pad);
     const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * ATTACH_STEP + 2 * ATTACH_R + pad);
-    boxes.push([left, p.y - above(id), right, p.y + CARD_H + below(id)]);
+    boxes.push([left, p.y - above(id), right, p.y + NODE_H + below(id)]);
   }
   for (const b of bundles) {
     const p = positions[b.from];

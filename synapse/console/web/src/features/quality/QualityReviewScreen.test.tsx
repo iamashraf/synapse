@@ -128,14 +128,14 @@ describe('quality review', () => {
     mount();
     await screen.findByRole('log');
     expect(screen.queryByText('Quality agent verdict')).toBeNull();
-    expect(screen.queryByText('The quality agent did not run on this call')).toBeNull();
+    expect(screen.queryByText('No quality agent verdict exists yet')).toBeNull();
     expect(screen.getByText('Your role can read scores but not give them')).toBeTruthy();
   });
 
-  it('says when the quality agent did not run, and the score still works', async () => {
+  it('says when no quality agent verdict exists, and the score still works', async () => {
     fixtureControl.noVerdict = true;
     mount();
-    expect(await screen.findByText('The quality agent did not run on this call')).toBeTruthy();
+    expect(await screen.findByText('No quality agent verdict exists yet')).toBeTruthy();
     await scoreAll();
     expect(save().getAttribute('aria-disabled')).toBeNull();
   });

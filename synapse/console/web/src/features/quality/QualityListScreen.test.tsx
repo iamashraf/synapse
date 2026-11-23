@@ -33,7 +33,7 @@ describe('quality list', () => {
     await screen.findByRole('table', { name: 'Calls to review' });
     expect(callers()).toEqual(['Caller ending 6042', 'Caller ending 1180', 'Caller ending 5521']);
     expect(screen.getByText('Viewing this list is recorded in the audit log.')).toBeTruthy();
-    expect(screen.getByText(/Verdicts are written by an AI after the call/)).toBeTruthy();
+    expect(screen.getByText(/No AI verdict exists yet/)).toBeTruthy();
     const first = within(at(screen.getAllByRole('row'), 1));
     expect(first.getByText('Flagged')).toBeTruthy();
     expect(first.getByText('Verification')).toBeTruthy();

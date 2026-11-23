@@ -126,9 +126,18 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     expect(readback, 'the agent reads the order back and asks').toMatch(/replacement|new card/i);
     await say('Yes, please order it.');
     const done = await reply(++n, 'the order outcome');
-    expect(done, 'the order is confirmed').toMatch(/order|replacement/i);
+    expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i); // a card_orders row left by an earlier run
+    expect(done, 'the order read-back says a replacement is ordered').toMatch(/(replacement|new card)[^.]*\border(ed)?\b|\border(ed)?\b[^.]*(replacement|new card)/i);
     await kase.shot(page, '05-replacement-ordered');
   });
+
+  // a second browser context: the supervisor, who never sees the caller's date of birth or codes.
+  // The wall loads live calls only; an ended call shows under "Ended" only if the page was open while it was live, so open it before the chat ends.
+  const sup = await kase.open('supervisor');
+  await signIn(sup.context, 'supervisor');
+  const s = sup.page;
+  await s.goto(`${CONSOLE}/wall`);
+  await expect(s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
 
   await test.step('6 end the chat', async () => {
     await caption(page, 'She ends the chat');
@@ -139,12 +148,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await kase.shot(page, '06-ended');
   });
 
-  // a second browser context: the supervisor, who never sees the caller's date of birth or codes
-  const sup = await kase.open('supervisor');
-  await signIn(sup.context, 'supervisor');
-  const s = sup.page;
   await test.step('7 supervisor reviews the call in the console', async () => {
-    await s.goto(`${CONSOLE}/wall`);
     await caption(s, 'Afterwards a supervisor opens the call in the console');
     await s.getByRole('button', { name: 'Ended' }).click(); // the wall's state filter
     const row = s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(); // newest chat first; one click opens a row

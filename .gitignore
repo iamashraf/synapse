@@ -37,3 +37,4 @@ results/demo-out/
 *.wav
 !e2e/demo/wav/*.wav
 !synapse/workers/audio/*.wav
+**/node_modules

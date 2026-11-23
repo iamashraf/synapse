@@ -102,8 +102,8 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     list.forEach((a, i) => {
       const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + CARD_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
       attachments.push(placed);
-      // The circle and its label below it.
-      taken.push({ x: placed.cx - LABEL_W / 2, y: placed.cy - ATTACH_R, w: LABEL_W, h: p.y + CARD_H + ATTACH_BELOW - (placed.cy - ATTACH_R) });
+      // The circle, its label below it, and the band above it that its dashed line crosses.
+      taken.push({ x: placed.cx - LABEL_W / 2, y: p.y + CARD_H, w: LABEL_W, h: ATTACH_BELOW });
     });
   }
 

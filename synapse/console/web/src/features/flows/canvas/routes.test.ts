@@ -8,8 +8,8 @@ import { chipText, sceneOf, type Box, type Scene } from './routes';
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** An attachment circle with its 44 px label under it, down to the 157 px line of its step. */
-const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: a.cy - a.r, w: 44, h: (positions[a.step]?.y ?? 0) + 157 - (a.cy - a.r) });
+/** An attachment's column: from its step's card bottom (the band its dashed line crosses) through the circle and the 44 px label, to 157 px. */
+const rowBox = (a: Scene['attachments'][number], positions: Positions): Box => ({ x: a.cx - 22, y: (positions[a.step]?.y ?? 0) + CARD_H, w: 44, h: 157 - CARD_H });
 
 /** Every card, chip, stub and attachment (circle and label) as a named box. */
 function boxesOf(scene: Scene, positions: Positions): [string, Box][] {
@@ -183,7 +183,7 @@ describe('dense and large flows', () => {
 describe('real flows under layoutFlow', () => {
   const flows: [string, FlowGraph][] = [['lost_card_line v4', lostCardV4], ['lost_card_line v5', lostCardV5], ['account_line v1', accountLineV1], ['general_line v2', generalLineV2], ['main_line v5', mainLineV5]];
   for (const [name, graph] of flows) {
-    it(`${name}: no line through a card or an attachment row, no box on another, every chip in a free spot, bounds hold everything`, () => {
+    it(`${name}: no line through a card or an attachment row (band from the card bottom included), no box on another, every chip in a free spot, bounds hold everything`, () => {
       const layout = layoutFlow(graph, fixtureCatalogue);
       const at = layout.positions;
       const s = sceneOf(graph, at, fixtureCatalogue);

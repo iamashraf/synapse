@@ -481,12 +481,13 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const p = positions[step];
     if (!p || list.length === 0) continue;
     const left = rowReach(p.x, list.length);
-    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + CARD_H + ATTACH_GAP, w: p.x + NODE_W - left, h: ATTACH_BELOW - ATTACH_GAP } });
+    // From the card bottom: the band down to the circles carries the dashed attachment lines.
+    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + CARD_H, w: p.x + NODE_W - left, h: ATTACH_BELOW } });
   }
   const outer = Math.min(0, ...obstacles.map((o) => o.box.y)) - 12;
   /** Clear of everything but the source's own boxes and the target's card. Crossing another line is fine; running along it is not. */
   const clear = (segs: readonly Rect[], from: string, to: string) =>
-    segs.every((seg) => obstacles.every((o) => o.owner === from || (o.owner === to && o.card) || (o.line === true && seg.h > 0) || !near(seg, o.box, 4)));
+    segs.every((seg) => obstacles.every((o) => o.owner === from || (o.owner === to && o.card) || (o.line === true && seg.h > 0) || !near(seg, o.box, 10)));
   /** Candidate rows for a run from x1 to x2: the target's entry first, then just above or below each box in the way, nearest first. */
   const rowsNear = (x1: number, x2: number, e: number) => {
     const ys = [e];
@@ -537,7 +538,8 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
       const keep = (choice: Choice, x1: number, x2: number, y: number): Choice => { obstacles.push({ owner: '', card: false, box: hSeg(x1, x2, y), line: true }); return choice; };
       if (direct && clear([vSeg(cx, edge(direct), e), hSeg(cx, t.x, e)], from, b.to)) return keep({ kind: direct }, cx, t.x, e);
       if (!skip) return { kind: 'right' };
-      const gx = gapLeft(t.x) + 16;
+      // The lane `tail` will take next in that gap.
+      const gx = gapLeft(t.x) + 16 + LANE * (lanes.get(gapLeft(t.x)) ?? 0);
       for (const y of rowsNear(s.x, t.x, e)) {
         const side = sideOf(y);
         if (side && clear([vSeg(cx, edge(side), y), hSeg(cx, gx, y), vSeg(gx, y, e)], from, b.to)) return keep({ kind: side, y }, cx, gx, y);

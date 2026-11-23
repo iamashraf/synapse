@@ -23,8 +23,21 @@ export function parseLines(text) {
 }
 export const loadLines = (demoId, repo = REPO) => parseLines(readFileSync(`${repo}/docs/demo/${demoId}/narration.json`, 'utf8'));
 
-// durations.json: { "<line id>": seconds }, written by scripts/demo_narration.sh next to the clips
-export const loadDurations = (dir) => (existsSync(`${dir}/durations.json`) ? JSON.parse(readFileSync(`${dir}/durations.json`, 'utf8')) : {});
+// durations.json: { "<line id>": seconds }, written by scripts/demo_narration.sh next to the clips, in <case dir>/narration.
+// Missing is an error on a live run (no guessed pacing); an offline fixture dry run (DEMO_FIXTURES=1) gets {} and the 65 ms/char estimate.
+export function loadDurations(wavDir, fixtures = process.env.DEMO_FIXTURES === '1') {
+  const f = `${wavDir}/durations.json`;
+  if (existsSync(f)) return JSON.parse(readFileSync(f, 'utf8'));
+  if (fixtures) return {};
+  throw new Error(`no ${f}: run scripts/demo_narration.sh <demo id> first`);
+}
+
+// a fixture run may drive a local dev server only, never the live console (port 8900)
+export const fixtureRunOk = (fixtures, consoleUrl) => {
+  if (!fixtures) return false;
+  const u = new URL(consoleUrl);
+  return ['127.0.0.1', 'localhost'].includes(u.hostname) && u.port !== '' && u.port !== '8900';
+};
 
 // seconds a line takes: the clip length if known, else a text-length estimate
 export const lineSeconds = (line, durations = {}) => durations[line.id] ?? (line.text.length * MS_PER_CHAR) / 1000;
@@ -59,13 +72,16 @@ export async function marker(page) {
 }
 
 // narrator(pageOrKase, lines, { page, dir, durations, wavDir, captions })
-//   n.marker()          flash the sync marker (once, right after the first page load, before the first say)
+//   n.marker()          flash the sync marker (once, right after the first page load, before the first say). With the audio mixer, call it AFTER the
+//                       mixer's recorder started (it reuses __mix.t0); the mux fails if it differs from call-audio.json t0 by more than 150 ms
 //   n.say(id, opts)     log the cue, show the line's caption (if it has one), wait the clip's length; { wait: false } returns at once with .done()
 //   n.write()           write cues.json to the case dir (call it in `finally`)
 export function narrator(target, lines, opts = {}) {
   const page = opts.page ?? target, dir = opts.dir ?? target.dir;
   const byId = new Map(lines.map((l) => [l.id, l]));
-  const durations = opts.durations ?? loadDurations(opts.wavDir ?? dir);
+  const durations = opts.durations ?? loadDurations(opts.wavDir ?? `${dir}/narration`);
+  const live = process.env.DEMO_FIXTURES !== '1';
+  let pending = Promise.resolve(); // the previous line's wait: a new line starts only after it, so clips never overlap
   const log = { marker: 0, cues: [] };
   return {
     log,
@@ -74,12 +90,15 @@ export function narrator(target, lines, opts = {}) {
       const line = byId.get(id);
       if (!line) throw new Error(`no narration line "${id}" (have: ${[...byId.keys()].join(', ')})`);
       if (!log.marker) throw new Error('call n.marker() before the first say()');
+      if (live && !(id in durations)) throw new Error(`no duration for "${id}" in durations.json (re-run scripts/demo_narration.sh)`);
+      await pending;
       const start = Date.now();
       log.cues.push({ id, start });
-      if (line.caption && opts.captions !== false) await caption(page, line.caption);
-      const done = () => page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start));
+      if (opts.captions !== false) await caption(page, line.caption ?? ''); // no caption: clears the previous one
+      const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start));
+      const done = () => p;
       if (!wait) return { id, start, done };
-      await done();
+      await p;
       return { id, start };
     },
     write: () => writeCueLog(dir, log),

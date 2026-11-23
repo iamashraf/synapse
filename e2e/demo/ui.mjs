@@ -8,6 +8,7 @@ export async function typeSlow(page, text) {
 export async function caption(page, text, { bottom = 12 } = {}) {
   await page.evaluate(([t, b]) => {
     let el = document.getElementById('demo-caption');
+    if (!t) { el?.remove(); return; } // empty text clears the caption
     if (!el) {
       el = document.createElement('div'); el.id = 'demo-caption';
       el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:99999;background:#111;color:#fff;font:600 16px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';

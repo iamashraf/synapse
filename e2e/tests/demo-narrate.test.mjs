@@ -1,7 +1,10 @@
 // Offline checks of the narration kit's pure helpers: node --test e2e/tests/demo-narrate.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator } from '../demo/narrate.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk } from '../demo/narrate.mjs';
 
 test('parseLines accepts { id, text } and rejects bad or duplicate ids', () => {
   assert.equal(parseLines('[{"id":"a-1","text":"Hi."}]').length, 1);
@@ -37,4 +40,74 @@ test('say logs the cue, shows the caption and waits the clip', async () => {
   assert.deepEqual(caps, ['Cap']);
   assert.ok(waits[0] > 2000 && waits[0] <= 2400);
   await assert.rejects(() => n.say('nope'), /no narration line/);
+});
+
+// the real layout: scripts/demo_narration.sh writes <case dir>/narration/durations.json
+const caseDir = (durations) => {
+  const dir = mkdtempSync(`${tmpdir()}/narr-`);
+  if (durations) { mkdirSync(`${dir}/narration`); writeFileSync(`${dir}/narration/durations.json`, JSON.stringify(durations)); }
+  return dir;
+};
+const fakePage = (waits = [], caps = []) => ({ evaluate: async (_f, a) => { if (a) caps.push(a[0]); return 1000; }, waitForTimeout: async (ms) => waits.push(ms) });
+const withEnv = async (fixtures, fn) => {
+  const old = process.env.DEMO_FIXTURES;
+  if (fixtures) process.env.DEMO_FIXTURES = '1'; else delete process.env.DEMO_FIXTURES;
+  try { return await fn(); } finally { if (old === undefined) delete process.env.DEMO_FIXTURES; else process.env.DEMO_FIXTURES = old; }
+};
+
+test('durations are read from <case dir>/narration/durations.json (the layout demo_narration.sh writes)', () => withEnv(false, async () => {
+  const waits = [];
+  const n = narrator(fakePage(waits), [{ id: 'a', text: 'x' }], { dir: caseDir({ a: 7 }) });
+  await n.marker(); await n.say('a');
+  assert.ok(waits[0] > 7000, `waited ${waits[0]} ms, the clip is 7 s`);
+}));
+
+test('live run without durations.json throws; a fixture run falls back to 65 ms per char', async () => {
+  await withEnv(false, () => assert.throws(() => narrator(fakePage(), [{ id: 'a', text: 'x' }], { dir: caseDir() }), /durations\.json/));
+  await withEnv(false, async () => {
+    const n = narrator(fakePage(), [{ id: 'a', text: 'x' }], { dir: caseDir({ b: 1 }) });
+    await n.marker();
+    await assert.rejects(() => n.say('a'), /no duration for "a"/);
+  });
+  await withEnv(true, () => assert.doesNotThrow(() => narrator(fakePage(), [{ id: 'a', text: 'x' }], { dir: caseDir() })));
+});
+
+test('say waits for a pending line first, so clips never overlap', () => withEnv(true, async () => {
+  const order = [];
+  let release;
+  const page = { evaluate: async () => 1000, waitForTimeout: (ms) => new Promise((r) => { order.push(`wait${ms > 0 ? '' : '0'}`); release = r; }) };
+  const n = narrator(page, [{ id: 'a', text: 'x' }, { id: 'b', text: 'y' }], { dir: '/nowhere' });
+  await n.marker();
+  const first = await n.say('a', { wait: false });
+  let secondStarted = false;
+  const second = n.say('b').then(() => { secondStarted = true; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(n.log.cues.length, 1, 'b must not start while a is still playing');
+  release(); await new Promise((r) => setTimeout(r, 20));
+  assert.equal(n.log.cues.length, 2);
+  release(); await second; await first.done();
+  assert.ok(secondStarted && n.log.cues[1].start >= n.log.cues[0].start);
+}));
+
+test('a line without a caption clears the previous caption', () => withEnv(true, async () => {
+  const caps = [];
+  const n = narrator(fakePage([], caps), [{ id: 'a', text: 'x', caption: 'Cap' }, { id: 'b', text: 'y' }], { dir: '/nowhere' });
+  await n.marker(); await n.say('a'); await n.say('b');
+  assert.deepEqual(caps, ['Cap', '']);
+}));
+
+test('fixtureRunOk: only a fixture run against a local dev server skips the live guard', () => {
+  assert.equal(fixtureRunOk(true, 'http://127.0.0.1:5174'), true);
+  assert.equal(fixtureRunOk(true, 'http://127.0.0.1:8900'), false);
+  assert.equal(fixtureRunOk(true, 'http://127.0.0.1'), false);
+  assert.equal(fixtureRunOk(true, 'https://console.example.com:5174'), false);
+  assert.equal(fixtureRunOk(false, 'http://127.0.0.1:5174'), false);
+});
+
+test('demo_narration.sh rejects ids that could escape the folder', () => {
+  for (const id of ['../x', 'a/b', '-x', 'A']) {
+    const r = spawnSync('sh', [`${import.meta.dirname}/../../scripts/demo_narration.sh`, id], { encoding: 'utf8' });
+    assert.equal(r.status, 1, id);
+    assert.match(r.stderr, /bad demo id/);
+  }
 });

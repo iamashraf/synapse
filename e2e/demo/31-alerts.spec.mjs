@@ -21,6 +21,8 @@ test(`${ID} long wait alert: nobody Ready, a caller waits for a person`, async (
   const logWrite = begin(kase.dir);
   let chatting = false;
   try {
+    // blur call and trace ids on every render so none reaches the video
+    await page.addInitScript(() => setInterval(() => { for (const el of document.querySelectorAll('h1, h2, h3, span, code, div, td, dd, strong, b')) { const own = [...el.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join(' ').trim(); if (/[0-9a-f]{12,}/.test(own) || /^Call (ref )?[0-9A-Za-z]{4}$/.test(own)) el.style.filter = 'blur(8px)'; } }, 100));
     await signIn(context, 'supervisor');
     await signIn(staff.context, 'agent');
     await page.goto(`${CONSOLE}/alerts`);
@@ -40,7 +42,8 @@ test(`${ID} long wait alert: nobody Ready, a caller waits for a person`, async (
     await chat.getByRole('button', { name: 'Talk to a person' }).click();
     logWrite('one chat started and asked for a person');
     const cid = await newLiveCall(context, CONSOLE, before);
-    await expect(chat.getByText('Waiting for a person').first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 120000 });
+    // the assistant's own wording when it queues the chat
+    await expect(chat.getByText(/in the queue for the team|member of our team for you/).first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 120000 });
     await setting.done();
 
     const waiting = await n.say('wait', { wait: false });

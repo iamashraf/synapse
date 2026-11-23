@@ -2,7 +2,7 @@
 
 Status: the take passes live (the handoff, the desk with its live transcript, and both voices work). The MP4 is committed.
 
-A caller phones the "Talk to a person" line. The assistant puts her in the queue, and a staff member who is Ready on the agent desk takes the call and talks to her. Staff end the call and save a wrap-up. The video carries both voices.
+A caller phones the "Talk to a person" line. The assistant puts the call in the queue, and a staff member who is Ready on the agent desk takes the call and talks to the caller. Staff end the call and save a wrap-up. The video carries both voices.
 
 ## Use case
 
@@ -24,7 +24,7 @@ Not shown: the badge after Accept (the accept answer carries no tier). On the `m
 
 1. Staff sign in to the agent desk (`/desk`, user `demo-agent-1`) and set the status to Ready.
 2. The caller opens the page, picks "Talk to a person" on the "Call us" tab and presses "Call us". The assistant says its fixed greeting.
-3. She says she wants a person. The assistant says it is getting someone. The page shows "Waiting for a person".
+3. The caller says they want a person. The assistant says it is getting someone. The page shows "Waiting for a person".
 4. The desk shows a "Voice call offer". Staff press "Accept", then "Join audio" at once. The page shows "{name} has joined the call".
 5. Staff and caller talk. The assistant stays silent and makes no model calls.
 6. Staff press "End call", pick "Resolved" and save the wrap-up. The caller page shows "Call ended".

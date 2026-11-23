@@ -1,6 +1,6 @@
-// Demo 3: a caller phones the "Talk to a person" line; the assistant hands the call to a staff member, who takes it on the agent desk and talks to her.
+// Demo 3: a caller phones the "Talk to a person" line; the assistant hands the call to a staff member, who takes it on the agent desk and talks to the caller.
 // Two browser contexts: the caller (:8901) and the staff user (console /desk, role agent). Both voices are WAVs played through the page-side mixer (audio-mixer.mjs).
-// No verification and no persona: the person line has no bank tools, so the desk offer shows the tier label "not verified", why she asked (reason, trigger) and one fixed summary sentence, with no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.
+// No verification and no persona: the person line has no bank tools, so the desk offer shows the tier label "not verified", why the caller asked (reason, trigger) and one fixed summary sentence, with no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.
 // Refuses without DEMO_CONFIRM=1. Before the take: the staff user (demo-agent-1) must be signed out of the desk elsewhere and no other agent may be Ready, so the call goes to this one.
 // WAVs: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh results/demo-out/wav-person (see docs/demo/03-talk-to-person/README.md).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/03-talk-to-person.spec.mjs
@@ -54,8 +54,8 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       await kase.shot(page, '03-on-a-call');
     });
 
-    await test.step('3 she asks for a person; the assistant puts her in the queue', async () => {
-      await caption(page, 'She asks for a person. The assistant does not argue, it finds one');
+    await test.step('3 the caller asks for a person; the assistant puts the call in the queue', async () => {
+      await caption(page, 'The caller asks for a person. The assistant does not argue, it finds one');
       const { start } = await say(page, wav('person'));
       await waitAgentTurn(page, start); // "I'll get a member of our team for you"
       // a voice-only call has no chat stream, so the page shows no queue state: the voice and the desk carry the story
@@ -67,14 +67,14 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       await expect(offer, 'the call is offered on the desk').toBeVisible({ timeout: 90000 });
       await expect(offer).toHaveAccessibleName('Voice call offer');
       // what the handoff carries: why (the reason the assistant chose), the trigger, the caller's tier label and a fixed summary sentence. No identity.
-      const reason = (await offer.locator('dt', { hasText: /^Why$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
+      const reason = (await offer.locator('dt', { hasText: /^Why$/ }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/^Untrusted text:\s*/, '').trim();
       const trigger = (await offer.locator('dt', { hasText: /^Trigger$/ }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/^Untrusted text:\s*/, '').trim();
       expect(reason, 'the offer says why').not.toBe('');
       expect(trigger, 'the offer says what triggered it').toBe('caller_request');
       const summary = (await offer.locator('dt', { hasText: /^Summary$/ }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/^Untrusted text:\s*/, '').trim();
       expect(summary, 'the summary is one of the fixed sentences').toMatch(/^The (caller asked for a person|caller has a complaint|assistant could not help the caller)\.$/);
       await expect(offer.getByText('not verified', { exact: true }), 'the person line has no verify tool, so the badge says not verified').toBeVisible();
-      await caption(desk, `The offer says why: "${reason.replace(/_/g, ' ')}", and its summary: "${summary}". The badge says she is not verified. It does not say who she is`);
+      await caption(desk, `The offer says why: "${reason.replace(/_/g, ' ')}", and its summary: "${summary}". The badge says the caller is not verified. It does not say who they are`);
       await pause(desk, THINK);
       await kase.shot(desk, '05-desk-offer');
       await offer.getByRole('button', { name: 'Accept' }).click();
@@ -90,16 +90,16 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
     await test.step('5 the two people talk', async () => {
       await caption(desk, 'The staff member speaks to the caller. The assistant stays silent');
       await speak(desk, page, 'staff-hello');
-      await caption(page, 'She explains why she called');
+      await caption(page, 'The caller explains why they called');
       await speak(page, desk, 'reason');
-      await caption(desk, 'The staff member only knows she asked for a person, so she says what it is about and the staff member helps');
+      await caption(desk, 'The staff member only knows the caller asked for a person, so the caller says what it is about and the staff member helps');
       await speak(desk, page, 'staff-help');
       await speak(page, desk, 'thanks');
       await speak(desk, page, 'staff-bye');
     });
 
     await test.step('6 staff end the call and save the wrap-up', async () => {
-      await caption(desk, 'The staff member ends the call and records how it went');
+      await caption(desk, 'The staff member ends the call and records how it went', { bottom: 120 });
       await desk.getByRole('button', { name: 'End call' }).click();
       await expect(desk.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 30000 });
       await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved');

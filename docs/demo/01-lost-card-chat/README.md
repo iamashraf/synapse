@@ -2,11 +2,11 @@
 
 Status: use case written, Playwright spec written. Not yet recorded or validated by the owner.
 
-A caller reports a lost debit card in the chat on the caller page. The agent verifies who she is, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then reviews the call in the console. It shows verification, tool gates, confirmations and the call actions panel in one short conversation.
+A caller reports a lost debit card in the chat on the caller page. The agent verifies who the caller is, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then reviews the call in the console. It shows verification, tool gates, confirmations and the call actions panel in one short conversation.
 
 ## Use case
 
-- Who: a bank customer (fictional persona, "Cy Demo" in the seed) who cannot find her debit card.
+- Who: a bank customer (fictional persona, "Cy Demo" in the seed) who cannot find their debit card.
 - Goal: stop anyone using the card, then get a new one.
 - Why it matters: the agent changes the account only after strong verification and only after the caller says "yes" to a read-back. Every step is gated and logged.
 
@@ -42,14 +42,14 @@ The chat runs on the `main` line (the page's default). Its flow hands the caller
 ## Steps
 
 1. The caller opens the page. The header says "Not yet verified".
-2. She chooses the "Chat with us" tab, then the "Lost or stolen card" button. The chat shows "I lost my debit card."
-3. The agent greets her. A private "Customer ID" field appears. She types her ID. The chat shows "[customer ID withheld]".
+2. The caller chooses the "Chat with us" tab, then the "Lost or stolen card" button. The chat shows "I lost my debit card."
+3. The agent greets the caller. A private "Customer ID" field appears. The caller types the ID. The chat shows "[customer ID withheld]".
 4. A private "Date of birth" field appears. The chat shows "[date of birth withheld]".
-5. A private "One-time code" field appears, with the demo phone panel above it showing the code. She types it. The status changes to "We have confirmed it is you".
+5. A private "One-time code" field appears, with the demo phone panel above it showing the code. The caller types it. The status changes to "We have confirmed it is you".
 6. The agent says "Sure, I'll put you through to the team for lost or stolen cards."
-7. She asks to freeze the card. The agent reads back the card ending and waits. She says yes. The agent confirms the freeze.
-8. She asks for a replacement. The agent reads the order back and waits. She says yes. The agent confirms the order.
-9. She chooses "End chat" and confirms. The page shows "Chat ended".
+7. The caller asks to freeze the card. The agent reads back the card ending and waits. The caller says yes. The agent confirms the freeze.
+8. The caller asks for a replacement. The agent reads the order back and waits. The caller says yes. The agent confirms the order.
+9. The caller chooses "End chat" and confirms. The page shows "Chat ended".
 10. The supervisor opens the ended chat on the live wall, then the call actions panel and the audit log.
 
 Typed values go into password fields, so the screen shows dots. The recording blurs the demo phone code.

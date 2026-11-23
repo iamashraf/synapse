@@ -89,7 +89,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   });
 
   await test.step('2 report the lost card with the topic button', async () => {
-    await caption(page, 'She says she lost her debit card');
+    await caption(page, 'The caller says they lost their debit card');
     await page.getByRole('button', { name: 'Lost or stolen card' }).click();
     await expect(page.locator('.msg.me .b').first()).toHaveText('I lost my debit card.');
     await reply(1, 'the agent answers');
@@ -97,13 +97,13 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   });
 
   await test.step('3 verify: customer id, date of birth, one-time code', async () => {
-    await caption(page, 'The agent asks who she is: customer ID');
+    await caption(page, 'The agent asks who the caller is: customer ID');
     await secret('Customer ID', persona.id, 'the id field appears');
     await expect(page.getByText('[customer ID withheld]')).toBeVisible();
     await caption(page, 'Date of birth (typed in a private field, never shown in the chat)');
     await secret('Date of birth', persona.dob, 'the date of birth field appears');
     await expect(page.getByText('[date of birth withheld]')).toBeVisible();
-    await caption(page, 'A one-time code arrives on her demo phone');
+    await caption(page, 'A one-time code arrives on the caller's demo phone');
     await expect(page.getByRole('group', { name: /^Demo phone/ }), 'the demo phone panel is missing: the customer bundle must be built with VITE_DEMO_PHONE=1 (podman build --build-arg VITE_DEMO_PHONE=1)').toBeVisible({ timeout: 120000 });
     const code = page.locator('.phone .code'); // present only in the demo build; blurred so the recording shows no code
     await expect(code, 'the demo phone shows a code').toBeVisible({ timeout: 120000 });
@@ -125,7 +125,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
       return lastMatching(/freeze/i, 'the read-back after asking');
     });
     expect(readback, 'the agent reads the card back and asks').toMatch(/go ahead|do you want me|would you like me/i);
-    await caption(page, 'The agent reads it back. Nothing changes until she says yes');
+    await caption(page, 'The agent reads it back. Nothing changes until the caller says yes');
     await say('Yes, freeze it.');
     const done = await lastMatching(/frozen|already|sorry|can't tell/i, 'the freeze outcome');
     expect(done, 'the freeze is confirmed').toMatch(/frozen/i);
@@ -134,10 +134,10 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
 
   await test.step('5 order a replacement after a second read-back', async () => {
     // the agent does not offer a replacement after the freeze: the caller asks. Its yes must be a plain one: "yes, please order it" is judged unclear (order is not a restating word)
-    await caption(page, 'She asks for a replacement card');
+    await caption(page, 'The caller asks for a replacement card');
     await say('I would also like a replacement card, please.');
     const readback = await lastMatching(/(replacement|new card)[\s\S]*go ahead/i, 'the order read-back');
-    await caption(page, 'The agent reads the order back. Nothing happens until she says yes');
+    await caption(page, 'The agent reads the order back. Nothing happens until the caller says yes');
     await say('Yes, please go ahead.');
     const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome');
     expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i); // a card_orders row left by an earlier run
@@ -157,7 +157,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   await caption(s, 'A supervisor watches the live wall: is the agent handling this call correctly?');
 
   await test.step('6 end the chat', async () => {
-    await caption(page, 'She ends the chat');
+    await caption(page, 'The caller ends the chat');
     await page.getByRole('button', { name: 'End chat' }).first().click();
     await page.getByRole('alert').getByRole('button', { name: 'End chat' }).click();
     await expect(page.getByText('Chat ended')).toBeVisible({ timeout: 30000 });
@@ -175,7 +175,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
     expect(transcript, 'the date of birth is masked').not.toContain(persona.dob);
     expect(transcript, 'the customer id is masked').not.toContain(persona.id);
-    await caption(s, 'After the chat: the full transcript. Her date of birth and customer ID are masked.');
+    await caption(s, 'After the chat: the full transcript. Their date of birth and customer ID are masked.');
     await pause(s, SUP_THINK);
     await kase.shot(s, '07-call-detail');
     const actions = s.getByTestId('call-actions'); // what the agent did to the account
@@ -183,7 +183,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
     await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
     await actions.scrollIntoViewIfNeeded();
-    await caption(s, 'What the agent actually did to her account: froze the card, ordered a replacement.');
+    await caption(s, 'What the agent actually did to the caller's account: froze the card, ordered a replacement.');
     await pause(s, SUP_THINK);
     await kase.shot(s, '07-call-actions');
   });

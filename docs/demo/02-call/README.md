@@ -2,21 +2,21 @@
 
 Status: tooling and spec written. Not yet run. Everything marked "unverified" needs one live dry run.
 
-A caller opens the help page, switches from chat to "Call us", and talks to the agent. She verifies on the secure keypad, the agent freezes her debit card after a read-back and orders a replacement. A supervisor watches the live call on the wall. The video carries both voices.
+A caller opens the help page, switches from chat to "Call us", and talks to the agent. The caller verifies on the secure keypad, the agent freezes their debit card after a read-back and orders a replacement. A supervisor watches the live call on the wall. The video carries both voices.
 
 ## Use case
 
-- Who: a fictional bank customer ("Ana Demo" in the seed) who lost her debit card.
-- Goal: stop the card, get a new one, without ever saying her PIN.
+- Who: a fictional bank customer ("Ana Demo" in the seed) who lost their debit card.
+- Goal: stop the card, get a new one, without ever saying their PIN.
 - Why it matters: voice calls use the same gates as chat. The PIN goes from the keypad straight to the bank, never through the agent.
 
 ## Flow
 
 1. The caller opens the page on the chat tab, then switches to "Call us" and picks "Lost or stolen card".
-2. She presses "Call us". The page shows "On a call". The agent says its fixed greeting.
-3. She says she lost her card. The agent asks for her customer ID by voice. A reseeded caller has no voice print, so it fails and the keypad opens (unverified: whether a voice model is loaded).
-4. She types customer ID, last 4 digits and PIN on the keypad and presses "Send PIN". The page then shows "We have confirmed it is you" (it polls its own tier every 3 s, because a voice call has no chat stream; the spec asserts it). She says "Done".
-5. She asks to freeze the card, says yes to the read-back, asks for a replacement, says yes, and says thanks. She presses "End call" and skips the feedback.
+2. The caller presses "Call us". The page shows "On a call". The agent says its fixed greeting.
+3. The caller says they lost their card. The agent asks for the customer ID by voice. A reseeded caller has no voice print, so it fails and the keypad opens (unverified: whether a voice model is loaded).
+4. The caller types customer ID, last 4 digits and PIN on the keypad and presses "Send PIN". The page then shows "We have confirmed it is you" (it polls its own tier every 3 s, because a voice call has no chat stream; the spec asserts it). The caller says "Done".
+5. The caller asks to freeze the card, says yes to the read-back, asks for a replacement, says yes, and says thanks. The caller presses "End call" and skips the feedback.
 6. The supervisor's page shows the call live, then opens the ended call and reads the transcript.
 
 No one-time code is used on voice. Chat verification sends one; voice does not.
@@ -44,7 +44,7 @@ Output in `$DEMO_OUT/demo-02/`: `caller.webm`, `supervisor.webm`, `call-audio.we
 - The launch flag `CALLER_WAV` is not used. Its WAV plays once for every context and cannot wait for the agent.
 - `e2e/demo/audio-mixer.mjs` runs in the page. It replaces `getUserMedia` with a WebAudio source. `say()` plays one WAV as the microphone when the spec says so.
 - The same script mixes the caller and every remote track into one stream and records it (Opus, 32 kbps) from page load. A remote level meter tells the spec when the agent has finished a turn (1.5 s quiet).
-- When the recorder starts, the page shows black for 300 ms. `demo_mux.sh` finds that frame with `blackdetect`, uses its start as the `-itsoffset`, and cuts the marker off.
+- When the recorder starts, the page shows black for 600 ms. `demo_mux.sh` finds that frame with `blackdetect`, uses its start as the `-itsoffset`, and cuts the marker off.
 
 ## Caller WAVs
 

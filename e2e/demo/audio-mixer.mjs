@@ -1,7 +1,7 @@
 // Per-context audio mixer for the voice demos. Pass MIXER_INIT to kase.open(label, { initScript }).
 // In the page it (1) replaces getUserMedia with a WebAudio source, so `say()` plays a WAV as this context's microphone (the launch flag
 // CALLER_WAV is not used), (2) mixes that voice and every remote audio track into one stream recorded with MediaRecorder (Opus) from page load,
-// (3) shows a 300 ms black overlay when the recorder starts (the sync marker for scripts/demo_mux.sh), (4) measures the remote level for turn-taking.
+// (3) shows a 600 ms black overlay when the recorder starts (the sync marker for scripts/demo_mux.sh), (4) measures the remote level for turn-taking.
 // Unverified against the :8901 page and livekit-client until a live dry run: that WebAudio hears the remote track and livekit accepts the mic.
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -51,9 +51,9 @@ export const MIXER_INIT = `(() => {
     M.mime = rec.mimeType;
     rec.ondataavailable = (d) => { if (d.data.size) M.chunks.push(d.data); };
     rec.onstart = () => { M.t0 = Date.now();
-      const o = document.createElement('div'); // the sync marker: full-page black for 300 ms
+      const o = document.createElement('div'); // the sync marker: full-page black for 600 ms
       o.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483647';
-      document.documentElement.append(o); setTimeout(() => o.remove(), 300); };
+      document.documentElement.append(o); setTimeout(() => o.remove(), 600); };
     rec.start(1000);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

@@ -29,7 +29,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
   const { page } = await kase.open('caller', { initScript: MIXER_INIT });
   let saved = 0;
   try {
-    // the caller speaks one line, then waits for the agent to answer and go quiet; returns the end of her line (epoch ms)
+    // the caller speaks one line, then waits for the agent to answer and go quiet; returns the end of the caller's line (epoch ms)
     const turn = async (name, tag = '') => {
       const { end } = await say(page, wav(name), tag);
       await waitAgentTurn(page, end);
@@ -48,7 +48,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
       await pause(page, THINK);
       await kase.shot(page, '01-chat-tab');
-      await caption(page, 'She would rather talk: she switches to Call us');
+      await caption(page, 'The caller would rather talk, so they switch to Call us');
       const tab = page.getByRole('tab', { name: 'Call us' });
       if (await tab.count()) await tab.click();
       await page.getByRole('radio', { name: /Lost or stolen card/ }).check();
@@ -75,18 +75,18 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await kase.shot(s, '04-wall-live');
     });
 
-    await test.step('4 she says what happened; the agent asks who she is', async () => {
-      await caption(page, 'She says she lost her debit card');
+    await test.step('4 the caller says what happened; the agent asks who they are', async () => {
+      await caption(page, 'The caller says they lost their debit card');
       await turn('lost');
-      // with a voice model loaded the agent first asks her to say her customer ID (muted in the published audio); after 3 misses it opens the keypad
+      // with a voice model loaded the agent first asks the caller to say their customer ID (muted in the published audio); after 3 misses it opens the keypad
       for (let i = 0; i < 4; i++) {
         await pad.waitFor({ timeout: 4000 }).catch(() => {});
         if (await pad.isVisible()) break;
-        await caption(page, 'The agent asks for her customer ID');
+        await caption(page, 'The agent asks for the customer ID');
         await turn('id', 'id');
       }
       await expect(pad, 'the secure keypad opens').toBeVisible({ timeout: 30000 });
-      await caption(page, 'It sends her to the secure keypad: the PIN never goes through the agent');
+      await caption(page, 'It sends the caller to the secure keypad: the PIN never goes through the agent');
       await kase.shot(page, '05-keypad');
     });
 
@@ -102,21 +102,21 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await expect(pad, 'the keypad closes after sending').toBeHidden({ timeout: 30000 });
       // a voice call has no chat stream: the page polls its own tier (GET /customer/verification, every 3 s)
       await expect(page.locator('.pill', { hasText: 'We have confirmed it is you' }), 'the caller page shows the keypad verification').toBeVisible({ timeout: 30000 });
-      await caption(page, 'The page now says: "We have confirmed it is you". She tells the agent she is done');
+      await caption(page, 'The page now says: "We have confirmed it is you". The caller tells the agent they are done');
       await turn('done');
       await kase.shot(page, '06-verified');
     });
 
     await test.step('6 freeze the card after a read-back', async () => {
-      await caption(page, 'She asks to freeze the card');
+      await caption(page, 'The caller asks to freeze the card');
       await turn('freeze');
-      await caption(page, 'The agent reads it back. Nothing changes until she says yes');
+      await caption(page, 'The agent reads it back. Nothing changes until the caller says yes');
       await turn('yes-freeze');
       await kase.shot(page, '07-frozen');
     });
 
     await test.step('7 order a replacement after a second read-back', async () => {
-      await caption(page, 'She asks for a replacement card');
+      await caption(page, 'The caller asks for a replacement card');
       await turn('replace');
       await turn('yes');
       await turn('bye');
@@ -124,7 +124,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
     });
 
     await test.step('8 end the call', async () => {
-      await caption(page, 'She ends the call');
+      await caption(page, 'The caller ends the call');
       await page.getByRole('button', { name: 'End call' }).click();
       await expect(page.getByText('Call ended').first()).toBeVisible({ timeout: 30000 });
       await pause(page, THINK);
@@ -154,7 +154,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
       await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
       await actions.scrollIntoViewIfNeeded();
-      await caption(s, 'What the agent actually did to her account: froze the card, ordered a replacement.');
+      await caption(s, 'What the agent actually did to the caller's account: froze the card, ordered a replacement.');
       await pause(s, THINK);
       await kase.shot(s, '11-call-actions');
     });

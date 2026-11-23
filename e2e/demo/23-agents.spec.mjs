@@ -1,0 +1,46 @@
+// Demo 23: the read-only Specialist agents page: roster, each agent's tools, the "Changes data" tag.
+// Reads only. Writes nothing and leaves nothing behind. Refuses without DEMO_CONFIRM=1.
+// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/23-agents.spec.mjs
+// Before the take: scripts/demo_narration.sh 23-agents. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/23-agents $DEMO_OUT/23-agents/admin.webm docs/demo/23-agents/23-agents-demo.mp4
+import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
+import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
+
+const ID = '23-agents';
+
+test(`${ID} agent roster and each agent's tools`, async ({ kase }) => {
+  if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this drives the live console. Set DEMO_CONFIRM=1.');
+  const { context, page } = await kase.open('admin');
+  const n = narrator(kase, loadLines(ID), { page });
+  try {
+    await signIn(context, 'admin');
+    await page.goto(`${CONSOLE}/overview`);
+    await useRole(page, 'admin');
+    await n.marker();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Specialist agents' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Specialist agents' })).toBeVisible();
+    await expect(page.getByText('Read only.')).toBeVisible();
+    const cards = page.getByRole('main').getByRole('region'); // one Panel (section) per agent
+    await expect(cards.first()).toBeVisible();
+    await n.say('intro');
+
+    const first = cards.first();
+    await expect(first.getByText('Prompt version')).toBeVisible();
+    await first.scrollIntoViewIfNeeded();
+    await n.say('roster');
+
+    const withTools = cards.filter({ has: page.getByRole('list') }).first(); // an agent that lists tools
+    await expect(withTools).toBeVisible();
+    await withTools.scrollIntoViewIfNeeded();
+    await withTools.hover();
+    await n.say('tools');
+
+    const tag = page.getByText('Changes data', { exact: true }).first();
+    await expect(tag, 'at least one tool changes data').toBeVisible();
+    await tag.scrollIntoViewIfNeeded();
+    await n.say('changes');
+    await page.getByRole('heading', { level: 1, name: 'Specialist agents' }).scrollIntoViewIfNeeded();
+    await n.say('close');
+  } finally {
+    n.write();
+  }
+});

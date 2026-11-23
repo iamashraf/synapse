@@ -59,7 +59,7 @@ Typed values go into password fields, so the screen shows dots. The recording bl
 - Caller page: "We have confirmed it is you". No ID, date of birth or code appears in the chat log.
 - Card state: the debit card is frozen. The replacement order is accepted.
 - Console, as supervisor: the call detail shows the path through front door, lost card, freeze confirm and freeze, plus the transcript with private values masked.
-- Audit: rows for the freeze and the order, and "Chain verified." after "Verify chain".
+- Audit: the console log lists staff actions (for example the supervisor's login), not the caller's freeze or order rows. "Chain verified." appears after "Verify chain" and covers the tool-call chain.
 - Langfuse (`https://127.0.0.1:3000/`): one trace for the call.
 - Not recorded: a freeze request before verification is refused and the agent routes back to verify.
 

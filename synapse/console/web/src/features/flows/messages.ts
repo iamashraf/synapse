@@ -112,6 +112,17 @@ export const messages = {
     now: 'Now',
     visited: 'visited',
     issue: { error: 'error', warning: 'warning' },
+    summary: {
+      agent: (agent: string, tools: number) => `${agent} · ${tools === 1 ? '1 tool' : `${String(tools)} tools`}`,
+      confirm: (action: string) => `Before ${action}`,
+      action: (action: string) => `Runs ${action}`,
+      escalate: (queue: string) => `Queue: ${queue}`,
+      end: 'Ends the call',
+    },
+    attachment: {
+      prompt: (version: string | undefined) => (version === undefined ? 'Prompt' : `Prompt ${version}`),
+      more: (count: number) => `+${String(count)}`,
+    },
   },
   editor: {
     back: 'All call flows',

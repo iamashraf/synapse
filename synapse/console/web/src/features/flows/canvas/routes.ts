@@ -1,0 +1,143 @@
+/** Lines, chips, return stubs and attachment circles of the redesigned canvas, drawn from step positions. Pure. */
+import type { Catalogue, FlowGraph } from '@/api';
+import {
+  ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, bundlesOf, CARD_H, CHIP_H, chipText, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
+  type Attachment, type Bundle, type Point, type Positions,
+} from './model';
+
+export { chipText } from './model';
+
+export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+/** A drawn bundle. For a return (only with showReturns) the path is the dashed curve and the chip is its stub's box: draw the stub, not a chip. */
+export interface Route { readonly bundle: Bundle; readonly path: string; readonly chip: Box; readonly chipText: string; readonly says: boolean }
+export interface Stub { readonly bundle: Bundle; readonly box: Box; readonly above: boolean; readonly text: string; readonly curve: string }
+export interface PlacedAttachment extends Attachment { readonly cx: number; readonly cy: number; readonly r: number }
+export interface Scene { readonly routes: readonly Route[]; readonly stubs: readonly Stub[]; readonly attachments: readonly PlacedAttachment[]; readonly bounds: Box }
+
+const RADIUS = 6;
+/** A chip ends this far before its target, and slides back in steps of this size. */
+const CLEAR = 12;
+
+const num = (n: number) => String(Math.round(n * 10) / 10);
+
+/** An orthogonal path through the points, corners rounded. */
+function pathOf(points: readonly Point[]): string {
+  const pts = points.filter((p, i) => {
+    const prev = points[i - 1];
+    const next = points[i + 1];
+    if (p[0] === prev?.[0] && p[1] === prev[1]) return false;
+    // A middle point on a straight run is not a corner.
+    return !(prev && next && ((prev[0] === p[0] && p[0] === next[0]) || (prev[1] === p[1] && p[1] === next[1])));
+  });
+  const [first, ...rest] = pts;
+  if (!first) return '';
+  let d = `M${num(first[0])} ${num(first[1])}`;
+  let prev = first;
+  rest.forEach((p, i) => {
+    const next = rest[i + 1];
+    const vertical = p[0] === prev[0];
+    if (!next) {
+      d += vertical ? ` V${num(p[1])}` : ` H${num(p[0])}`;
+      return;
+    }
+    const r = Math.min(RADIUS, Math.abs(p[0] - prev[0] + p[1] - prev[1]) / 2, Math.abs(next[0] - p[0] + next[1] - p[1]) / 2);
+    d += vertical ? ` V${num(p[1] - Math.sign(p[1] - prev[1]) * r)}` : ` H${num(p[0] - Math.sign(p[0] - prev[0]) * r)}`;
+    d += ` Q${num(p[0])} ${num(p[1])} ${num(p[0] + Math.sign(next[0] - p[0]) * r)} ${num(p[1] + Math.sign(next[1] - p[1]) * r)}`;
+    prev = p;
+  });
+  return d;
+}
+
+/** Chip places along a path, from 12 px before the target back towards the source: each run from its end. */
+function chipSpots(points: readonly Point[], w: number): Box[] {
+  const spots: Box[] = [];
+  for (let i = points.length - 1; i > 0; i -= 1) {
+    const [bx, by] = points[i] ?? [0, 0];
+    const [ax, ay] = points[i - 1] ?? [0, 0];
+    if (ax === bx && ay === by) continue;
+    if (ay === by) {
+      const dir = Math.sign(bx - ax);
+      for (let edge = bx - dir * CLEAR; dir * (edge - dir * w - ax) >= 0; edge -= dir * CLEAR) {
+        spots.push({ x: dir > 0 ? edge - w : edge, y: by - CHIP_H / 2, w, h: CHIP_H });
+      }
+    } else {
+      const dir = Math.sign(by - ay);
+      for (let mid = by - dir * (CLEAR + CHIP_H / 2); dir * (mid - dir * (CHIP_H / 2) - ay) >= 0; mid -= dir * CLEAR) {
+        spots.push({ x: bx - w / 2, y: mid - CHIP_H / 2, w, h: CHIP_H });
+      }
+    }
+  }
+  return spots;
+}
+
+const hits = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2;
+
+/**
+ * Everything the canvas draws besides the cards. Routes and chip spots follow the layout rules from the real positions,
+ * so a hand-dragged layout gets the same rules; no overlap is promised for it, only for layoutFlow positions.
+ * Bundles whose ends have no position are left out.
+ */
+export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Catalogue, options?: { readonly showReturns?: boolean }): Scene {
+  const bundles = bundlesOf(graph);
+  const attached = attachmentsOf(graph, catalogue);
+  const plan = planOf(graph, positions, bundles, attached);
+  const taken: Box[] = graph.nodes.flatMap((node) => {
+    const p = positions[node.id];
+    return p ? [{ x: p.x, y: p.y, w: NODE_W, h: CARD_H }] : [];
+  });
+
+  const attachments: PlacedAttachment[] = [];
+  for (const [step, list] of Object.entries(attached)) {
+    const p = positions[step];
+    const left = plan.rows[step];
+    if (!p || left === undefined) continue;
+    list.forEach((a, i) => {
+      const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + CARD_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
+      attachments.push(placed);
+      taken.push({ x: placed.cx - ATTACH_R, y: placed.cy - ATTACH_R, w: 2 * ATTACH_R, h: 2 * ATTACH_R });
+    });
+  }
+
+  // Stubs sit above a step with attachments, below the others, stacked, and stop short of a line leaving that side.
+  const stubs: Stub[] = [];
+  const perStep = new Map<string, number>();
+  for (const b of bundles) {
+    const s = positions[b.from];
+    if (!b.isReturn || !s) continue;
+    const k = perStep.get(b.from) ?? 0;
+    perStep.set(b.from, k + 1);
+    const above = (attached[b.from]?.length ?? 0) > 0;
+    const y = above ? s.y - 6 - STUB_H - STUB_SLOT * k : s.y + CARD_H + 6 + STUB_SLOT * k;
+    const lines = (above ? plan.verticals[b.from]?.top : plan.verticals[b.from]?.bottom) ?? [];
+    const room = lines.length > 0 ? Math.min(...lines) - 8 - s.x : Infinity;
+    const full = stubText(b);
+    const text = textWidth(full) <= room ? full : `${full.slice(0, Math.max(1, Math.floor((room - 16) / 7) - 1))}…`;
+    const box = { x: s.x, y, w: textWidth(text), h: STUB_H };
+    const t = positions[b.to];
+    const sy = y + STUB_H / 2;
+    const ex = (t?.x ?? 0) + NODE_W + 4;
+    const ey = t ? Math.min(Math.max(sy, t.y + 10), t.y + CARD_H - 10) : sy;
+    const curve = t ? `M${num(s.x)} ${num(sy)} C ${num(s.x - 56)} ${num(sy)}, ${num(ex + 64)} ${num(ey)}, ${num(ex)} ${num(ey)}` : `M${num(s.x)} ${num(sy)}`;
+    stubs.push({ bundle: b, box, above, text, curve });
+    taken.push(box);
+  }
+
+  const routes: Route[] = plan.legs.map((leg) => {
+    const text = chipText(leg.bundle.events);
+    const spots = chipSpots(leg.points, textWidth(text));
+    const last = leg.points.at(-1) ?? [0, 0];
+    const chip = spots.find((spot) => !taken.some((box) => hits(spot, box))) ?? spots[0] ?? { x: last[0], y: last[1] - CHIP_H / 2, w: textWidth(text), h: CHIP_H };
+    taken.push(chip);
+    return { bundle: leg.bundle, path: pathOf(leg.points), chip, chipText: text, says: leg.bundle.lines.some((line) => line !== undefined) };
+  });
+  if (options?.showReturns) {
+    for (const stub of stubs) routes.push({ bundle: stub.bundle, path: stub.curve, chip: stub.box, chipText: chipText(stub.bundle.events), says: stub.bundle.lines.some((line) => line !== undefined) });
+  }
+
+  const left = Math.min(...taken.map((b) => b.x));
+  const top = Math.min(...taken.map((b) => b.y));
+  const bounds = taken.length > 0
+    ? { x: left, y: top, w: Math.max(...taken.map((b) => b.x + b.w)) - left, h: Math.max(...taken.map((b) => b.y + b.h)) - top }
+    : { x: 0, y: 0, w: 0, h: 0 };
+  return { routes, stubs, attachments, bounds };
+}

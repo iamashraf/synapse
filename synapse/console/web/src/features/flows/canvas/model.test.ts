@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import type { FlowGraph } from '@/api';
-import { autoLayout, kindOf, neighbour, NODE_H, pathMarks, startWindow, toViewModel } from './model';
+import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
+import { attachmentsOf, autoLayout, bundlesOf, CARD_H, FOLD_WIDTH, kindOf, layoutFlow, neighbour, NODE_H, NODE_W, pathMarks, returnEdges, startWindow, summaryOf, toViewModel } from './model';
 
 const version = (name: string, v: string) => {
   const found = fixtureFlowVersion(name, v);
@@ -150,5 +151,111 @@ describe('startWindow', () => {
   it('also limits the rows when the graph is too tall', () => {
     const tall = [at('a', 0), at('b', 0, 400), at('c', 0, 800), at('d', 0, 1200)];
     expect(startWindow(tall, 'a', 2400, 600)).toEqual(['a', 'b']);
+  });
+});
+
+describe('lost_card_line v5', () => {
+  const bundles = bundlesOf(lostCardV5);
+  it('finds 13 return edges and 12 bundles: 8 lines and 4 stubs', () => {
+    expect(returnEdges(lostCardV5).size).toBe(13);
+    expect(bundles.filter((b) => !b.isReturn)).toHaveLength(8);
+    expect(bundles.filter((b) => b.isReturn).map((b) => b.id)).toEqual(['lost_card>front', 'freeze_confirm>lost_card', 'order_confirm>lost_card', 'freeze>lost_card']);
+  });
+  it('marks front to bye as a fallback bundle', () => {
+    expect(bundles.find((b) => b.id === 'front>bye')).toMatchObject({ events: ['timeout', 'max_turns'], fallback: true });
+  });
+  it('keeps the canvas edge ids, lines and events of each bundle in graph order', () => {
+    expect(bundles.find((b) => b.id === 'freeze>lost_card')).toMatchObject({
+      edgeIds: ['freeze:ok:lost_card', 'freeze:refused:lost_card', 'freeze:error:lost_card'],
+      events: ['ok', 'refused', 'error'],
+      lines: ['FROZEN_LINE', 'FREEZE_FAILED', 'FREEZE_UNKNOWN'],
+      isReturn: true,
+      fallback: false,
+    });
+  });
+  it('gives 8 attachments: a prompt and each tool per AI step', () => {
+    const a = attachmentsOf(lostCardV5, fixtureCatalogue);
+    expect(a['front']).toHaveLength(3); expect(a['lost_card']).toHaveLength(5);
+    expect(a['lost_card']?.filter((x) => x.stateChanging).map((x) => x.id)).toEqual(['lost_card:tool:request_freeze', 'lost_card:tool:order_replacement_card']);
+    expect(a['lost_card']?.map((x) => x.label)).toEqual(['Prompt v5', 'List cards', 'Request freeze', 'Order replacement card', 'Recall memory']);
+    expect(a['freeze']).toBeUndefined();
+  });
+  it('lays out in 3 columns by folding the tail, fitting 904 px at 95 percent or more', () => {
+    const l = layoutFlow(lostCardV5, fixtureCatalogue);
+    expect(l.columns).toBe(3);
+    expect(l.positions['freeze']?.x).toBe(l.positions['freeze_confirm']?.x);
+    expect(Math.min(1, FOLD_WIDTH / l.width)).toBeGreaterThanOrEqual(0.95);
+    // The real fit: 904 by 628 canvas with 16 px padding per side.
+    expect(Math.min(1, (904 - 32) / l.width, (628 - 32) / l.height)).toBeGreaterThanOrEqual(0.95);
+  });
+  it('sends every drawn bundle to a later column or, for a folded tail, the row below', () => {
+    const at = layoutFlow(lostCardV5, fixtureCatalogue).positions;
+    for (const b of bundles.filter((x) => !x.isReturn)) {
+      const from = at[b.from]; const to = at[b.to];
+      if (!from || !to) throw new Error(b.id);
+      expect(to.x > from.x || (to.x === from.x && to.y > from.y), b.id).toBe(true);
+    }
+  });
+});
+
+describe('lost_card_line v4', () => {
+  it('has 7 drawn bundles and 3 returns, and folds into 3 columns at 95 percent or more', () => {
+    const bundles = bundlesOf(lostCardV4);
+    expect(bundles.filter((b) => !b.isReturn)).toHaveLength(7);
+    expect(bundles.filter((b) => b.isReturn).map((b) => b.id)).toEqual(['lost_card>front', 'freeze_confirm>lost_card', 'freeze>lost_card']);
+    const l = layoutFlow(lostCardV4, fixtureCatalogue);
+    expect(l.columns).toBe(3);
+    expect(Math.min(1, (904 - 32) / l.width, (628 - 32) / l.height)).toBeGreaterThanOrEqual(0.95);
+  });
+});
+
+describe('returnEdges and layoutFlow on bad input', () => {
+  it('treats a self-loop as a return', () => {
+    expect([...returnEdges(graph('a', ['a', 'b'], [['a', 'again', 'a'], ['a', 'go', 'b']]))]).toEqual([0]);
+  });
+  it('finds exactly one return in a two-step cycle', () => {
+    expect([...returnEdges(graph('a', ['a', 'b'], [['a', 'x', 'b'], ['b', 'x', 'a']]))]).toEqual([1]);
+  });
+  it('puts an unreachable step in the last column', () => {
+    const at = layoutFlow(graph('a', ['a', 'b', 'u'], [['a', 'x', 'b']])).positions;
+    expect(at['u']?.x).toBeGreaterThan(at['b']?.x ?? Infinity);
+  });
+  it('does not throw on a missing start or an unreachable cycle, and places every step', () => {
+    const g = graph('nope', ['a', 'b', 'c'], [['a', 'x', 'b'], ['b', 'x', 'c'], ['c', 'x', 'b']]);
+    expect(Object.keys(layoutFlow(g).positions)).toHaveLength(3);
+    expect(returnEdges(g).size).toBe(1);
+    expect(Object.keys(layoutFlow(graph('a', ['a', 'u', 'v'], [['u', 'x', 'v'], ['v', 'x', 'u']])).positions)).toHaveLength(3);
+  });
+  it('folds a 6-step chain wider than FOLD_WIDTH once: 5 columns, not one vertical column', () => {
+    const ids = ['s1', 's2', 's3', 's4', 's5', 's6'];
+    const l = layoutFlow(graph('s1', ids, ids.slice(1).map((to, i) => [ids[i] ?? '', 'done', to])));
+    expect(l.columns).toBe(5);
+    expect(l.positions['s6']?.x).toBe(l.positions['s5']?.x);
+  });
+  it('keeps the 40-step chain in bands of 8 layers with no two cards overlapping', () => {
+    const l = layoutFlow(version('branch-hours', 'v001').graph, fixtureCatalogue);
+    const spots = Object.values(l.positions);
+    expect(spots).toHaveLength(40);
+    expect(l.columns).toBe(8);
+    expect(new Set(spots.map((p) => p.x)).size).toBe(8);
+    for (const [i, a] of spots.entries()) {
+      for (const b of spots.slice(i + 1)) expect(Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < CARD_H).toBe(false);
+    }
+  });
+});
+
+describe('summaryOf', () => {
+  const step = (id: string) => lostCardV5.nodes.find((x) => x.id === id) ?? n(id);
+  it('says what each kind of step does', () => {
+    expect(summaryOf(step('lost_card'), fixtureCatalogue)).toBe('Lost card · 4 tools');
+    expect(summaryOf(step('freeze_confirm'), fixtureCatalogue)).toBe('Before request_freeze');
+    expect(summaryOf(step('freeze'), fixtureCatalogue)).toBe('Runs freeze_card');
+    expect(summaryOf(step('human'), fixtureCatalogue)).toBe('Queue: general');
+    expect(summaryOf(step('bye'), fixtureCatalogue)).toBe('Ends the call');
+  });
+  it('falls back to the agent id without a catalogue, and to the type name for a step with no fields', () => {
+    expect(summaryOf(step('front'), undefined)).toBe('front_door · 2 tools');
+    expect(summaryOf({ id: 'x', type: 'agent', tools: ['one'] }, undefined)).toBe('AI · 1 tool');
+    expect(summaryOf({ id: 'x', type: 'brand_new' }, undefined)).toBe('Brand new');
   });
 });

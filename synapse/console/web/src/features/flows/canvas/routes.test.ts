@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import type { FlowGraph } from '@/api';
+import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
+import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
+import { CARD_H, layoutFlow, NODE_W, type Positions } from './model';
+import { chipText, sceneOf, type Box, type Scene } from './routes';
+
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Every card, chip, stub and attachment circle as a named box. */
+function boxesOf(scene: Scene, positions: Positions): [string, Box][] {
+  return [
+    ...Object.entries(positions).map(([id, p]): [string, Box] => [`card ${id}`, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }]),
+    ...scene.routes.filter((r) => !r.bundle.isReturn).map((r): [string, Box] => [`chip ${r.bundle.id}`, r.chip]),
+    ...scene.stubs.map((s): [string, Box] => [`stub ${s.bundle.id}`, s.box]),
+    ...scene.attachments.map((a): [string, Box] => [`attachment ${a.id}`, { x: a.cx - a.r, y: a.cy - a.r, w: 2 * a.r, h: 2 * a.r }]),
+  ];
+}
+
+function collisions(scene: Scene, positions: Positions): string[] {
+  const boxes = boxesOf(scene, positions);
+  const found: string[] = [];
+  boxes.forEach(([name, box], i) => {
+    for (const [other, next] of boxes.slice(i + 1)) if (overlaps(box, next)) found.push(`${name} / ${other}`);
+  });
+  return found;
+}
+
+/** The straight H and V segments of a route path; the rounded corners (Q) only move the pen. */
+function segments(path: string): Box[] {
+  const out: Box[] = [];
+  let x = 0; let y = 0;
+  for (const [, cmd, args = ''] of path.matchAll(/([MLHVQC])([^MLHVQC]*)/g)) {
+    const n = args.trim().split(/[\s,]+/).map(Number);
+    const at = (i: number) => n[i] ?? NaN;
+    if (cmd === 'H') { out.push({ x: Math.min(x, at(0)), y, w: Math.abs(at(0) - x), h: 0 }); x = at(0); }
+    else if (cmd === 'V') { out.push({ x, y: Math.min(y, at(0)), w: 0, h: Math.abs(at(0) - y) }); y = at(0); }
+    else { x = at(n.length - 2); y = at(n.length - 1); }
+  }
+  return out;
+}
+
+const touches = (s: Box, b: Box) => s.x <= b.x + b.w && b.x <= s.x + s.w && s.y <= b.y + b.h && b.y <= s.y + s.h;
+
+describe('sceneOf on lost_card_line', () => {
+  const at = layoutFlow(lostCardV5, fixtureCatalogue).positions;
+  const s = sceneOf(lostCardV5, at, fixtureCatalogue);
+
+  it('v5: 8 routes, 8 chips, 4 stubs, 8 attachments, and no box overlaps another', () => {
+    expect([s.routes.length, s.stubs.length, s.attachments.length]).toEqual([8, 4, 8]);
+    expect(collisions(s, at)).toEqual([]);
+  });
+
+  it('draws no line through a card it does not start or end at, an attachment circle or a stub', () => {
+    for (const r of s.routes) {
+      expect(segments(r.path).length, r.bundle.id).toBeGreaterThan(0);
+      for (const seg of segments(r.path)) {
+        for (const [id, p] of Object.entries(at)) {
+          if (id === r.bundle.from || id === r.bundle.to) continue;
+          expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }), `${r.bundle.id} through ${id}`).toBe(false);
+        }
+        for (const a of s.attachments) expect(touches(seg, { x: a.cx - a.r, y: a.cy - a.r, w: 2 * a.r, h: 2 * a.r }), `${r.bundle.id} under ${a.id}`).toBe(false);
+        for (const stub of s.stubs) expect(touches(seg, stub.box), `${r.bundle.id} through stub ${stub.bundle.id}`).toBe(false);
+      }
+    }
+  });
+
+  it('ends each chip 12 px before its target when the place is free', () => {
+    const chip = s.routes.find((r) => r.bundle.id === 'front>lost_card')?.chip;
+    expect(chip && chip.x + chip.w).toBe(at['lost_card']?.x !== undefined ? at['lost_card'].x - 12 : NaN);
+    expect(s.routes.find((r) => r.bundle.id === 'front>lost_card')).toMatchObject({ chipText: 'handoff_lost_card', says: true });
+  });
+
+  it('puts the stub above a step that has attachments and below the others', () => {
+    const stub = (from: string) => s.stubs.find((x) => x.bundle.from === from);
+    const top = (id: string) => at[id]?.y ?? NaN;
+    // The line up to human leaves the top corner, so the stub stops short of it.
+    expect(stub('lost_card')).toMatchObject({ above: true, text: 'front handoff_front…' });
+    expect((stub('lost_card')?.box.y ?? NaN) + (stub('lost_card')?.box.h ?? NaN)).toBeLessThanOrEqual(top('lost_card'));
+    for (const id of ['freeze', 'freeze_confirm', 'order_confirm']) {
+      expect(stub(id)?.above, id).toBe(false);
+      expect(stub(id)?.box.y, id).toBeGreaterThanOrEqual(top(id) + CARD_H);
+    }
+    expect(stub('order_confirm')?.text).toBe('lost_card yes +4');
+  });
+
+  it('adds the 4 return curves when showReturns is set', () => {
+    const shown = sceneOf(lostCardV5, at, fixtureCatalogue, { showReturns: true });
+    expect(shown.routes).toHaveLength(12);
+    expect(shown.routes.filter((r) => r.bundle.isReturn).map((r) => r.path)).toEqual(s.stubs.map((x) => x.curve));
+  });
+
+  it('v4: 7 routes, 3 stubs, 8 attachments, no overlaps', () => {
+    const at4 = layoutFlow(lostCardV4, fixtureCatalogue).positions;
+    const s4 = sceneOf(lostCardV4, at4, fixtureCatalogue);
+    expect([s4.routes.length, s4.stubs.length, s4.attachments.length]).toEqual([7, 3, 7]);
+    expect(collisions(s4, at4)).toEqual([]);
+  });
+});
+
+describe('chipText', () => {
+  it('chipText: one name, two joined, then +N, each cut at 18 characters', () => {
+    expect(chipText(['yes'])).toBe('yes');
+    expect(chipText(['timeout', 'max_turns'])).toBe('timeout · max_turns');
+    expect(chipText(['no', 'unclear', 'failed', 'timeout'])).toBe('no +3');
+    expect(chipText(['confirm_order_replacement_card'])).toBe('confirm_order_repl…');
+  });
+});
+
+describe('dense and large flows', () => {
+  const tools = Array.from({ length: 12 }, (_, i) => `tool_${String(i + 1)}`);
+  const targets = ['t1', 't2', 't3', 't4', 't5'];
+  const dense: FlowGraph = {
+    schema: 1, flow: 'dense', description: '', start: 'hub',
+    nodes: [{ id: 'hub', type: 'agent', agent: 'lost_card', tools }, ...targets.map((id) => ({ id, type: 'say' }))],
+    edges: Array.from({ length: 12 }, (_, i) => ({ from: 'hub', event: `outcome_number_${String(i + 1)}`, to: targets[i % 5] ?? 't1' })),
+  };
+
+  it('a step with 12 outcomes to 5 targets and 12 tools: chips collapse, the row is 5 tools and +7, no overlaps', () => {
+    const at = layoutFlow(dense, fixtureCatalogue).positions;
+    const s = sceneOf(dense, at, fixtureCatalogue);
+    expect(s.routes).toHaveLength(5);
+    expect(s.routes.find((r) => r.bundle.id === 'hub>t1')?.chipText).toBe('outcome_number_1 +2');
+    const row = s.attachments.filter((a) => a.step === 'hub');
+    expect(row.map((a) => a.kind)).toEqual(['prompt', 'tool', 'tool', 'tool', 'tool', 'tool', 'more']);
+    expect(row.at(-1)?.label).toBe('+7');
+    expect(collisions(s, at)).toEqual([]);
+  });
+
+  const big: FlowGraph = (() => {
+    const id = (k: number) => `step_${String(k).padStart(2, '0')}`;
+    return {
+      schema: 1, flow: 'big', description: '', start: id(1),
+      nodes: Array.from({ length: 40 }, (_, k) => ({ id: id(k + 1), type: k % 5 === 0 ? 'agent' : 'say', tools: ['list_cards', 'request_freeze'] })),
+      edges: Array.from({ length: 40 }, (_, k) => Array.from({ length: 12 }, (__, e) => ({ from: id(k + 1), event: `event_${String(e)}`, to: id(((k + 1 + (e % 4)) % 40) + 1) }))).flat(),
+    };
+  })();
+
+  it('40 steps with 12 events each: layout and scene take under 50 ms', () => {
+    sceneOf(big, layoutFlow(big, fixtureCatalogue).positions, fixtureCatalogue);
+    const t0 = performance.now();
+    const at = layoutFlow(big, fixtureCatalogue).positions;
+    sceneOf(big, at, fixtureCatalogue);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  it('does not throw with positions for only half the steps', () => {
+    const at = layoutFlow(big, fixtureCatalogue).positions;
+    const half = Object.fromEntries(Object.entries(at).slice(0, 20));
+    expect(() => sceneOf(big, half, fixtureCatalogue)).not.toThrow();
+    expect(() => sceneOf(lostCardV5, {}, fixtureCatalogue)).not.toThrow();
+  });
+
+  it('routes a hand-dragged layout without throwing, chips included', () => {
+    const v = fixtureFlowVersion('card-lost', 'v002');
+    if (!v?.layout) throw new Error('no fixture');
+    const s = sceneOf(v.graph, v.layout, fixtureCatalogue);
+    expect(s.routes.every((r) => r.path.startsWith('M') && Number.isFinite(r.chip.x))).toBe(true);
+  });
+});

@@ -26,7 +26,7 @@
   },
   {
     "id": "done",
-    "text": "The number runs its original version again. The Last change and By columns record who changed it. If the call service cannot take a change, the binding is put back automatically.",
+    "text": "The number runs its original version again. The Last change and By columns record who changed it. The same dialog works in both directions.",
     "caption": "Back where it was"
   }
 ]

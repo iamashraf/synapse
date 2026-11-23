@@ -16,7 +16,7 @@
   },
   {
     "id": "done",
-    "text": "With a reason, the version is rejected. Its state is now Rejected, and the Publish and Reject buttons are gone. Versions are never deleted. The rejected version stays in the history, you can still open it, and the audit log records who rejected it and why.",
+    "text": "With a reason, the version is rejected. Its state is now Rejected, and the Publish and Reject buttons are gone. Versions are never deleted. The rejected version stays in the history, you can still open it.",
     "caption": "Rejected, with a reason"
   }
 ]

@@ -37,7 +37,7 @@ export const MIXER_INIT = `(() => {
     return [start, Date.now()];
   };
   M.quietMs = () => (M.heardMs ? Date.now() - M.lastLoud : -1); // -1: the remote side has not spoken yet
-  M.stop = () => new Promise((res) => {
+  M.stop = () => (M.done ??= new Promise((res) => { // once: a second call gets the same result
     if (!M.rec) return res(null);
     M.rec.onstop = async () => {
       const blob = new Blob(M.chunks, { type: M.mime }), r = new FileReader();
@@ -45,7 +45,7 @@ export const MIXER_INIT = `(() => {
       r.readAsDataURL(blob);
     };
     M.rec.stop();
-  });
+  }));
   const start = () => {
     const rec = M.rec = new MediaRecorder(mix.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 });
     M.mime = rec.mimeType;

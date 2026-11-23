@@ -14,6 +14,7 @@ services:
   customer:
     environment:
       CUSTOMER_CALLSTATE_URL: https://callstate:8800  # the https listener; the plain http value of the demo file would hit a TLS port
+      LIVEKIT_WS_URL: wss://call.localhost:9980  # the page's CSP connect-src and meta policy; the browser gets this same wss URL from call-state
       SSL_CERT_FILE: /run/synapse/tls/ca.crt  # httpx trusts the local CA only; the caller page presents no client certificate
     volumes:
       # the public CA certificate only, read-only (never a key folder). A file mount follows the inode of the day: after a CA rotation

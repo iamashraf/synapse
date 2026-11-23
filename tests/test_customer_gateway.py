@@ -357,6 +357,15 @@ def test_csp_unknown_mode_fails_closed_to_strict(mode):
     assert _csp_in_fresh_process(mode).split("; ") == STRICT_DIRECTIVES
 
 
+@pytest.mark.parametrize("url,want", [("wss://call.localhost:9980", "wss://call.localhost:9980"), ("ws://call.localhost:9980", "ws://call.localhost:9980"),
+                                      ("", "ws://call.localhost:9980"), ("wss://x.test:1; script-src *", "ws://call.localhost:9980"), ("https://call.localhost:9980", "ws://call.localhost:9980")])
+def test_csp_connect_src_follows_livekit_ws_url_and_fails_closed(url, want):
+    """The mtls overlay hands the browser a wss URL; a bad value must not widen the policy."""
+    env = {k: v for k, v in os.environ.items() if k != "CUSTOMER_CSP_MODE"} | {"LIVEKIT_WS_URL": url}
+    out = subprocess.run([sys.executable, "-c", "from synapse.customer.app import CSP; print(CSP)"], env=env, capture_output=True, text=True, check=True).stdout
+    assert f"connect-src 'self' {want};" in out
+
+
 def test_transcript_downloads_after_the_chat_ended(env):
     """H1 / M1, M2, M3, M4, M5: after End only the transcript route opens, on the call's own kept token."""
     env.start()

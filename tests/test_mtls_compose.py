@@ -233,6 +233,10 @@ DEMO = DEPLOY / "compose.demo.yaml"
 DEMO_MTLS = DEPLOY / "compose.demo-mtls.yaml"
 
 
+def test_demo_mtls_customer_gets_the_wss_livekit_url_for_its_csp():
+    assert services(DEMO_MTLS)["customer"]["environment"]["LIVEKIT_WS_URL"] == services(OVERLAY)["callstate"]["environment"]["LIVEKIT_WS_URL"]
+
+
 def test_demo_and_mtls_layer_the_demo_mtls_file_last(tmp_path):
     a = compose_args("1", tmp_path, demo="1")
     order = [a.index(f"/r/deploy/{f}") for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml")]
@@ -368,4 +372,4 @@ def test_demo_mtls_overlay_is_minimal():
     assert set(s) == {"callstate", "customer", "console"}  # no new service (console: only the /api/sim client URL and origin)
     assert set(s["console"]) == {"environment"} and set(s["console"]["environment"]) == {"CONSOLE_SIM_URL", "CONSOLE_SIM_ORIGIN", "CONSOLE_SIM_CUSTOMERS"}
     assert set(s["callstate"]) == {"environment"} and set(s["callstate"]["environment"]) == {"CALL_ALLOWED_ORIGINS", "CALL_ALLOWED_HOSTS"}
-    assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE"}
+    assert set(s["customer"]) == {"environment", "volumes"} and set(s["customer"]["environment"]) == {"CUSTOMER_CALLSTATE_URL", "SSL_CERT_FILE", "LIVEKIT_WS_URL"}

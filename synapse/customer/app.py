@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from synapse.guard import mask_display
@@ -26,8 +26,13 @@ CSRF_HEADER = "x-synapse-customer"
 MAX_BODY = 4096
 # the console's policy, with its own origin: no staff origin appears here (tests pin that)
 _TRUSTED_TYPES = "; require-trusted-types-for 'script'; trusted-types 'none'"
+# LIVEKIT_WS_URL (the value call-state hands the browser) is ws on the base stack and wss on the mtls overlay; anything but a bare ws/wss origin falls back to ws
+_DEFAULT_WS = "ws://call.localhost:9980"
+_LIVEKIT_WS = re.compile(r"wss?://[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?")
+_ws = os.environ.get("LIVEKIT_WS_URL", "")
+LIVEKIT_WS = _ws if _LIVEKIT_WS.fullmatch(_ws) else _DEFAULT_WS
 _STRICT = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-           "connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
+           f"connect-src 'self' {LIVEKIT_WS}; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
            "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'")
 
 
@@ -302,6 +307,9 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         f = _static(web_dir, path)
         if f is not None and f != index:
             return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"})
+        if LIVEKIT_WS != _DEFAULT_WS:  # the built page's meta policy names the default URL; keep it equal to the header
+            page = index.read_text("utf-8").replace(_DEFAULT_WS, LIVEKIT_WS)
+            return HTMLResponse(page, headers={"Cache-Control": "no-store"})
         return FileResponse(index, headers={"Cache-Control": "no-store"})
 
     return app

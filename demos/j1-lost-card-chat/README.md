@@ -1,6 +1,6 @@
 # j1: Lost card in chat
 
-A customer chats with the help page about a lost debit card. The assistant checks who they are, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then checks the record. About 4 minutes (3:53), narrated, two screens (the customer's, then the supervisor's).
+A customer chats with the help page about a lost debit card. The assistant checks who they are, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then checks the record. About 3 minutes 20 (3:23), narrated, two screens (the customer's, then the supervisor's).
 
 [Watch the video](j1-lost-card-chat-demo.mp4) (`j1-lost-card-chat-demo.mp4`).
 
@@ -21,26 +21,26 @@ A customer chats with the help page about a lost debit card. The assistant check
 
 ## What it does not show
 
-- A freeze asked for before verification being refused. No take records it. The video says this refusal is covered in `j6`, which is planned and not recorded yet.
+- A freeze asked for before verification being refused. No take records it. The video says a later demo covers it (`j6`, planned and not recorded yet).
 - A phone call. That is a later demo (`j2`).
 - The console audit log entry for the freeze. That log lists staff actions. The record shown here is the call page (Account actions), not the audit log.
 - A real bank. The bank behind the demo is a sample service, and it has no unfreeze.
 
 ## Chapters
 
-Times are the first full frame of each chapter card in the final video (found by scanning the 5 fps frames), not the values in `chapters.txt`. The opening (cold open, title, the risk, the status) runs from 0:00 to 0:31, and ends on the chapter 1 card.
+Times are the first full frame of each chapter card in the final video (found by scanning the 5 fps frames, rounded up to the next whole second), not the values in `chapters.txt`. The opening (cold open, title, the risk, the status) runs from 0:00 to 0:31, and ends on the chapter 1 card.
 
 | Time | Chapter |
 |---|---|
 | 0:31 | Ask for help |
-| 0:41 | Prove who you are |
-| 1:29 | Freeze the card |
-| 1:53 | Order a replacement |
-| 2:23 | Supervisor view |
+| 0:43 | Prove who you are |
+| 1:31 | Freeze the card |
+| 1:54 | Order a replacement |
+| 2:21 | Supervisor view |
 
 ## Demo data
 
-Synapse Bank, the customer ("Cy Demo") and the account are fictional. A "Demo data" tag is on screen for the whole video (bottom-left corner). The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id, its short form and the trace ids on the supervisor screen are cut to dots plus their last 4 characters from the first frame they enter the page. The product's own masking is untouched: the chat shows "[customer ID withheld]" and the narration says card numbers are withheld in the chat as well.
+Synapse Bank, the customer ("Cy Demo") and the account are fictional. A "Demo data" tag is on screen for the whole video (bottom-left corner). The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id, its short form and the trace ids on the supervisor screen are cut to dots plus their last 4 characters from the first frame they enter the page. The product's own masking is untouched: the chat shows "[customer ID withheld]" and the narration points at the withheld code length and the withheld card number in the chat.
 
 ## Timing notes
 
@@ -48,7 +48,7 @@ The assistant waits about 20 seconds for a yes after a read-back, then drops the
 
 ## Trims
 
-Nothing is trimmed. Short narrated lines ("The assistant is writing its reply", "is freezing the card now", "is placing the order now") cover the waits for the assistant. One stretch of about 3.3 s without narration remains, while the customer's order request is typed on screen.
+Nothing is trimmed. The assistant's replies to each yes (freeze, order) arrive within about 3 s, so no line covers them: the reply is not on screen until its own line starts. Two stretches over 3 s have no narration: 3.8 s after the topic click (the chapter 2 card and the message "I lost my debit card." held on screen), and 3.2 s while the customer's order request is typed.
 
 ## Narration
 

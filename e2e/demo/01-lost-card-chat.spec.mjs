@@ -63,7 +63,9 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await caption(page, 'A caller opens the help page');
     await expect(page.getByText('Not yet verified')).toBeVisible();
     await pause(page, THINK);
-    await page.getByRole('tab', { name: 'Chat with us' }).click();
+    const tab = page.getByRole('tab', { name: 'Chat with us' }); // exists only on narrow viewports
+    if (await tab.count()) await tab.click();
+    await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
     await kase.shot(page, '01-chat-tab');
   });
 

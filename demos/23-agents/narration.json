@@ -1,9 +1,9 @@
 [
-{"id":"title","text":"This is the Specialist agents page. These are the AI specialists a flow can hand a step to.","caption":"Specialist agents"},
-{"id":"readonly","text":"The page is read only. Agents come from the product's code, so nobody edits them here.","caption":"Read only"},
-{"id":"card","text":"Each card is one specialist. It shows the agent's name and its id. A flow step uses that id to pick the agent.","caption":"One card per specialist"},
-{"id":"version","text":"Here is the version of the agent's prompt.","caption":"Prompt version"},
-{"id":"tools","text":"This list is the tools the agent may use. It can use only these, and nothing else.","caption":"The tools each agent may use"},
-{"id":"changes","text":"This tag says Changes data. That tool can change a customer's data, so the page marks it.","caption":"Changes data: marked"},
-{"id":"close","text":"That is the roster. To use an agent, an administrator adds an agent step to a flow and picks it here.","caption":"Use an agent from a flow step"}
+{"id":"title","text":"This is the Specialist agents page. Think of it as a team list. Each one handles a different job.","caption":"Specialist agents"},
+{"id":"readonly","text":"You can't edit anything here. The agents come from the product's code. This page just shows them.","caption":"Read only"},
+{"id":"card","text":"There. Each card is one specialist. It shows a name and an id. Flow steps pick it by id.","caption":"One card per specialist"},
+{"id":"version","text":"See this? That's the version of its prompt. So you always know which one you're running.","caption":"Prompt version"},
+{"id":"tools","text":"Down here is the tool list. The agent can use these. Nothing else.","caption":"The tools each agent may use"},
+{"id":"changes","text":"Look at this tag. Changes data. That tool can edit customer data, so it's marked.","caption":"Changes data: marked"},
+{"id":"close","text":"And that's the roster. To use one, add an agent step to a flow. Then pick it from here.","caption":"Use an agent from a flow step"}
 ]

@@ -60,9 +60,10 @@ test(`${ID} read the knowledge agent's answer`, async ({ kase }) => {
     await speakEnd.done();
 
     await page.goto(`${CONSOLE}/knowledge/answers`);
+    await useRole(page, 'supervisor');
     await expect(page.getByRole('heading', { name: 'Answers', level: 1 })).toBeVisible({ timeout: 30000 });
     const row = page.getByRole('table', { name: 'Knowledge answers' }).getByRole('row').filter({ hasText: 'public holiday' }).first(); // newest first
-    await expect(async () => { await page.reload(); await expect(row).toBeVisible({ timeout: 5000 }); }).toPass({ timeout: 60000, intervals: [2000] });
+    await expect(async () => { await page.reload(); await useRole(page, 'supervisor'); await expect(row).toBeVisible({ timeout: 5000 }); }).toPass({ timeout: 60000, intervals: [2000] });
     await expect(row).toContainText('Grounded');
     await n.say('list');
 

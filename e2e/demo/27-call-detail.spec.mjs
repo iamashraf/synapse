@@ -19,6 +19,8 @@ test(`${ID} call detail: path, flow and transcript of an ended call`, async ({ k
     await page.goto(`${CONSOLE}/wall/${cid}`);
     await useRole(page, 'supervisor');
     await expect(page.getByTestId('call-detail-ended')).toBeVisible();
+    // blur the call id, its short form and the trace ids so none reaches the video
+    await page.evaluate(() => { for (const el of document.querySelectorAll('h1, h2, span, code, div, td')) if (!el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()))) el.style.filter = 'blur(8px)'; });
     await expect(page.getByRole('button', { name: 'Copy call id' })).toBeVisible();
     await n.marker();
     await n.say('intro');

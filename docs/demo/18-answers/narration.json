@@ -1,0 +1,10 @@
+[
+  { "id": "intro", "text": "This is the Answers page for supervisors. It lists what the knowledge agent said and which passages it relied on. To get an answer to look at, a caller asks a question first.", "caption": "Answers: what the agent said and relied on" },
+  { "id": "ask", "text": "On the caller page, the caller asks what the opening hours are on public holidays.", "caption": "The caller asks about holiday hours" },
+  { "id": "search", "text": "The knowledge agent searches the approved documents, and answers only from the passages it finds. The caller sees the sources under the reply.", "caption": "The reply lists its sources" },
+  { "id": "ended", "text": "The caller ends the chat.", "caption": "The caller ends the chat" },
+  { "id": "list", "text": "Back in the console, the new answer is in the list. It shows the question, whether the answer was grounded or refused, the gate score, how many passages were cited, and the review state.", "caption": "The new answer in the list" },
+  { "id": "detail", "text": "Opening an answer shows the question, what the agent said, and four checks: citation, figures, advice and currency.", "caption": "Question, reply and four checks" },
+  { "id": "passages", "text": "The passages table lists every passage the agent was shown, and marks the ones it used as cited. This is the holiday hours document that was approved on the Documents page.", "caption": "Passages shown, and which were cited" },
+  { "id": "audit", "text": "Opening an answer is itself recorded in the audit log, and the page says so.", "caption": "Opening an answer is audited" }
+]

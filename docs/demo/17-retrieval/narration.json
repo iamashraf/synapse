@@ -1,0 +1,9 @@
+[
+  { "id": "intro", "text": "This is the Policies page. It does not hold bank policy text. It holds how each knowledge specialist searches the documents and writes its answers. A saved change applies to the next question, with no restart.", "caption": "How the knowledge agents search" },
+  { "id": "scopes", "text": "There is one panel for each specialist: General help, and Products and loans. Each has passages per answer, called top-k, a temperature, a top-p value and a citations rule. Set temperature or top-p, not both.", "caption": "One panel for each specialist" },
+  { "id": "change", "text": "We change the passages per answer for General help, then save. The page confirms the save.", "caption": "Change top-k and save" },
+  { "id": "bad", "text": "Now a value that is not allowed: nine. The page allows one to six, so it refuses and says why. The page checks the range before it sends anything, and the server checks it again.", "caption": "Nine is refused: one to six only" },
+  { "id": "reload", "text": "After a reload, the page shows the last saved value, not the refused one.", "caption": "The refused value was never saved" },
+  { "id": "locked", "text": "The Products and loans specialist quotes rates, fees and limits. So its citations setting is locked to required, and an answer with no citation is never allowed there.", "caption": "Citations locked for Products and loans" },
+  { "id": "restore", "text": "We put the original value back and save. The demo leaves the settings as it found them.", "caption": "Original value restored" }
+]

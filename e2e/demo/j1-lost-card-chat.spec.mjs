@@ -138,16 +138,20 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     await test.step('2 prove who you are', async () => {
       await chapterCard(page, nc, { num: 2, title: 'Prove who you are', subtitle: 'The customer\'s screen' });
       await field('Customer ID');
-      await typed(nc, 'id-ask', secretForm, '#secret', persona.id, { hold: 1800 });
+      await typed(nc, 'id-ask', secretForm, '#secret', persona.id, { hold: 600 });
+      const waitId = await nc.say('wait-reply', { wait: false }); // covers the assistant's reply
       const idMsg = page.getByText('[customer ID withheld]');
       await expect(idMsg).toBeVisible();
       await settle();
+      await waitId.done();
       await nc.point('id-hidden', idMsg, { hold: 2000 });
       await field('Date of birth');
-      await typed(nc, 'dob-ask', secretForm, '#secret', persona.dob, { hold: 1800 });
+      await typed(nc, 'dob-ask', secretForm, '#secret', persona.dob, { hold: 600 });
+      const waitDob = await nc.say('wait-reply', { wait: false });
       const dobMsg = page.getByText('[date of birth withheld]');
       await expect(dobMsg).toBeVisible();
       await settle();
+      await waitDob.done();
       await nc.point('dob-hidden', dobMsg, { hold: 2000 });
       await nc.point('masked', dobMsg, { hold: 1500 });
       const phone = page.getByRole('group', { name: /^Demo phone/ });
@@ -186,7 +190,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     await test.step('4 order a replacement', async () => {
       await chapterCard(page, nc, { num: 4, title: 'Order a replacement', subtitle: 'The customer\'s screen' });
       // the caller's yes must be a plain one: "yes, please order it" is judged unclear
-      await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 1500 });
+      await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 500 });
       const wait1 = await nc.say('wait-reply', { wait: false });
       const readback = await lastMatching(/(replacement|new card)[\s\S]*\?\s*$/i, 'the order read-back');
       await wait1.done();
@@ -220,7 +224,8 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
       await expect.soft(row, 'the wall row says Chat, not Call').toContainText('Chat');
       await expect.soft(row, 'the wall row shows the verified tier once the chat ended').toContainText('strong_verified');
-      await ns.show('sup-row', row, () => row.click(), { hold: 1500 });
+      await ns.point('sup-row', row, { hold: 1500 });
+      await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
       await captionPx(s);
       const banner = s.getByTestId('call-detail-ended');
       await expect(banner, 'the call page says the chat ended').toContainText('Chat ended', { timeout: 30000 });
@@ -235,7 +240,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await expect(verificationValue, 'the call page shows the verification tier').toContainText('strong_verified');
       await ns.point('sup-verified', together(verification, verificationValue), { hold: 2000 });
       const path = s.getByRole('region', { name: 'Path', exact: true });
-      await path.evaluate((el) => el.scrollIntoView({ block: 'start' })); // the whole Path card, heading included; the graph above stays out of frame
+      await path.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); }); // 64 px: the heading stays below the console header; // the whole Path card, heading included; the graph above stays out of frame
       await ns.point('sup-path', path, { hold: 1500 });
       const pathStep = (re) => s.getByTestId('call-detail-path-item').filter({ hasText: re }).first();
       await ns.point('sup-step-hand', pathStep(/handoff_lost_card/), { hold: 1000 });

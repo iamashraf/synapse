@@ -1,0 +1,37 @@
+[
+ {
+  "id": "intro",
+  "text": "This is the Privacy page. Only a superuser can open it. It erases everything held about one customer. The page opens with a preview, then the erase form.",
+  "caption": "Privacy"
+ },
+ {
+  "id": "counts",
+  "text": "The first panel shows voice consent today. It counts the customers who are enrolled, the ones who opted out, and the ones already erased.",
+  "caption": "Voice consent today"
+ },
+ {
+  "id": "type-id",
+  "text": "To erase a customer, the superuser types the customer ID. This demo uses a made up customer from the demo set.",
+  "caption": "Customer ID"
+ },
+ {
+  "id": "twice",
+  "text": "A warning says this cannot be undone. The console then asks for the ID a second time. The Erase for good button stays locked until the two IDs match.",
+  "caption": "Typed twice"
+ },
+ {
+  "id": "erased",
+  "text": "Now the console confirms the customer is erased. Their memory, voiceprint and consent are deleted, and the form is cleared.",
+  "caption": "Erased"
+ },
+ {
+  "id": "audit",
+  "text": "The erase is also recorded on the Audit log page. The row shows only the last two digits of the customer ID, so the log does not keep the full number.",
+  "caption": "Recorded in the audit log"
+ },
+ {
+  "id": "outro",
+  "text": "Erasing is permanent, so the console asks twice and keeps a record. Nothing on this page can bring the customer back.",
+  "caption": "Permanent, and recorded"
+ }
+]

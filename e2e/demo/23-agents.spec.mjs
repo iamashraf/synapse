@@ -36,7 +36,7 @@ test(`${ID} agent roster and each agent's tools`, async ({ kase }) => {
 
     const tag = page.getByText('Changes data', { exact: true }).first();
     await expect(tag, 'at least one tool changes data').toBeVisible();
-    await n.point('changes', tag);
+    await n.point('changes', page.getByRole('list').filter({ has: tag }).first()); // the whole tool list, so the arrow lands beside it, not over a tool name
     await n.point('close', h1);
   } finally {
     n.write();

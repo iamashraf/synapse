@@ -7,7 +7,7 @@ function pyStrings(block: RegExp): string {
   return [...(block.exec(appPy)?.[1] ?? '').matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
 }
 /** The gateway's strict CSP: _STRICT plus _TRUSTED_TYPES. */
-const gatewayCsp = (): string => pyStrings(/_STRICT = \(([\s\S]*?)\)\n/) + pyStrings(/_TRUSTED_TYPES = (".*")\n/);
+const gatewayCsp = (): string => pyStrings(/_STRICT = \(([\s\S]*?)\)\n/).replace('{LIVEKIT_WS}', 'ws://call.localhost:9980') + pyStrings(/_TRUSTED_TYPES = (".*")\n/);
 const TRUSTED_TYPES = ["require-trusted-types-for 'script'", "trusted-types 'none'"];
 
 describe('customer csp mode (CUSTOMER_CSP_MODE)', () => {

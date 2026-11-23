@@ -21,8 +21,8 @@
   },
   {
     "id": "scope",
-    "text": "This demo shows the safe path. The refusal for a stranger is not shown here. See j6.",
-    "caption": "Refusal for a stranger: see j6"
+    "text": "This demo shows the safe path. A later demo covers the refusal for a stranger.",
+    "caption": "Refusal for a stranger: a later demo"
   },
   {
     "id": "status",
@@ -61,8 +61,8 @@
   },
   {
     "id": "masked",
-    "text": "Card numbers are withheld in this demo, in the chat as well.",
-    "caption": "Withheld in the chat as well"
+    "text": "Even the length of the code shows as withheld.",
+    "caption": "Code length: withheld"
   },
   {
     "id": "phone",
@@ -86,18 +86,18 @@
   },
   {
     "id": "readback",
-    "text": "The assistant doesn't act yet. It reads the request back and asks first.",
+    "text": "It reads the request back and asks first.",
     "caption": "Read-back before any change"
+  },
+  {
+    "id": "masked-card",
+    "text": "Card numbers are withheld in the chat too.",
+    "caption": "Card numbers: withheld"
   },
   {
     "id": "yes-1",
     "text": "The customer answers yes.",
     "caption": "The customer says yes"
-  },
-  {
-    "id": "wait-freeze",
-    "text": "The assistant is freezing the card now.",
-    "caption": "Freezing the card"
   },
   {
     "id": "done-1",
@@ -125,11 +125,6 @@
     "caption": "The customer says yes"
   },
   {
-    "id": "wait-order",
-    "text": "The assistant is placing the order now.",
-    "caption": "Placing the order"
-  },
-  {
     "id": "done-2",
     "text": "This time the reply says a replacement is on its way.",
     "caption": "Reply: replacement on its way"
@@ -151,7 +146,7 @@
   },
   {
     "id": "sup-verified",
-    "text": "On the call page, Verification reads strong verified. The lost-card specialist needs that top tier.",
+    "text": "On the call page, Verification reads strong verified.",
     "caption": "Verification: strong_verified"
   },
   {
@@ -166,7 +161,7 @@
   },
   {
     "id": "sup-step-freeze",
-    "text": "Then freeze confirm waited for the customer's yes. Its event is confirm request freeze.",
+    "text": "Then freeze confirm waited for the customer's yes.",
     "caption": "freeze_confirm: waits for yes"
   },
   {
@@ -185,23 +180,8 @@
     "caption": "Account actions: the order"
   },
   {
-    "id": "recap",
-    "text": "So: identity checked, each change confirmed, every step on record.",
-    "caption": "Checked, confirmed, recorded"
-  },
-  {
     "id": "limits",
-    "text": "What this video does not show: a freeze refused before verification, and a phone call.",
-    "caption": "Not shown: refusal, phone call"
-  },
-  {
-    "id": "limits-2",
-    "text": "Also not shown: the audit log entry for the freeze, and a real bank.",
-    "caption": "Not shown: audit log, real bank"
-  },
-  {
-    "id": "record",
-    "text": "The record shown here was the call page, not the audit log. Demo j6 covers the log.",
+    "text": "This was the call page, not the audit log. The card lists what is not shown.",
     "caption": "Record shown: the call page"
   },
   {

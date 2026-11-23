@@ -126,10 +126,10 @@ export function narrator(target, lines, opts = {}) {
     },
     write: () => writeCueLog(dir, log),
     // one beat: the line starts, the spotlight and cursor glide to the target, the action runs, the result is held, then the line ends
-    // actAt: the action waits until this many ms after the line began (say the name, then click); gap: quiet after the beat (default GAP_MS)
-    async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt = 0 } = {}) {
+    // pad: px of the cut-out around the target (default 8, or 16 for a small one); actAt: the action waits until this many ms after the line began (say the name, then click); gap: quiet after the beat (default GAP_MS)
+    async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt = 0, pad } = {}) {
       const s = await this.say(id, { wait: false });
-      await pointAt(page, target, { glide });
+      await pointAt(page, target, { glide, pad });
       if (action) {
         const early = actAt - (Date.now() - s.start);
         if (early > 0) await page.waitForTimeout(early);

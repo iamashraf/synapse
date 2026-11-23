@@ -36,7 +36,7 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 
 | Call | What it does |
 |---|---|
-| `n.show(id, target, action, { hold = 1200, glide = 700, gap = 700, actAt = 0 })` | Starts the line, scrolls to `target` (a locator), fades in a spotlight and glides an arrow cursor to it, waits until `actAt` ms after the line began (so the name is spoken before the click), shows a click ripple and runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, fades the spotlight out (0.4 s), waits `gap` ms (the narrator option `gap` sets the default). |
+| `n.show(id, target, action, { hold = 1200, glide = 700, gap = 700, actAt = 0, pad })` | Starts the line, scrolls to `target` (a locator), fades in a spotlight and glides an arrow cursor to it, waits until `actAt` ms after the line began (`pad`: px of cut-out around the target, default 8, or 16 for a small one; a small `pad` keeps the box off neighbouring rows) (so the name is spoken before the click), shows a click ripple and runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, fades the spotlight out (0.4 s), waits `gap` ms (the narrator option `gap` sets the default). |
 | `n.point(id, target)` | Same with no action: the line only names something, which is highlighted while it is spoken. |
 
 The spotlight dims the rest of the page (black at 45%) around a rounded cut-out with 8 px padding and a 2 px ring in the console's accent colour (`--accent`, else blue; never orange). The arrow cursor lands on the cut-out's bottom-right corner, so it never covers the text. Targets under 160 px wide or 40 px high get 16 px padding (no zoom).

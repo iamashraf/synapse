@@ -43,12 +43,12 @@ export const demoTag = (page, text = 'Demo data') => page.evaluate((t) => {
   el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#E4ECFA;color:#1F5BC4;border:1px solid #D5DAD4;font:600 13px system-ui;padding:3px 10px;border-radius:999px';
   document.body.append(el);
 }, text);
-export async function pointAt(page, target, { glide = 700 } = {}) {
+export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) { // pad: px around the target (default spotPad); a small one keeps the cut-out off neighbouring rows
   await target.scrollIntoViewIfNeeded();
   const b = await target.boundingBox();
   if (!b) return;
   const vp = page.viewportSize?.() ?? { width: 1280, height: 720 };
-  const pad = spotPad(b), tip = cursorSpot(b, vp, pad);
+  const pad = padOpt ?? spotPad(b), tip = cursorSpot(b, vp, pad);
   const cap = await page.evaluate(() => { const e = document.getElementById('demo-caption'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
   const top = captionTop(cap, { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad }, vp);
   if (typeof top === 'number') await page.evaluate((t) => { const e = document.getElementById('demo-caption'); if (e) { e.style.top = `${t}px`; e.style.bottom = 'auto'; } }, top);

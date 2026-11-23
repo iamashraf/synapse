@@ -3,11 +3,12 @@
 // Pure helpers (no playwright) are exported for node --test. Interface: docs/demo/narration-kit.md
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { caption } from './ui.mjs';
+import { caption, pointAt, clearPointer } from './ui.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const MS_PER_CHAR = 65; // used when no clip length is known (offline dry run)
 export const TAIL_MS = 400; // a breath after each line
+export const GAP_MS = 700; // extra quiet after a show/point beat (with the tail: >= 1 s between lines)
 
 // docs/demo/<id>/narration.json: [{ id, text }, ...]; ids are file-safe and unique
 export function parseLines(text) {
@@ -102,5 +103,17 @@ export function narrator(target, lines, opts = {}) {
       return { id, start };
     },
     write: () => writeCueLog(dir, log),
+    // one beat: the line starts, the pointer glides to the target, the action runs, the result is held, then the line ends
+    async show(id, target, action, { hold = 1200, glide = 700 } = {}) {
+      const s = await this.say(id, { wait: false });
+      await pointAt(page, target, { glide });
+      if (action) await action();
+      await page.waitForTimeout(hold);
+      await s.done();
+      await clearPointer(page);
+      await page.waitForTimeout(GAP_MS);
+    },
+    // narration that only names something: highlight it while the words play
+    point(id, target, opts) { return this.show(id, target, null, opts); },
   };
 }

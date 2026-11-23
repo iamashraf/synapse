@@ -57,6 +57,7 @@ describe('long-text fixtures', () => {
     expect(detailCss).toMatch(/overflow-wrap:\s*anywhere/);
     expect(wallCss).toMatch(/overflow-wrap:\s*anywhere/);
     expect(wallCss).not.toMatch(/\.tbl td\s*\{[^}]*overflow-wrap/); // not on every cell: timers and pills must not break mid-word
+    expect(wallCss).toMatch(/\.wall \.tbl th, \.wall \.tbl td\s*\{[^}]*white-space:\s*nowrap/); // timers, pills and short names stay on one line
     expect(/[^-]height:\s*[\d.]+px/.test(detailCss + wallCss)).toBe(false);
   });
 });

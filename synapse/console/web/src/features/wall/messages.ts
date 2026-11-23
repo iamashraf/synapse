@@ -38,6 +38,7 @@ export const detailMessages = {
   loading: 'Loading call',
   live: 'Live',
   ended: 'Call ended',
+  chatEnded: 'Chat ended',
   endedPill: 'Ended',
   none: '-',
   tabsLabel: 'Call views',
@@ -79,5 +80,9 @@ export const detailMessages = {
 } as const;
 
 const endedReasons: Readonly<Record<string, string>> = { hangup: 'Caller hung up', closed: 'Closed by the system', expired: 'Timed out' };
+const chatEndedReasons: Readonly<Record<string, string>> = { ...endedReasons, hangup: 'Customer ended the chat' };
 /** Why a call ended, in plain words. An unknown or missing reason is just "Ended". */
-export const endedReasonText = (reason: string | null | undefined): string => (reason != null && Object.hasOwn(endedReasons, reason) ? (endedReasons[reason] ?? 'Ended') : 'Ended');
+export const endedReasonText = (reason: string | null | undefined, channel?: string): string => {
+  const table = channel === 'chat' ? chatEndedReasons : endedReasons;
+  return reason != null && Object.hasOwn(table, reason) ? (table[reason] ?? 'Ended') : 'Ended';
+};

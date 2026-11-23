@@ -310,6 +310,14 @@ describe('call detail', () => {
     expect(await screen.findByText('Call ended')).toBeTruthy();
   });
 
+  it('words the end of a chat as a chat, not a call', async () => {
+    await open('k1c7');
+    expect(screen.queryByText('Chat ended')).toBeNull();
+    source.emit('call.ended', { id: 'k1c7', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
+    expect(await screen.findByText('Chat ended')).toBeTruthy();
+    expect(within(screen.getByTestId(wallTestIds.detailEnded)).getByTestId(wallTestIds.detailEndedReason).textContent).toBe('Customer ended the chat');
+  });
+
   it('says why the call ended, in plain words, with the raw reason on the banner', async () => {
     await open('g8c4');
     const banner = screen.getByTestId(wallTestIds.detailEnded);

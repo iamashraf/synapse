@@ -55,7 +55,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
           <span className="mono wall-long" title={call.id}>{call.id}</span>
-          <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
+          <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason, call.channel), 'data-reason': call.endedReason ?? '' })}>
             {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
           </span>
         </span>
@@ -77,7 +77,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai">{call.agent}</Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai">{call.agent}</Pill></span>),
     },
     {
       id: 'time',

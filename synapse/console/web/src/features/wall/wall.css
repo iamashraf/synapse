@@ -25,6 +25,8 @@
   /* Static tint instead of the fade; the screen removes the marker after 2.4 s. */
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
-/* Long names wrap inside their cell instead of widening the column; rows grow with the text. */
-.wall .tbl .wall-long { overflow-wrap: anywhere; } /* only the id and flow path spans; on every td it would let timers and pills break mid-word */
-.wall .tbl td .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); text-align: start; }
+/* Cells never wrap: a column is as wide as its text and the table scrolls sideways. Only the id and flow path (hex and long paths) and the agent pill (free text) wrap. */
+.wall .tbl th, .wall .tbl td { white-space: nowrap; }
+.wall .tbl .wall-long { white-space: normal; overflow-wrap: anywhere; } /* only the id and flow path spans; on every td it would let timers and pills break mid-word */
+.wall .tbl td .wall-agent .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); text-align: start; overflow-wrap: anywhere; }
+.wall .tbl td .pill { white-space: nowrap; }

@@ -135,6 +135,12 @@ describe('call events: cache', () => {
     expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: null });
   });
 
+  it('call.ended marks the list and the call as stale so the verification tier is read again', () => {
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: AT, reason: 'hangup' }));
+    expect(client.getQueryState(listKey())?.isInvalidated).toBe(true);
+    expect(client.getQueryState(detailKey('a210'))?.isInvalidated).toBe(true);
+  });
+
   it('call.started puts a new call on top and ignores a duplicate', () => {
     const [first] = fixtureCalls;
     if (!first) throw new Error('no fixture call');

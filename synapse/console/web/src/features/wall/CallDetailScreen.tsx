@@ -176,8 +176,8 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
     <>
       {ended && (
         <div data-testid={wallTestIds.detailEnded} data-reason={call.endedReason ?? ''}>
-          <Banner tone="unverified" title={m.ended}>
-            <span data-testid={wallTestIds.detailEndedReason}>{endedReasonText(call.endedReason)}</span>. {m.endedBody}
+          <Banner tone="unverified" title={call.channel === 'chat' ? m.chatEnded : m.ended}>
+            <span data-testid={wallTestIds.detailEndedReason}>{endedReasonText(call.endedReason, call.channel)}</span>. {m.endedBody}
           </Banner>
         </div>
       )}

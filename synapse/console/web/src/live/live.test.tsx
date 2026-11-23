@@ -171,9 +171,13 @@ describe('LiveProvider', () => {
 
   it('writes events into the Query cache: new calls go on top, ended calls are marked ended', async () => {
     setFixtureUser('supervisor');
+    let served = 0;
     setTransport((req) => {
       expect(req.url).toBe('/api/calls?state=live');
-      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
+      served += 1;
+      // The call.ended event refetches the list; the server then answers with the call ended.
+      const calls = served === 1 ? fixtureCalls : fixtureCalls.map((c) => (c.id === 'a210' ? { ...c, state: 'ended' as const } : c));
+      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(calls)))));
     });
     function Calls() {
       const query = useQuery(apiQuery(endpoints.calls));

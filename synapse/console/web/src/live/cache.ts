@@ -126,6 +126,9 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
     case 'call.ended':
       stateOf(queryClient).pendingCuts.delete(event.id);
       updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
+      // No event carries the verification tier, so the cached one is the tier at call.started: read it again.
+      void queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.calls).queryKey });
+      void queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.call, { params: { id: event.id } }).queryKey });
       return;
     case 'flow.published':
       void queryClient.invalidateQueries({ queryKey: [endpoints.flows.key] });

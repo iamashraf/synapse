@@ -16,7 +16,7 @@
   },
   {
     "id": "fields",
-    "text": "A changed step lists each field as it was and as it is now. The start step and the description are reported too, when they differ. Where a field was empty, the page says empty.",
+    "text": "When a step changed, the page lists each of its fields as it was and as it is now.",
     "caption": "Each field: was, now"
   },
   {

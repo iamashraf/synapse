@@ -11,7 +11,7 @@
   },
   {
     "id": "dialog",
-    "text": "Pick another version of the same flow. When it is an earlier one, the dialog calls it a roll back, and it says exactly what will change. The server checks the change: the version must be published or retired, never a draft or a rejected one.",
+    "text": "Pick another version of the same flow. When it is an earlier one, the dialog calls it a roll back, and it says exactly what will change. Only a published or retired version can be chosen, never a draft or a rejected one.",
     "caption": "A roll back says what changes"
   },
   {

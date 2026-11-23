@@ -11,12 +11,12 @@
   },
   {
     "id": "expand",
-    "text": "Open a row to see its version history. The newest version is at the top.",
+    "text": "Open a row to see its version history. The newest version is at the top. Each row shows a version number and its state, so you can see how the flow has changed over time.",
     "caption": "Version history, newest first"
   },
   {
     "id": "states",
-    "text": "Every version has a state: draft, published, retired or rejected. When a new version is published, the one that was published before it is retired. A draft can be published or rejected. A rejected version cannot be bound to a phone number.",
+    "text": "Every version has a state: draft, published, retired or rejected.",
     "caption": "Draft, published, retired or rejected"
   },
   {
@@ -26,7 +26,7 @@
   },
   {
     "id": "open",
-    "text": "Select Open to look at one version. You see its steps and connections on a canvas. Flows are only ever added to. A new version never overwrites an old one.",
+    "text": "Select Open to look at one version. You see its steps and connections on a canvas.",
     "caption": "Open a version to see its steps"
   }
 ]

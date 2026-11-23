@@ -20,7 +20,7 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
   let a, orig;
   try {
     a = api(context, await signIn(context, 'demo-admin-sup'));
-    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
+    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     const flow = FIXTURES ? undefined : await getFlow(a);
     if (!FIXTURES) expect(flow?.active, `${FLOW} needs a published version: run demo 10 first`).toBeTruthy();
     const active = flow?.active ?? 'v001';
@@ -83,7 +83,9 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
     if (orig) await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(orig.flow);
     await n.say('done');
   } finally {
-    n.write();
-    if (a && orig) await restoreLine(a, W, LINE, orig); // safety net: never leave the line on the demo flow
+    try {
+      n.write();
+      await page.getByRole('button', { name: 'End chat' }).click({ timeout: 2000 }).catch(() => {}); // a chat left open by a failed take
+    } finally { if (a && orig) await restoreLine(a, W, LINE, orig); } // safety net: never leave the line on the demo flow
   }
 });

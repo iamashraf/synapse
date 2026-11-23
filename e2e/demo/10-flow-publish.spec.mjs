@@ -15,7 +15,7 @@ test(`${ID} publish a draft and read the gate`, async ({ kase }) => {
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
-    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
+    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     const draft = await ensureCandidate(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');
@@ -36,7 +36,7 @@ test(`${ID} publish a draft and read the gate`, async ({ kase }) => {
     const result = page.getByRole('dialog', { name: /^Published/ });
     await expect(result).toBeVisible({ timeout: 30000 });
     const checks = result.getByRole('list', { name: 'Gate checks' });
-    for (const name of ['validation', 'prompts_active', 'walk']) await expect(checks.getByText(name, { exact: true })).toBeVisible();
+    for (const name of ['validation', 'prompts_active', 'walk']) await expect(checks.getByRole('listitem').filter({ hasText: name })).toBeVisible();
     await expect(checks.getByText('Passed')).toHaveCount(3);
     await gate.done();
     await n.say('result');

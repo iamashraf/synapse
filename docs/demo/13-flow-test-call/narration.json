@@ -21,12 +21,12 @@
   },
   {
     "id": "end",
-    "text": "End the chat, then open the live wall. The chat is listed with its line, its flow and its last step.",
+    "text": "End the chat, then open the live wall. The chat is listed with its line and its flow.",
     "caption": "The chat on the live wall"
   },
   {
     "id": "detail",
-    "text": "Open the call. The path lists the steps that this chat went through. The flow named here is the demo flow, so the new workflow answered it. The page also shows the state of the call and the AI agent that handled it.",
+    "text": "Open the call. The path lists the steps that this chat went through. The flow named here is the demo flow, so the new workflow answered it.",
     "caption": "The path through the flow"
   },
   {

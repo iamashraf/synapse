@@ -1,7 +1,7 @@
 [
   {
     "id": "intro",
-    "text": "This is a draft version of the demo flow. A draft is not live. The Publish button is the only way to make a version the published one. Saving a draft and publishing are separate actions, so a reviewer can look first.",
+    "text": "This is a draft version of the demo flow. A draft is not live. In the console, the Publish button makes a version the published one. Saving a draft and publishing are separate actions, so a reviewer can look first.",
     "caption": "A draft is not live"
   },
   {
@@ -21,7 +21,7 @@
   },
   {
     "id": "after",
-    "text": "The version now shows as Published. Pointing a phone number at it is a separate step on the Phone numbers page. Call-state reloads its flows when a version is published.",
+    "text": "The version now shows as Published. Pointing a phone number at it is a separate step on the Phone numbers page.",
     "caption": "Published. Binding is a separate step"
   }
 ]

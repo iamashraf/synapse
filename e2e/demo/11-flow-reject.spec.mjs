@@ -15,7 +15,7 @@ test(`${ID} reject a draft with a reason`, async ({ kase }) => {
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
-    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
+    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     const draft = await ensureCandidate(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');

@@ -21,7 +21,7 @@
   },
   {
     "id": "check",
-    "text": "The toolbar says No errors. A step that hands a call to a person has no connections out of it, so the path ends there. A step with no connections out of it ends the path, like the End step does.",
+    "text": "The toolbar says No errors. A step that hands a call to a person has no connections out of it, so the path ends there.",
     "caption": "No errors"
   },
   {

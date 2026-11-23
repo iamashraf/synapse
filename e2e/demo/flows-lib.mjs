@@ -1,14 +1,12 @@
 // Shared by the flow demos 04-13: the console API with the CSRF token, the write log, the flows/ backup, seeding of demo_studio_flow, and a few editor clicks.
 // Not part of the shared kit. Seeding writes through the console API only (append-only: every write is a new version) and logs each write to writes.json.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { FLOW, STARTER, sameShape } from './flows-graph.mjs';
 
 export { FLOW };
-const REPO = resolve(import.meta.dirname, '../..');
-// The live stack writes the flows/ of the main checkout, not of a worktree: point DEMO_FLOWS_DIR at it.
-export const FLOWS_DIR = process.env.DEMO_FLOWS_DIR ?? `${REPO}/flows`;
+// The live stack writes the flows/ of the main checkout, not of a worktree: DEMO_FLOWS_DIR must point at it. There is no default, because <worktree>/flows is a stale copy.
+export const FLOWS_DIR = process.env.DEMO_FLOWS_DIR;
 
 // api(context, csrf): get/post with the session of that browser context. The token stays in memory.
 export function api(context, csrf) {
@@ -30,7 +28,7 @@ export function writes(dir) {
     log,
     guard() {
       if (backedUp || FIXTURES) return;
-      if (!existsSync(`${FLOWS_DIR}/registry.json`)) throw new Error(`refused: no flows/registry.json in ${FLOWS_DIR}. Set DEMO_FLOWS_DIR to the live stack's flows/ folder.`);
+      if (!FLOWS_DIR || !existsSync(`${FLOWS_DIR}/registry.json`)) throw new Error(`refused: no flows/registry.json in ${FLOWS_DIR}. Set DEMO_FLOWS_DIR to the live stack's flows/ folder.`);
       mkdirSync(dir, { recursive: true });
       cpSync(FLOWS_DIR, `${dir}/flows-backup`, { recursive: true });
       backedUp = true;

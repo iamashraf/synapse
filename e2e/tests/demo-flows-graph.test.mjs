@@ -19,11 +19,11 @@ test('every edge ends at a step', () => {
     for (const e of g.edges) assert.ok(ids.has(e.from) && ids.has(e.to), `${e.from} ${e.event} ${e.to}`);
   }
 });
-test('pickRollback prefers the newest older bindable version', () => {
+test('pickRollback returns the newest older bindable version, never a newer one', () => {
   const v = (version, state) => ({ version, state });
   assert.equal(pickRollback([v('v001', 'retired'), v('v002', 'retired'), v('v003', 'candidate'), v('v004', 'active')], 'v004'), 'v002');
   assert.equal(pickRollback([v('v001', 'active'), v('v002', 'candidate')], 'v001'), null);
-  assert.equal(pickRollback([v('v001', 'active'), v('v002', 'retired')], 'v001'), 'v002');
+  assert.equal(pickRollback([v('v001', 'active'), v('v002', 'retired')], 'v001'), null);
 });
 test('pickFlowWithVersions needs two versions', () => {
   const f = (name, n) => ({ name, versions: Array.from({ length: n }, (_, i) => i) });

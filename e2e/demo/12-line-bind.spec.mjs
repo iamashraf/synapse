@@ -19,7 +19,7 @@ test(`${ID} change which version a phone number runs and roll back`, async ({ ka
   let a, id, orig;
   try {
     a = api(context, await signIn(context, 'demo-admin-sup'));
-    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
+    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     let line, target;
     if (!FIXTURES) {
       const flows = (await a.get('/api/flows')).json.items;
@@ -60,7 +60,6 @@ test(`${ID} change which version a phone number runs and roll back`, async ({ ka
     if (orig) await expect(row).toContainText(`${flow} ${v(orig.version)}`);
     await n.say('done');
   } finally {
-    n.write();
-    if (a && orig) await restoreLine(a, W, id, orig); // safety net: never leave the line on another version
+    try { n.write(); } finally { if (a && orig) await restoreLine(a, W, id, orig); } // safety net: never leave the line on another version
   }
 });

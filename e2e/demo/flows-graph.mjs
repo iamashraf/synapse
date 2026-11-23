@@ -54,11 +54,11 @@ export function shape(graph) {
 }
 export const sameShape = (a, b) => shape(a) === shape(b);
 
-// A version other than `current` that a phone number may be bound to (active or retired). Prefers the newest older one (a rollback), else the oldest newer one.
+// The newest older version than `current` that a phone number may be bound to (active or retired): a rollback target, or null.
 export function pickRollback(versions, current) {
   const n = (v) => Number(v.slice(1));
   const ok = versions.filter((v) => v.version !== current && ['active', 'retired'].includes(v.state)).map((v) => v.version).sort((a, b) => n(a) - n(b));
-  return [...ok].reverse().find((v) => n(v) < n(current)) ?? ok[0] ?? null;
+  return [...ok].reverse().find((v) => n(v) < n(current)) ?? null;
 }
 
 // The flow to show in demos 04 and 09: one with at least two versions, the most versions first. The demo_ flows are left out: they grow with every take.

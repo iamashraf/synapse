@@ -16,7 +16,7 @@
   },
   {
     "id": "guard",
-    "text": "Now try to skip the confirmation. Delete the agent's timeout connection, and connect the timeout straight to the freeze action. The check refuses it. The freeze changes state, and it can be reached without a confirmed yes.",
+    "text": "Now try to skip the confirmation. Delete the help step's timeout connection, and connect the timeout straight to the freeze action. The check refuses it. The freeze changes state, and it can be reached without a confirmed yes.",
     "caption": "Skipping the confirmation is refused"
   },
   {

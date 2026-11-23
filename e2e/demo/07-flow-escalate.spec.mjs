@@ -16,7 +16,7 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
-    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
+    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     await ensureShape(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');

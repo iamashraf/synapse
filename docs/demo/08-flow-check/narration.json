@@ -11,7 +11,7 @@
   },
   {
     "id": "problems",
-    "text": "The toolbar counts the problems, and Save draft is blocked until they are fixed. Nothing has been saved. The check also reports steps that cannot be reached, and flows that have no end.",
+    "text": "The toolbar counts the problems, and Save draft is blocked until they are fixed. Nothing has been saved.",
     "caption": "Problems counted, Save draft blocked"
   },
   {
@@ -26,12 +26,12 @@
   },
   {
     "id": "ok",
-    "text": "The toolbar says No errors again. The server runs the same check when you save a draft. The Save draft button is blocked again with the note No changes to save, because the page matches the saved version.",
+    "text": "The toolbar says No errors again. The Save draft button is blocked again with the note No changes to save, because the page matches the saved version.",
     "caption": "No errors again"
   },
   {
     "id": "outro",
-    "text": "Nothing was saved. The edit only ever lived in this browser page.",
+    "text": "Nothing was saved.",
     "caption": "Nothing was saved"
   }
 ]

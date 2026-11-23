@@ -1,0 +1,32 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the agent desk. Before anyone can offer a call or a chat to a staff member, that person tells the system if they are free. They do it with one control at the top right, called Your status. It has three choices: Ready, Away and Offline.",
+    "caption": "The agent desk and the status control"
+  },
+  {
+    "id": "offline",
+    "text": "We start as Offline. The desk says so, and it tells us to set the status to Ready to be offered calls and chats. While Offline, nothing is offered to this person.",
+    "caption": "Offline: no offers"
+  },
+  {
+    "id": "ready",
+    "text": "Now we press Ready. The desk starts to check for offers. The list is empty, so it says no one is waiting for you. When the assistant hands over a caller, the offer shows up here.",
+    "caption": "Ready: the desk waits for offers"
+  },
+  {
+    "id": "away-dialog",
+    "text": "Next we press Away. A short dialog asks why. The staff member picks one reason from a list, and the dialog notes that the supervisor sees it. We pick Break.",
+    "caption": "Away asks for a reason"
+  },
+  {
+    "id": "away",
+    "text": "The status now reads Away, with the reason next to it. The desk shows that this person is away, and it again says to set Ready to get offers. While away, the desk does not look for offers.",
+    "caption": "Away: Break"
+  },
+  {
+    "id": "outro",
+    "text": "Last, we press Offline. The desk shows the offline message again. The status is the only switch a staff member needs to control when work comes to them.",
+    "caption": "Offline again"
+  }
+]

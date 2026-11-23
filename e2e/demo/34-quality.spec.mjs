@@ -2,7 +2,7 @@
 // Writes ONE score row (kept: there is no delete) and audit rows for the list and the review. No call, no model spend. Needs at least one unreviewed ended call (run demo 01 or 02 first).
 // The score and comment are fixed neutral text. Do not type card numbers or PINs. No fixture dry run: it needs the live API.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/34-quality.spec.mjs   (clips first: scripts/demo_narration.sh 34-quality)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/34-quality $DEMO_OUT/34-quality/supervisor.webm docs/demo/34-quality/34-quality-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/34-quality $DEMO_OUT/34-quality/supervisor.webm demos/34-quality/34-quality-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin } from './sv-lib.mjs';

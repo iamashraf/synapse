@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the narrator's WAV clips for one demo (24 kHz mono, Kokoro) plus durations.json, with no podman exec:
 # each line is one throwaway `podman run --rm` container on the stack's offline network that asks the tts service and exits (same as demo_caller_wavs.sh).
-# Lines come from docs/demo/<demo-id>/narration.json ([{ id, text }]); clips go to $DEMO_OUT/<demo-id>/narration/<id>.wav (DEMO_OUT default results/demo-out, gitignored).
+# Lines come from demos/<demo-id>/narration.json ([{ id, text }]); clips go to $DEMO_OUT/<demo-id>/narration/<id>.wav (DEMO_OUT default results/demo-out, gitignored).
 # The text goes in over stdin, so it is in no argument list. The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key).
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
 # Usage: scripts/demo_narration.sh <demo-id>      env: NARRATOR_VOICE (default: alternates by demo number), PKI_DIR, TTS_URL, TTS_NET, APP_IMAGE, DEMO_OUT
@@ -32,7 +32,7 @@ if [ "$ARG" = --sample ]; then
   exit 0
 fi
 ok_id "$ARG" || { echo "bad demo id \"$ARG\": lowercase letters, digits and - only" >&2; exit 1; }
-SRC="$REPO/docs/demo/$ARG/narration.json"
+SRC="$REPO/demos/$ARG/narration.json"
 [ -r "$SRC" ] || { echo "no narration file at $SRC" >&2; exit 1; }
 D="$OUTROOT/$ARG/narration"; mkdir -p "$D"
 # the voice alternates between demos by the demo's leading number (04 nicole, 05 emma, 06 eric, 07 nicole ...); NARRATOR_VOICE overrides

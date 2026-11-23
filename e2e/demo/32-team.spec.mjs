@@ -1,7 +1,7 @@
 // Demo 32: the Team page. A supervisor (demo-sup-1, Team Alpha) watches the counts while an agent of the same team (demo-agent-1) goes Ready, Away (Break), then Offline on the desk.
 // No call, no model spend. Writes only presence (the agent ends Offline). Before the take: demo-agent-1 must be signed out of the desk elsewhere (same rule as demo 03). No fixture dry run: two contexts need the live API.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/32-team.spec.mjs   (clips first: scripts/demo_narration.sh 32-team)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/32-team $DEMO_OUT/32-team/supervisor.webm docs/demo/32-team/32-team-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/32-team $DEMO_OUT/32-team/supervisor.webm demos/32-team/32-team-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, setReady, setAway, setOffline, leaveOffline } from './sv-lib.mjs';

@@ -1,0 +1,129 @@
+# Narration kit
+
+A small kit for demos with a spoken narrator. The spec logs when each line begins and waits the clip's length. Afterwards one script lays the clips on those times and muxes one small MP4 (at most 2 MB).
+
+The narrator is not played in the page. The mixer's `say` also feeds the microphone, so a call would hear it.
+
+## Steps for one demo
+
+1. Write `demos/<id>/narration.json`.
+2. `scripts/demo_narration.sh <id>` makes the clips.
+3. Run the spec. It writes `cues.json` and the screen video.
+4. `node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/<label>.webm demos/<id>/<id>-demo.mp4`
+
+## narration.json
+
+```json
+[{ "id": "intro", "text": "This is the overview page.", "caption": "The overview" }]
+```
+
+- `id`: lowercase letters, digits and `-`; unique. It is the clip's file name.
+- `text`: what the narrator says.
+- `caption`: optional. A short burned-in caption shown while the line plays.
+
+## Spec helper: `e2e/demo/narrate.mjs`
+
+| Call | What it does |
+|---|---|
+| `loadLines(id)` | Reads and checks `demos/<id>/narration.json`. |
+| `narrator(kase, lines, { page })` | Returns `n`. `page` defaults to the first argument, so a page works too. Options: `dir`, `durations`, `wavDir` (default `<case dir>/narration`), `captions: false`. |
+| `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started. |
+| `n.say(id)` | Waits for the previous line to finish, logs the cue, shows the caption (a line without one clears the previous caption), waits the clip length plus 0.4 s. |
+| `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. |
+| `n.write()` | Writes `$DEMO_OUT/<case>/cues.json`. Call it in `finally`. |
+
+### Pacing: one narration line per on-screen action
+
+| Call | What it does |
+|---|---|
+| `n.show(id, target, action, { hold = 1200, glide = 700 })` | Starts the line, scrolls to `target` (a locator), glides a pointer dot and highlight ring to it, runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, clears the ring, waits 0.7 s. |
+| `n.point(id, target)` | Same with no action: the line only names something, which is highlighted while it is spoken. |
+
+The ring and dot are injected with `element.style` (no stylesheet, so a strict CSP is fine), have `pointer-events: none` and are removed after each beat.
+
+Rules:
+
+- One narration line per on-screen action. Never act before the sentence that introduces it.
+- A line is at most about 8 s (about 20 words). Split longer ones.
+- The thing named is highlighted when the words name it.
+- At least 1 s of quiet between lines (the 0.4 s tail plus the 0.7 s gap).
+- Captions keep working: `show` and `point` call `say`.
+
+Clip length comes from `<case dir>/narration/durations.json`. If it is missing, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
+
+Cue log:
+
+```json
+{ "marker": 1732000000000, "cues": [{ "id": "intro", "start": 1732000002500 }] }
+```
+
+Times are epoch ms. A cue's time on the video is its start minus `marker`.
+
+## Clips: `scripts/demo_narration.sh`
+
+- `scripts/demo_narration.sh <id>` writes `$DEMO_OUT/<id>/narration/<line id>.wav` and `durations.json` (`{ "<line id>": seconds }`). `DEMO_OUT` defaults to `results/demo-out`.
+- The narrator voice alternates between demos by the demo's leading number: 04 `af_nicole`, 05 `bf_emma`, 06 `am_eric`, 07 `af_nicole`, and so on. `NARRATOR_VOICE` overrides it. Ids without a leading number use `af_nicole`.
+- `scripts/demo_narration.sh --sample` writes one clip each for `af_nicole`, `bf_emma` and `am_eric` into `$DEMO_OUT/narrator-sample/`, to choose from.
+- The demo id and every line id must match `^[a-z0-9][a-z0-9-]*$`. It exits non-zero if a clip fails or none were made.
+- It runs one throwaway `podman run --rm` per line, like `demo_caller_wavs.sh`. `PKI_DIR`, `TTS_URL`, `TTS_NET` and `APP_IMAGE` work the same.
+
+## Mux: `scripts/demo_narrated_mux.mjs`
+
+```
+node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]
+```
+
+- It delays each clip to its cue (`adelay`) and sums them (`amix`) into `DIR/narration-mix.wav`.
+- With `--call`, the call audio is turned down to half volume (-6 dB) under each clip. The call recording and the cue log must share the marker, which they do when the spec uses the mixer and calls `n.marker()` after its recorder started. With `--call`, the mux reads `call-audio.json` next to the call file and fails if its `t0` differs from the cue log's `marker` by more than 150 ms.
+- It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30 --abr 16k`, Opus. `mux.mjs` also takes these flags itself. Its defaults are unchanged.
+- Hiding a secret on screen (blur) stays in the spec.
+- Check the size. Over 2 MB means the demo is too long: split it.
+
+## Dry run offline (fixture console)
+
+```
+cd synapse/console/web && VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174
+DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test -c demo/playwright.config.mjs demo/<id>.spec.mjs
+```
+
+- `signIn()` does nothing and needs no roster. The template skips its `DEMO_CONFIRM` guard only when `DEMO_FIXTURES=1` and `DEMO_CONSOLE` is a local dev server (`127.0.0.1` or `localhost` with a port other than 8900). Keep that guard in every spec.
+- Call `useRole(page, role)` after the first `goto`. It picks the fixture user in the page through the role switcher's "Fixture user" select. `demo-admin-sup` maps to the `admin+supervisor` fixture user. It does nothing on a live run.
+- Fixtures answer in the browser, so a page may show other data than the live console. Whether each page renders is unverified.
+- Playwright and the dev server run without a backend. Do not run live takes this way.
+
+## Case id and output folder
+
+The test title's first word is the demo id (`${ID} what this shows`). It names the case folder `$DEMO_OUT/<id>/`, so it must equal the folder `demos/<id>`. `$DEMO_OUT` may be unset: it defaults to `results/demo-out` in the repo (gitignored).
+
+## Starter spec
+
+`e2e/demo/_template.spec.mjs` shows the pattern. Copy it to `e2e/demo/<id>.spec.mjs`. The config ignores files that start with `_`. Its sample narration is `demos/xx-template/narration.json`.
+
+## Tests
+
+`node --test e2e/tests/demo-narrate.test.mjs e2e/tests/demo-narrated-mux.test.mjs e2e/tests/demo-mux.test.mjs`
+
+## Recording a narrated demo (live, as run for 23-agents and 04-flow-list)
+
+Run one live take at a time. From the repo root, with `<id>` the demo folder name:
+
+```sh
+export DEMO_OUT=$HOME/synapse-run/demo-out
+# 1. clips (throwaway podman run --rm per line)
+PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh <id>
+# 2. the take, headed (10 minute cap); check the demo's README for extra env
+cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
+  perl -e 'alarm 600; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/<id>.spec.mjs
+cd ..
+# 3. mix and mux (writes the MP4 next to the README; at most 2 MB)
+node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/admin.webm demos/<id>/<id>-demo.mp4
+python3 scripts/check_demo_assets.py
+```
+
+Checks before committing:
+
+- `ffprobe`: h264 video and opus audio, container length equal to the last clip's end.
+- Frames: `ffmpeg -ss T -i x.mp4 -frames:v 1 f.png` at four times. Use fresh file names. Look for legible captions, no red banner, nothing cut off, nothing secret.
+- Timing: a cue shows on the video at `(start - marker)/1000 - 0.6` s (the mux trims the 0.6 s marker). With `volumedetect` on a slice just before and after that time, the voice starts at the cue (about -21 dB) and is silent (-91 dB) just before.
+- The video is variable frame rate (`mpdecimate`): a static page gives few frames, and the last frame is held while the audio plays.
+- Commit the MP4 only (`git add demos/<id>/<id>-demo.mp4`). Never `git add -A`: `flows/` may hold live edits.

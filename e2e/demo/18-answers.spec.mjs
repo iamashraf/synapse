@@ -1,7 +1,7 @@
 // Demo 18: a caller asks a question the approved document 16 answers; a supervisor then reads the answer on the Answers page (outcome, checks, passages).
 // Needs demo 16 done (demo-holiday-hours approved, audience Everyone) and the main line on the live stack. Spends 1 to 3 model calls and leaves 1 chat. Writes nothing to flows/ or settings.
 // One browser page: supervisor console, then the caller page, then the console again (the session cookie stays in the context). Video label: supervisor.
-// Run (from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/18-answers.spec.mjs   (offline: DEMO_FIXTURES=1, docs/demo/narration-kit.md)
+// Run (from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/18-answers.spec.mjs   (offline: DEMO_FIXTURES=1, demos/narration-kit.md)
 // Not covered offline: whether the live agent answers from the document. The spec fails the take if the reply shows no sources.
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';

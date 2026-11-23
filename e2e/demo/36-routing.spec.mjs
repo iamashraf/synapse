@@ -1,7 +1,7 @@
 // Demo 36: the Call routing panel on Settings: read the mode, switch it after a confirm, switch it back. Role: demo-admin-sup (the plain supervisor has no Settings link in its nav).
 // Writes the routing mode twice (audited by the server) and restores it on screen, and again by API in `finally` if the page failed half way. No model spend, no call.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/36-routing.spec.mjs   (clips first: scripts/demo_narration.sh 36-routing)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/36-routing $DEMO_OUT/36-routing/admin.webm docs/demo/36-routing/36-routing-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/36-routing $DEMO_OUT/36-routing/admin.webm demos/36-routing/36-routing-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, getJson, putJson } from './sv-lib.mjs';

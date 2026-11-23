@@ -2,7 +2,7 @@
 // Role: admin+supervisor (demo-admin-sup: lines, simulator and wall). Needs a published demo_studio_flow (run demo 10 first); the line is DEMO_LINE (default `general`, whose usual flow is general_line).
 // Spends one model reply (the first AI step answers one question): book it in the demo spend ledger. The chat itself is a real call record on the live stack.
 // Writes: two binds. The `finally` restores the original binding by API with `expected` and asserts it against GET /api/lines. flows/ is backed up first, writes go to writes.json. New calls on that line use the demo flow while the demo runs: do not run it while a test call is in progress.
-// The simulator's "Watch on the Live wall" link opens a new tab, which is not recorded, so the spec uses the sidebar instead. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/13-flow-test-call/. See docs/demo/13-flow-test-call/README.md.
+// The simulator's "Watch on the Live wall" link opens a new tab, which is not recorded, so the spec uses the sidebar instead. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/13-flow-test-call/. See demos/13-flow-test-call/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, getFlow, getLine, restoreLine, changeLine, nav, FLOW } from './flows-lib.mjs';

@@ -4,7 +4,7 @@
 // Before the take: demo-agent-1 signed out of the desk elsewhere and no other agent Ready (as demo 03). WAVs: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh results/demo-out/wav-person.
 // UNVERIFIED until a live run: the supervisor's LiveKit join from the console page (wsUrl reachable), and the desk banner of the whisper (asserted, not narrated).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/30-monitor.spec.mjs   (clips first: scripts/demo_narration.sh 30-monitor)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/30-monitor $DEMO_OUT/30-monitor/supervisor.webm docs/demo/30-monitor/30-monitor-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/30-monitor $DEMO_OUT/30-monitor/supervisor.webm demos/30-monitor/30-monitor-demo.mp4
 import { existsSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, FIXTURES } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn } from './audio-mixer.mjs';

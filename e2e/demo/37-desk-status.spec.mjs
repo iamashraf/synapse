@@ -2,7 +2,7 @@
 // Changes one live thing: the staff user's presence (demo-agent-1). The spec ends with the status Offline. Refuses without DEMO_CONFIRM=1.
 // Before the take: demo-agent-1 must be signed out of the desk elsewhere. Clips: scripts/demo_narration.sh 37-desk-status.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/37-desk-status.spec.mjs
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/37-desk-status $DEMO_OUT/37-desk-status/agent.webm docs/demo/37-desk-status/37-desk-status-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/37-desk-status $DEMO_OUT/37-desk-status/agent.webm demos/37-desk-status/37-desk-status-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { setStatus, statusButton } from './desk-common.mjs';

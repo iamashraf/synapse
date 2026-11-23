@@ -2,7 +2,7 @@
 // Two browser contexts: the caller (:8901) and the staff user (console /desk, role agent). Both voices are WAVs played through the page-side mixer (audio-mixer.mjs).
 // No verification and no persona: the person line has no bank tools, so the desk offer shows the tier label "not verified", why the caller asked (reason, trigger) and one fixed summary sentence, with no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.
 // Refuses without DEMO_CONFIRM=1. Before the take: the staff user (demo-agent-1) must be signed out of the desk elsewhere and no other agent may be Ready, so the call goes to this one.
-// WAVs: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh results/demo-out/wav-person (see docs/demo/03-talk-to-person/README.md).
+// WAVs: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh results/demo-out/wav-person (see demos/03-talk-to-person/README.md).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/03-talk-to-person.spec.mjs
 // Output in $DEMO_OUT/demo-03/: caller.webm, staff.webm, call-audio.* (caller side) and call-audio-staff.* , screenshots.
 // UNVERIFIED until a live dry run: the whole voice handoff to a browser desk (see the README).

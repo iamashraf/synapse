@@ -2,7 +2,7 @@
 // Reads at run time: a public line whose flow has a second bindable (published or retired) version (DEMO_LINE forces one). Nothing is hard-coded.
 // Writes: two binds (to the other version and back). The `finally` restores the original binding by API with `expected` and asserts it against GET /api/lines. flows/ is backed up first, writes go to writes.json.
 // Calls already in progress keep their pinned flow version, but new calls on this line use the other version while the demo runs: do not run it while a test call is in progress.
-// Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/12-line-bind/. See docs/demo/12-line-bind/README.md.
+// Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/12-line-bind/. See demos/12-line-bind/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, getLine, restoreLine, changeLine } from './flows-lib.mjs';

@@ -1,7 +1,7 @@
 // Demo 2: a caller moves from the chat tab to "Call us", is verified on the keypad, and the agent helps with a lost card by voice;
 // a supervisor watches the live call on the wall. The caller's voice is a set of WAVs played through a page-side mixer that also records both voices.
 // Spends model calls and changes live demo state (the card ends up frozen, a replacement is ordered). Refuses without DEMO_CONFIRM=1.
-// Before each take: reseed (see docs/demo/reseed-demo-callers.md) and make the WAVs (scripts/demo_caller_wavs.sh, see docs/demo/02-call/README.md).
+// Before each take: reseed (see demos/reseed-demo-callers.md) and make the WAVs (scripts/demo_caller_wavs.sh, see demos/02-call/README.md).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/02-call.spec.mjs
 // Output in $DEMO_OUT/demo-02/: caller.webm, supervisor.webm, call-audio.webm and call-audio.json, screenshots. Mux with scripts/demo_mux.sh.
 // Persona values (customer id, PIN, last 4) are read at run time from the seeded callers file; nothing is hard-coded or logged.

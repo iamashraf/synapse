@@ -1,7 +1,7 @@
 #!/bin/sh
 # Reseed demo callers C2001..C2003 on the live bank, in throwaway containers only. Prints names and counts, never secrets.
 # Usage: DEMO_RESEED_CONFIRM=1 [SECRETS_DIR=...] [APP_IMAGE=...] [BACKUP_DIR=...] scripts/demo_reseed.sh
-# The app image must hold the card_orders fix (see docs/demo/reseed-demo-callers.md).
+# The app image must hold the card_orders fix (see demos/reseed-demo-callers.md).
 set -eu
 [ "${DEMO_RESEED_CONFIRM:-}" = 1 ] || { echo "set DEMO_RESEED_CONFIRM=1 to reseed C2001..C2003" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

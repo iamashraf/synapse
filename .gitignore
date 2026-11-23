@@ -27,12 +27,12 @@ results/e2e/
 *.har
 synapse/console/node_modules/
 
-# Demo run output stays out of git: videos, audio, traces. Only docs/demo/<id>/ README and small .png/.webp/.gif shots are committed.
+# Demo run output stays out of git: videos, audio, traces. Only demos/<id>/ README and small .png/.webp/.gif shots are committed.
 results/demo-out/
 .video-tmp/
 *.webm
 *.mp4
-!docs/demo/*/*-demo.mp4
+!demos/*/*-demo.mp4
 *.mov
 *.wav
 !e2e/demo/wav/*.wav

@@ -41,6 +41,6 @@ for (const id of IDS) {
     assert.match(spec, /^test\(`\$\{ID\} /m);
     assert.match(spec, new RegExp(CALLER_SPECS.includes(id) ? 'caller: true' : 'DEMO_CONFIRM|guard\\('));
     assert.doesNotMatch(spec, /\u2014/);
-    assert.ok(existsSync(new URL(`../../docs/demo/${id}/README.md`, import.meta.url)));
+    assert.ok(existsSync(new URL(`../../demos/${id}/README.md`, import.meta.url)));
   });
 }

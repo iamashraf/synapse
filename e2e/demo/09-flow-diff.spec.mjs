@@ -1,6 +1,6 @@
 // Demo 09: compare two versions of a live flow (Compare with). Read only: no writes, no model calls. Role: admin.
 // Picks at run time the flow with the most versions and the newest older version whose steps or connections differ from the newest one.
-// Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/09-flow-diff/. See docs/demo/09-flow-diff/README.md.
+// Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/09-flow-diff/. See demos/09-flow-diff/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, newest, getVersion } from './flows-lib.mjs';

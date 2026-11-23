@@ -20,7 +20,7 @@ Synapse is a multi-agent voice and chat platform on LangGraph and LiveKit. This 
 
 ## Recorded demo evidence
 
-The older engineering case artifacts were removed. Curated demos are in [docs/demo](../demo/README.md). `docs/demo/capture-notes.md` has the WAV command. The checklist is the current status.
+The older engineering case artifacts were removed. Curated demos are in [demos](../../demos/README.md). `demos/capture-notes.md` has the WAV command. The checklist is the current status.
 
 ## Checklist
 

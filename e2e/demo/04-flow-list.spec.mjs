@@ -1,6 +1,6 @@
 // Demo 04: the call flows list, one flow's version history (states, SHA-256 fingerprint, copy) and opening a version. Read only: no writes, no model calls.
 // Role: admin. Picks a live flow with at least two versions at run time. The clipboard is allowed for the console origin so the copy toast reads "Copied.".
-// Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/04-flow-list/ (video, cues.json). See docs/demo/04-flow-list/README.md.
+// Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/04-flow-list/ (video, cues.json). See demos/04-flow-list/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api } from './flows-lib.mjs';

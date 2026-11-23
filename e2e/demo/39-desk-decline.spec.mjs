@@ -4,7 +4,7 @@
 // Before the take: demo-agent-1 must be signed out of the desk elsewhere and no other agent may be Ready.
 // UNVERIFIED until a live run: that the main line hands a chat over after the topic button (the spec asks once more if it does not). Clips: scripts/demo_narration.sh 39-desk-decline.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/39-desk-decline.spec.mjs
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/39-desk-decline $DEMO_OUT/39-desk-decline/agent.webm docs/demo/39-desk-decline/39-desk-decline-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/39-desk-decline $DEMO_OUT/39-desk-decline/agent.webm demos/39-desk-decline/39-desk-decline-demo.mp4
 // DEMO_FIXTURES=1 dry run: the fixture console offers a chat by itself, so the caller page is skipped.
 import { test, expect, signIn, useRole, CONSOLE, CALLER, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';

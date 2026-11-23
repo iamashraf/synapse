@@ -3,7 +3,7 @@
 // Refuses without DEMO_CONFIRM=1 (it opens the live caller page). Never run under DEMO_FIXTURES. Needs no other caller on the stack: the new row is found by diffing the live list.
 // The wall's "N new" chip appears only while the page is scrolled down, so it is not part of this demo.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/26-wall.spec.mjs   (clips first: scripts/demo_narration.sh 26-wall)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/26-wall $DEMO_OUT/26-wall/supervisor.webm docs/demo/26-wall/26-wall-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/26-wall $DEMO_OUT/26-wall/supervisor.webm demos/26-wall/26-wall-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, liveIds, openChat, chatSend, endChat, newLiveCall } from './sv-lib.mjs';

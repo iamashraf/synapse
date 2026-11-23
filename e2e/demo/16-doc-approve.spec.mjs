@@ -1,7 +1,7 @@
-// Demo 16: an admin uploads a Markdown document, reads the draft, approves it. Narrated; see docs/demo/16-doc-approve/README.md.
+// Demo 16: an admin uploads a Markdown document, reads the draft, approves it. Narrated; see demos/16-doc-approve/README.md.
 // Changes live state for good: the approved document cannot be withdrawn from the console. Fixed name demo-holiday-hours.md, audience Everyone.
 // A leftover draft of that name is deleted first (a draft is never searchable). An already approved one stops the take.
-// Run (from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/16-doc-approve.spec.mjs   (offline: DEMO_FIXTURES=1, docs/demo/narration-kit.md)
+// Run (from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/16-doc-approve.spec.mjs   (offline: DEMO_FIXTURES=1, demos/narration-kit.md)
 import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';

@@ -1,4 +1,4 @@
-"""Only small demo material is committed: no videos or audio under docs/demo or e2e/demo, no big files anywhere in git."""
+"""Only small demo material is committed: no videos or audio under demos or e2e/demo, no big files anywhere in git."""
 import subprocess
 import sys
 from pathlib import Path
@@ -9,19 +9,19 @@ from check_demo_assets import problems  # noqa: E402
 
 
 def test_flags_oversize_and_media():
-    ps = problems([("docs/demo/x/a.png", 400_000), ("docs/demo/x/v.webm", 10), ("e2e/demo/a.mp3", 10),
-                   ("docs/demo/x/b.png", 100), ("synapse/big.bin", 2_000_000)])
+    ps = problems([("demos/x/a.png", 400_000), ("demos/x/v.webm", 10), ("e2e/demo/a.mp3", 10),
+                   ("demos/x/b.png", 100), ("synapse/big.bin", 2_000_000)])
     assert len(ps) == 4
 
 
 def test_flags_docs_demo_total():
-    ps = problems([(f"docs/demo/x/{i}.png", 200_000) for i in range(16)])
+    ps = problems([(f"demos/x/{i}.png", 200_000) for i in range(16)])
     assert any("total" in p for p in ps)
 
 
 def test_allows_small_curated_set_and_caller_wav_fixtures():
-    assert problems([("docs/demo/x/verified.png", 90_000), ("e2e/demo/wav/caller-lost_card.wav", 38_000)]) == []
-    assert problems([("docs/demo/x/a.wav", 10)])  # wav is only allowed as an e2e fixture
+    assert problems([("demos/x/verified.png", 90_000), ("e2e/demo/wav/caller-lost_card.wav", 38_000)]) == []
+    assert problems([("demos/x/a.wav", 10)])  # wav is only allowed as an e2e fixture
 
 
 def test_tracked_files_are_small():
@@ -31,14 +31,14 @@ def test_tracked_files_are_small():
 
 
 def test_one_small_combined_demo_video_is_allowed():
-    ok = "docs/demo/01-lost-card-chat/lost-card-demo.mp4"
+    ok = "demos/01-lost-card-chat/lost-card-demo.mp4"
     assert problems([(ok, 900_000)]) == []
     assert problems([(ok, 2_100_000)])  # over 2 MB
-    assert problems([(ok, 10), ("docs/demo/01-lost-card-chat/other-demo.mp4", 10)])  # two for one demo
-    assert problems([("docs/demo/01-lost-card-chat/caller.mp4", 10), ("docs/demo/x/a-demo.webm", 10)])  # only *-demo.mp4
+    assert problems([(ok, 10), ("demos/01-lost-card-chat/other-demo.mp4", 10)])  # two for one demo
+    assert problems([("demos/01-lost-card-chat/caller.mp4", 10), ("demos/x/a-demo.webm", 10)])  # only *-demo.mp4
 
 
 def test_narration_json_and_readme_are_allowed_narrator_audio_is_not():
-    assert problems([("docs/demo/x/narration.json", 5_000), ("docs/demo/x/README.md", 5_000)]) == []
-    assert problems([("docs/demo/x/narration.wav", 10)])
-    assert problems([("docs/demo/x/narration.webm", 10)])
+    assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000)]) == []
+    assert problems([("demos/x/narration.wav", 10)])
+    assert problems([("demos/x/narration.webm", 10)])

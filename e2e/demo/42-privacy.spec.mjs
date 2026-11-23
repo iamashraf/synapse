@@ -1,5 +1,5 @@
 // Demo 42: a superuser erases one demo customer (memory, voiceprint, consent) and finds the audit row.
-// IRREVERSIBLE for that persona: reseed afterwards with DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh (docs/demo/reseed-demo-callers.md).
+// IRREVERSIBLE for that persona: reseed afterwards with DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh (demos/reseed-demo-callers.md).
 // Run: DEMO_CONFIRM=1 DEMO_ERASE_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/42-privacy.spec.mjs   (offline: DEMO_FIXTURES=1)
 import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';

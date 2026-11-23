@@ -1,6 +1,6 @@
 // Demo 08: live validation in the flow editor. Delete a connection of an AI step (an event with no target), see the problem count and the step's error, undo, see "No errors". Nothing is saved.
 // Role: admin. Works on the newest version of demo_studio_flow; if the flow does not exist yet, the spec first seeds the starter by API (backup of flows/ and writes.json before that write).
-// The edit is undone in the page and never saved, so no cleanup is needed. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/08-flow-check/. See docs/demo/08-flow-check/README.md.
+// The edit is undone in the page and never saved, so no cleanup is needed. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/08-flow-check/. See demos/08-flow-check/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, getFlow, ensureShape, openLatest, selectStep, inspector, saveButton, FLOW } from './flows-lib.mjs';

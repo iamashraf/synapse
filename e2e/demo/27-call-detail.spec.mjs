@@ -1,7 +1,7 @@
 // Demo 27: the detail page of an ended call: banner, facts, flow, path, transcript. Role: supervisor. No call, no model spend, no write. The detail page also reads the call's actions, which writes an audit row.
 // Needs an ended call with a path and a transcript (run demo 01 or 02 first, or set DEMO_CALL_ID). The wall lists live calls only, so the spec opens /wall/<id> as its first page.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/27-call-detail.spec.mjs   (clips first: scripts/demo_narration.sh 27-call-detail)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/27-call-detail $DEMO_OUT/27-call-detail/supervisor.webm docs/demo/27-call-detail/27-call-detail-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/27-call-detail $DEMO_OUT/27-call-detail/supervisor.webm demos/27-call-detail/27-call-detail-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, getJson, pickEnded } from './sv-lib.mjs';

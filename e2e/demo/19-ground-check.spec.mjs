@@ -1,7 +1,7 @@
 // Demo 19: the ground check on the Tools page reads a proposed tool against policy text (fail with a reason, then pass). It only reads: no tool is approved or activated.
 // Live side effect: two audit rows (tools.ground_check). Writes no flow and no tool. Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/19-ground-check.spec.mjs
-// Before the take: scripts/demo_narration.sh 19-ground-check. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/19-ground-check $DEMO_OUT/19-ground-check/admin.webm docs/demo/19-ground-check/19-ground-check-demo.mp4
+// Before the take: scripts/demo_narration.sh 19-ground-check. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/19-ground-check $DEMO_OUT/19-ground-check/admin.webm demos/19-ground-check/19-ground-check-demo.mp4
 import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';

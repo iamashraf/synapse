@@ -1,6 +1,6 @@
 // Demo 11: reject a draft of demo_studio_flow with a reason (a reason is required). Role: admin.
 // Needs a Draft as the newest version: when it is not, the spec first adds one by API (the same content again as a new version; flows/ backup and writes.json before any write).
-// Leaves one Rejected version (versions cannot be deleted). Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/11-flow-reject/. See docs/demo/11-flow-reject/README.md.
+// Leaves one Rejected version (versions cannot be deleted). Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/11-flow-reject/. See demos/11-flow-reject/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, ensureCandidate, getFlow, openLatest, FLOW } from './flows-lib.mjs';

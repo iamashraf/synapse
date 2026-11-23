@@ -1,4 +1,4 @@
-"""Copy chosen demo screenshots into docs/demo/<demo-id>/, shrunk under 300 KB (macOS sips).
+"""Copy chosen demo screenshots into demos/<demo-id>/, shrunk under 300 KB (macOS sips).
 
   demo_publish_shots.py demo-01 verified.png frozen.png   reads $DEMO_OUT/<demo-id>/ (default results/demo-out)
 Only .png/.jpg shots are copied, at most 6 per demo. Videos and audio are refused. Prints file names and sizes only.
@@ -15,7 +15,7 @@ LIMIT, MAX_SHOTS = 300_000, 6
 
 def publish(demo: str, names: list[str]) -> list[Path]:
     src = Path(os.environ.get("DEMO_OUT", ROOT / "results/demo-out")) / demo
-    dst = ROOT / "docs/demo" / demo
+    dst = ROOT / "demos" / demo
     if not names or len(names) > MAX_SHOTS:
         raise SystemExit(f"give 1 to {MAX_SHOTS} screenshot names")
     dst.mkdir(parents=True, exist_ok=True)

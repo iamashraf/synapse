@@ -3,7 +3,7 @@
 // Before the take: demo-agent-1 signed out of the desk elsewhere (as demo 03), nobody else Ready, no other open alert (the spec checks that Open call lands on its own call). The assistant must choose to hand over from the "Talk to a person" topic: [U] until a live run.
 // The alert exists only between the target (sl_target_s, 30) and the maximum wait (max_wait_s, 180), while the call is still queued.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/31-alerts.spec.mjs   (clips first: scripts/demo_narration.sh 31-alerts)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/31-alerts $DEMO_OUT/31-alerts/supervisor.webm docs/demo/31-alerts/31-alerts-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/31-alerts $DEMO_OUT/31-alerts/supervisor.webm demos/31-alerts/31-alerts-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, leaveOffline } from './sv-lib.mjs';

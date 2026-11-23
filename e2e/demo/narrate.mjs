@@ -1,6 +1,6 @@
 // Narration kit for the demo specs. The narrator is NOT played in the page: a spec logs when each line begins (a cue) and waits the clip's
 // length, so the screen is paced to the voice. scripts/demo_narrated_mux.mjs lays the clips on the cue times afterwards.
-// Pure helpers (no playwright) are exported for node --test. Interface: docs/demo/narration-kit.md
+// Pure helpers (no playwright) are exported for node --test. Interface: demos/narration-kit.md
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { caption, pointAt, clearPointer } from './ui.mjs';
@@ -10,7 +10,7 @@ export const MS_PER_CHAR = 65; // used when no clip length is known (offline dry
 export const TAIL_MS = 400; // a breath after each line
 export const GAP_MS = 700; // extra quiet after a show/point beat (with the tail: >= 1 s between lines)
 
-// docs/demo/<id>/narration.json: [{ id, text }, ...]; ids are file-safe and unique
+// demos/<id>/narration.json: [{ id, text }, ...]; ids are file-safe and unique
 export function parseLines(text) {
   const lines = JSON.parse(text);
   if (!Array.isArray(lines) || !lines.length) throw new Error('narration.json must be a non-empty array of { id, text }');
@@ -22,7 +22,7 @@ export function parseLines(text) {
   }
   return lines;
 }
-export const loadLines = (demoId, repo = REPO) => parseLines(readFileSync(`${repo}/docs/demo/${demoId}/narration.json`, 'utf8'));
+export const loadLines = (demoId, repo = REPO) => parseLines(readFileSync(`${repo}/demos/${demoId}/narration.json`, 'utf8'));
 
 // durations.json: { "<line id>": seconds }, written by scripts/demo_narration.sh next to the clips, in <case dir>/narration.
 // Missing is an error on a live run (no guessed pacing); an offline fixture dry run (DEMO_FIXTURES=1) gets {} and the 65 ms/char estimate.

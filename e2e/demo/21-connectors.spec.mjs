@@ -1,8 +1,8 @@
 // Demo 21: the connector registry on the Tools page, and the refused attempt to add a host (owner only, audited).
 // Live side effect: one audit row (connectors.add, refused). Nothing is added to the registry. Refuses without DEMO_CONFIRM=1.
-// The Host column is blurred on screen (hostnames are not shown). Still check the frames before commit (docs/demo plan, gate 3).
+// The Host column is blurred on screen (hostnames are not shown). Still check the frames before commit (demos plan, gate 3).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/21-connectors.spec.mjs
-// Before the take: scripts/demo_narration.sh 21-connectors. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/21-connectors $DEMO_OUT/21-connectors/admin.webm docs/demo/21-connectors/21-connectors-demo.mp4
+// Before the take: scripts/demo_narration.sh 21-connectors. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/21-connectors $DEMO_OUT/21-connectors/admin.webm demos/21-connectors/21-connectors-demo.mp4
 import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';

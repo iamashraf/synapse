@@ -1,7 +1,7 @@
 // Demo 23: the read-only Specialist agents page: roster, each agent's tools, the "Changes data" tag.
 // Reads only. Writes nothing and leaves nothing behind. Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/23-agents.spec.mjs
-// Before the take: scripts/demo_narration.sh 23-agents. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/23-agents $DEMO_OUT/23-agents/admin.webm docs/demo/23-agents/23-agents-demo.mp4
+// Before the take: scripts/demo_narration.sh 23-agents. After: node scripts/demo_narrated_mux.mjs $DEMO_OUT/23-agents $DEMO_OUT/23-agents/admin.webm demos/23-agents/23-agents-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 

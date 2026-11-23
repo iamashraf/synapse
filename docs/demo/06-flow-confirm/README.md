@@ -42,5 +42,5 @@ Check the MP4 is at most 2 MB, then run `python3 scripts/check_demo_assets.py`.
 
 ## Unverified until the first live take
 
-- The exact wording of the guard error is taken from the validator (`action_unconfirmed`). The spec matches "changes state and is reachable without a confirmed yes".
-- Whether the other issues the walk adds appear next to it. The spec checks only for the guard message.
+- The guard error was produced offline with the validator for this graph (`action_unconfirmed`). The spec matches "changes state and is reachable without a confirmed yes".
+- The walk adds a second message on the same step ("entered from help on timeout"). Both were seen offline. The spec checks only for the guard message.

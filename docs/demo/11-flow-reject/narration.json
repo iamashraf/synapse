@@ -1,0 +1,6 @@
+[
+  { "id": "intro", "text": "This is a draft version of the demo flow. A reviewer can publish a draft, or reject it. Here we reject it.", "caption": "A draft can be rejected" },
+  { "id": "dialog", "text": "The dialog says what rejecting does: the version is marked Rejected, and it can no longer be published or bound to a phone number.", "caption": "Reject: what changes" },
+  { "id": "reason", "text": "A reason is required. Try to confirm without one, and the dialog asks you to say why. The reason is shown to the team in the audit log.", "caption": "A reason is required" },
+  { "id": "done", "text": "With a reason, the version is rejected. Its state is now Rejected, and the Publish and Reject buttons are gone.", "caption": "Rejected, with a reason" }
+]

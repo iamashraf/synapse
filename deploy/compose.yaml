@@ -152,6 +152,7 @@ services:
     environment:
       <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
+      MEMORY_URL: http://memory:8801  # the forget route deletes a customer's memory here; the staff token goes with it
       LIVEKIT_URL: http://livekit:9980
       LIVEKIT_WS_URL: ws://call.localhost:9980
       CALLER_TRANSPORT: webrtc

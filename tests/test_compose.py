@@ -653,3 +653,7 @@ def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():
     path = a["environment"]["VOICEPRINT_MODEL"]
     assert f"../models/wespeaker-resnet34-lm.onnx:{path}:ro" in a["volumes"]
     assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]
+
+
+def test_callstate_knows_the_memory_service():  # without it forget hits its own loopback and the memory delete never lands
+    assert env("callstate")["MEMORY_URL"] == "http://memory:8801"

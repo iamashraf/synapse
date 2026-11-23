@@ -11,7 +11,7 @@ This table lists common failures on the demo stack, each with its cause and fix.
 | Console shows a host error | Console accepts one exact host | Open `http://localhost:8900/` |
 | Chat replies with a `400` about "workspace usage limits" | The Anthropic Console workspace hit its spend limit | Raise the limit in the Anthropic Console. No code change |
 | Calls wait for an agent for about 10 seconds | The `agent` replicas were just recreated | Wait for `stack.sh status` to show both healthy |
-| Calls refused after a few days | Client certificates expired | Run `pki.py renew` ([section 10](10-operations.md)) |
+| Calls refused after a few days | Client certificates expired | Run `STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --yes` ([section 10](10-operations.md)) |
 | `seed` says STACK_DEMO is not set | The demo layer is off | Prefix the command with `STACK_DEMO=1` |
 | `up` says a port is in use | Another process holds it | Free the port. Do not `down` a shared machine |
 | Verification locked out a customer | Too many wrong dates of birth | Wait for the lock to clear. Use another demo customer |

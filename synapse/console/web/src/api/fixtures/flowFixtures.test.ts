@@ -4,7 +4,8 @@ import { endpoints } from '../endpoints';
 import { issuesOf, reasonsOf, staleBase, staleBinding } from '../flowErrors';
 import type { FlowGraph } from '../types';
 import { setFixtureUser } from './control';
-import { fixtureGraph, longGraph } from './data';
+import { fixtureGraph, fixtureValidate, longGraph } from './data';
+import { lostCardV4, lostCardV5 } from './lostCardLine';
 
 const catchError = async (run: Promise<unknown>) => {
   try {
@@ -22,6 +23,15 @@ describe('flow fixtures', () => {
     setFixtureUser('admin');
   });
 
+  it('serves lost_card_line v004 and v005 as the real graphs', () => {
+    expect(lostCardV5.nodes.map((n) => n.id)).toEqual(['front', 'lost_card', 'freeze_confirm', 'order_confirm', 'freeze', 'human', 'bye']);
+    expect(lostCardV5.edges).toHaveLength(23);
+    expect(lostCardV4.nodes).toHaveLength(6);
+    expect(lostCardV4.edges).toHaveLength(17);
+    expect(lostCardV5.edges.find((e) => e.from === 'lost_card' && e.event === 'handoff_front_door')?.line).toBe('BACK_AT_MENU');
+    expect(fixtureValidate(lostCardV5).issues).toEqual([]);
+  });
+
   it('logs in with 204, refuses bad credentials with 401', async () => {
     expect(await request(endpoints.login, { body: { username: 'ari', password: 'ok' } })).toEqual({ kind: 'signed_in' });
     await expect(request(endpoints.login, { body: { username: 'ari', password: 'wrong' } })).rejects.toMatchObject({ status: 401, code: 'invalid_credentials' });
@@ -36,6 +46,7 @@ describe('flow fixtures', () => {
       'branch-hours': ['candidate'],
       'dispute-intake': ['rejected', 'candidate'],
       'long-names': ['candidate'],
+      lost_card_line: ['active', 'candidate'],
     });
     expect(items[0]?.active).toBe('v002');
   });
@@ -118,6 +129,7 @@ describe('flow fixtures', () => {
       ['branch', 'branch-hours', 'v001', false],
       ['long-line', 'long-names', 'v001', true],
       ['de-line', 'long-names', 'v001', true],
+      ['lost-card', 'lost_card_line', 'v004', true],
     ]);
     const params = { id: 'main' };
     const expected = { flow: 'card-lost', version: 'v002' };

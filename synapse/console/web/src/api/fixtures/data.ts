@@ -8,6 +8,7 @@ import type {
   Me, MyStats, NavEntry, Role, QueueList, Team, Validation,
 } from '../types';
 import type { FixtureUserKey } from './control';
+import { lostCardV4, lostCardV5 } from './lostCardLine';
 import type { RetrievalBody } from '../types';
 
 /** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
@@ -210,22 +211,39 @@ export const fixtureCatalogue: Catalogue = {
         { name: 'prompt', kind: 'text', required: true, max: 200 },
         { name: 'slot', kind: 'string', required: true },
         { name: 'attempts', kind: 'int', required: false, min: 1, max: 5 },
+        { name: 'options', kind: 'map', required: false, min: 2, max: 6 },
       ],
-      events: { fixed: ['collected', 'failed'], prefixes: [] },
+      events: { fixed: ['collected', 'failed'], prefixes: ['choice_'] },
     },
     {
       type: 'agent',
       fields: [
-        { name: 'agent', kind: 'choice', required: true, options: ['lost-card-agent', 'hours-agent'] },
+        { name: 'agent', kind: 'choice', required: true, options: ['lost-card-agent', 'hours-agent', 'front_door', 'lost_card'] },
         { name: 'goal', kind: 'text', required: false, max: 300 },
+        { name: 'tools', kind: 'list', required: false, max: 12 },
+        { name: 'entry_line', kind: 'string', required: false, max: 32 },
+        { name: 'max_turns', kind: 'int', required: false, min: 1, max: 500 },
+        { name: 'timeout_s', kind: 'int', required: false, min: 5, max: 1800 },
       ],
-      events: { fixed: ['done', 'handoff'], prefixes: ['intent:'] },
+      events: { fixed: ['done', 'handoff', 'max_turns', 'timeout'], prefixes: ['intent:', 'handoff_', 'confirm_'] },
     },
-    { type: 'confirm', fields: [{ name: 'prompt', kind: 'text', required: true, max: 200 }], events: { fixed: ['yes', 'no'], prefixes: [] } },
+    {
+      type: 'confirm',
+      fields: [
+        { name: 'prompt', kind: 'text', required: true, max: 200 },
+        { name: 'action', kind: 'string', required: false, max: 32 },
+        { name: 'timeout_s', kind: 'int', required: false, min: 5, max: 300 },
+      ],
+      events: { fixed: ['yes', 'no', 'failed', 'timeout', 'unclear'], prefixes: [] },
+    },
     {
       type: 'action',
-      fields: [{ name: 'tool', kind: 'choice', required: true, options: ['block_card', 'order_replacement', 'read_card_status'] }],
-      events: { fixed: ['ok', 'failed'], prefixes: [] },
+      fields: [
+        { name: 'tool', kind: 'choice', required: false, options: ['block_card', 'order_replacement', 'read_card_status'] },
+        { name: 'action', kind: 'string', required: false, max: 32 },
+        { name: 'timeout_s', kind: 'int', required: false, min: 5, max: 60 },
+      ],
+      events: { fixed: ['ok', 'failed', 'error', 'refused'], prefixes: [] },
     },
     { type: 'end', fields: [{ name: 'outcome', kind: 'choice', required: true, options: ['resolved', 'abandoned'] }], events: { fixed: [], prefixes: [] } },
     {
@@ -237,16 +255,33 @@ export const fixtureCatalogue: Catalogue = {
   agents: [
     { id: 'lost-card-agent', label: 'Lost-card agent', tools: ['block_card', 'order_replacement', 'read_card_status'], promptVersion: 'p-2026-11-01' },
     { id: 'hours-agent', label: 'Branch-hours agent', tools: [], promptVersion: null },
+    // Hand-built from gatewayShapes/catalogue.json; the recording lacks verify_caller and order_replacement_card.
+    { id: 'front_door', label: 'Front door', tools: ['check_verification'], promptVersion: 'v005' },
+    { id: 'lost_card', label: 'Lost card', tools: ['list_cards', 'recall_memory', 'request_freeze'], promptVersion: 'v005' },
   ],
   tools: [
     { name: 'block_card', label: 'Block card', stateChanging: true },
     { name: 'order_replacement', label: 'Order replacement', stateChanging: true },
     { name: 'read_card_status', label: 'Read card status', stateChanging: false },
+    { name: 'check_verification', label: 'Check verification', stateChanging: false },
+    { name: 'verify_caller', label: 'Verify caller', stateChanging: false },
+    { name: 'list_cards', label: 'List cards', stateChanging: false },
+    { name: 'recall_memory', label: 'Recall memory', stateChanging: false },
+    { name: 'request_freeze', label: 'Request freeze', stateChanging: true },
+    { name: 'order_replacement_card', label: 'Order replacement card', stateChanging: true },
   ],
   lines: [
     { id: 'please-hold', kind: 'fixed', label: 'Please hold' },
     { id: 'sorry-again', kind: 'fixed', label: 'Sorry, say that again' },
     { id: 'card-blocked', kind: 'built', label: 'Card blocked', text: 'Your card ending {last4} is now blocked.' },
+    { id: 'GREETING', kind: 'fixed', label: 'Greeting', text: 'Hello, you\'re through to Synapse Bank. How can I help today?' },
+    { id: 'TRANSFER_LINE', kind: 'fixed', label: 'Transfer line', text: 'One moment, I\'m passing you to the right team.' },
+    { id: 'BACK_AT_MENU', kind: 'fixed', label: 'Back at menu', text: 'You\'re back at the main menu. What else can I help you with?' },
+    { id: 'READBACK', kind: 'built', label: 'Read back', text: 'Just to confirm: {action}. Is that right?' },
+    { id: 'FREEZE_NOT_CONFIRMED', kind: 'fixed', label: 'Freeze not confirmed', text: 'Okay, I haven\'t frozen anything. What would you like to do?' },
+    { id: 'FREEZE_FAILED', kind: 'fixed', label: 'Freeze failed', text: 'Sorry, I couldn\'t freeze that card, so nothing has changed.' },
+    { id: 'FROZEN_LINE', kind: 'built', label: 'Frozen', text: 'Your card ending {last4} is now frozen.' },
+    { id: 'FREEZE_UNKNOWN', kind: 'fixed', label: 'Freeze unknown', text: 'I can\'t tell whether your card was frozen. Please check your banking app.' },
   ],
   limits: { max_nodes: 60, max_edges: 120, max_text_length: 400, max_steps_per_call: 40 },
 };
@@ -366,6 +401,13 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
     description: 'Branch opening hours.',
     versions: [stored('v001', 'candidate', fakeSha('branch-hours-v001'), T(11), longGraph(), null)],
   },
+  lost_card_line: {
+    description: 'Front door, then the lost-card team.',
+    versions: [
+      stored('v004', 'active', fakeSha('lost_card_line-v004'), T(14), lostCardV4, null),
+      stored('v005', 'candidate', fakeSha('lost_card_line-v005'), T(15), lostCardV5, null),
+    ],
+  },
   'long-names': {
     description: 'A flow with very long step and agent names.',
     versions: [stored('v001', 'candidate', fakeSha('long-names-v001'), T(13), longNamesGraph(), null)],
@@ -427,6 +469,7 @@ const baseLines: readonly Line[] = [
   // long-text
   { id: 'long-line', label: 'Lost and stolen card reporting, blocking and replacement ordering line for premium customers', number: '+1 555 0103', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'de-line', label: 'Kreditkartenverlustmeldungsannahmelinie', number: '+1 555 0104', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'lost-card', label: 'Lost card line', number: '+1 555 0142', flow: 'lost_card_line', version: 'v004', testOnly: true, boundAt: T(14, 9), by: 'Ari Admin', can: ['lines.read'] },
 ];
 
 /** The lines as bound now, including bindings made in this session. */
@@ -480,8 +523,9 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   const types = new Map(fixtureCatalogue.stepTypes.map((t) => [t.type, t]));
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const n of graph.nodes) {
-    if (n.type === 'action' && (n['tool'] === undefined || n['tool'] === '')) {
-      issues.push({ code: 'missing_field', severity: 'error', step: n.id, message: `Step ${n.id} needs a tool.` });
+    const missing = (key: string) => n[key] === undefined || n[key] === '';
+    if (n.type === 'action' && missing('tool') && missing('action')) {
+      issues.push({ code: 'missing_field', severity: 'error', step: n.id, message: `Step ${n.id} needs a tool or an action.` });
     }
   }
   let covered = 0;

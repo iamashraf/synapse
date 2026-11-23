@@ -470,7 +470,9 @@ def test_reason_is_a_closed_set():
                             "demo_posture", "citation_mandatory",
                             "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
-                            "tool_config_invalid", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable"}
+                            "tool_config_invalid", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
+                            "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
+                            "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

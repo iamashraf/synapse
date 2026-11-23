@@ -85,8 +85,8 @@ test(`${ID} upload a document, then approve it`, async ({ kase }) => {
     await speakApprove.done();
     logWrite(`approve ${DOC}`);
     await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
-    approved = true;
     await expect(page.getByText('Approved. The knowledge agent can now find it.')).toBeVisible({ timeout: 30000 });
+    approved = true;
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Reject' })).toHaveCount(0);
     await n.say('done');

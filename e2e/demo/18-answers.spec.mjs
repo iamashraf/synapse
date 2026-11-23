@@ -28,6 +28,10 @@ test(`${ID} read the knowledge agent's answer`, async ({ kase }) => {
     await page.goto(`${CONSOLE}/knowledge/answers`);
     await useRole(page, 'supervisor');
     await expect(page.getByRole('heading', { name: 'Answers', level: 1 })).toBeVisible({ timeout: 30000 });
+    const answersTable = page.getByRole('table', { name: 'Knowledge answers' });
+    await expect(answersTable).toBeVisible({ timeout: 30000 });
+    const holidayRows = () => answersTable.getByRole('row').filter({ hasText: 'public holiday' });
+    const rowsBefore = await holidayRows().count(); // earlier takes leave rows; wait for a new one below
     await n.marker();
     await n.say('intro');
 
@@ -62,8 +66,8 @@ test(`${ID} read the knowledge agent's answer`, async ({ kase }) => {
     await page.goto(`${CONSOLE}/knowledge/answers`);
     await useRole(page, 'supervisor');
     await expect(page.getByRole('heading', { name: 'Answers', level: 1 })).toBeVisible({ timeout: 30000 });
-    const row = page.getByRole('table', { name: 'Knowledge answers' }).getByRole('row').filter({ hasText: 'public holiday' }).first(); // newest first
-    await expect(async () => { await page.reload(); await useRole(page, 'supervisor'); await expect(row).toBeVisible({ timeout: 5000 }); }).toPass({ timeout: 60000, intervals: [2000] });
+    const row = holidayRows().first(); // newest first
+    await expect(async () => { await page.reload(); await useRole(page, 'supervisor'); expect(await holidayRows().count()).toBeGreaterThan(rowsBefore); }).toPass({ timeout: 60000, intervals: [2000] });
     await expect(row).toContainText('Grounded');
     await n.say('list');
 

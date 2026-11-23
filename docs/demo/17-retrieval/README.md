@@ -13,7 +13,7 @@ Status: spec and narration written. Not yet recorded.
 5. Products and loans: the citations setting is locked to required.
 6. The original value restored.
 
-Plan difference: "Policies" here means retrieval settings. Guard rules are code and are not editable. The narration says so.
+Plan difference: "Policies" here means retrieval settings. Guard rules are code and are not editable.
 
 ## What it needs
 

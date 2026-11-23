@@ -22,7 +22,7 @@ The video is one browser page that moves from the console to the caller page and
 
 ## What it leaves behind
 
-- One chat and one answer record. Opening the detail writes one audit row (`answer.read`).
+- One chat and 1 or 2 answer records (the second question runs only if the first reply has no sources). Opening the detail writes one audit row (`answer.read`).
 - No settings or `flows/` change.
 
 ## How to run

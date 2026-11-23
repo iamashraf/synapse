@@ -85,6 +85,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await secret('Date of birth', persona.dob, 'the date of birth field appears');
     await expect(page.getByText('[date of birth withheld]')).toBeVisible();
     await caption(page, 'A one-time code arrives on her demo phone');
+    await expect(page.getByRole('group', { name: /^Demo phone/ }), 'the demo phone panel is missing: the customer bundle must be built with VITE_DEMO_PHONE=1 (podman build --build-arg VITE_DEMO_PHONE=1)').toBeVisible({ timeout: 120000 });
     const code = page.locator('.phone .code'); // present only in the demo build; blurred so the recording shows no code
     await expect(code, 'the demo phone shows a code').toBeVisible({ timeout: 120000 });
     await code.evaluate((el) => { el.style.filter = 'blur(8px)'; });
@@ -141,9 +142,9 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await s.goto(`${CONSOLE}/wall`);
     await caption(s, 'Afterwards a supervisor opens the call in the console');
     await s.getByRole('button', { name: 'Ended' }).click(); // the wall's state filter
-    const row = s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(); // newest chat first; a row opens on double-click
+    const row = s.getByTestId('wall-row').filter({ hasText: 'Chat' }).first(); // newest chat first; one click opens a row
     await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
-    await row.dblclick();
+    await row.click();
     await expect(s.getByText('Call ended')).toBeVisible({ timeout: 30000 });
     await expect(s.getByTestId('call-detail-turn').first(), 'the transcript is shown').toBeVisible();
     const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();

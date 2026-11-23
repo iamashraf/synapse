@@ -4,6 +4,8 @@ FROM docker.io/library/node:22.22.0-trixie-slim@sha256:465a8c8f0f4103861bcbcf3e5
 WORKDIR /web
 COPY synapse/console/web/package.json synapse/console/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+# demo build only: --build-arg VITE_DEMO_PHONE=1 bakes the demo phone panel into the customer bundle (unset = production, panel absent)
+ARG VITE_DEMO_PHONE
 COPY synapse/console/web/ ./
 RUN npm run build && npm run build:customer
 

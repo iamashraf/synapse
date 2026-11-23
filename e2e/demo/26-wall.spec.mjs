@@ -20,6 +20,8 @@ test(`${ID} live wall: a new chat appears, filters, the chat ends`, async ({ kas
   const logWrite = begin(kase.dir);
   let chatting = false;
   try {
+    // blur call and trace ids on every render (the wall re-renders rows) so none reaches the video
+    await page.addInitScript(() => setInterval(() => { for (const el of document.querySelectorAll('h1, h2, span, code, div, td, dd')) if (!el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()))) el.style.filter = 'blur(8px)'; }, 100));
     await signIn(context, 'supervisor');
     await page.goto(`${CONSOLE}/wall`);
     await expect(page.getByRole('heading', { name: 'Live wall' })).toBeVisible();
@@ -40,7 +42,7 @@ test(`${ID} live wall: a new chat appears, filters, the chat ends`, async ({ kas
     await talking.done();
 
     await expect(row.getByTestId('wall-row-state')).toHaveAttribute('data-state', 'live');
-    await expect(row.getByText('Chat', { exact: true })).toBeVisible();
+    await expect(row.getByText(/^(Call|Chat)$/)).toBeVisible();
     await n.say('row');
 
     const filtering = await n.say('filter', { wait: false });

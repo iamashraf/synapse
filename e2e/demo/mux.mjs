@@ -1,5 +1,5 @@
 // Muxes a demo screen recording (.webm, no audio) with the page-recorded call audio into a small MP4, optionally muting time ranges.
-// CLI (via scripts/demo_mux.sh): mux.mjs video.webm call-audio.webm out.mp4 [--mute A-B]... [--meta call-audio.json --mute-tag id] [--pad 0.3] [--offset S] [--aac] [--dry-run]
+// CLI (via scripts/demo_mux.sh): mux.mjs video.webm call-audio.webm out.mp4 [--mute A-B]... [--meta call-audio.json --mute-tag id] [--pad 0.3] [--offset S] [--crf N] [--abr 16k] [--fps N] [--aac] [--dry-run]
 // A-B are seconds on the AUDIO recording's clock (0 = the sync marker). Pure helpers are exported for tests.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -41,13 +41,13 @@ export const muteFilter = (ranges, offset = 0) =>
   ranges.map(([a, b]) => `volume=0:enable='between(t,${+(a + offset).toFixed(3)},${+(b + offset).toFixed(3)})'`).join(',');
 
 // the full ffmpeg argument list. `trim` cuts the sync marker off the start of the output (video and audio together).
-export function muxArgs({ video, audio, out, offset, trim = 0, mutes = [], aac = false }) {
+export function muxArgs({ video, audio, out, offset, trim = 0, mutes = [], aac = false, crf = 26, abr = '32k', fps = 0 }) {
   return ['-y', '-hide_banner', '-i', video, '-itsoffset', String(offset), '-i', audio, '-map', '0:v', '-map', '1:a',
-    '-vf', 'mpdecimate', '-fps_mode', 'vfr',
+    '-vf', fps ? `fps=${fps},mpdecimate` : 'mpdecimate', '-fps_mode', 'vfr',
     ...(mutes.length ? ['-af', muteFilter(mutes, offset)] : []),
     ...(trim ? ['-ss', String(trim)] : []),
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-pix_fmt', 'yuv420p',
-    ...(aac ? ['-c:a', 'aac', '-b:a', '48k'] : ['-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-application', 'voip']),
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', String(crf), '-pix_fmt', 'yuv420p',
+    ...(aac ? ['-c:a', 'aac', '-b:a', '48k'] : ['-c:a', 'libopus', '-b:a', abr, '-ac', '1', '-application', 'voip']),
     '-movflags', '+faststart', out];
 }
 
@@ -60,6 +60,9 @@ export function main(argv, { run = spawnSync } = {}) {
     else if (a === '--mute-tag') o.tag = argv[++i];
     else if (a === '--pad') o.pad = Number(argv[++i]);
     else if (a === '--offset') o.offset = Number(argv[++i]);
+    else if (a === '--crf') o.crf = Number(argv[++i]);
+    else if (a === '--abr') o.abr = argv[++i];
+    else if (a === '--fps') o.fps = Number(argv[++i]);
     else if (a === '--aac') o.aac = true;
     else if (a === '--dry-run') o.dry = true;
     else pos.push(a);
@@ -74,7 +77,7 @@ export function main(argv, { run = spawnSync } = {}) {
     if (!black) throw new Error('no sync marker (a 0.5..0.8 s black frame run) found in the video; pass --offset S');
     ({ start: offset, end: trim } = black);
   }
-  const args = muxArgs({ video, audio, out, offset, trim, mutes: normalizeRanges(mutes, o.pad), aac: o.aac });
+  const args = muxArgs({ video, audio, out, offset, trim, mutes: normalizeRanges(mutes, o.pad), aac: o.aac, crf: o.crf, abr: o.abr, fps: o.fps });
   if (o.dry) { console.log(['ffmpeg', ...args].join(' ')); return args; }
   const r = run('ffmpeg', args, { stdio: 'inherit' });
   if (r.status !== 0) throw new Error(`ffmpeg exited ${r.status}`);

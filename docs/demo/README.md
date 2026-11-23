@@ -36,3 +36,4 @@ Audio capture notes for voice demos are in [capture-notes.md](capture-notes.md).
 - `e2e/demo/audio-mixer.mjs` records the caller and the agent in one Opus file per browser context, with a black-frame sync marker. It replaces the older `agent-audio.webm` recorder for voice demos.
 - `scripts/demo_mux.sh video.webm call-audio.webm out.mp4 [--meta call-audio.json --mute-tag id] [--mute A-B]` muxes them, aligns by the marker, and can mute ranges. `--dry-run` prints the ffmpeg command. Tests: `node --test e2e/tests/demo-mux.test.mjs`.
 - `scripts/demo_caller_wavs.sh OUT_DIR` makes the caller's WAVs without `podman exec`.
+- `scripts/demo_narration.sh <id>` and `scripts/demo_narrated_mux.mjs` add a spoken narrator: [narration-kit.md](narration-kit.md). A demo may also commit `narration.json` next to its README.

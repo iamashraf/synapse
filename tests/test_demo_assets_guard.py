@@ -36,3 +36,9 @@ def test_one_small_combined_demo_video_is_allowed():
     assert problems([(ok, 2_100_000)])  # over 2 MB
     assert problems([(ok, 10), ("docs/demo/01-lost-card-chat/other-demo.mp4", 10)])  # two for one demo
     assert problems([("docs/demo/01-lost-card-chat/caller.mp4", 10), ("docs/demo/x/a-demo.webm", 10)])  # only *-demo.mp4
+
+
+def test_narration_json_and_readme_are_allowed_narrator_audio_is_not():
+    assert problems([("docs/demo/x/narration.json", 5_000), ("docs/demo/x/README.md", 5_000)]) == []
+    assert problems([("docs/demo/x/narration.wav", 10)])
+    assert problems([("docs/demo/x/narration.webm", 10)])

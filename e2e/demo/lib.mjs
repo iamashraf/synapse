@@ -11,6 +11,14 @@ export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
 // Recordings and screenshots go outside git: DEMO_OUT, default results/demo-out in the repo (gitignored).
 export const ARTIFACTS = process.env.DEMO_OUT ?? `${REPO}/results/demo-out`;
 export { ROLES };
+// DEMO_FIXTURES=1: dry-run a spec offline against the fixture console (cd synapse/console/web; VITE_FIXTURES=1 npx vite --port 5174; DEMO_CONSOLE=http://127.0.0.1:5174).
+// No roster and no login: signIn() does nothing and useRole() picks the role in the page. Docs: docs/demo/narration-kit.md
+export const FIXTURES = process.env.DEMO_FIXTURES === '1';
+const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'superuser' }; // the admin+supervisor account has no fixture of its own [U]
+// Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user.
+export async function useRole(page, role) {
+  if (FIXTURES) await page.selectOption('select', FIXTURE_ROLE[role] ?? 'superuser');
+}
 // secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
 const roster = () => parseRoster(readFileSync(ROSTER, 'utf8'));
@@ -42,7 +50,8 @@ export async function saveAgentAudio(page, dir, name = 'agent-audio.webm') {
 
 // Console sign-in over the API (login returns 204, CSRF comes from GET /api/me) for the browser context, so the UI opens signed in.
 export async function signIn(context, role) {
-  const user = ROLES[role], pw = roster()[user];
+  if (FIXTURES) return '';
+  const user = ROLES[role] ?? role, pw = roster()[user]; // role key, or a roster user name such as 'demo-admin-sup' (admin + supervisor, for Lines)
   if (!pw) throw new Error(`no roster password for ${user} (set DEMO_ROSTER)`);
   const r = await context.request.post(`${CONSOLE}/api/login`, { data: { username: user, password: pw }, headers: { origin: new URL(CONSOLE).origin } });
   expect(r.status(), `sign in as ${role}`).toBe(204);

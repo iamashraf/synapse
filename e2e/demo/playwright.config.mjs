@@ -7,6 +7,7 @@ const CALLER_WAV = process.env.CALLER_WAV; // optional: 16 kHz mono wav the fake
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.mjs',
+  testIgnore: '_*', // _template.spec.mjs is a starting point, never run
   workers: 1,
   timeout: 10 * 60 * 1000,
   retries: 0,

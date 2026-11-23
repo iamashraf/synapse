@@ -421,3 +421,12 @@ def test_seeded_callers_carry_their_demo_contact(world):
     _, db, out = world
     demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
     assert dict(rows(db, "SELECT id, contact FROM customers WHERE id LIKE 'C2%'")) == {k: v for k, v in demo_seed.DEMO_CONTACTS.items() if k.startswith("C2")}
+
+
+def test_reset_clears_card_orders_for_demo_customers_only(world):
+    _, db, out = world
+    demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
+    with sqlite3.connect(db) as c:  # a replacement ordered before the reseed reuses the same card id
+        c.executemany("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", [("CARD-2001-A", "C2001"), ("CARD-2003-B", "C2003"), ("CARD-1001-A", "C1001")])
+    demo_seed.seed_demo(db, out, reset=True, env=ENV, write_section=Writer())
+    assert rows(db, "SELECT customer_id FROM card_orders") == [("C1001",)]

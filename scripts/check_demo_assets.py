@@ -1,0 +1,42 @@
+"""Fail if git tracks big or video/audio demo files. Run by hand: python3 scripts/check_demo_assets.py
+
+Limits: 300 KB per file under docs/demo and e2e/demo, 3 MB total under docs/demo, 1 MB per file anywhere.
+Videos, audio and archives are banned there. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
+Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ALLOW_BIG: dict[str, str] = {}
+BANNED = (".webm", ".mp4", ".mov", ".wav", ".mp3", ".zip")
+DEMO = ("docs/demo/", "e2e/demo/")
+
+
+def problems(files: list[tuple[str, int]]) -> list[str]:
+    out, total = [], 0
+    for path, size in files:
+        if path.startswith("docs/demo/"):
+            total += size
+        if path.startswith(DEMO):
+            if path.lower().endswith(BANNED) and not (path.startswith("e2e/demo/wav/") and path.endswith(".wav")):
+                out.append(f"{path}: video/audio/archive is not committed")
+            if size > 300_000:
+                out.append(f"{path}: {size} bytes, over 300 KB")
+        elif size > 1_000_000 and path not in ALLOW_BIG:
+            out.append(f"{path}: {size} bytes, over 1 MB and not in ALLOW_BIG")
+    if total > 3_000_000:
+        out.append(f"docs/demo total {total} bytes, over 3 MB")
+    return out
+
+
+def tracked() -> list[tuple[str, int]]:
+    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode().split("\0")
+    return [(n, (ROOT / n).stat().st_size) for n in names if n and (ROOT / n).is_file()]
+
+
+if __name__ == "__main__":
+    ps = problems(tracked())
+    print("\n".join(ps) or "ok")
+    sys.exit(1 if ps else 0)

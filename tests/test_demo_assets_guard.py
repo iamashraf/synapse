@@ -1,0 +1,30 @@
+"""Only small demo material is committed: no videos or audio under docs/demo or e2e/demo, no big files anywhere in git."""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from check_demo_assets import problems  # noqa: E402
+
+
+def test_flags_oversize_and_media():
+    ps = problems([("docs/demo/x/a.png", 400_000), ("docs/demo/x/v.webm", 10), ("e2e/demo/a.mp3", 10),
+                   ("docs/demo/x/b.png", 100), ("synapse/big.bin", 2_000_000)])
+    assert len(ps) == 4
+
+
+def test_flags_docs_demo_total():
+    ps = problems([(f"docs/demo/x/{i}.png", 200_000) for i in range(16)])
+    assert any("total" in p for p in ps)
+
+
+def test_allows_small_curated_set_and_caller_wav_fixtures():
+    assert problems([("docs/demo/x/verified.png", 90_000), ("e2e/demo/wav/caller-lost_card.wav", 38_000)]) == []
+    assert problems([("docs/demo/x/a.wav", 10)])  # wav is only allowed as an e2e fixture
+
+
+def test_tracked_files_are_small():
+    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode().split("\0")
+    files = [(n, (ROOT / n).stat().st_size) for n in names if n and (ROOT / n).is_file()]
+    assert problems(files) == []

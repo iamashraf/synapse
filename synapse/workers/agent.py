@@ -33,7 +33,7 @@ from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import end_call_no_colleague, relay_staff_media, staff_audio_identity
+from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
@@ -82,11 +82,17 @@ def humans_enabled(env: Mapping[str, str]) -> bool:
     return env.get("ESCALATION_HUMANS") == "1"
 
 
-def fixed_line_say(session):
-    """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised."""
+def fixed_line_say(session, staff=None):
+    """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised.
+    With `staff` (a StaffOnCall), nothing is said while a staff voice is on the call."""
     async def say(text: str) -> None:
+        if staff is not None and staff.live:
+            return
         try:
-            await session.say(text)
+            handle = session.say(text)
+            if staff is not None:
+                staff.track(handle)
+            await handle
         except Exception as e:
             log.warning("could not speak a directive line: %s", type(e).__name__)
     return say
@@ -498,7 +504,8 @@ async def entrypoint(ctx: JobContext):
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
         def on_mode(mode: str) -> None:
             set_mode(deps, mode)
-        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
+        staff = StaffOnCall()
+        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)
@@ -511,10 +518,15 @@ async def entrypoint(ctx: JobContext):
         def staff_audio(p, *_):  # (participant) or (publication, participant): the last argument is the participant
             who = staff_audio_identity(p)
             if who:
+                staff.joined()  # the assistant goes quiet at once; call-state's own join comes later
                 relay(who, "track_published")
         ctx.room.on("participant_connected", staff_audio)
         ctx.room.on("track_published", lambda pub, p: staff_audio(p))
-        ctx.room.on("participant_disconnected", lambda p: p.identity.startswith(AGENT_PREFIX) and relay(p.identity, "participant_left"))
+        def staff_left(p):
+            if p.identity.startswith(AGENT_PREFIX):
+                staff.left()
+                relay(p.identity, "participant_left")
+        ctx.room.on("participant_disconnected", staff_left)
         for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)
             staff_audio(p)
 

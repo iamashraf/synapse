@@ -150,3 +150,37 @@ async def test_pump_does_not_speak_over_a_line_in_progress():
 def test_humans_follows_the_env_flag_and_defaults_off():
     assert agent_mod.humans_enabled({}) is False and agent_mod.humans_enabled({"ESCALATION_HUMANS": "0"}) is False
     assert agent_mod.humans_enabled({"ESCALATION_HUMANS": "1"}) is True
+
+
+async def test_no_assistant_line_once_staff_joined_and_lines_resume_after_they_leave():
+    from synapse.workers.human import StaffOnCall
+    said, cut = [], []
+
+    class H:
+        def __init__(self, t):
+            self.t, self.fut = t, asyncio.get_event_loop().create_future()
+            said.append(t)
+
+        def __await__(self):
+            return self.fut.__await__()
+
+        def done(self):
+            return self.fut.done()
+
+        def interrupt(self):
+            cut.append(self.t)
+            self.fut.set_result(None)
+    staff = StaffOnCall()
+    say = agent_mod.fixed_line_say(SimpleNamespace(say=H), staff)
+    t = asyncio.create_task(say("accepted"))  # in flight when the staff voice arrives
+    await asyncio.sleep(0)
+    staff.joined()
+    await t
+    await say("late")  # a directive that trails the join
+    assert said == ["accepted"] and cut == ["accepted"]
+    staff.left()
+    t = asyncio.create_task(say("back"))
+    await asyncio.sleep(0)
+    assert said == ["accepted", "back"]
+    staff.joined()
+    await t

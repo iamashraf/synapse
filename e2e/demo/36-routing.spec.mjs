@@ -27,6 +27,7 @@ test(`${ID} routing mode: switch it, confirm, switch it back`, async ({ kase }) 
     await useRole(page, 'demo-admin-sup');
     const panel = page.getByRole('heading', { name: 'Call routing' });
     await expect(panel).toBeVisible();
+    await panel.evaluate((el) => el.scrollIntoView({ block: 'start' })); // the panel is below the fold on load
     await n.marker();
     await n.say('intro');
     original = await current();

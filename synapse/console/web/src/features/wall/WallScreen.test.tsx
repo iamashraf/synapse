@@ -177,9 +177,6 @@ describe('live wall', () => {
 
   it('updates an ended call in place and filters by state', async () => {
     await openWall();
-    // call.ended makes the wall read the list again (for the verification tier): the server now says b7c4 ended.
-    const ended = fixtureCalls.map((c) => (c.id === 'b7c4' ? { ...c, state: 'ended' as const } : c));
-    setTransport(callsAnswer(() => new Response(JSON.stringify(wireCallList(callList(ended))))));
     source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     await waitFor(() => { expect(screen.getAllByText('Ended').length).toBeGreaterThan(1); });
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));

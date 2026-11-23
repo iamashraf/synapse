@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiQuery, endpoints } from '@/api';
-import { callList, fixtureCallDetails, fixtureCalls } from '@/api/fixtures/data';
+import { apiQuery, endpoints, setTransport } from '@/api';
+import { callList, fixtureCallDetails, fixtureCalls, wireCallDetail } from '@/api/fixtures/data';
 import { testQueryClient } from '@/test/helpers';
 import { applyLiveEvent } from './cache';
 import { parseLiveEvent, type LiveEvent } from './events';
@@ -135,10 +135,23 @@ describe('call events: cache', () => {
     expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: null });
   });
 
-  it('call.ended marks the list and the call as stale so the verification tier is read again', () => {
+  it('call.ended keeps the row in the list and copies the reread verification tier into it', async () => {
+    const detailBefore = fixtureCallDetails.find((d) => d.id === 'a210');
+    if (!detailBefore) throw new Error('no fixture detail');
+    client = testQueryClient(); // no observer here: entries must outlive the await
+    client.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
+    client.setQueryData(listKey(), callList(fixtureCalls));
+    client.setQueryData(detailKey('a210'), detailBefore);
+    setTransport((req) => {
+      expect(req.url).toBe('/api/calls/a210');
+      return Promise.resolve(new Response(JSON.stringify(wireCallDetail({ ...detailBefore, state: 'ended', tier: 'strong_verified' }))));
+    });
     applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: AT, reason: 'hangup' }));
-    expect(client.getQueryState(listKey())?.isInvalidated).toBe(true);
-    expect(client.getQueryState(detailKey('a210'))?.isInvalidated).toBe(true);
+    expect(row('a210')).toMatchObject({ state: 'ended' });
+    await vi.waitFor(() => { expect(row('a210')?.tier).toBe('strong_verified'); });
+    expect(row('a210')?.state).toBe('ended');
+    expect(list()?.items).toHaveLength(fixtureCalls.length);
+    expect(client.getQueryState(listKey())?.isInvalidated).toBe(false);
   });
 
   it('call.started puts a new call on top and ignores a duplicate', () => {

@@ -3,13 +3,15 @@ import { mapFrame } from './frames';
 import { FALLBACK_LINES } from './lines';
 import type { JoinRoom, RoomHandle } from './livekit';
 import { follow } from './sse';
-import { TransportError, type CallerTransport, type Channel, type ErrorCode, type LineInfo, type TransportEvent } from './types';
+import { TransportError, type CallerTransport, type Tier, type Channel, type ErrorCode, type LineInfo, type TransportEvent } from './types';
 
 export interface RealOptions {
   readonly fetch?: typeof fetch;
   readonly join?: JoinRoom;
   readonly backoff?: (attempt: number) => number;
   readonly maxRetries?: number;
+  /** How often a voice call asks for its own tier (a voice call has no event stream to carry it). */
+  readonly pollMs?: number;
 }
 
 const CODES: ReadonlySet<string> = new Set<ErrorCode>(['expired', 'unavailable', 'rate', 'too_long', 'refused', 'conflict', 'forbidden', 'bad_request']);
@@ -24,7 +26,7 @@ async function refusal(res: Response): Promise<TransportError> {
 
 const lazyJoin: JoinRoom = async (...args) => (await import('./livekit')).joinRoom(...args);
 
-export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), join = lazyJoin, backoff, maxRetries }: RealOptions = {}): CallerTransport {
+export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), join = lazyJoin, backoff, maxRetries, pollMs = 3000 }: RealOptions = {}): CallerTransport {
   const listeners = new Set<(event: TransportEvent) => void>();
   const emit = (event: TransportEvent) => {
     listeners.forEach((l) => { l(event); });
@@ -33,6 +35,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
   let room: RoomHandle | undefined;
   let channel: Channel | undefined;
   let following = false;
+  let polling = false;
 
   async function api(path: string, method: 'GET' | 'POST', body?: unknown): Promise<Response> {
     const headers: Record<string, string> = { 'X-Synapse-Customer': '1' };
@@ -56,6 +59,22 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       onRecord: (rec) => { mapFrame(rec.event, rec.data).forEach(emit); },
       onGiveUp: (code) => { emit({ type: 'failed', code }); },
     });
+  }
+
+  /** A voice call learns its own coarse tier here: the stream that carries it for chat does not exist for voice. Changes only. */
+  function startPoll() {
+    if (polling) return;
+    polling = true;
+    let last: Tier | undefined;
+    const timer = setInterval(() => {
+      if (abort.signal.aborted) { clearInterval(timer); return; }
+      if (channel !== 'call') return;
+      void api('/customer/verification', 'GET').then(async (res) => {
+        const { verification } = (await res.json()) as { verification?: unknown };
+        const tier = verification === 'unverified' ? 'none' : verification;
+        if ((tier === 'none' || tier === 'voice_verified' || tier === 'strong_verified') && tier !== last) { last = tier; emit({ type: 'verification', tier }); }
+      }).catch(() => undefined); // a missed poll is retried at the next tick
+    }, pollMs);
   }
 
   async function joinCall(attempt = 0): Promise<void> {
@@ -105,7 +124,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });
       // a voice-only call has no chat stream upstream (409), so it must not be followed
       if (ch === 'chat') startStream();
-      else await joinCall();
+      else { await joinCall(); startPoll(); }
     },
     async send(text) {
       await api('/customer/chat/messages', 'POST', { text });
@@ -127,6 +146,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         if (channel !== 'call') emit({ type: 'switched', to });
         channel = to;
         await joinCall();
+        startPoll();
         return;
       }
       await api('/customer/chat/switch', 'POST');

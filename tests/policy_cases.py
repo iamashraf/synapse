@@ -128,7 +128,7 @@ for _a in ("call.caller_verify_start", "call.caller_verify_code", "call.demo_pho
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call_res(), OPEN, True)
 add("P3c", "chat message to another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_send", call_res(), OPEN, False, reason="bad token")
-for act in ("call.transcript_export", "call.feedback"):
+for act in ("call.transcript_export", "call.feedback", "call.caller_verification"):
     add("P3t", f"caller {act}", BROWSER_CALLER, act, call_res(), OPEN, True)
     add("P3t", f"caller {act} after the end", BROWSER_CALLER, act, call_res(), ENDED, True)
     add("P3t", f"{act} of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")

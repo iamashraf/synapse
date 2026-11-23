@@ -2320,6 +2320,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         audit(call, "transcript_export", "allowed")
         return Response(text, media_type="text/plain; charset=utf-8")
 
+    @app.get("/calls/{call_id}/caller/verification")
+    def caller_verification(call_id: str, _gate=caller_gate("call.caller_verification")):
+        """The caller's own coarse tier, the same word the chat stream's state frame carries. Nothing else about the call."""
+        return {"verification": getattr(fresh(call_id).get("record"), "tier", "unverified")}
+
     @app.post("/calls/{call_id}/chat-leg")
     def chat_leg(call_id: str, _gate=caller_gate("call.chat_leg")):
         """A voice caller adds a chat leg to the same call: the channel becomes chat+voice. A chat call stays as it is."""

@@ -5,6 +5,7 @@ PROXIED = (  # (method, customer path, upstream path, kind)
     ("POST", "/customer/chat/verify/start", "/calls/{id}/caller/chat/verify/start", "json"),  # B1
     ("POST", "/customer/chat/verify/code", "/calls/{id}/caller/chat/verify/code", "json"),   # B1
     ("POST", "/customer/keypad", "/calls/{id}/verify", "json"),
+    ("GET", "/customer/verification", "/calls/{id}/caller/verification", "json"),         # a voice call has no chat stream to carry the tier
     ("POST", "/customer/chat/switch", "/calls/{id}/chat-leg", "json"),                    # B5
     ("GET", "/customer/transcript", "/calls/{id}/transcript/export", "text"),             # B2 (also after End, on the kept token)
     ("POST", "/customer/voice/forget", "/calls/{id}/voice/forget", "json"),               # B3

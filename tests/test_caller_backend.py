@@ -150,6 +150,18 @@ def test_state_frame_carries_the_tier(env):
     assert frame["verification"] == "voice_verified" and frame["state"] == "ended"
 
 
+def test_caller_verification_is_only_the_coarse_tier_on_the_callers_own_token(env):
+    """A voice call has no chat stream: the page reads its own tier here. Only the tier, nothing about the customer."""
+    cid = env.start("chat")
+    tok = env.call(cid)["keypad_token"]
+    for t in ("", "KPT-wrong"):
+        assert direct(env, "GET", f"/calls/{cid}/caller/verification", t).status_code == 403
+    assert direct(env, "GET", f"/calls/{cid}/caller/verification", tok).json() == {"verification": "unverified"}
+    env.call(cid)["record"].tier = "strong_verified"
+    env.call(cid)["customer_id"] = "cust-1"
+    assert env.c.get("/customer/verification").json() == {"verification": "strong_verified"}
+
+
 def test_feedback_is_masked_bounded_audited_and_once(env):
     """CM4: the feedback comment is stored unmasked (H2: an email address too, in the event and in the gateway file)."""
     cid = env.start("chat")

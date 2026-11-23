@@ -54,6 +54,7 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/chat/stream": {"browser"},
     "GET /calls/{call_id}/transcript/export": {"browser"},
     "POST /calls/{call_id}/chat-leg": {"browser"},
+    "GET /calls/{call_id}/caller/verification": {"browser"},
     "POST /calls/{call_id}/feedback": {"browser"},
     "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": {"console"},

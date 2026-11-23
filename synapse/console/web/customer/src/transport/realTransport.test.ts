@@ -66,6 +66,33 @@ describe('requests', () => {
     await transport.switchChannel('chat');
     await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(1); });
   });
+  it('a voice call polls its own tier and emits a change once; the poll stops on hangup', async () => {
+    vi.useFakeTimers();
+    try {
+      const join: JoinRoom = () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() });
+      const tiers = ['unverified', 'unverified', 'strong_verified', 'strong_verified'];
+      const { gw, transport, events } = make({
+        'POST /customer/session': () => json(200, { ref: 'ab12cd34' }), 'POST /customer/call/token': () => json(200, { token: 't', livekit_url: 'ws://x' }),
+        'GET /customer/verification': (n) => json(200, { verification: tiers[Math.min(n, tiers.length) - 1] }), 'POST /customer/end': () => json(200, {}),
+      }, { join, pollMs: 1000 });
+      await transport.start('call', 'lost_card');
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(gw.count('GET /customer/verification')).toBe(4);
+      expect(events.filter((e) => e.type === 'verification')).toEqual([{ type: 'verification', tier: 'none' }, { type: 'verification', tier: 'strong_verified' }]);
+      await transport.hangup();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(gw.count('GET /customer/verification')).toBe(4);
+    } finally { vi.useRealTimers(); }
+  });
+  it('a chat call does not poll the tier', async () => {
+    vi.useFakeTimers();
+    try {
+      const { gw, transport } = make({}, { pollMs: 1000 });
+      await transport.start('chat', 'main');
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(gw.count('GET /customer/verification')).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
   it('every POST route sends the CSRF header and a JSON body', async () => {
     const ok = () => json(200, {});
     const { gw, transport } = make({ 'POST /customer/chat/messages': ok, 'POST /customer/voice/forget': ok, 'POST /customer/feedback': ok, 'POST /customer/end': ok });

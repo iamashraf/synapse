@@ -14,10 +14,10 @@ export { ROLES };
 // DEMO_FIXTURES=1: dry-run a spec offline against the fixture console (cd synapse/console/web; VITE_FIXTURES=1 npx vite --port 5174; DEMO_CONSOLE=http://127.0.0.1:5174).
 // No roster and no login: signIn() does nothing and useRole() picks the role in the page. Docs: docs/demo/narration-kit.md
 export const FIXTURES = process.env.DEMO_FIXTURES === '1';
-const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'superuser' }; // the admin+supervisor account has no fixture of its own [U]
-// Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user.
+const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'admin+supervisor' };
+// Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user via the RoleSwitcher's "Fixture user" select.
 export async function useRole(page, role) {
-  if (FIXTURES) await page.selectOption('select', FIXTURE_ROLE[role] ?? 'superuser');
+  if (FIXTURES) await page.getByLabel('Fixture user').selectOption(FIXTURE_ROLE[role] ?? role);
 }
 // secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;

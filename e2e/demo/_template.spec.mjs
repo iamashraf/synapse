@@ -4,12 +4,13 @@
 // Run: DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/<id>.spec.mjs   (offline: DEMO_FIXTURES=1, see the doc)
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/admin.webm docs/demo/<id>/<id>-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
-import { narrator, loadLines } from './narrate.mjs';
+import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 
 const ID = 'xx-template'; // the demo id: the folder docs/demo/<ID> and the case id (the title's first word)
 
 test(`${ID} what this demo shows`, async ({ kase }) => {
-  if (!FIXTURES && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this drives the live console. Set DEMO_CONFIRM=1.');
+  // keep this guard: only a fixture run against a local dev server (not the live console) may skip DEMO_CONFIRM
+  if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this drives the live console. Set DEMO_CONFIRM=1.');
   const { context, page } = await kase.open('admin');
   const n = narrator(kase, loadLines(ID), { page });
   try {

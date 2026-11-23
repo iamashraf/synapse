@@ -20,7 +20,7 @@ test(`${ID} connector registry and the refused add`, async ({ kase }) => {
     await page.goto(`${CONSOLE}/overview`);
     await useRole(page, 'admin');
     // blur the Host column (2nd cell of each row) before the first frame, so no hostname reaches the video
-    await page.addStyleTag({ content: '[aria-label="Connector registry"] tbody td:nth-child(2) { filter: blur(8px); }' });
+    await page.evaluate(() => { const b = () => { for (const el of document.querySelectorAll('[aria-label="Connector registry"] tbody td:nth-child(2)')) el.style.filter = 'blur(8px)'; }; new MutationObserver(b).observe(document.body, { childList: true, subtree: true }); b(); }); // CSP forbids an inline style tag
     await n.marker();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tools' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible();

@@ -1,0 +1,9 @@
+[
+  { "id": "intro", "text": "This is the Documents page. It lists the policy documents the knowledge agent may quote. An upload waits as a draft until an administrator approves it.", "caption": "Documents the knowledge agent may quote" },
+  { "id": "upload", "text": "We upload a short Markdown file about holiday hours. We choose who may hear it: everyone, not only verified callers. Then we upload it as a draft.", "caption": "Upload as a draft, audience: everyone" },
+  { "id": "draft", "text": "The upload is a draft. The agent cannot find a draft. The preview shows the first part of the text with numbers hidden, and it is marked untrusted, because it is only text from a file.", "caption": "A draft is not searchable yet" },
+  { "id": "facts", "text": "The facts panel shows the name, the audience, the number of sections and the start of the file hash. Approved by says not yet approved.", "caption": "Name, audience, sections, hash" },
+  { "id": "approve", "text": "To approve, we press Approve. The dialog says the document becomes searchable now, and that the approval is recorded in the audit log under our name. We type the document name to confirm.", "caption": "Type the name to confirm" },
+  { "id": "done", "text": "Approved. The knowledge agent can find this document at once. Once a document is approved, this page has no button to withdraw it. Only a draft can be rejected and deleted.", "caption": "Approved: no withdraw button" },
+  { "id": "list", "text": "Back in the list, the document now shows as Approved.", "caption": "The list shows Approved" }
+]

@@ -87,6 +87,7 @@ def router(ctx: Ctx) -> APIRouter:
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
                 "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
-                "ended_at": _iso(call.get("ended_at"))}
+                "ended_at": _iso(call.get("ended_at")),
+                "owner": ctx.call_owner(call_id) if ctx.call_owner else None}  # internal: the console checks it and drops it
 
     return r

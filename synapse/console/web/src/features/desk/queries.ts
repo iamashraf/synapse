@@ -17,9 +17,13 @@ export function useAside(enabled: boolean) {
   return useQuery({ ...apiQuery(endpoints.agentAside), enabled, refetchInterval: enabled ? ASIDE_POLL_MS : false, staleTime: 0 });
 }
 
-/** One call with its masked transcript. Live events patch this same cache entry (live/cache.ts). */
+export const TRANSCRIPT_POLL_MS = 2500;
+
+/** One call with its masked transcript. Live events patch this same cache entry (live/cache.ts); an agent gets no call events
+ *  (call-state carries no owner on them), so it also re-reads until the call ends. */
 export function useCallTranscript(id: string) {
-  return useQuery(apiQuery(endpoints.call, { params: { id } }));
+  return useQuery({ ...apiQuery(endpoints.call, { params: { id } }),
+    refetchInterval: (q) => (q.state.data?.state === 'ended' ? false : TRANSCRIPT_POLL_MS) });
 }
 
 /** Keeps the agent signed in to call-state while not Offline. A missed beat is retried by the next one. */

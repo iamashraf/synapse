@@ -1,6 +1,6 @@
 # Demo 3: talk to a person
 
-Status: the take passes live (run 3 of 4; the handoff, the desk and both voices work). The MP4 is not committed yet: the desk shows a red "live transcript is not available" banner on a voice call (see Known gaps).
+Status: the take passes live (the handoff, the desk with its live transcript, and both voices work). The MP4 is committed.
 
 A caller phones the "Talk to a person" line. The assistant puts her in the queue, and a staff member who is Ready on the agent desk takes the call and talks to her. Staff end the call and save a wrap-up. The video carries both voices.
 
@@ -45,8 +45,7 @@ Run once with nobody Ready (skip step 1 by hand). The expected result is the gre
 ## Known gaps (seen live)
 
 - A voice-only caller page has no event stream, so it shows no "Waiting for a person", "has joined the call" or "Call ended". The spec does not assert them. The voices and the desk carry the story.
-- The desk shows a red "The live transcript is not available" banner for a voice call (the transcript fetch fails). Fixing it needs a console or call-state change and a rebuild.
-- Both recordings span the whole call and each audio track holds all voices. The combined video is the caller recording to the offer, then the staff recording, over the caller audio (ffmpeg trim, not `demo_join.sh`).
+- Both recordings span the whole call and each audio track holds all voices. The combined video is the caller recording to the offer, then the staff recording, over the caller audio (ffmpeg trim at the offer, about 18 s, 10 fps, crf 30; not `demo_join.sh`). The spec ends with staff set to Offline, so the next take starts clean.
 
 ## Was unverified before the first live run
 

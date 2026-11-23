@@ -81,12 +81,18 @@ def test_list_shape_states_and_can(tmp_path):
     assert env.agent.get("/api/calls?state=bogus").status_code == 422
 
 
-def test_an_agent_sees_no_calls_because_call_state_carries_no_owner(tmp_path):
+def test_an_agent_reads_only_a_call_it_owns_and_the_owner_is_never_returned(tmp_path):
     env = calls_env(tmp_path)
-    env.cs.start(CALL)
-    r = env.agent.get("/api/calls")
-    assert r.status_code == 200 and r.json() == {"items": [], "next": None}
-    assert env.agent.get(f"/api/calls/{CALL}").status_code == 404 and env.cs.requests == []
+    env.cs.scenario(CALL)
+    assert env.agent.get("/api/calls").json() == {"items": [], "next": None}  # the list stays empty: call-state names no owner there
+    assert env.agent.get(f"/api/calls/{CALL}").status_code == 404  # no owner yet: denied
+    env.cs.calls[CALL]["owner"] = "bob"
+    assert env.agent.get(f"/api/calls/{CALL}").status_code == 404  # another agent's call
+    env.cs.calls[CALL]["owner"] = "ann"
+    r = env.agent.get(f"/api/calls/{CALL}")
+    assert r.status_code == 200 and "owner" not in r.json() and "ann" not in r.text
+    env.cs.calls[CALL]["owner"] = "bob"
+    assert "owner" not in env.sup.get(f"/api/calls/{CALL}").json()  # a supervisor reads any call
 
 
 def test_detail_shape_and_trace_ref(tmp_path):

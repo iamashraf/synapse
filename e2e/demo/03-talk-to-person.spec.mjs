@@ -104,6 +104,8 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       saved = true;
       expect(c, 'the caller side audio was recorded').toBeGreaterThan(10000);
       expect(s, 'the staff side audio was recorded').toBeGreaterThan(10000);
+      await desk.getByRole('button', { name: 'Offline', exact: true }).click(); // leave the staff user not Ready for the next take
+      await expect(desk.getByRole('button', { name: 'Offline', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const skip = page.getByRole('button', { name: 'Skip' });
       if (await skip.count()) await skip.click();
     });

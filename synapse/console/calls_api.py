@@ -272,8 +272,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
 
     @r.get("/calls/{call_id}", response_model=CallDetail)
     async def get_call(call_id: str, request: Request, who: Subject = Depends(require("calls.read"))):
-        if not CALL_ID.fullmatch(call_id) or not authorize(who.user, "calls.read", {}).allowed:
-            raise ApiError(404, "not_found", "Nothing was found here.")
+        if not CALL_ID.fullmatch(call_id) or not authorize(who.user, "calls.read", {"owner_id": who.user.id}).allowed:
+            raise ApiError(404, "not_found", "Nothing was found here.")  # own-only roles pass here; the real owner is checked below
         if hub.cause or client is None:
             raise _down(request, who, call_id, hub.cause or "missing")
         try:
@@ -281,6 +281,9 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                 row = await client.get_call(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
+            owner_id = who.user.id if row.get("owner") == who.user.name else None  # call-state names the owner by user name
+            if not authorize(who.user, "calls.read", {"owner_id": owner_id}).allowed:
+                raise ApiError(404, "not_found", "Nothing was found here.")  # not yours, or no owner: same answer as no such call
             out = CallDetail.model_validate({**row, "can": _can(who.user), "trace_ref": None,
                                              "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                             context={"call_id": call_id})

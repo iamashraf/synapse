@@ -29,7 +29,7 @@ def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
                            {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": f"token {STAFF}"}]}
 
 
-def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub"):
+def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub", call_owner=None):
     if call_actions == "stub":
         call_actions = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
     audits = []
@@ -53,7 +53,7 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None,
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
               flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
-              gate=None, check_caller=None, call_actions=call_actions)
+              gate=None, check_caller=None, call_actions=call_actions, call_owner=call_owner)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
@@ -138,6 +138,13 @@ def test_item_shape_and_traceability(tmp_path, monkeypatch):
     assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"seq", "at", "who", "text", "truncated", "final"}
     for i in c.get("/staff/calls?state=all").json()["items"]:
         assert c.get(f"/staff/calls/{i['id']}").json()["id"] == i["id"]
+
+
+def test_detail_names_the_owner_only_when_the_ctx_knows_one(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    assert c.get("/staff/calls/c1").json()["owner"] is None  # no escalation engine: nobody owns it
+    c, _ = build(tmp_path, [mkcall("c1")], monkeypatch=monkeypatch, call_owner=lambda cid: "ann")
+    assert c.get("/staff/calls/c1", headers={"X-Staff-Token": STAFF}).json()["owner"] == "ann"
 
 
 def test_menu_has_no_agent_and_untraced_key_present(tmp_path, monkeypatch):

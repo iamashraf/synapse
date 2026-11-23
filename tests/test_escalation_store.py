@@ -66,6 +66,9 @@ def test_rows_roundtrip_and_survive_reopening_the_file(tmp_path):
     assert [x.eid for x in s2.all_open()] == ["e1"]
     assert s2.open_escalation_of("c2") is None
     assert s2.get("nope") is None and s2.presence("nope") is None
+    assert s2.owner_of_call("c1") is None  # offered, not yet accepted
+    s2.put(esc("e3", "c3", state="closed", owner="ann", accepted_at=5.0))
+    assert s2.owner_of_call("c3") == "ann"  # a finished escalation still names who took it
 
 
 def test_directives_get_a_per_call_sequence_and_purge_by_age():

@@ -2516,7 +2516,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
-              voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid))
+              voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
+              call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

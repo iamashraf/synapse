@@ -165,6 +165,13 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def owner_of_call(self, call_id: str) -> str | None:
+        """The staff user who last accepted an escalation of this call, open or finished; None if no one did."""
+        r = self.conn.execute("SELECT owner FROM escalations WHERE call_id = ? AND owner IS NOT NULL ORDER BY accepted_at DESC LIMIT 1",
+                              (call_id,)).fetchone()
+        return r[0] if r else None
+
+    @_guard
     def last_final_owned_by(self, user: str) -> Escalation | None:
         r = self.conn.execute("SELECT * FROM escalations WHERE owner=? AND state IN ('returned','closed') "
                               "ORDER BY ended_at DESC LIMIT 1", (user,)).fetchone()

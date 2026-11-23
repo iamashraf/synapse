@@ -2,7 +2,7 @@
 // Spends one or two model calls and takes demo-agent-1's presence (ends Offline). The chat is ended in `finally`. Refuses without DEMO_CONFIRM=1 (live caller page). Never run under DEMO_FIXTURES.
 // Before the take: demo-agent-1 signed out elsewhere (as demo 03), nobody else Ready. The assistant must hand over from the "Talk to a person" topic: [U] until a live run. The Queue page's own "Over limit" pill uses the 180 s maximum wait, so it is not shown here; the target comparison is on the Team page.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/33-queue.spec.mjs   (clips first: scripts/demo_narration.sh 33-queue)
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/33-queue $DEMO_OUT/33-queue/supervisor.webm docs/demo/33-queue/33-queue-demo.mp4
+// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/33-queue $DEMO_OUT/33-queue/supervisor.webm demos/33-queue/33-queue-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, leaveOffline } from './sv-lib.mjs';
@@ -16,6 +16,8 @@ test(`${ID} queue overview: a caller waits for a person, nobody is Ready`, async
   const { context, page } = await kase.open('supervisor');
   const staff = await kase.open('agent');
   const { page: chat } = await kase.open('caller');
+  // blur the short call reference on every render so none reaches the video
+  await page.addInitScript(() => setInterval(() => { for (const el of document.querySelectorAll('a, span, td')) if (!el.children.length && /^Call ref [A-Z0-9]{4}$/.test(el.textContent.trim())) el.style.filter = 'blur(8px)'; }, 100));
   const n = narrator(kase, loadLines(ID), { page });
   const logWrite = begin(kase.dir);
   let chatting = false;
@@ -41,7 +43,7 @@ test(`${ID} queue overview: a caller waits for a person, nobody is Ready`, async
     await chat.getByRole('button', { name: 'Talk to a person' }).click();
     logWrite('one chat started and asked for a person');
     const cid = await newLiveCall(context, CONSOLE, before);
-    await expect(chat.getByText('Waiting for a person').first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 120000 });
+    await expect(chat.getByText(/in the queue for the team|member of our team for you/).first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 120000 });
     await setting.done();
 
     const row = page.locator(`[data-testid="queue-waiting-row"][data-call-id="${cid}"]`);

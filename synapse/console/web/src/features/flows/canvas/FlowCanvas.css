@@ -121,7 +121,7 @@
 .flows-canvas-float.is-zoom { left: var(--s-3); bottom: var(--s-3); }
 .flows-canvas-float kbd { margin-left: var(--s-1); font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-2); }
 .flows-canvas-zoom { min-width: var(--s-7); text-align: center; font-size: var(--fs-2xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.flows-canvas .flows-canvas-minimap { width: 132px; height: 64px; margin: var(--s-3); background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); overflow: hidden; }
+.flows-canvas .flows-canvas-minimap { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); overflow: hidden; }
 .flows-canvas .flows-canvas-minimap svg { width: 100%; height: 100%; }
 .flows-canvas-minimap-node { fill: var(--line-strong); }
 .flows-canvas .react-flow__minimap-mask { fill: color-mix(in srgb, var(--bg-app) 60%, transparent); stroke: var(--accent); }

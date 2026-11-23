@@ -1,6 +1,6 @@
 /** The flow editor's document state: a pure reducer, no React and no xyflow. */
 import type { FlowEdge, FlowGraph, FlowLayout, JsonValue, StepType } from '@/api';
-import { COLUMN_GAP, edgeIds, NODE_H, NODE_W } from '../canvas';
+import { COLUMN_GAP, edgeIds, layoutFlow, NODE_H, NODE_W } from '../canvas';
 import { messages } from '../messages';
 
 export type Layout = NonNullable<FlowLayout>;
@@ -111,6 +111,11 @@ export function nextSlot(layout: Layout, selected: string | null): Position {
   return at;
 }
 
+/** The positions the canvas shows: saved ones, and layoutFlow for steps the layout misses (as toViewModel does). */
+function shownLayout(graph: FlowGraph, layout: Layout): Layout {
+  return graph.nodes.every((n) => layout[n.id]) ? layout : { ...layoutFlow(graph).positions, ...layout };
+}
+
 function withEdgeSelection(graph: FlowGraph, index: number): Selection {
   const id = edgeIds(graph)[index];
   return id === null || id === undefined ? none : { kind: 'edge', id };
@@ -131,10 +136,12 @@ export function reduce(state: EditorState, action: Action): EditorState {
     case 'addStep': {
       if (!action.stepType) return refuse(state, messages.editor.notice.unknownType(action.typeName));
       const id = smallestId(graph, action.stepType.type);
-      const position = action.position ?? nextSlot(layout, state.selection.kind === 'node' ? state.selection.id : null);
+      // Fix what the canvas shows first, so the new step neither lands on a step nor moves the others.
+      const shown = shownLayout(graph, layout);
+      const position = action.position ?? nextSlot(shown, state.selection.kind === 'node' ? state.selection.id : null);
       return commit(
         state,
-        { graph: { ...graph, nodes: [...graph.nodes, { ...defaults(action.stepType), id, type: action.stepType.type }] }, layout: { ...layout, [id]: position }, selection: { kind: 'node', id } },
+        { graph: { ...graph, nodes: [...graph.nodes, { ...defaults(action.stepType), id, type: action.stepType.type }] }, layout: { ...shown, [id]: position }, selection: { kind: 'node', id } },
         messages.editor.notice.added(id),
       );
     }
@@ -200,9 +207,10 @@ export function reduce(state: EditorState, action: Action): EditorState {
       const source = state.selection.kind === 'node' ? graph.nodes.find((n) => n.id === state.selection.id) : undefined;
       if (!source) return state;
       const id = smallestId(graph, source.type);
+      const shown = shownLayout(graph, layout);
       return commit(
         state,
-        { graph: { ...graph, nodes: [...graph.nodes, { ...source, id }] }, layout: { ...layout, [id]: nextSlot(layout, source.id) }, selection: { kind: 'node', id } },
+        { graph: { ...graph, nodes: [...graph.nodes, { ...source, id }] }, layout: { ...shown, [id]: nextSlot(shown, source.id) }, selection: { kind: 'node', id } },
         messages.editor.notice.added(id),
       );
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import { lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { parseFlowGraph } from '@/api/schemas';
+import { layoutFlow } from '../canvas';
 import { initEditor, isDirty, nextSlot, reduce, same, type Action, type EditorState } from './state';
 
 const found = fixtureFlowVersion('card-lost', 'v002');
@@ -155,6 +156,21 @@ describe('editor state', () => {
     expect(run(v5, { type: 'duplicateSelection' })).toBe(v5);
     const edge = run(v5, sel('edge', 'front:timeout:bye'));
     expect(run(edge, { type: 'duplicateSelection' })).toBe(edge);
+  });
+
+  it('on a layout that misses steps, adds and duplicates beside what the canvas shows, not on top of it', () => {
+    const v5 = initEditor(lostCardV5, null, 'k');
+    const shown = layoutFlow(lostCardV5).positions;
+    for (const s of [run(v5, sel('node', 'lost_card'), { type: 'duplicateSelection' }), run(v5, add('end'))]) {
+      // The shown positions are kept, and the new step is clear of every card.
+      for (const node of lostCardV5.nodes) expect(s.layout[node.id]).toEqual(shown[node.id]);
+      const id = s.graph.nodes.at(-1)?.id ?? '';
+      const at = s.layout[id];
+      for (const node of lostCardV5.nodes) {
+        const p = shown[node.id];
+        expect(at && p && Math.abs(at.x - p.x) < 176 && Math.abs(at.y - p.y) < 60, `${id} on ${node.id}`).toBe(false);
+      }
+    }
   });
 
   it('produces a graph the contract parser accepts', () => {

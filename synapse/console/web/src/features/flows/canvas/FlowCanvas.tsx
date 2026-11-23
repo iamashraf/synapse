@@ -253,6 +253,9 @@ const edgeTypes = { route: RouteEdge, return: ReturnEdge };
 
 const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
 
+/** The overview map's size and its gap to the canvas edge, in px. */
+const MINIMAP = { w: 132, h: 64, margin: 12 } as const;
+
 interface ViewProps {
   readonly bounds: Box;
   readonly start: { readonly x: number; readonly y: number } | undefined;
@@ -269,6 +272,8 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const zoom = useStore((state) => state.transform[2]);
+  // The overview shows only when the scene does not fit at the current zoom.
+  const over = bounds.w * zoom > width || bounds.h * zoom > height;
   const fit = () => {
     const v = startWindow(bounds, start, width, height);
     void flow.setViewport({ x: v.x, y: v.y, zoom: v.zoom }, { duration: 0 });
@@ -279,9 +284,11 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
     if (!selected) return;
     const { x, y, zoom: z } = flow.getViewport();
     const pad = FIT.padding;
-    const shift = (lo: number, hi: number, size: number) => (lo < pad ? pad - lo : hi > size - pad ? Math.max(size - pad - hi, pad - lo) : 0);
-    const dx = shift(selected.x * z + x, (selected.x + NODE_W) * z + x, width);
-    const dy = shift(selected.y * z + y, (selected.y + NODE_H) * z + y, height);
+    // The overview map sits bottom right: keep the step above it.
+    const below = over ? MINIMAP.h + 2 * MINIMAP.margin : pad;
+    const shift = (lo: number, hi: number, size: number, end: number) => (lo < pad ? pad - lo : hi > size - end ? Math.max(size - end - hi, pad - lo) : 0);
+    const dx = shift(selected.x * z + x, (selected.x + NODE_W) * z + x, width, pad);
+    const dy = shift(selected.y * z + y, (selected.y + NODE_H) * z + y, height, below);
     if (dx !== 0 || dy !== 0) void flow.setViewport({ x: x + dx, y: y + dy, zoom: z }, { duration: 0 });
   };
   const latest = useRef({ fit, keep });
@@ -296,10 +303,13 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
     if (fitted.get()) latest.current.fit();
     else latest.current.keep();
   }, [width, height, sized, fitted]);
+  // A newly selected step (an added or duplicated one may land off screen) is panned into view, and above the overview map once it shows.
+  const selectedKey = selected ? `${String(selected.x)},${String(selected.y)}` : '';
+  useEffect(() => {
+    if (sized && selectedKey !== '') latest.current.keep();
+  }, [selectedKey, sized, over]);
   const moved = (act: () => Promise<boolean>) => () => { fitted.set(false); void act(); };
   const t = messages.canvas;
-  // The overview shows only when the scene does not fit at the current zoom.
-  const over = bounds.w * zoom > width || bounds.h * zoom > height;
   return (
     <>
       <div className="flows-canvas-float is-zoom" role="toolbar" aria-label={t.zoom}>
@@ -308,7 +318,7 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
         <IconButton icon="plus" label={t.zoomIn} onClick={moved(() => flow.zoomIn({ duration: 0 }))} />
         <IconButton icon="fit" label={t.fit} onClick={fit} />
       </div>
-      {over && <MiniMap className="flows-canvas-minimap" ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
+      {over && <MiniMap className="flows-canvas-minimap" style={{ width: MINIMAP.w, height: MINIMAP.h, margin: MINIMAP.margin }} ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
     </>
   );
 }
@@ -421,7 +431,9 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
             return;
           }
         }
-        if (textEntry(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+        // Shortcuts belong to the canvas and its cards only, never to the tools, toolbars or chips inside it.
+        const own = event.target === root.current || (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node'));
+        if (!own || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === '0') { event.preventDefault(); setFits((n) => n + 1); return; }
         if ((event.key === 'l' || event.key === 'L') && tidy) { event.preventDefault(); tidy(); return; }
         if (readOnly || !onDelete || selection.kind === null) return;

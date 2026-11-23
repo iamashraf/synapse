@@ -176,6 +176,21 @@ describe('FlowCanvas', () => {
       expect(onToggleReturns).toHaveBeenCalledOnce();
     });
 
+    it('keeps canvas shortcuts away from the tools and the step toolbar', () => {
+      const actions = { onDelete: vi.fn(), onTidy: vi.fn(), onDuplicate: vi.fn() };
+      v5({ selection: { kind: 'node', id: 'lost_card' }, tools: <button type="button">List</button>, ...actions });
+      for (const name of ['List', 'Duplicate']) {
+        const button = screen.getByRole('button', { name });
+        for (const key of ['Backspace', 'Delete', 'l', '0']) fireEvent.keyDown(button, { key });
+      }
+      expect(actions.onDelete).not.toHaveBeenCalled();
+      expect(actions.onTidy).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('button', { name: 'lost_card, AI' }), { key: 'l' });
+      expect(actions.onTidy).toHaveBeenCalledOnce();
+      fireEvent.keyDown(screen.getByRole('group', { name: 'Flow canvas' }), { key: 'Delete' });
+      expect(actions.onDelete).toHaveBeenCalledOnce();
+    });
+
     it('says when a flow has no steps', () => {
       render(<FlowCanvas graph={{ ...lostCardV5, nodes: [], edges: [] }} layout={null} readOnly={false} selection={none} onSelect={vi.fn()} />);
       expect(screen.getByText('This flow has no steps yet')).toBeTruthy();

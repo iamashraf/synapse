@@ -85,7 +85,7 @@ export async function ensureCandidate(a, W) {
 }
 
 // In-app clicks (no page.goto after the first load, so the recording stays in one page).
-export const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
+export const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) }).click(); // labels: Flows, Lines, Caller simulator, Live wall
 export async function openLatest(page, name = FLOW) {
   await page.getByRole('button', { name: `Show versions of ${name}` }).click();
   const history = page.getByRole('table', { name: `Versions of ${name}` });

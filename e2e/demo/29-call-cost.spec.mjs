@@ -20,10 +20,13 @@ test(`${ID} call cost: the panel on one call, then the cost page`, async ({ kase
     await useRole(page, 'supervisor');
     const cost = page.getByRole('heading', { name: 'LLM cost' });
     await expect(cost).toBeVisible();
+    // blur the call id, its short form and the trace ids so none reaches the video
+    await page.evaluate(() => { for (const el of document.querySelectorAll('h1, h2, span, code, div, td')) if (!el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()))) el.style.filter = 'blur(8px)'; });
     await n.marker();
     await n.say('intro');
     const table = page.getByRole('table', { name: 'Cost by role' });
     await expect(table).toBeVisible();
+    await table.scrollIntoViewIfNeeded();
     await expect(table.getByRole('columnheader', { name: 'Input tokens' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Cost (USD)' })).toBeVisible();
     await n.say('panel');

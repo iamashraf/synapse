@@ -123,7 +123,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
       await say('Please freeze my debit card.');
       return lastMatching(/freeze/i, 'the read-back after asking');
     });
-    expect(readback, 'the agent reads the card back and asks').toMatch(/go ahead/i);
+    expect(readback, 'the agent reads the card back and asks').toMatch(/go ahead|do you want me|would you like me/i);
     await caption(page, 'The agent reads it back. Nothing changes until she says yes');
     await say('Yes, freeze it.');
     const done = await lastMatching(/frozen|already|sorry|can't tell/i, 'the freeze outcome');

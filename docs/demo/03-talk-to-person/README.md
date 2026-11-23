@@ -14,11 +14,11 @@ No one is verified in this demo. The `person` line has no bank tools, so there i
 
 ## What the handoff carries
 
-- The offer on the desk shows the priority, the reason (what the assistant chose: `asked_for_person`, `complaint` or `cannot_help`), the trigger (`caller_request`) and a summary. The spec asserts the reason and trigger and captions the reason.
-- For a voice request the summary is empty: the worker sends no attachment. The offer has no verified badge and no identity.
+- The offer on the desk shows the priority, the reason (what the assistant chose: `asked_for_person`, `complaint` or `cannot_help`), the trigger (`caller_request`) a summary and a badge with the caller's tier. The spec asserts the reason, trigger, summary and badge, and captions the reason and summary.
+- For a voice request with no worker attachment, call-state builds one: the tier label (`not verified`, `verified: voice` or `verified: keypad`) and one fixed sentence from the reason (plus "A card was frozen on this call." when one was). No caller text, name or number. Here the badge reads `not verified`, because the person line has no verify tool.
 - After Accept, the staff member sees the live transcript, which holds what was said so far. Staff must ask the caller again what it is about, as the spec does.
 
-Product gaps, not covered by this demo (see the report with this commit): a voice handoff passes no summary and no verification state to the desk, and the voice caller page never shows a verified state because a voice-only call has no event stream. On the `main` line a caller can verify on the keypad before asking for a person, but the desk would still not show it.
+Not shown: the badge after Accept (the accept answer carries no tier). On the `main` line a caller who verified on the keypad before asking for a person would show `verified: keypad` on the offer.
 
 ## Flow
 

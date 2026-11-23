@@ -15,7 +15,7 @@ A caller opens the help page, switches from chat to "Call us", and talks to the 
 1. The caller opens the page on the chat tab, then switches to "Call us" and picks "Lost or stolen card".
 2. She presses "Call us". The page shows "On a call". The agent says its fixed greeting.
 3. She says she lost her card. The agent asks for her customer ID by voice. A reseeded caller has no voice print, so it fails and the keypad opens (unverified: whether a voice model is loaded).
-4. She types customer ID, last 4 digits and PIN on the keypad and presses "Send PIN". She says "Done".
+4. She types customer ID, last 4 digits and PIN on the keypad and presses "Send PIN". The page then shows "We have confirmed it is you" (it polls its own tier every 3 s, because a voice call has no chat stream; the spec asserts it). She says "Done".
 5. She asks to freeze the card, says yes to the read-back, asks for a replacement, says yes, and says thanks. She presses "End call" and skips the feedback.
 6. The supervisor's page shows the call live, then opens the ended call and reads the transcript.
 

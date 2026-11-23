@@ -100,7 +100,9 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await expect(pad.getByLabel(`${persona.pin.length} digits entered`)).toBeAttached();
       await pad.getByRole('button', { name: 'Send PIN' }).click();
       await expect(pad, 'the keypad closes after sending').toBeHidden({ timeout: 30000 });
-      await caption(page, 'She says she is done; the agent has the bank confirm it is her');
+      // a voice call has no chat stream: the page polls its own tier (GET /customer/verification, every 3 s)
+      await expect(page.locator('.pill', { hasText: 'We have confirmed it is you' }), 'the caller page shows the keypad verification').toBeVisible({ timeout: 30000 });
+      await caption(page, 'The page now says: "We have confirmed it is you". She tells the agent she is done');
       await turn('done');
       await kase.shot(page, '06-verified');
     });

@@ -1,6 +1,6 @@
 // Demo 3: a caller phones the "Talk to a person" line; the assistant hands the call to a staff member, who takes it on the agent desk and talks to her.
 // Two browser contexts: the caller (:8901) and the staff user (console /desk, role agent). Both voices are WAVs played through the page-side mixer (audio-mixer.mjs).
-// No verification and no persona: the person line has no bank tools, and the handoff carries only why she asked (reason and trigger, an empty summary), no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.
+// No verification and no persona: the person line has no bank tools, so the desk offer shows the tier label "not verified", why she asked (reason, trigger) and one fixed summary sentence, with no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.
 // Refuses without DEMO_CONFIRM=1. Before the take: the staff user (demo-agent-1) must be signed out of the desk elsewhere and no other agent may be Ready, so the call goes to this one.
 // WAVs: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh results/demo-out/wav-person (see docs/demo/03-talk-to-person/README.md).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/03-talk-to-person.spec.mjs
@@ -66,13 +66,15 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       const offer = desk.getByTestId('desk-offer');
       await expect(offer, 'the call is offered on the desk').toBeVisible({ timeout: 90000 });
       await expect(offer).toHaveAccessibleName('Voice call offer');
-      // what the handoff carries: why (the reason the assistant chose) and the trigger. A voice request has no summary and no identity.
+      // what the handoff carries: why (the reason the assistant chose), the trigger, the caller's tier label and a fixed summary sentence. No identity.
       const reason = (await offer.locator('dt', { hasText: /^Why$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
       const trigger = (await offer.locator('dt', { hasText: /^Trigger$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
       expect(reason, 'the offer says why').not.toBe('');
       expect(trigger, 'the offer says what triggered it').toBe('caller_request');
-      await expect(offer.getByText(/verified/i), 'the offer carries no verification').toHaveCount(0);
-      await caption(desk, `The offer says why: "${reason.replace(/_/g, ' ')}". It does not say who she is: she was not verified`);
+      const summary = (await offer.locator('dt', { hasText: /^Summary$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
+      expect(summary, 'the summary is one of the fixed sentences').toMatch(/^The (caller asked for a person|caller has a complaint|assistant could not help the caller)\.$/);
+      await expect(offer.getByText('not verified', { exact: true }), 'the person line has no verify tool, so the badge says not verified').toBeVisible();
+      await caption(desk, `The offer says why: "${reason.replace(/_/g, ' ')}", and its summary: "${summary}". The badge says she is not verified. It does not say who she is`);
       await pause(desk, THINK);
       await kase.shot(desk, '05-desk-offer');
       await offer.getByRole('button', { name: 'Accept' }).click();

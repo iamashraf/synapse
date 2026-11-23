@@ -85,3 +85,28 @@ The test title's first word is the demo id (`${ID} what this shows`). It names t
 ## Tests
 
 `node --test e2e/tests/demo-narrate.test.mjs e2e/tests/demo-narrated-mux.test.mjs e2e/tests/demo-mux.test.mjs`
+
+## Recording a narrated demo (live, as run for 23-agents and 04-flow-list)
+
+Run one live take at a time. From the repo root, with `<id>` the demo folder name:
+
+```sh
+export DEMO_OUT=$HOME/synapse-run/demo-out
+# 1. clips (throwaway podman run --rm per line)
+PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh <id>
+# 2. the take, headed (10 minute cap); check the demo's README for extra env
+cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
+  perl -e 'alarm 600; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/<id>.spec.mjs
+cd ..
+# 3. mix and mux (writes the MP4 next to the README; at most 2 MB)
+node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/admin.webm docs/demo/<id>/<id>-demo.mp4
+python3 scripts/check_demo_assets.py
+```
+
+Checks before committing:
+
+- `ffprobe`: h264 video and opus audio, container length equal to the last clip's end.
+- Frames: `ffmpeg -ss T -i x.mp4 -frames:v 1 f.png` at four times. Use fresh file names. Look for legible captions, no red banner, nothing cut off, nothing secret.
+- Timing: a cue shows on the video at `(start - marker)/1000 - 0.6` s (the mux trims the 0.6 s marker). With `volumedetect` on a slice just before and after that time, the voice starts at the cue (about -21 dB) and is silent (-91 dB) just before.
+- The video is variable frame rate (`mpdecimate`): a static page gives few frames, and the last frame is held while the audio plays.
+- Commit the MP4 only (`git add docs/demo/<id>/<id>-demo.mp4`). Never `git add -A`: `flows/` may hold live edits.

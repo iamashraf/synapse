@@ -12,7 +12,7 @@ A caller presses "Talk to a person" in the chat. The assistant hands the chat ov
 ## What it leaves behind
 
 - One finished test chat, one wrap-up (Resolved), the staff user Offline. Logged in `writes.json`. Nothing in `flows/`.
-- If the take fails the spec still ends the caller chat and sets the staff user Offline.
+- If the take fails the spec ends the caller chat, ends any call, saves the wrap-up as resolved, then sets the staff user Offline.
 
 ## Run it
 

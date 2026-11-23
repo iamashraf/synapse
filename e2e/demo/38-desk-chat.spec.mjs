@@ -38,12 +38,14 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
     const why = await offerField(offer, 'Why'), summary = await offerField(offer, 'Summary');
     expect(why, 'the offer says why').not.toBe('');
     expect(summary, 'the offer has a summary').not.toBe('');
+    const offerLine = await n.say('offer', { wait: false }); // caption after say() starts, or say() overwrites it
     await caption(desk, `Why: "${why.replace(/_/g, ' ')}". Summary: "${summary}"`, { bottom: 60 });
-    await n.say('offer');
+    await offerLine.done();
     await offer.getByRole('button', { name: 'Accept' }).click();
     const active = desk.getByTestId('desk-active');
     await expect(active).toBeVisible({ timeout: 30000 });
     await expect(active.getByText('Sensitive values are hidden', { exact: false })).toBeVisible();
+    await expect(active.getByRole('region', { name: 'Transcript' })).toBeVisible();
     await n.say('accept');
 
     const box = desk.getByRole('textbox', { name: 'Your reply to the caller' });
@@ -64,6 +66,12 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
   } finally {
     n.write();
     if (caller) await endCallerChat(caller);
+    // status changes are refused during a call or wrap-up: finish them first
+    await desk.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
+    if (await desk.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
+      await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved').catch(() => {});
+      await desk.getByRole('button', { name: 'Save wrap-up' }).click({ timeout: 5000 }).catch(() => {});
+    }
     await statusButton(desk, 'Offline').click({ timeout: 5000 }).catch(() => {}); // leave the staff user not Ready for the next take
   }
 });

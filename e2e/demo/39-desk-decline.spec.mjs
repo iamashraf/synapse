@@ -37,8 +37,10 @@ test(`${ID} desk decline: the staff member declines an offer`, async ({ kase }) 
     await expect(offer.getByRole('button', { name: 'Accept' })).toBeVisible();
     await expect(offer.getByRole('button', { name: 'Decline' })).toBeVisible();
     const why = await offerField(offer, 'Why');
+    await expect(offer.getByText(/Offer ends in/)).toBeVisible();
+    const offerLine = await n.say('offer', { wait: false }); // caption after say() starts, or say() overwrites it
     await caption(desk, `Why: "${why.replace(/_/g, ' ')}". Accept or Decline`, { bottom: 60 });
-    await n.say('offer');
+    await offerLine.done();
 
     await offer.getByRole('button', { name: 'Decline' }).click();
     await expect(offer).toHaveCount(0, { timeout: 30000 });

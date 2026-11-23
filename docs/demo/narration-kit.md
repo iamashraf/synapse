@@ -32,6 +32,23 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 | `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. |
 | `n.write()` | Writes `$DEMO_OUT/<case>/cues.json`. Call it in `finally`. |
 
+### Pacing: one narration line per on-screen action
+
+| Call | What it does |
+|---|---|
+| `n.show(id, target, action, { hold = 1200, glide = 700 })` | Starts the line, scrolls to `target` (a locator), glides a pointer dot and highlight ring to it, runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, clears the ring, waits 0.7 s. |
+| `n.point(id, target)` | Same with no action: the line only names something, which is highlighted while it is spoken. |
+
+The ring and dot are injected with `element.style` (no stylesheet, so a strict CSP is fine), have `pointer-events: none` and are removed after each beat.
+
+Rules:
+
+- One narration line per on-screen action. Never act before the sentence that introduces it.
+- A line is at most about 8 s (about 20 words). Split longer ones.
+- The thing named is highlighted when the words name it.
+- At least 1 s of quiet between lines (the 0.4 s tail plus the 0.7 s gap).
+- Captions keep working: `show` and `point` call `say`.
+
 Clip length comes from `<case dir>/narration/durations.json`. If it is missing, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
 
 Cue log:

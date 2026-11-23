@@ -21,7 +21,8 @@ export default defineConfig({
       slowMo: Number(process.env.DEMO_SLOWMO ?? 250),
       args: [
         '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
-        '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
+        '--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks', // the last: Chromium blocks the page (help.localhost) from reaching wss://call.localhost:9980 (ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS)
+        '--allow-loopback-in-peer-connection',
         ...(CALLER_WAV ? [`--use-file-for-fake-audio-capture=${CALLER_WAV}${process.env.DEMO_WAV_LOOP ? '' : '%noloop'}`] : []),
       ],
     },

@@ -16,6 +16,8 @@ test(`${ID} overview cards and recent audit`, async ({ kase }) => {
     await useRole(page, 'demo-admin-sup');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await expect(page.getByText('Console API healthy')).toBeVisible();
+    // actor ids (staff ids) never show in clear on video
+    await page.evaluate(() => { new MutationObserver(() => { for (const el of document.querySelectorAll('table[aria-label="Recent audit rows"] td:nth-child(2), table[aria-label="Audit log"] td:nth-child(2)')) el.style.filter = 'blur(6px)'; }).observe(document.body, { childList: true, subtree: true }); });
     await n.marker();
     await n.say('intro');
 
@@ -28,13 +30,15 @@ test(`${ID} overview cards and recent audit`, async ({ kase }) => {
     }
 
     const audit = page.getByRole('heading', { level: 2, name: 'Recent audit' });
-    await audit.scrollIntoViewIfNeeded();
+    await audit.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await expect(page.getByText(/^Chain (intact|off|broken|unreadable)$/)).toBeVisible();
     await expect(page.getByRole('table', { name: 'Recent audit rows' })).toBeVisible();
     await n.say('audit');
 
     await page.getByRole('link', { name: 'Open audit log' }).click(); // in-app click: the card's own link
     await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Audit log' })).toBeVisible();
+    await page.waitForTimeout(1500);
     await n.say('outro');
   } finally {
     n.write();

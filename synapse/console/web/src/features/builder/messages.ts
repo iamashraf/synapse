@@ -73,7 +73,7 @@ export const messages = {
   acceptBusy: 'Saving draft',
   pickOne: 'Pick at least one change',
   accepted: 'Draft saved.',
-  acceptedBody: 'Open it from Flows to check it and send it for approval.',
+  acceptedBody: 'The draft stays in this builder. It is not a flow yet.',
   stale: 'The draft changed after this was proposed. Ask the assistant to propose it again.',
   conflict: 'This proposal is no longer open.',
   invalidSave: 'The changes you picked do not make a valid flow. Pick more, or ask the assistant to fix it.',

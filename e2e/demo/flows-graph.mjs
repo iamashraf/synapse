@@ -1,0 +1,65 @@
+// Pure pieces for the flow demos 04-13 (no playwright, no network): the fixed starter graph of demo_studio_flow,
+// the end state each editing demo reaches, a shape check, and the pick of a rollback version. Tested by e2e/tests/demo-flows-graph.test.mjs.
+export const FLOW = 'demo_studio_flow';
+
+const agent = (id, name, tools) => ({ id, type: 'agent', agent: name, tools, max_turns: 200, timeout_s: 1800 });
+const edge = (from, event, to, line) => ({ from, event, to, ...(line ? { line } : {}) });
+
+// A small lost-card flow: front agent (general_help), the lost_card agent, a confirm and a freeze action, a hand-off to a person, one end.
+// It is seeded by API because the console cannot add steps yet: the editor names new steps like say-1, which the server refuses (step ids are [a-z][a-z0-9_]{0,23}).
+export const STARTER = {
+  schema: 1,
+  flow: FLOW,
+  description: 'Throwaway flow for the narrated studio demos. Not bound to a phone number unless a demo does it.',
+  start: 'help',
+  nodes: [
+    agent('help', 'general_help', ['search_knowledge']),
+    agent('card', 'lost_card', ['list_cards', 'request_freeze']),
+    { id: 'freeze_confirm', type: 'confirm', action: 'request_freeze', timeout_s: 120 },
+    { id: 'freeze', type: 'action', action: 'freeze_card', timeout_s: 30 },
+    { id: 'human', type: 'escalate', queue: 'general' },
+    { id: 'bye', type: 'end' },
+  ],
+  edges: [
+    edge('help', 'timeout', 'bye'), edge('help', 'max_turns', 'bye'), edge('help', 'handoff_lost_card', 'card', 'TRANSFER_LINE'),
+    edge('card', 'handoff_general_help', 'help', 'BACK_AT_MENU'), edge('card', 'confirm_request_freeze', 'freeze_confirm', 'READBACK'),
+    edge('card', 'handoff_human', 'human'), edge('card', 'timeout', 'bye'), edge('card', 'max_turns', 'bye'),
+    edge('freeze_confirm', 'yes', 'freeze'), edge('freeze_confirm', 'no', 'card', 'FREEZE_NOT_CONFIRMED'),
+    edge('freeze_confirm', 'unclear', 'card', 'FREEZE_NOT_CONFIRMED'), edge('freeze_confirm', 'failed', 'card', 'FREEZE_FAILED'),
+    edge('freeze_confirm', 'timeout', 'card', 'FREEZE_NOT_CONFIRMED'),
+    edge('freeze', 'ok', 'card', 'FROZEN_LINE'), edge('freeze', 'refused', 'card', 'FREEZE_FAILED'), edge('freeze', 'error', 'card', 'FREEZE_UNKNOWN'),
+  ],
+};
+
+const clone = (g) => JSON.parse(JSON.stringify(g));
+
+// What the UI edit of each editing demo produces from STARTER. Used to prove offline that the saved draft is valid, and to check the saved result.
+export function endState(demo) {
+  const g = clone(STARTER);
+  if (demo === '05') {
+    Object.assign(g.nodes.find((n) => n.id === 'help'), { entry_line: 'GREETING', max_turns: 50 });
+  } else if (demo === '06') {
+    g.edges.find((e) => e.from === 'freeze_confirm' && e.event === 'unclear').line = 'FREEZE_ASK_AGAIN';
+  } else if (demo === '07') {
+    g.edges = g.edges.filter((e) => !(e.from === 'help' && e.event === 'timeout')).concat(edge('help', 'timeout', 'human'));
+  } else throw new Error(`no end state for demo ${demo}`);
+  return g;
+}
+
+// A comparable form: ids, types, the fields the demos touch, and every edge with its line. Order does not matter.
+export function shape(graph) {
+  const nodes = graph.nodes.map((n) => [n.id, n.type, n.agent ?? n.action ?? n.queue ?? n.line ?? '', n.timeout_s ?? '', n.max_turns ?? '', n.entry_line ?? '', [...(n.tools ?? [])].sort().join(',')].join('|')).sort();
+  const edges = graph.edges.map((e) => [e.from, e.event, e.to, e.line ?? ''].join('|')).sort();
+  return JSON.stringify({ start: graph.start, nodes, edges });
+}
+export const sameShape = (a, b) => shape(a) === shape(b);
+
+// A version other than `current` that a phone number may be bound to (active or retired). Prefers the newest older one (a rollback), else the oldest newer one.
+export function pickRollback(versions, current) {
+  const n = (v) => Number(v.slice(1));
+  const ok = versions.filter((v) => v.version !== current && ['active', 'retired'].includes(v.state)).map((v) => v.version).sort((a, b) => n(a) - n(b));
+  return [...ok].reverse().find((v) => n(v) < n(current)) ?? ok[0] ?? null;
+}
+
+// The flow to show in demos 04 and 09: one with at least two versions, the most versions first.
+export const pickFlowWithVersions = (items, min = 2) => [...items].filter((f) => f.versions.length >= min).sort((a, b) => b.versions.length - a.versions.length)[0];

@@ -12,7 +12,7 @@ Role: supervisor (demo-sup-1), staff (demo-agent-1) and a caller. About 1 to 2 m
 
 ## Leaves behind
 
-- One ended voice call with a wrap-up (one or two model calls spent). The agent ends Offline. Listen and whisper are audited.
+- One ended voice call with a wrap-up (one or two model calls spent). The agent ends Offline. Listen, whisper and the detail page are audited.
 
 The spec backs up `flows/` and writes `writes.json` into `$DEMO_OUT/30-monitor/` before any write. It writes no flow.
 

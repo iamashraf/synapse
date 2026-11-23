@@ -11,7 +11,7 @@ Role: supervisor (demo-sup-1) and a caller chat. About 1 to 2 minutes of narrati
 
 ## Leaves behind
 
-- One ended chat on the call list (one or two model calls spent).
+- One ended chat on the call list (one or two model calls spent), and an audit row for the detail page the demo opens.
 
 The spec backs up `flows/` and writes `writes.json` into `$DEMO_OUT/26-wall/` before any write. It writes no flow.
 

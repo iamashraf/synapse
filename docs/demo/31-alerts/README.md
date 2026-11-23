@@ -11,13 +11,14 @@ Role: supervisor (demo-sup-1), staff (demo-agent-1) and a caller chat. About 1 t
 
 ## Leaves behind
 
-- One ended chat (one or two model calls spent). The agent ends Offline.
+- One ended chat (one or two model calls spent), an audit row for the call detail, and the agent Offline.
 
 The spec backs up `flows/` and writes `writes.json` into `$DEMO_OUT/31-alerts/` before any write. It writes no flow.
 
 ## Differences from the plan
 
 - If nobody is signed in at all, the call is not queued: the assistant says no one is free and no alert appears. That is why the agent is Away, not Offline.
+- The Alerts list is fixed when the page loads. A later alert waits behind a "N new alerts, Show" button, and the spec presses it.
 - The alert exists only between the target and the maximum wait, while the call is queued.
 - Not seen working yet: the assistant must hand the chat over from the "Talk to a person" topic.
 

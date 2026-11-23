@@ -1,7 +1,7 @@
 [
   {
     "id": "intro",
-    "text": "This is the detail page of a call that has already ended. A supervisor reaches it from the live wall, or from a link on the team, queue or alerts pages. The banner at the top says the call is over, says why it ended, and says that the path and the transcript below are final.",
+    "text": "This is the detail page of a call that has already ended. The page title is the call id, with a button to copy it. The banner says the call is over, says why it ended, and says that the path and the transcript below are final.",
     "caption": "An ended call"
   },
   {

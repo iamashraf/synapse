@@ -1,12 +1,12 @@
 // Demo 31: a Long wait alert. One agent (demo-agent-1) is signed in on the desk but Away, so a caller who asks for a person is queued. After the queue's target time (30 s by default) the Alerts page shows "Long wait"; Open call goes to the call.
-// Spends one or two model calls and takes demo-agent-1's presence (ends Offline). The chat is ended in `finally`. Refuses without DEMO_CONFIRM=1 (live caller page). Never run under DEMO_FIXTURES.
+// Spends one or two model calls, takes demo-agent-1's presence (ends Offline) and the call detail it opens writes an audit row. The chat is ended in `finally`. Refuses without DEMO_CONFIRM=1 (live caller page). Never run under DEMO_FIXTURES.
 // Before the take: demo-agent-1 signed out of the desk elsewhere (as demo 03), nobody else Ready, no other open alert (the spec checks that Open call lands on its own call). The assistant must choose to hand over from the "Talk to a person" topic: [U] until a live run.
 // The alert exists only between the target (sl_target_s, 30) and the maximum wait (max_wait_s, 180), while the call is still queued.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/31-alerts.spec.mjs   (clips first: scripts/demo_narration.sh 31-alerts)
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/31-alerts $DEMO_OUT/31-alerts/supervisor.webm docs/demo/31-alerts/31-alerts-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
-import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, setOffline } from './sv-lib.mjs';
+import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, leaveOffline } from './sv-lib.mjs';
 
 const ID = '31-alerts';
 
@@ -44,12 +44,17 @@ test(`${ID} long wait alert: nobody Ready, a caller waits for a person`, async (
     await setting.done();
 
     const waiting = await n.say('wait', { wait: false });
-    const alert = page.getByTestId('alert-row').filter({ hasText: 'Long wait' }).first();
-    await expect(alert, 'the Long wait alert appears after the queue target').toBeVisible({ timeout: 90000 });
+    // the list is pinned when the page loads: a later alert waits behind the "N new alerts, Show" button
+    const fresh = page.getByTestId('alerts-new');
+    await expect(fresh, 'a new alert is offered after the queue target').toBeVisible({ timeout: 90000 });
     await waiting.done();
+    const listing = await n.say('list', { wait: false });
+    await fresh.getByRole('button', { name: /Show$/ }).click();
+    const alert = page.getByTestId('alert-row').filter({ hasText: 'Long wait' }).first();
+    await expect(alert).toBeVisible();
     await expect(alert).toContainText('The caller has waited a long time for a person.');
+    await listing.done();
     await n.say('alert');
-    await n.say('list');
 
     const opening = await n.say('open', { wait: false });
     await alert.getByRole('button', { name: /^Open call/ }).click();
@@ -60,6 +65,6 @@ test(`${ID} long wait alert: nobody Ready, a caller waits for a person`, async (
   } finally {
     n.write();
     if (chatting) await endChat(chat).catch(() => {});
-    await setOffline(staff.page).catch(() => {});
+    await leaveOffline(staff.page);
   }
 });

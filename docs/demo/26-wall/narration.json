@@ -31,7 +31,7 @@
   },
   {
     "id": "end",
-    "text": "Pressing Enter on a row, or clicking it, opens the call detail page. This is how a supervisor sees what is happening right now.",
+    "text": "Clicking a row opens the call detail page. This is how a supervisor goes from what is happening right now to the detail of one call.",
     "caption": "Enter or click opens the detail"
   }
 ]

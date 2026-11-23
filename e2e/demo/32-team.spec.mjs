@@ -4,7 +4,7 @@
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/32-team $DEMO_OUT/32-team/supervisor.webm docs/demo/32-team/32-team-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
-import { guard, begin, setReady, setAway, setOffline } from './sv-lib.mjs';
+import { guard, begin, setReady, setAway, setOffline, leaveOffline } from './sv-lib.mjs';
 
 const ID = '32-team';
 
@@ -19,8 +19,9 @@ test(`${ID} team presence: counts move when an agent changes status`, async ({ k
   // the number in the strip tile for a state, e.g. "2 Ready" (innerText folds the pill into one line)
   const count = async (label) => {
     const tiles = (await page.getByTestId('team-count').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-    const hit = tiles.find((t) => new RegExp(`^\\d+ ${label}$`).test(t));
-    return hit ? Number(hit.split(' ')[0]) : NaN;
+    const hit = tiles.map((t) => new RegExp(`^(\\d+)\\s*${label}$`).exec(t)).find(Boolean);
+    if (!hit) throw new Error(`no "${label}" tile in: ${tiles.join(' | ')}`);
+    return Number(hit[1]);
   };
   const rises = async (label, before) => expect.poll(() => count(label), { message: `${label} count rises`, timeout: 45000, intervals: [1000] }).toBeGreaterThan(before);
   try {
@@ -64,6 +65,6 @@ test(`${ID} team presence: counts move when an agent changes status`, async ({ k
     await n.say('end');
   } finally {
     n.write();
-    await setOffline(desk).catch(() => {}); // leave the agent not Ready whatever happened
+    await leaveOffline(desk); // leave the agent not Ready whatever happened, and prove it
   }
 });

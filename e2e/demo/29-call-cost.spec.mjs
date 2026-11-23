@@ -1,5 +1,5 @@
-// Demo 29: the LLM cost panel on an ended call, then the LLM cost page. Role: supervisor. Read only: no call, no model spend, no write.
-// Needs an ended call with a cost record (run demo 01 or 02 first, or set DEMO_CALL_ID). Leaves behind nothing but the server's own read logs.
+// Demo 29: the LLM cost panel on an ended call, then the LLM cost page. Role: supervisor. No call, no model spend, no write. The detail page also reads the call's actions, which writes an audit row.
+// Needs an ended call with a cost record (run demo 01 or 02 first, or set DEMO_CALL_ID). Leaves behind audit rows only.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/29-call-cost.spec.mjs   (clips first: scripts/demo_narration.sh 29-call-cost)
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/29-call-cost $DEMO_OUT/29-call-cost/supervisor.webm docs/demo/29-call-cost/29-call-cost-demo.mp4
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';

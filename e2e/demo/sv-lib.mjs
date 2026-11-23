@@ -2,6 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fixtureRunOk } from './narrate.mjs';
+import { expect } from './lib.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const origin = (consoleUrl) => new URL(consoleUrl).origin;
@@ -41,11 +42,11 @@ export async function putJson(context, consoleUrl, path, csrf, data) {
 }
 export const liveIds = async (context, consoleUrl) => (await getJson(context, consoleUrl, '/api/calls?state=live')).items.map((c) => c.id);
 
-// The first ended call (newest first as the server lists them) that `accept(call)` approves, at most `max` checks. DEMO_CALL_ID overrides. Throws a plain message when none.
-export async function pickEnded(context, consoleUrl, { accept = async () => true, max = 8, what = 'an ended call' } = {}) {
+// The first ended call that passes `filter` (a plain check on the list row, free) and then `accept(call)` (may read per call, so capped at `max` and an error counts as no). DEMO_CALL_ID overrides. Throws a plain message when none.
+export async function pickEnded(context, consoleUrl, { filter = () => true, accept = async () => true, max = 8, what = 'an ended call' } = {}) {
   if (process.env.DEMO_CALL_ID) return process.env.DEMO_CALL_ID;
-  const items = (await getJson(context, consoleUrl, '/api/calls?state=ended')).items;
-  for (const c of items.slice(0, max)) if (await accept(c)) return c.id;
+  const items = (await getJson(context, consoleUrl, '/api/calls?state=ended')).items.filter(filter);
+  for (const c of items.slice(0, max)) if (await accept(c).catch(() => false)) return c.id;
   throw new Error(`no ${what} found: run demo 01 or 02 first, or set DEMO_CALL_ID`);
 }
 
@@ -57,6 +58,12 @@ export async function setReady(page) {
 }
 export async function setOffline(page) {
   await presenceBtn(page, 'Offline').click();
+}
+// Final cleanup: leave the agent Offline and prove it, so a refused toggle fails the take instead of leaving the agent Ready. Does nothing if the desk was never opened.
+export async function leaveOffline(page) {
+  if (!page.url().includes('/desk')) return;
+  await setOffline(page);
+  await expect(presenceBtn(page, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
 }
 export async function setAway(page) {
   await presenceBtn(page, 'Away').click();

@@ -31,7 +31,7 @@
   },
   {
     "id": "audited",
-    "text": "Both buttons carry an Audited tag. Listening in and whispering are recorded in the audit log, with the call and the mode, and never with the audio.",
+    "text": "Both buttons carry an Audited tag, because listening in and whispering are recorded in the audit log.",
     "caption": "Both actions are audited"
   },
   {

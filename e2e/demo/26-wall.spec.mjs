@@ -1,5 +1,5 @@
 // Demo 26: the live wall. A supervisor watches the wall while a caller starts a chat (a new row), filters Live and Ended, and the caller ends the chat (the row turns Ended).
-// Spends one or two model calls (one chat message) and leaves one ended chat on the call list. A chat stands in for the "background call" of the plan: the wall lists chats and calls alike.
+// Spends one or two model calls (one chat message) and leaves one ended chat on the call list and an audit row (the detail page reads the call's actions). A chat stands in for the "background call" of the plan: the wall lists chats and calls alike.
 // Refuses without DEMO_CONFIRM=1 (it opens the live caller page). Never run under DEMO_FIXTURES. Needs no other caller on the stack: the new row is found by diffing the live list.
 // The wall's "N new" chip appears only while the page is scrolled down, so it is not part of this demo.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/26-wall.spec.mjs   (clips first: scripts/demo_narration.sh 26-wall)
@@ -60,7 +60,10 @@ test(`${ID} live wall: a new chat appears, filters, the chat ends`, async ({ kas
     await group.getByRole('button', { name: 'Ended', exact: true }).click();
     await expect(row).toBeVisible();
     await ending.done();
-    await n.say('end');
+    const detail = await n.say('end', { wait: false });
+    await row.click();
+    await expect(page.getByTestId('call-detail')).toBeVisible();
+    await detail.done();
   } finally {
     n.write();
     if (chatting) await endChat(chat).catch(() => {}); // a failed take must not leave the chat open

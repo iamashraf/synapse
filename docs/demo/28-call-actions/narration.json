@@ -16,7 +16,7 @@
   },
   {
     "id": "outcomes",
-    "text": "The outcome column is a pill. An action that was refused would show as Refused, and it would still be listed. The panel is read only, so a supervisor cannot freeze a card or order a replacement from here.",
+    "text": "The outcome column is a pill. Here every action is Done. The panel is read only: it has no buttons, so a supervisor cannot freeze a card or order a replacement from here.",
     "caption": "Done or Refused, read only"
   },
   {
@@ -28,11 +28,6 @@
     "id": "private",
     "text": "The panel shows only the time, the action and the outcome. It leaves out the card details, the reason and the agent.",
     "caption": "Only time, action and outcome"
-  },
-  {
-    "id": "audit",
-    "text": "Opening this panel is itself recorded in the audit log.",
-    "caption": "Viewing is audited"
   },
   {
     "id": "end",

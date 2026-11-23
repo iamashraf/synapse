@@ -15,14 +15,14 @@
     "caption": "Waiting past the target"
   },
   {
+    "id": "list",
+    "text": "New alerts do not push the list around. A button at the top says how many new alerts there are, and the supervisor presses Show to add them to the list. The list shows the newest first.",
+    "caption": "Newest first, updates on its own"
+  },
+  {
     "id": "alert",
     "text": "The alert appears. It says Long wait, it names the call by a short reference and the line, and it says how long the caller has waited. The text says that the caller has waited a long time for a person.",
     "caption": "Long wait"
-  },
-  {
-    "id": "list",
-    "text": "The list shows the newest alert first, and a count at the top says how many there are. The page updates on its own, so the supervisor does not need to reload it. An alert for a guard lock would look the same, with the label Locked by the guard.",
-    "caption": "Newest first, updates on its own"
   },
   {
     "id": "open",
@@ -31,7 +31,7 @@
   },
   {
     "id": "end",
-    "text": "From there a supervisor can see what the caller asked for, and can ask an agent to set their status to Ready.",
+    "text": "From there a supervisor can read what the caller asked for, and see the path the call took.",
     "caption": "Then act"
   }
 ]

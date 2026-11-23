@@ -11,7 +11,7 @@
   },
   {
     "id": "total",
-    "text": "Under the table is the total for the call. The cost is written when the call ends, so a call that is still live may show no cost yet.",
+    "text": "Under the table is the total for the call, in US dollars.",
     "caption": "The total for one call"
   },
   {

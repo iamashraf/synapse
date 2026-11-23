@@ -17,6 +17,7 @@ The spec backs up `flows/` and writes `writes.json` into `$DEMO_OUT/36-routing/`
 ## Differences from the plan
 
 - The plain supervisor has no Settings link in its nav, so the demo uses demo-admin-sup. Settings is open to any signed-in user by URL.
+- The UI says Round robin offers to the next free agent in turn. The engine comment calls mode 0 the idle-longest pick. The narration repeats the UI text.
 - The console has no routing rules editor. The demo switches the mode only.
 
 ## Run

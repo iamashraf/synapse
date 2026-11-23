@@ -21,7 +21,7 @@
   },
   {
     "id": "saved",
-    "text": "We confirm. The panel now marks the new mode as current, and it names who changed it and when. The server saves the change and records it.",
+    "text": "We confirm. The panel now marks the new mode as current, and it names who changed it and when.",
     "caption": "Saved: current mode, who and when"
   },
   {

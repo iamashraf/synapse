@@ -5,7 +5,7 @@
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/33-queue $DEMO_OUT/33-queue/supervisor.webm docs/demo/33-queue/33-queue-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
-import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, setOffline } from './sv-lib.mjs';
+import { guard, begin, liveIds, openChat, endChat, newLiveCall, setAway, leaveOffline } from './sv-lib.mjs';
 
 const ID = '33-queue';
 
@@ -64,6 +64,6 @@ test(`${ID} queue overview: a caller waits for a person, nobody is Ready`, async
   } finally {
     n.write();
     if (chatting) await endChat(chat).catch(() => {});
-    await setOffline(staff.page).catch(() => {});
+    await leaveOffline(staff.page);
   }
 });

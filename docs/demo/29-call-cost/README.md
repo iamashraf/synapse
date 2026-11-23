@@ -10,7 +10,7 @@ Role: supervisor (demo-sup-1). About 1 to 2 minutes of narration. The spec is `e
 
 ## Leaves behind
 
-- Nothing. No call, no model spend.
+- Audit rows: the detail page reads the call's actions, and every such read is logged. No call, no model spend.
 
 The spec backs up `flows/` and writes `writes.json` into `$DEMO_OUT/29-call-cost/` before any write. It writes no flow.
 

@@ -3,13 +3,19 @@
 // Usage: node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR/narration] [--dry-run]
 // DIR is the case dir ($DEMO_OUT/<id>): it holds cues.json (written by the spec) and narration/<line id>.wav + durations.json (scripts/demo_narration.sh).
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseCueLog, cueSeconds } from '../e2e/demo/narrate.mjs';
 import { normalizeRanges, main as mux } from '../e2e/demo/mux.mjs';
 
 export const DUCK = 0.5; // call audio at half volume (-6 dB) under the narrator
 const rate = 48000;
+export const MARKER_TOLERANCE_MS = 150;
+
+// the cue log's marker and the call recorder's t0 (call-audio.json) must be the same instant: the spec calls n.marker() after the mixer's recorder started
+export function checkMarker(marker, t0, tol = MARKER_TOLERANCE_MS) {
+  if (Math.abs(marker - t0) > tol) throw new Error(`cue log marker and call-audio.json t0 differ by ${Math.abs(marker - t0)} ms (max ${tol}): call n.marker() after the mixer's recorder started`);
+}
 
 // [{ id, at }] + durations -> clips with their delay in ms and the time ranges to duck
 export function layout(cues, durations, wavs, pad = 0.2) {
@@ -52,7 +58,10 @@ export function run(argv, { exec = spawnSync } = {}) {
   }
   if (pos.length !== 3) throw new Error('usage: demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]');
   const [dir, video, out] = pos, wavs = o.wavs ?? `${dir}/narration`;
-  const cues = cueSeconds(parseCueLog(readFileSync(o.cues ?? `${dir}/cues.json`, 'utf8')));
+  const log = parseCueLog(readFileSync(o.cues ?? `${dir}/cues.json`, 'utf8')), cues = cueSeconds(log);
+  const meta = o.call?.replace(/\.[^./]+$/, '.json');
+  if (meta && existsSync(meta)) checkMarker(log.marker, JSON.parse(readFileSync(meta, 'utf8')).t0);
+  else if (o.call) console.error(`warning: no ${meta}, the marker cross-check is skipped`);
   const { clips, duck } = layout(cues, JSON.parse(readFileSync(`${wavs}/durations.json`, 'utf8')), wavs);
   const mixed = `${dir}/narration-mix.wav`;
   const args = mixArgs({ clips, duck, call: o.call, out: mixed });

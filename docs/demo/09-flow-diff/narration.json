@@ -1,0 +1,7 @@
+[
+  { "id": "intro", "text": "Every change to a flow makes a new version. The compare view shows what changed between two versions. Here is the newest version of a flow.", "caption": "Compare two versions of a flow" },
+  { "id": "pick", "text": "Next to the version picker is a list called Compare with. Choose an older version from it.", "caption": "Choose an older version" },
+  { "id": "result", "text": "The page now lists what changed from the older version to this one. It names steps that were added or removed, steps that changed, and connections that were added or removed.", "caption": "What changed, step by step" },
+  { "id": "fields", "text": "A changed step lists each field as it was and as it is now. The start step and the description are reported too, when they differ.", "caption": "Each field: was, now" },
+  { "id": "outro", "text": "The comparison is read only. Nothing is saved or published from here.", "caption": "Read only" }
+]

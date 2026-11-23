@@ -22,7 +22,9 @@ test('expectations follow nav-by-roles.json', () => {
   assert.equal(expectation('superuser', '/queue'), 'gated');
   assert.equal(expectation('agent', '/audit'), 'gated');
   assert.equal(expectation('agent', '/agents'), 'gated');
-  assert.equal(expectation('admin', '/admin/privacy'), null);
+  assert.equal(expectation('admin', '/admin/privacy'), 'gated'); // /admin/privacy is in the superuser nav only (nav-by-roles.json)
+  assert.equal(expectation('superuser', '/admin/privacy'), 'nav');
+  assert.equal(expectation('superuser', '/no-such-page'), null);
   for (const r of Object.keys(ROLES)) for (const p of navPaths(r)) assert.equal(expectation(r, p, nav), 'nav');
   assert.deepEqual(navPaths('superuser'), nav.superuser.nav.map((n) => n.path));
 });

@@ -33,7 +33,7 @@ SRC="$REPO/docs/demo/$ARG/narration.json"
 [ -r "$SRC" ] || { echo "no narration file at $SRC" >&2; exit 1; }
 D="$OUTROOT/$ARG/narration"; mkdir -p "$D"
 # the voice alternates between demos by the demo's leading number (04 nicole, 05 emma, 06 eric, 07 nicole ...); NARRATOR_VOICE overrides
-N=$(printf '%s' "$ARG" | sed -n 's/^\([0-9][0-9]*\).*/\1/p'); N=$((10#${N:-0}))
+N=$(printf '%s' "$ARG" | sed -n 's/^\([0-9][0-9]*\).*/\1/p'); N=$((10#${N:-4}))
 set -- af_nicole bf_emma am_eric; shift $(((N + 2) % 3)); VOICE="${NARRATOR_VOICE:-$1}"
 node -e 'for (const l of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(l.id + "\t" + l.text.replace(/\s+/g, " "))' "$SRC" |
 while IFS="$(printf '\t')" read -r id text; do

@@ -1,6 +1,6 @@
 # j1: Lost card in chat
 
-A customer chats with the help page about a lost debit card. The assistant checks who they are, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then checks the record. About 3 minutes, narrated, two screens (the customer's, then the supervisor's).
+A customer chats with the help page about a lost debit card. The assistant checks who they are, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then checks the record. About 4 minutes (3:53), narrated, two screens (the customer's, then the supervisor's).
 
 [Watch the video](j1-lost-card-chat-demo.mp4) (`j1-lost-card-chat-demo.mp4`).
 
@@ -15,40 +15,40 @@ A customer chats with the help page about a lost debit card. The assistant check
 |---|---|---|
 | Ask for help | Customer | The chat opens with "I lost my debit card." |
 | Prove who you are | Customer | Private fields show dots. The chat shows only "customer ID withheld" and "date of birth withheld". The status changes from "Not yet verified" to "We have confirmed it is you" |
-| Freeze the card | Customer | The assistant reads the freeze back by itself once the customer is verified, waits for yes, then says the card is frozen |
+| Freeze the card | Customer | The assistant hands the chat to its lost-card specialist, reads the freeze back, waits for yes (sent only after the voice line), then says the card is frozen |
 | Order a replacement | Customer | Same read-back, then "a replacement is on its way" |
-| Supervisor view | Supervisor | Live wall filtered to Ended, the call page (path, transcript with withheld values), and Account actions with each row "Done" |
+| Supervisor view | Supervisor | Live wall filtered to Ended (the row shows Type "Chat" and the verified tier), the call page (Verification: strong_verified, the Path card with the step names explained, transcript with withheld values), and Account actions with each row "Done" |
 
 ## What it does not show
 
-- A freeze asked for before verification being refused. No take records it.
+- A freeze asked for before verification being refused. No take records it. The video says this refusal is covered in `j6`, which is planned and not recorded yet.
 - A phone call. That is a later demo (`j2`).
-- The console audit log entry for the freeze. That log lists staff actions; the freeze is shown in Account actions.
+- The console audit log entry for the freeze. That log lists staff actions. The record shown here is the call page (Account actions), not the audit log.
 - A real bank. The bank behind the demo is a sample service, and it has no unfreeze.
 
 ## Chapters
 
-From `chapters.txt` of the recording. The video opens with the outcome and a title card (0:00 to 0:23).
+Times are the first full frame of each chapter card in the final video (found by scanning the 5 fps frames), not the values in `chapters.txt`. The opening (cold open, title, the risk, the status) runs from 0:00 to 0:31, and ends on the chapter 1 card.
 
 | Time | Chapter |
 |---|---|
-| 0:23 | Ask for help |
-| 0:33 | Prove who you are |
-| 1:19 | Freeze the card |
-| 1:39 | Order a replacement |
-| 2:09 | Supervisor view |
+| 0:31 | Ask for help |
+| 0:41 | Prove who you are |
+| 1:29 | Freeze the card |
+| 1:53 | Order a replacement |
+| 2:23 | Supervisor view |
 
 ## Demo data
 
-Synapse Bank, the customer ("Cy Demo") and the account are fictional. The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id, its short form and the trace ids on the supervisor screen are blurred from the first frame they enter the page.
+Synapse Bank, the customer ("Cy Demo") and the account are fictional. A "Demo data" tag is on screen for the whole video (bottom-left corner). The ID, date of birth and one-time code are demo values. They go into private fields (dots on screen). The one-time code on the Demo phone panel is blurred in the video. The call id, its short form and the trace ids on the supervisor screen are cut to dots plus their last 4 characters from the first frame they enter the page. The product's own masking is untouched: the chat shows "[customer ID withheld]" and the narration says card numbers are withheld in the chat as well.
 
 ## Timing notes
 
-The assistant waits about 20 seconds for a yes after a read-back, then drops the request ("Okay, I haven't frozen anything"). The spec sends each yes within about 13 seconds of the read-back, so keep the narration around that step short.
+The assistant waits about 20 seconds for a yes after a read-back, then drops the request ("Okay, I haven't frozen anything"). The spec types each yes during its voice line and presses Enter after the line ends, about 9 seconds after the read-back, so keep the narration around that step short. The assistant's wording varies between runs, so the spec matches read-backs by a question mark and outcomes only in messages after the yes.
 
 ## Trims
 
-Silent waits for the assistant are not trimmed. The video holds the chat while the assistant answers.
+Nothing is trimmed. Short narrated lines ("The assistant is writing its reply", "is freezing the card now", "is placing the order now") cover the waits for the assistant. One stretch of about 3.3 s without narration remains, while the customer's order request is typed on screen.
 
 ## Narration
 
@@ -63,7 +63,7 @@ export DEMO_OUT=$HOME/synapse-run/demo-out
 DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$DEMO_OUT scripts/demo_reseed.sh   # see ../reseed-demo-callers.md
 scripts/demo_narration.sh j1-lost-card-chat
 cd e2e && DEMO_CONFIRM=1 perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j1-lost-card-chat.spec.mjs
-cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j1-lost-card-chat   # fails if any quiet between lines is under 0.5 s
+cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j1-lost-card-chat   # fails if any quiet is under 0.5 s (1.0 s in the cold open); lists silences over 3 s
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/j1-lost-card-chat demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4 \
   --seat customer=$DEMO_OUT/j1-lost-card-chat/customer.webm --seat supervisor=$DEMO_OUT/j1-lost-card-chat/supervisor.webm
 ```

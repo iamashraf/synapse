@@ -34,13 +34,13 @@ for (const id of IDS) {
     const secs = lines.reduce((t, l) => t + lineSeconds(l), 0);
     assert.ok(secs >= 60 && secs <= 180, `${id}: about ${Math.round(secs)} s`);
     assert.ok(lines.every((l) => l.caption && l.caption.length <= 60), 'every line has a short caption');
-    assert.doesNotMatch(text + JSON.stringify(lines), /—|–/, 'no dashes');
+    assert.doesNotMatch(text + JSON.stringify(lines), /\u2014|\u2013/, 'no dashes');
     assert.doesNotMatch(text, /\b(he|she|his|her|hers|him|man|woman|sir|madam|guys)\b/i, 'no gendered words');
     const spec = readFileSync(new URL(`../demo/${id}.spec.mjs`, import.meta.url), 'utf8');
     assert.match(spec, new RegExp(`const ID = '${id}'`));
     assert.match(spec, /^test\(`\$\{ID\} /m);
     assert.match(spec, new RegExp(CALLER_SPECS.includes(id) ? 'caller: true' : 'DEMO_CONFIRM|guard\\('));
-    assert.doesNotMatch(spec, /—/);
+    assert.doesNotMatch(spec, /\u2014/);
     assert.ok(existsSync(new URL(`../../docs/demo/${id}/README.md`, import.meta.url)));
   });
 }

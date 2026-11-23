@@ -51,10 +51,10 @@ export const mixArgs = ({ clips, duck, call, out }) => ['-y', '-hide_banner', ..
 
 export const MARKER_S = 0.6; // the mux trims the sync marker off the start of each seat
 
-// seats joined with a cross-fade: [{ dur }] seconds -> ffmpeg args (fps 10, crf 30, Opus 16k like the single path)
+// seats joined with a cross-fade (each seat's audio is padded with silence to its part's length, or a shorter audio would pull the next seat's voice ahead of its picture): [{ dur }] seconds -> ffmpeg args (fps 10, crf 30, Opus 16k like the single path)
 export function joinArgs({ parts, durs, fade = 0.5, out }) {
   const v = [], a = [];
-  parts.forEach((_, i) => { v.push(`[${i}:v]fps=10,format=yuv420p,setpts=PTS-STARTPTS[v${i}]`); a.push(`[${i}:a]aresample=${rate},aformat=channel_layouts=mono[a${i}]`); });
+  parts.forEach((_, i) => { v.push(`[${i}:v]fps=10,format=yuv420p,setpts=PTS-STARTPTS[v${i}]`); a.push(`[${i}:a]aresample=${rate},aformat=channel_layouts=mono,apad=whole_dur=${durs[i]}[a${i}]`); });
   let vl = 'v0', al = 'a0', sum = 0;
   for (let k = 1; k < parts.length; k++) {
     sum += durs[k - 1];

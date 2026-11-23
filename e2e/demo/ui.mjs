@@ -5,8 +5,8 @@ export const THINK = 2500; // a viewer's beat after each agent reply
 export async function typeSlow(page, text) {
   for (const [i, ch] of [...text].entries()) await page.keyboard.type(ch, { delay: 55 + ((i * 37) % 41) });
 }
-export async function caption(page, text, { bottom = 12 } = {}) {
-  await page.evaluate(([t, b]) => {
+export async function caption(page, text, { bottom = 12, top } = {}) { // top: place the band at the top instead (for pages whose bottom holds content)
+  await page.evaluate(([t, b, tp]) => {
     let el = document.getElementById('demo-caption');
     if (!t) { el?.remove(); return; } // empty text clears the caption
     if (!el) {
@@ -14,9 +14,10 @@ export async function caption(page, text, { bottom = 12 } = {}) {
       el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 16px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
       document.body.append(el);
     }
-    el.style.bottom = `${b}px`;
+    el.style.bottom = tp === undefined ? `${b}px` : 'auto';
+    el.style.top = tp === undefined ? 'auto' : `${tp}px`;
     el.textContent = t;
-  }, [text, bottom]);
+  }, [text, bottom, top]);
 }
 // Spotlight + cursor. Everything is styled through element.style / CSSOM and SVG attributes (like the caption), so a strict CSP is fine.
 export const FADE_MS = 400; // spotlight slide/fade between targets

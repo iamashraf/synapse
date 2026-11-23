@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "161816b63088771053211834d6308817701444027e1309f5360983a874ccae31",
+    "deploy/compose.yaml": "f94c47eec41498a217fe9657fe1d67aea6e57bfbb2dea094cf1f6f308c517d56",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -141,6 +141,11 @@ def test_every_wired_client_has_a_client_folder_and_an_https_callstate_url():
     for name, d in s.items():
         for k, v in d.get("environment", {}).items():
             assert not str(v).startswith(("http://", "ws://")), (name, k)
+
+
+def test_callstate_reaches_memory_over_https_with_its_client_folder():  # the forget route deletes memory through this hop
+    env = services(OVERLAY)["callstate"]["environment"]
+    assert env["MEMORY_URL"] == "https://memory:8801" and env["TLS_CLIENT_DIR"]
 
 
 def test_health_checks_are_tls_probes_not_plain_http():

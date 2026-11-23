@@ -37,4 +37,4 @@ cd e2e && DEMO_CONFIRM=1 DEMO_FLOWS_DIR=<live repo>/flows npx playwright test -c
 node scripts/demo_narrated_mux.mjs results/demo-out/12-line-bind results/demo-out/12-line-bind/admin.webm docs/demo/12-line-bind/12-line-bind-demo.mp4
 ```
 
-Check the MP4 is at most 2 MB, then run `python3 scripts/check_demo_assets.py`. Do not show the full phone numbers in a recording you publish if they are real: the demo numbers are fictional.
+Check the MP4 is at most 2 MB, then run `python3 scripts/check_demo_assets.py`.

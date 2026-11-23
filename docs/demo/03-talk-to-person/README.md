@@ -1,6 +1,6 @@
 # Demo 3: talk to a person
 
-Status: spec and WAV tooling written. Not yet run. Everything marked "unverified" needs one live dry run.
+Status: the take passes live (run 3 of 4; the handoff, the desk and both voices work). The MP4 is not committed yet: the desk shows a red "live transcript is not available" banner on a voice call (see Known gaps).
 
 A caller phones the "Talk to a person" line. The assistant puts her in the queue, and a staff member who is Ready on the agent desk takes the call and talks to her. Staff end the call and save a wrap-up. The video carries both voices.
 
@@ -42,7 +42,13 @@ Audio works as in [demo 2](../02-call/README.md#how-the-audio-works): each conte
 
 Run once with nobody Ready (skip step 1 by hand). The expected result is the greeting, the caller line, then the fixed "no one free" line and the end of the call. That proves the voice path before a staff member is involved.
 
-## Unverified until a live dry run
+## Known gaps (seen live)
+
+- A voice-only caller page has no event stream, so it shows no "Waiting for a person", "has joined the call" or "Call ended". The spec does not assert them. The voices and the desk carry the story.
+- The desk shows a red "The live transcript is not available" banner for a voice call (the transcript fetch fails). Fixing it needs a console or call-state change and a rebuild.
+- Both recordings span the whole call and each audio track holds all voices. The combined video is the caller recording to the offer, then the staff recording, over the caller audio (ffmpeg trim, not `demo_join.sh`).
+
+## Was unverified before the first live run
 
 - The whole voice handoff to a browser desk. This has not been seen working.
 - Whether the live stack runs with `ESCALATION_HUMANS=1`, and whether routing is in offer mode.

@@ -1,0 +1,57 @@
+[
+ {
+  "id": "intro",
+  "text": "This is the Users page. An admin uses it to add people and to decide who can sign in.",
+  "caption": "Users"
+ },
+ {
+  "id": "list",
+  "text": "The table lists the people this admin manages. Each row shows a staff ID, roles, a team and a status.",
+  "caption": "The people an admin manages"
+ },
+ {
+  "id": "teams",
+  "text": "Teams group people. The Teams button lists them, and an admin can create one here.",
+  "caption": "Teams"
+ },
+ {
+  "id": "add",
+  "text": "To add a person, the admin presses the Add button and types a username. An admin adds supervisors. A supervisor adds agents.",
+  "caption": "Add a person"
+ },
+ {
+  "id": "invite",
+  "text": "The console makes a one-time invite code. It shows the code, the username, the staff ID and the time the code is valid until. The code is blurred in this video.",
+  "caption": "One-time invite (blurred)"
+ },
+ {
+  "id": "once",
+  "text": "The code is shown only once. The admin passes it to the new person with their username. The window closes only when the admin presses Done.",
+  "caption": "Shown once"
+ },
+ {
+  "id": "invited",
+  "text": "The new row now has the status Invited. The person has no password yet, so they cannot sign in.",
+  "caption": "Status: Invited"
+ },
+ {
+  "id": "team",
+  "text": "Next the admin assigns a team. They pick one from the list and press Move.",
+  "caption": "Assign a team"
+ },
+ {
+  "id": "team-done",
+  "text": "A message confirms the move, and the row now shows the team.",
+  "caption": "Team assigned"
+ },
+ {
+  "id": "disable",
+  "text": "To stop someone signing in, the admin disables them. First the console says what will happen: they cannot sign in, and their history stays.",
+  "caption": "Disable"
+ },
+ {
+  "id": "outro",
+  "text": "The row now reads Disabled. An admin can enable the person again later. The console has no delete button, so a disabled person stays in the list.",
+  "caption": "Disabled, not deleted"
+ }
+]

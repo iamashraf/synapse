@@ -1,0 +1,42 @@
+[
+ {
+  "id": "intro",
+  "text": "This is the Overview page. Each card shows one figure for one area, and links to that area's page. The label at the top says the console API is healthy.",
+  "caption": "Overview"
+ },
+ {
+  "id": "flows",
+  "text": "The Flows card counts the flows. It says how many are published and how many wait as drafts.",
+  "caption": "Flows"
+ },
+ {
+  "id": "lines",
+  "text": "The Phone numbers card counts the lines. It says how many have a number and how many take test calls only.",
+  "caption": "Phone numbers"
+ },
+ {
+  "id": "agents",
+  "text": "The Specialist agents card counts the agents and the tools in the catalogue.",
+  "caption": "Specialist agents"
+ },
+ {
+  "id": "cost",
+  "text": "The cost card shows the language model spend for the last seven days. It says unpriced when a model has no price.",
+  "caption": "LLM cost"
+ },
+ {
+  "id": "quality",
+  "text": "The Quality card counts finished calls, out of the latest fifty, that no one has reviewed yet.",
+  "caption": "Quality"
+ },
+ {
+  "id": "audit",
+  "text": "The Recent audit card lists the newest audit rows with the time, who did it, what they did and the outcome. A label says whether the audit chain is intact.",
+  "caption": "Recent audit"
+ },
+ {
+  "id": "outro",
+  "text": "Each card has a link at its foot. This one opens the full Audit log.",
+  "caption": "Open the audit log"
+ }
+]

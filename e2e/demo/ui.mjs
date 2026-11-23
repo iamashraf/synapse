@@ -11,30 +11,74 @@ export async function caption(page, text, { bottom = 12 } = {}) {
     if (!t) { el?.remove(); return; } // empty text clears the caption
     if (!el) {
       el = document.createElement('div'); el.id = 'demo-caption';
-      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:99999;background:#111;color:#fff;font:600 16px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
+      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 16px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
       document.body.append(el);
     }
     el.style.bottom = `${b}px`;
     el.textContent = t;
   }, [text, bottom]);
 }
-// A highlight ring plus a pointer dot that glides to the target. Styled through element.style (CSSOM), like the caption, so a strict CSP is fine.
+// Spotlight + cursor. Everything is styled through element.style / CSSOM and SVG attributes (like the caption), so a strict CSP is fine.
+export const FADE_MS = 400; // spotlight slide/fade between targets
+export const SMALL = { w: 160, h: 40 }; // a target below this gets more padding (no zoom: scaling a wrapper breaks layout)
+export const spotPad = (b) => (b.width < SMALL.w || b.height < SMALL.h ? 16 : 8);
+// Where the arrow tip lands: the bottom-right corner of the padded cut-out, so the arrow body hangs outside it, never over the text.
+// Near the right/bottom viewport edge it flips to the left/top corner. Pure, for node --test.
+export function cursorSpot(b, vp, pad = spotPad(b), arrow = { w: 22, h: 30 }) {
+  const right = b.x + b.width + pad, bottom = b.y + b.height + pad;
+  return { x: right + arrow.w > vp.width ? b.x - pad : right, y: bottom + arrow.h > vp.height ? b.y - pad : bottom, flipX: right + arrow.w > vp.width, flipY: bottom + arrow.h > vp.height };
+}
 export async function pointAt(page, target, { glide = 700 } = {}) {
   await target.scrollIntoViewIfNeeded();
   const b = await target.boundingBox();
   if (!b) return;
-  await page.evaluate(([b, g]) => {
-    const mk = (id, css) => {
+  const vp = page.viewportSize?.() ?? { width: 1280, height: 720 };
+  const pad = spotPad(b), tip = cursorSpot(b, vp, pad);
+  await page.evaluate(([b, pad, tip, g, fade]) => {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || (dark ? '#7FA8FF' : '#1F5BC4'); // console tokens
+    const mk = (id, css, svg) => {
       let el = document.getElementById(id);
-      if (!el) { el = document.createElement('div'); el.id = id; el.style.cssText = `position:fixed;pointer-events:none;z-index:99998;${css}`; document.body.append(el); }
+      if (!el) {
+        el = svg ? document.createElementNS('http://www.w3.org/2000/svg', 'svg') : document.createElement('div');
+        el.id = id; el.style.cssText = `position:fixed;pointer-events:none;z-index:2147483646;opacity:0;${css}`; document.body.append(el);
+        void el.offsetWidth; // first use: start from here, no slide from 0,0
+      }
       return el;
     };
-    const ring = mk('demo-ring', 'border:3px solid #f5a623;border-radius:8px;box-shadow:0 0 0 4px rgba(245,166,35,.35);left:0;top:0;width:0;height:0');
-    const dot = mk('demo-dot', 'width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#f5a623;border:2px solid #fff;left:40vw;top:90vh');
-    ring.style.transition = dot.style.transition = `all ${g}ms ease-in-out`;
-    ring.style.left = `${b.x - 4}px`; ring.style.top = `${b.y - 4}px`; ring.style.width = `${b.width + 8}px`; ring.style.height = `${b.height + 8}px`;
-    dot.style.left = `${b.x + Math.min(b.width / 2, 120)}px`; dot.style.top = `${b.y + Math.min(b.height / 2, 24)}px`;
-  }, [b, glide]);
-  await page.waitForTimeout(glide);
+    const spot = mk('demo-spot', 'box-sizing:border-box;border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.45);left:0;top:0;width:0;height:0');
+    const cur = mk('demo-cursor', 'left:40vw;top:90vh;width:22px;height:30px;overflow:visible', true);
+    if (!cur.firstChild) {
+      cur.setAttribute('viewBox', '0 0 22 30');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M1 1 L1 22 L6.5 17 L10.5 26.5 L14 25 L10 15.8 L17.5 15.8 Z');
+      path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linejoin', 'round');
+      cur.append(path);
+    }
+    const first = spot.style.opacity !== '1';
+    spot.style.border = `2px solid ${accent}`;
+    spot.style.transition = first ? `opacity ${fade}ms ease` : `all ${fade}ms ease-in-out`;
+    cur.style.transition = `left ${g}ms ease-in-out, top ${g}ms ease-in-out, opacity ${fade}ms ease`;
+    if (first) { spot.style.left = `${b.x - pad}px`; spot.style.top = `${b.y - pad}px`; spot.style.width = `${b.width + 2 * pad}px`; spot.style.height = `${b.height + 2 * pad}px`; void spot.offsetWidth; spot.style.transition = `all ${fade}ms ease-in-out`; }
+    spot.style.opacity = cur.style.opacity = '1';
+    spot.style.left = `${b.x - pad}px`; spot.style.top = `${b.y - pad}px`; spot.style.width = `${b.width + 2 * pad}px`; spot.style.height = `${b.height + 2 * pad}px`;
+    cur.style.left = `${tip.x - (tip.flipX ? 22 : 0)}px`; cur.style.top = `${tip.y - (tip.flipY ? 30 : 0)}px`;
+    cur.style.transform = `scale(${tip.flipX ? -1 : 1},${tip.flipY ? -1 : 1})`; // tip stays on the target corner
+    window.__demoTip = tip;
+  }, [b, pad, tip, glide, FADE_MS]);
+  await page.waitForTimeout(Math.max(glide, FADE_MS));
 }
-export const clearPointer = (page) => page.evaluate(() => { document.getElementById('demo-ring')?.remove(); document.getElementById('demo-dot')?.remove(); });
+// small click ripple at the cursor tip, for a beat that has an action
+export const clickRipple = (page) => page.evaluate(() => {
+  const t = window.__demoTip; if (!t) return;
+  const r = document.createElement('div');
+  r.style.cssText = `position:fixed;pointer-events:none;z-index:2147483646;left:${t.x - 14}px;top:${t.y - 14}px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #111`;
+  document.body.append(r);
+  r.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.6)', opacity: 0 }], { duration: 450, easing: 'ease-out' }).finished.then(() => r.remove());
+});
+// fade out at the end of a beat; the elements stay (invisible) so the next beat slides in from here. remove: true on teardown.
+export const clearPointer = (page, { remove = false } = {}) => page.evaluate(([rm, fade]) => new Promise((res) => {
+  const els = ['demo-spot', 'demo-cursor'].map((i) => document.getElementById(i)).filter(Boolean);
+  els.forEach((e) => { e.style.opacity = '0'; });
+  setTimeout(() => { if (rm) els.forEach((e) => e.remove()); res(); }, fade);
+}), [remove, FADE_MS]);

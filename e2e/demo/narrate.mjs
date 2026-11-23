@@ -3,7 +3,7 @@
 // Pure helpers (no playwright) are exported for node --test. Interface: demos/narration-kit.md
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { caption, pointAt, clearPointer } from './ui.mjs';
+import { caption, pointAt, clearPointer, clickRipple } from './ui.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const MS_PER_CHAR = 65; // used when no clip length is known (offline dry run)
@@ -103,11 +103,11 @@ export function narrator(target, lines, opts = {}) {
       return { id, start };
     },
     write: () => writeCueLog(dir, log),
-    // one beat: the line starts, the pointer glides to the target, the action runs, the result is held, then the line ends
+    // one beat: the line starts, the spotlight and cursor glide to the target, the action runs, the result is held, then the line ends
     async show(id, target, action, { hold = 1200, glide = 700 } = {}) {
       const s = await this.say(id, { wait: false });
       await pointAt(page, target, { glide });
-      if (action) await action();
+      if (action) { await clickRipple(page); await action(); }
       await page.waitForTimeout(hold);
       await s.done();
       await clearPointer(page);

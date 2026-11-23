@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag } from './ui.mjs';
+import { pause, demoTag, clearPointer } from './ui.mjs';
 
 const ID = 'j1-lost-card-chat';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -55,6 +55,21 @@ const together = (...locs) => ({
   },
 });
 
+// the part of an element's text that matches `re`, as a spotlight target (the box of just those words)
+const textIn = (loc, re) => ({
+  scrollIntoViewIfNeeded: () => loc.scrollIntoViewIfNeeded(),
+  boundingBox: () => loc.evaluate((el, src) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const m = new RegExp(src).exec(n.nodeValue);
+      if (!m) continue;
+      const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      const b = r.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
+    }
+    return null;
+  }, re.source),
+});
+
 test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, async ({ kase }) => {
   test.setTimeout(15 * 60 * 1000);
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this spends model calls and changes live demo state (freezes a card). Set DEMO_CONFIRM=1.');
@@ -84,13 +99,13 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     }
   };
   // the agent's latest message once it matches `re` and the typing dots are gone
-  const lastMatching = async (re, what, timeout = 120000, after = 0) => { // after: only a message beyond this many agent messages counts (not the read-back itself)
+  const lastMatching = async (re, what, timeout = 120000, after = 0, settleMs = 300) => { // after: only a message beyond this many agent messages counts (not the read-back itself)
     let text = '';
     await expect.poll(async () => {
       text = (await bots.last().innerText().catch(() => '')).trim();
       return (await bots.count()) > after && re.test(text) && (await typing.count()) === 0;
-    }, { message: what, timeout, intervals: [500] }).toBe(true);
-    await pause(page, 300);
+    }, { message: what, timeout, intervals: [100] }).toBe(true);
+    if (settleMs) await pause(page, settleMs);
     return text;
   };
   // typing is the beat's action; Enter comes after the line, so the typed text (dots for a secret) stays lit while it is spoken
@@ -124,19 +139,20 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     });
 
     await test.step('1 ask for help', async () => {
-      await chapterCard(page, nc, { num: 1, title: 'Ask for help', subtitle: 'The customer\'s screen' });
+      await chapterCard(page, nc, { num: 1, title: 'Ask for help', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
       const wide = (await tab.count()) === 0;
       await nc.show('tab', wide ? page.getByRole('heading', { name: 'Chat with us' }) : tab, wide ? null : () => tab.click());
       await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
-      await nc.show('topic', page.getByRole('button', { name: 'Lost or stolen card' }), () => page.getByRole('button', { name: 'Lost or stolen card' }).click(), { actAt: 1900 }); // lit first, clicked once the topic is named
+      await nc.show('topic', page.getByRole('button', { name: 'Lost or stolen card' }), async () => { await page.getByRole('button', { name: 'Lost or stolen card' }).click(); await clearPointer(page); }, { actAt: 1900, hold: 1800 }); // lit first, clicked once the topic is named; the spotlight is released on the click (the button is gone) and the message stays on screen >= 1.5 s
       await expect(page.locator('.msg.me .b').first()).toHaveText('I lost my debit card.');
+      await pause(page, 1800); // the message appears a few seconds after the click: it stays on screen >= 1.5 s before the chapter card
       await expect(s.getByTestId('wall-row').first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
       await kase.shot(page, '01-topic');
     });
 
     await test.step('2 prove who you are', async () => {
-      await chapterCard(page, nc, { num: 2, title: 'Prove who you are', subtitle: 'The customer\'s screen' });
+      await chapterCard(page, nc, { num: 2, title: 'Prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       await field('Customer ID');
       await typed(nc, 'id-ask', secretForm, '#secret', persona.id, { hold: 600 });
       const waitId = await nc.say('wait-reply', { wait: false }); // covers the assistant's reply
@@ -153,7 +169,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await settle();
       await waitDob.done();
       await nc.point('dob-hidden', dobMsg, { hold: 2000 });
-      await nc.point('masked', dobMsg, { hold: 1500 });
+      await nc.point('masked', textIn(bots.filter({ hasText: /digit code/ }).last(), /\[number withheld\]/), { hold: 1500, pad: 4 }); // the code length, shown as withheld in the assistant's message
       const phone = page.getByRole('group', { name: /^Demo phone/ });
       await expect(phone, 'the demo phone panel is missing: the customer bundle must be the STACK_DEMO=1 build').toBeVisible({ timeout: 120000 });
       const code = page.locator('.phone .code');
@@ -170,17 +186,16 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     });
 
     await test.step('3 freeze the card', async () => {
-      await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' });
+      await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       const hand = bots.filter({ hasText: /put you through|through to the|transfer|connect you|specialist/i }).first();
       await expect(hand, 'the hand-off message "I\'ll put you through to the team"').toBeVisible({ timeout: 120000 });
       await nc.point('handoff', hand, { hold: 1500 });
       await lastMatching(/freeze[\s\S]*\?\s*$/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified
       await nc.point('readback', bots.last(), { hold: 300 });
+      await nc.point('masked-card', textIn(bots.last(), /ending \[number withheld\]/), { hold: 800, pad: 4 }); // the first real masked card number
       const asked = await bots.count();
       await typed(nc, 'yes-1', composer, '#msg', 'Yes, freeze it.', { hold: 400 }); // sent only after the line, so the reply lands on its own line
-      const wait = await nc.say('wait-freeze', { wait: false });
-      const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome', 120000, asked);
-      await wait.done();
+      const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome', 120000, asked, 0); // no wait line: the reply must not be on screen before its own line
       expect(done, 'the freeze is confirmed').toMatch(/\b(is|been|now) frozen/i);
       expect(done, 'the confirmation did not time out').not.toMatch(/haven't/i);
       await kase.shot(page, '03-frozen');
@@ -188,7 +203,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     });
 
     await test.step('4 order a replacement', async () => {
-      await chapterCard(page, nc, { num: 4, title: 'Order a replacement', subtitle: 'The customer\'s screen' });
+      await chapterCard(page, nc, { num: 4, title: 'Order a replacement', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       // the caller's yes must be a plain one: "yes, please order it" is judged unclear
       await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 500 });
       const wait1 = await nc.say('wait-reply', { wait: false });
@@ -197,9 +212,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await nc.point('order-readback', bots.last(), { hold: 3000 });
       const askedOrder = await bots.count();
       await typed(nc, 'yes-2', composer, '#msg', 'Yes, please go ahead.', { hold: 400 });
-      const wait2 = await nc.say('wait-order', { wait: false });
-      const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome', 120000, askedOrder);
-      await wait2.done();
+      const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome', 120000, askedOrder, 0);
       expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i);
       expect(done, 'the order is placed').toMatch(/replacement[^.]*on its way/i);
       expect(done, 'a new message, not the read-back again').not.toBe(readback);
@@ -217,9 +230,9 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
     await test.step('5 supervisor view: check the record', async () => {
       await s.bringToFront();
       await ns.marker();
-      await chapterCard(s, ns, { num: 5, title: 'Supervisor view', subtitle: 'Check the record. A different seat.' });
+      await chapterCard(s, ns, { num: 5, title: 'Supervisor view', subtitle: 'Check the record. A different seat.' }, { ms: 2400 });
       const ended = s.getByRole('button', { name: 'Ended' });
-      await ns.show('sup-ended', ended, () => ended.click(), { hold: 1500 });
+      await ns.show('sup-ended', ended, () => ended.click(), { hold: 1500, pad: 1 }); // pad 1: the Live button beside it stays clear
       const row = s.getByTestId('wall-row').first(); // newest first
       await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
       await expect.soft(row, 'the wall row says Chat, not Call').toContainText('Chat');
@@ -238,7 +251,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       const verification = s.locator('dt').filter({ hasText: /^Verification$/ });
       const verificationValue = verification.locator('xpath=following-sibling::dd[1]');
       await expect(verificationValue, 'the call page shows the verification tier').toContainText('strong_verified');
-      await ns.point('sup-verified', together(verification, verificationValue), { hold: 2000 });
+      await ns.point('sup-verified', together(verification, verificationValue), { hold: 2000, pad: 2 });
       const path = s.getByRole('region', { name: 'Path', exact: true });
       await path.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); }); // 64 px: the heading stays below the console header; // the whole Path card, heading included; the graph above stays out of frame
       await ns.point('sup-path', path, { hold: 1500 });
@@ -253,11 +266,10 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       const rows = (a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}]`);
       for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card', 'order_card']) await expect(rows(a).and(s.locator('[data-outcome=done]')), `${a} is done`).toBeVisible();
       await kase.shot(s, '06-call-actions');
-      await ns.point('sup-freeze', together(rows('request_freeze'), rows('confirm_freeze'), rows('freeze_card')), { hold: 3000 });
-      await ns.point('sup-order', rows('order_card'), { hold: 3000 });
-      await ns.say('recap');
+      await ns.point('sup-freeze', together(rows('request_freeze'), rows('confirm_freeze'), rows('freeze_card')), { hold: 3000, pad: 1 });
+      await ns.point('sup-order', rows('order_card'), { hold: 3000, pad: 1 });
       const tail = { title: 'Lost card in chat', subtitle: 'What this does not show: a freeze refused before verification, a phone call, the audit log entry for the freeze, a real bank. The record shown is the call page, not the audit log.', tag: 'Demo data' };
-      await card(s, tail, { n: ns, say: ['limits', 'limits-2', 'record', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
+      await card(s, tail, { n: ns, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
       await pause(s, 800);
     });
   } finally {

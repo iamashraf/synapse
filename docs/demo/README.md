@@ -9,6 +9,14 @@ These demos are the source of truth for open-source users. Each one shows a real
 - Demos use fictional personas. No demo contains credentials, one-time codes, tokens or real caller data.
 - Where a fact was not checked on a live stack, the README says "unverified".
 
+## What gets committed
+
+- Videos and audio stay out of git. Runs record them locally under `results/demo-out` or `$DEMO_OUT`, and `.gitignore` blocks them.
+- Commit only each demo's README plus up to 6 small screenshots (under 300 KB each) that show the steps, for example verified, frozen, replacement, wall and audit.
+- Copy shots with `python3 scripts/demo_publish_shots.py demo-01 verified.png frozen.png`. It shrinks them and refuses videos.
+- Videos are linked from the README. Hosting (release assets or LFS) is not decided yet.
+- `tests/test_demo_assets_guard.py` fails on any tracked file over 300 KB here, over 3 MB total, or any video, audio or archive. Run it by hand with `python3 scripts/check_demo_assets.py`.
+
 ## Planned demos
 
 | # | Demo | Status |

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the live wall. Every call and chat that is happening now is a row, and the header counts them. The wall is where a supervisor starts.",
+    "caption": "The live wall"
+  },
+  {
+    "id": "columns",
+    "text": "Each row shows the call, its type, the line it came in on, the flow and its version, the current step, who handles it, how long it has lasted, and whether the caller is verified.",
+    "caption": "One row per call"
+  },
+  {
+    "id": "start",
+    "text": "Now a caller opens the help page and sends a chat message. A new row appears on the wall, with no reload.",
+    "caption": "A caller starts a chat"
+  },
+  {
+    "id": "row",
+    "text": "The new row is a chat. It shows the line, the flow, the step it is on, and the assistant that handles it. The timers keep running while the chat goes on.",
+    "caption": "The new row"
+  },
+  {
+    "id": "filter",
+    "text": "The filter above the table switches between All, Live and Ended. Live shows only the calls that are in progress, and Ended shows the ones that have finished.",
+    "caption": "Filter: All, Live, Ended"
+  },
+  {
+    "id": "ended",
+    "text": "Now the caller ends the chat. The row stays on the wall until the page reloads and is marked Ended, and the Ended filter shows it.",
+    "caption": "The chat ends: marked Ended"
+  },
+  {
+    "id": "end",
+    "text": "Clicking a row opens the call detail page. This is how a supervisor goes from what is happening right now to the detail of one call.",
+    "caption": "Enter or click opens the detail"
+  }
+]

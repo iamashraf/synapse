@@ -1,0 +1,42 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the Queue and agents page. It answers two questions: who is waiting for a person, and who can take them.",
+    "caption": "Queue and agents"
+  },
+  {
+    "id": "stats",
+    "text": "The summary counts how many callers are waiting, the longest wait, how many agents are Ready, and how many are on a call.",
+    "caption": "Waiting, longest wait, Ready, on a call"
+  },
+  {
+    "id": "setup",
+    "text": "For this demo one agent is signed in but set to Away, so nobody is Ready. A caller asks the assistant for a person.",
+    "caption": "A caller asks for a person"
+  },
+  {
+    "id": "row",
+    "text": "A row appears under Waiting for a person. It shows a short call reference, the state Queued, why the caller is waiting, the queue, and a timer for how long. The callers who have waited longest come first.",
+    "caption": "A waiting caller"
+  },
+  {
+    "id": "timer",
+    "text": "The timer on the row shows how long this caller has waited. The longest wait in the summary is the wait of the first row, because the callers who have waited longest come first.",
+    "caption": "The timer and the longest wait"
+  },
+  {
+    "id": "agents",
+    "text": "The Agents table shows each agent and their status. Our agent is Not ready, so the call stays queued.",
+    "caption": "Agents and their status"
+  },
+  {
+    "id": "target",
+    "text": "The Team page shows the target time for the queue, with the oldest wait next to it. A pill says whether that wait is within the target or over it.",
+    "caption": "Team page: target and oldest wait"
+  },
+  {
+    "id": "end",
+    "text": "Together the two pages tell a supervisor whether callers are waiting, and whether anyone is able to take them.",
+    "caption": "Waiting, and who can take them"
+  }
+]

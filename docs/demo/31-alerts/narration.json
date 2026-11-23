@@ -1,0 +1,37 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the Alerts page. An alert appears here when a caller waits too long for a person, or when the safety guard locks a call.",
+    "caption": "Alerts"
+  },
+  {
+    "id": "setup",
+    "text": "For this demo one agent is signed in to the desk but set to Away, so nobody is able to take a call. A caller now asks the assistant for a person, and the call goes into the queue.",
+    "caption": "Nobody is Ready. A caller asks for a person"
+  },
+  {
+    "id": "wait",
+    "text": "Each queue has a target time for answering. We wait for this caller to pass it.",
+    "caption": "Waiting past the target"
+  },
+  {
+    "id": "list",
+    "text": "New alerts do not push the list around. A button at the top says how many new alerts there are, and the supervisor presses Show to add them to the list. The list shows the newest first.",
+    "caption": "Newest first, updates on its own"
+  },
+  {
+    "id": "alert",
+    "text": "The alert appears. It says Long wait, it names the call by a short reference and the line, and it says how long the caller has waited. The text says that the caller has waited a long time for a person.",
+    "caption": "Long wait"
+  },
+  {
+    "id": "open",
+    "text": "The Open call button takes the supervisor straight to the detail page of that call.",
+    "caption": "Open call"
+  },
+  {
+    "id": "end",
+    "text": "From there a supervisor can read what the caller asked for, and see the path the call took.",
+    "caption": "Then act"
+  }
+]

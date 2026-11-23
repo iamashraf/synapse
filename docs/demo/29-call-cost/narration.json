@@ -1,0 +1,42 @@
+[
+  {
+    "id": "intro",
+    "text": "This demo is about cost. The console records what each call cost in model usage, grouped by role. We start on the detail page of a call that has ended.",
+    "caption": "What did this call cost?"
+  },
+  {
+    "id": "panel",
+    "text": "The LLM cost panel is a small table. Each row is a role, with its number of requests, its input tokens, its output tokens, and its cost in US dollars.",
+    "caption": "The LLM cost panel"
+  },
+  {
+    "id": "total",
+    "text": "Under the table is the total for the call, in US dollars.",
+    "caption": "The total for one call"
+  },
+  {
+    "id": "scope",
+    "text": "Cost is split by role, so a supervisor can see which part of the system made the requests. The panel never shows what was said on the call, only counts and dollars.",
+    "caption": "By role, never the call text"
+  },
+  {
+    "id": "nav",
+    "text": "To see the cost of many calls, open LLM cost in the menu.",
+    "caption": "Menu: LLM cost"
+  },
+  {
+    "id": "page",
+    "text": "This page adds up the cost per role over a period. A selector switches between the last day, the last 7 days and the last 30 days. The page shows only tokens and dollars.",
+    "caption": "Cost per role over a period"
+  },
+  {
+    "id": "calls",
+    "text": "Here each role also has a Calls column, which is the number of calls the role took part in. Under the table is the total for the whole period.",
+    "caption": "Calls per role, and the total"
+  },
+  {
+    "id": "end",
+    "text": "It tells a supervisor where the model spend goes.",
+    "caption": "Where the spend goes"
+  }
+]

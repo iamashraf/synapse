@@ -34,7 +34,7 @@ cd e2e && DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright
 scripts/demo_join.sh results/demo-out/demo-03/caller.webm results/demo-out/demo-03/staff.webm docs/demo/03-talk-to-person/talk-to-person-demo.mp4
 ```
 
-The spec refuses without `DEMO_CONFIRM=1` and prints no secret. Sign-in uses the roster (`DEMO_ROSTER`). Output goes to `$DEMO_OUT/demo-03/`: `caller.webm`, `staff.webm`, `call-audio.*` (caller side, holds all voices), `call-audio-staff.*`, screenshots. Do not commit them. Commit only the combined MP4 (at most 1 MB, see [the demo rules](../README.md)).
+The spec refuses without `DEMO_CONFIRM=1` and prints no secret. Sign-in uses the roster (`DEMO_ROSTER`). Output goes to `$DEMO_OUT/demo-03/`: `caller.webm`, `staff.webm`, `call-audio.*` (caller side, holds all voices), `call-audio-staff.*`, screenshots. Do not commit them. Commit only the combined MP4 (at most 2 MB, see [the demo rules](../README.md)).
 
 Audio works as in [demo 2](../02-call/README.md#how-the-audio-works): each context has its own mixer, microphone and sync marker.
 

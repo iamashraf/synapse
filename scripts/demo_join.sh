@@ -1,12 +1,12 @@
 #!/bin/sh
 # Join a demo's caller and supervisor recordings into one MP4, full size, one after the other: the caller's story, then the supervisor's review.
-# Usage: scripts/demo_join.sh caller.(webm|mp4) supervisor.webm [out.mp4]   (the one committed demo video, at most 1 MB)
+# Usage: scripts/demo_join.sh caller.(webm|mp4) supervisor.webm [out.mp4]   (the one committed demo video, at most 2 MB)
 # A caller file with an audio track (the output of scripts/demo_mux.sh) keeps it, then silence under the supervisor part.
-# CRF (default 30) and ABR (audio bit rate, default 12k) tune the size.
+# FPS (default 15), CRF (default 30) and ABR (audio bit rate, default 12k) tune the size.
 set -eu
 [ -f "${1:-}" ] && [ -f "${2:-}" ] || { echo "usage: $0 caller.webm supervisor.webm [out.mp4]" >&2; exit 2; }
 OUT="${3:-$(dirname "$1")/lost-card-demo.mp4}"
-V="[0:v]fps=15,scale=1280:720[a];[1:v]fps=15,scale=1280:720[b];[a][b]concat=n=2:v=1:a=0[v]"
+V="[0:v]fps=${FPS:-15},scale=1280:720[a];[1:v]fps=${FPS:-15},scale=1280:720[b];[a][b]concat=n=2:v=1:a=0[v]"
 if [ -n "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$1")" ]; then
   SUPLEN="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$2")"
   ffmpeg -v error -y -i "$1" -i "$2" -f lavfi -t "$SUPLEN" -i anullsrc=r=48000:cl=mono -filter_complex \

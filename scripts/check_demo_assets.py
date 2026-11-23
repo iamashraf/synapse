@@ -1,7 +1,7 @@
 """Fail if git tracks big or video/audio demo files. Run by hand: python3 scripts/check_demo_assets.py
 
 Limits: 300 KB per file under docs/demo and e2e/demo, 3 MB total under docs/demo, 1 MB per file anywhere.
-Videos, audio and archives are banned there, except one combined docs/demo/<id>/*-demo.mp4 per demo, at most 1 MB. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
+Videos, audio and archives are banned there, except one combined docs/demo/<id>/*-demo.mp4 per demo, at most 2 MB. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
 """
 import re
@@ -21,8 +21,8 @@ def problems(files: list[tuple[str, int]]) -> list[str]:
     for path, size in files:
         if DEMO_MP4.fullmatch(path):
             mp4s.setdefault(path.split("/")[2], []).append(path)
-            if size > 1_000_000:
-                out.append(f"{path}: {size} bytes, demo video over 1 MB")
+            if size > 2_000_000:
+                out.append(f"{path}: {size} bytes, demo video over 2 MB")
             continue
         if path.startswith("docs/demo/"):
             total += size

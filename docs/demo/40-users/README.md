@@ -18,7 +18,7 @@ An admin adds a person on the Users page, sees the one-time invite code, moves t
 ## Product notes
 
 - An admin adds a **supervisor**, not an agent. A supervisor adds agents, and only when the supervisor is in a team.
-- An admin sees only the people an admin manages (supervisors and below).
+- An admin sees only the people an admin manages (only supervisors).
 - A disabled user can be enabled again, except a demo-marked account outside the demo setup.
 
 ## Record it

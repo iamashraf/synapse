@@ -23,10 +23,10 @@ test(`${ID} erase one customer`, async ({ kase }) => {
     await useRole(page, 'superuser');
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
     await n.marker();
-    await n.say('intro');
 
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Privacy' }).click(); // in-app click, not goto
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
+    await n.say('intro');
     await expect(page.getByRole('heading', { name: 'Preview: voice consent today' })).toBeVisible();
     await expect(page.locator('.privacy-counts dd').first()).toBeVisible();
     const before = await counts();

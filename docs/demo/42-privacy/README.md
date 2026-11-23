@@ -11,7 +11,7 @@ A superuser reads the consent counts, erases one demo customer with the double c
 
 ## What it leaves behind
 
-- That customer's memory, voiceprint and consent are gone. Reseed after the take: `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` (see [reseed-demo-callers.md](../reseed-demo-callers.md)).
+- That customer's memory, voiceprint and consent are gone. Reseed after the take: `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` (see [reseed-demo-callers.md](../reseed-demo-callers.md)). The reseed resets customers, cards and card orders only. It does not restore the voiceprint or consent: re-enrol the persona if a voice demo needs it, or erase only a persona no voice demo uses.
 - Two audit rows (attempt and result) with the masked id `C**03`.
 - `writes.json` holds the erase and the consent counts before and after. No file in `flows/` changes.
 

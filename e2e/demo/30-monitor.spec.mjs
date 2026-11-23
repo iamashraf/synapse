@@ -28,6 +28,8 @@ test(`${ID} monitor: listen in and whisper on a live call`, async ({ kase }) => 
   const staff = await kase.open('staff', { initScript: MIXER_INIT });
   const caller = await kase.open('caller', { initScript: MIXER_INIT });
   const [page, desk, cp] = [sup.page, staff.page, caller.page];
+  // blur call and trace ids on every render so none reaches the video
+  await page.addInitScript(() => setInterval(() => { for (const el of document.querySelectorAll('h1, h2, span, code, div, td, dd')) if (!el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()))) el.style.filter = 'blur(8px)'; }, 100));
   const n = narrator(kase, loadLines(ID), { page });
   const logWrite = begin(kase.dir);
   const speak = async (from, to, name) => { const { start } = await say(from, wav(name)); await waitAgentTurn(to, start); await pause(to, THINK); };

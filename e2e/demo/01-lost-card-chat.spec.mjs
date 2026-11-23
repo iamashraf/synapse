@@ -1,4 +1,4 @@
-// Demo 1: a caller reports a lost debit card in the caller page chat; a supervisor then reviews the call in the console.
+// Demo 1: a caller reports a lost debit card in the caller page chat; a supervisor then reviews the call in the console (transcript, actions panel, own audit rows).
 // Spends model calls and changes live demo state (the card ends up frozen, a replacement is ordered). Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/01-lost-card-chat.spec.mjs
 // Persona values (customer id, date of birth) are read at run time from the seeded callers file; nothing is hard-coded or logged.
@@ -176,17 +176,23 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     expect(transcript, 'the customer id is masked').not.toContain(persona.id);
     await pause(s, THINK);
     await kase.shot(s, '07-call-detail');
+    const actions = s.getByTestId('call-actions'); // what the agent did to the account
+    await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
+    await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
+    await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
+    await caption(s, 'The call actions panel: the card was frozen and a replacement ordered');
+    await pause(s, THINK);
+    await kase.shot(s, '07-call-actions');
   });
 
-  await test.step('8 the console audit log lists staff actions, and the tool-call chain verifies', async () => {
+  await test.step('8 the audit log records the supervisor\'s own views', async () => {
     await s.goto(`${CONSOLE}/audit`);
-    await caption(s, 'The audit log records who did what. Verify chain checks the tool-call chain');
+    await caption(s, "The audit log records the supervisor's own views");
     const table = s.getByRole('table', { name: 'Audit log' });
     await expect(table).toBeVisible({ timeout: 30000 });
-    // the console audit lists staff actions (login, erasure.run), not the caller's tool calls; those are covered by the chain check below
+    // the console audit lists staff actions, not the caller's tool calls; the demo server has no tool-call chain to verify
+    await expect(table.getByRole('cell', { name: 'calls.watch', exact: true }).first(), 'the actions panel view is audited').toBeVisible();
     await expect(table.getByRole('cell', { name: 'login', exact: true }).first(), "the supervisor's sign-in is logged").toBeVisible();
-    await s.getByRole('button', { name: 'Verify chain' }).click();
-    await expect(s.getByText('Chain verified.')).toBeVisible({ timeout: 30000 });
     await pause(s, THINK);
     await kase.shot(s, '08-audit');
   });

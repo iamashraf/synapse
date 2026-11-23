@@ -2,7 +2,7 @@
 
 Status: use case written, Playwright spec written. Not yet recorded or validated by the owner.
 
-A caller reports a lost debit card in the chat on the caller page. The agent verifies who she is, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then reviews the call in the console. It shows verification, tool gates, confirmations and the audit chain in one short conversation.
+A caller reports a lost debit card in the chat on the caller page. The agent verifies who she is, freezes the card after a read-back, and orders a replacement after a second read-back. A supervisor then reviews the call in the console. It shows verification, tool gates, confirmations and the call actions panel in one short conversation.
 
 ## Use case
 
@@ -50,7 +50,7 @@ The chat runs on the `main` line (the page's default). Its flow hands the caller
 7. She asks to freeze the card. The agent reads back the card ending and waits. She says yes. The agent confirms the freeze.
 8. She asks for a replacement. The agent reads the order back and waits. She says yes. The agent confirms the order.
 9. She chooses "End chat" and confirms. The page shows "Chat ended".
-10. The supervisor opens the ended chat on the live wall, then the audit log.
+10. The supervisor opens the ended chat on the live wall, then the call actions panel and the audit log.
 
 Typed values go into password fields, so the screen shows dots. The recording blurs the demo phone code.
 
@@ -58,8 +58,8 @@ Typed values go into password fields, so the screen shows dots. The recording bl
 
 - Caller page: "We have confirmed it is you". No ID, date of birth or code appears in the chat log.
 - Card state: the debit card is frozen. The replacement order is accepted.
-- Console, as supervisor: the call detail shows the path through front door, lost card, freeze confirm and freeze, plus the transcript with private values masked.
-- Audit: the console log lists staff actions (for example the supervisor's login), not the caller's freeze or order rows. "Chain verified." appears after "Verify chain" and covers the tool-call chain.
+- Console, as supervisor: the call detail shows the path through front door, lost card, freeze confirm and freeze, plus the transcript with private values masked. The actions panel (`call-actions`) lists `freeze_card` and `order_card`, both done.
+- Audit: the console log lists staff actions, not the caller's freeze or order rows. It shows the supervisor's `login` and a `calls.watch` row for viewing the call. The demo server has no tool-call chain, so there is no chain check.
 - Langfuse (`https://127.0.0.1:3000/`): one trace for the call.
 - Not recorded: a freeze request before verification is refused and the agent routes back to verify.
 

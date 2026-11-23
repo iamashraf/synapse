@@ -17,13 +17,13 @@ The demo callers C2001 to C2003 start each take with an unfrozen card and no rep
 
 ## Steps
 
-The script `scripts/demo_reseed.sh` runs steps 1 to 4. Run it from `<repo>`:
+The script `scripts/demo_reseed.sh` runs steps 1 to 5 (it prints counts only). `APP_IMAGE` defaults to `localhost/synapse-app:latest`. Run it from `<repo>`:
 
 ```sh
-DEMO_RESEED_CONFIRM=1 APP_IMAGE=<app image> scripts/demo_reseed.sh
+DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh
 ```
 
-From a git worktree, add `SECRETS_DIR=<main repo>/.secrets/demo` and `BACKUP_DIR=<dir outside the repo>`; the secrets are not inside a worktree.
+Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it to a directory outside the repo. From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo`; the secrets are not inside a worktree. The reseed prints a note to clear memory; that is step 6.
 
 By hand, each step is a throwaway container: `podman run --rm --network none --read-only --tmpfs /tmp --user app`, with `<state volume>` mounted at `/state`.
 

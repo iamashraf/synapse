@@ -1,9 +1,10 @@
 """Fail if git tracks big or video/audio demo files. Run by hand: python3 scripts/check_demo_assets.py
 
 Limits: 300 KB per file under docs/demo and e2e/demo, 3 MB total under docs/demo, 1 MB per file anywhere.
-Videos, audio and archives are banned there. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
+Videos, audio and archives are banned there, except one combined docs/demo/<id>/*-demo.mp4 per demo, at most 1 MB. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,11 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOW_BIG: dict[str, str] = {}
 BANNED = (".webm", ".mp4", ".mov", ".wav", ".mp3", ".zip")
 DEMO = ("docs/demo/", "e2e/demo/")
+DEMO_MP4 = re.compile(r"docs/demo/[^/]+/[^/]+-demo\.mp4")
 
 
 def problems(files: list[tuple[str, int]]) -> list[str]:
-    out, total = [], 0
+    out, total, mp4s = [], 0, {}
     for path, size in files:
+        if DEMO_MP4.fullmatch(path):
+            mp4s.setdefault(path.split("/")[2], []).append(path)
+            if size > 1_000_000:
+                out.append(f"{path}: {size} bytes, demo video over 1 MB")
+            continue
         if path.startswith("docs/demo/"):
             total += size
         if path.startswith(DEMO):
@@ -26,6 +33,9 @@ def problems(files: list[tuple[str, int]]) -> list[str]:
                 out.append(f"{path}: {size} bytes, over 300 KB")
         elif size > 1_000_000 and path not in ALLOW_BIG:
             out.append(f"{path}: {size} bytes, over 1 MB and not in ALLOW_BIG")
+    for d, ps in mp4s.items():
+        if len(ps) > 1:
+            out.append(f"docs/demo/{d}: more than one demo video")
     if total > 3_000_000:
         out.append(f"docs/demo total {total} bytes, over 3 MB")
     return out

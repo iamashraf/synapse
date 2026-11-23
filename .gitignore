@@ -32,6 +32,7 @@ results/demo-out/
 .video-tmp/
 *.webm
 *.mp4
+!docs/demo/*/*-demo.mp4
 *.mov
 *.wav
 !e2e/demo/wav/*.wav

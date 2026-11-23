@@ -93,4 +93,4 @@ The spec reads the persona's ID and date of birth at run time and never prints t
 
 ## Recording
 
-Pending owner validation.
+Pending owner validation. When the combined video is committed it is `lost-card-demo.mp4` in this folder: the caller's chat, then the supervisor's review. Embed: [lost-card-demo.mp4](lost-card-demo.mp4). Stills (verified, frozen, replacement, wall, audit) are listed here only once they are committed.

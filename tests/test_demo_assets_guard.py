@@ -28,3 +28,11 @@ def test_tracked_files_are_small():
     names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode().split("\0")
     files = [(n, (ROOT / n).stat().st_size) for n in names if n and (ROOT / n).is_file()]
     assert problems(files) == []
+
+
+def test_one_small_combined_demo_video_is_allowed():
+    ok = "docs/demo/01-lost-card-chat/lost-card-demo.mp4"
+    assert problems([(ok, 900_000)]) == []
+    assert problems([(ok, 1_100_000)])  # over 1 MB
+    assert problems([(ok, 10), ("docs/demo/01-lost-card-chat/other-demo.mp4", 10)])  # two for one demo
+    assert problems([("docs/demo/01-lost-card-chat/caller.mp4", 10), ("docs/demo/x/a-demo.webm", 10)])  # only *-demo.mp4

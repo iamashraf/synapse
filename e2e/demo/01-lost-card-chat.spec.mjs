@@ -26,6 +26,7 @@ export function personaFrom(text, name) {
 
 const pause = (page, ms) => page.waitForTimeout(ms);
 const THINK = 2500; // a viewer's beat after each agent reply
+const SUP_THINK = 4000; // longer beat on the supervisor side so the captions can be read
 // slow, deterministic typing: 55..95 ms per key, no randomness
 async function typeSlow(page, text) {
   for (const [i, ch] of [...text].entries()) await page.keyboard.type(ch, { delay: 55 + ((i * 37) % 41) });
@@ -153,6 +154,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   await s.goto(`${CONSOLE}/wall`);
   // the console's call list does not carry the channel yet (CallBase in console/calls_api.py has no channel field), so a chat shows as "Call": pick the newest row, not a "Chat" one
   await expect(s.getByTestId('wall-row').first(), 'the live chat is on the wall').toBeVisible({ timeout: 60000 });
+  await caption(s, 'A supervisor watches the live wall: is the agent handling this call correctly?');
 
   await test.step('6 end the chat', async () => {
     await caption(page, 'She ends the chat');
@@ -164,7 +166,6 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   });
 
   await test.step('7 supervisor reviews the call in the console', async () => {
-    await caption(s, 'Afterwards a supervisor opens the call in the console');
     await s.getByRole('button', { name: 'Ended' }).click(); // the wall's state filter
     const row = s.getByTestId('wall-row').first(); // newest first; one click opens a row
     await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
@@ -174,26 +175,28 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
     expect(transcript, 'the date of birth is masked').not.toContain(persona.dob);
     expect(transcript, 'the customer id is masked').not.toContain(persona.id);
-    await pause(s, THINK);
+    await caption(s, 'After the chat: the full transcript. Her date of birth and customer ID are masked.');
+    await pause(s, SUP_THINK);
     await kase.shot(s, '07-call-detail');
     const actions = s.getByTestId('call-actions'); // what the agent did to the account
     await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
     await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
     await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
-    await caption(s, 'The call actions panel: the card was frozen and a replacement ordered');
-    await pause(s, THINK);
+    await actions.scrollIntoViewIfNeeded();
+    await caption(s, 'What the agent actually did to her account: froze the card, ordered a replacement.');
+    await pause(s, SUP_THINK);
     await kase.shot(s, '07-call-actions');
   });
 
   await test.step('8 the audit log records the supervisor\'s own views', async () => {
     await s.goto(`${CONSOLE}/audit`);
-    await caption(s, "The audit log records the supervisor's own views");
+    await caption(s, 'Every supervisor view is logged too.');
     const table = s.getByRole('table', { name: 'Audit log' });
     await expect(table).toBeVisible({ timeout: 30000 });
     // the console audit lists staff actions, not the caller's tool calls; the demo server has no tool-call chain to verify
     await expect(table.getByRole('cell', { name: 'calls.watch', exact: true }).first(), 'the actions panel view is audited').toBeVisible();
     await expect(table.getByRole('cell', { name: 'login', exact: true }).first(), "the supervisor's sign-in is logged").toBeVisible();
-    await pause(s, THINK);
+    await pause(s, SUP_THINK);
     await kase.shot(s, '08-audit');
   });
 });

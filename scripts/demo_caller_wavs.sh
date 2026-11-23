@@ -1,0 +1,36 @@
+#!/bin/sh
+# Makes the caller's WAVs for demo 2 (16 kHz mono, Kokoro voice am_michael) into OUT_DIR, with no podman exec:
+# each line is one throwaway `podman run --rm` container on the stack's offline network that asks the tts service and exits.
+# The customer ID line is spoken from the seeded callers file; the text goes in over stdin, so it is in no argument list and never printed.
+# The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
+# Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
+# Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
+set -eu
+OUT="${1:?usage: $0 OUT_DIR}"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO_PERSONA:-Ana Demo}"
+PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_michael}"
+[ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
+ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
+[ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
+mkdir -p "$OUT"
+PY='import sys,json,ssl,urllib.request as u
+x=ssl.create_default_context(cafile="/tls/ca.crt") if sys.argv[1].startswith("https") else None
+if x: x.load_cert_chain("/tls/tls.crt","/tls/tls.key")
+b=json.dumps({"model":"kokoro","input":sys.stdin.read(),"voice":sys.argv[2],"response_format":"wav"}).encode()
+sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json"}),timeout=60,context=x).read())'
+speak() { # name, text on stdin
+  podman run --rm -i ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
+    --entrypoint python "$IMAGE" -c "$PY" "$URL" "$VOICE" > "$OUT/$1.raw"
+  ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
+  echo "wrote $1.wav"
+}
+# the lines of 02-call.spec.mjs (LINES), by file name
+printf '%s' "Hi, I lost my debit card." | speak lost
+printf '%s' "Done." | speak done
+printf '%s' "Please freeze my debit card." | speak freeze
+printf '%s' "Yes, freeze it." | speak yes-freeze
+printf '%s' "Please order a replacement." | speak replace
+printf '%s' "Yes." | speak yes
+printf '%s' "Thanks, that is all." | speak bye
+printf '%s' "$ID" | sed 's/./&, /g; s/, $//' | speak id # "C, 2, 0, 0, 1": spoken one character at a time

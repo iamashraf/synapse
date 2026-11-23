@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import add, publish, roots, two_published
 from synapse.console.app import create_app
+from synapse.console.audit import REASONS
 from synapse.console.callstate_client import CallStateDown
 from synapse.console.calls_api import CallsConfig
 from synapse.tracing import inject_headers
@@ -33,6 +34,8 @@ class Rows:
     def write(self, actor, action, resource, outcome, call_id=None, reason=None):
         if self.fail:
             raise OSError("disk full")
+        if reason is not None and reason not in REASONS:  # the real JsonlAudit refuses these too
+            raise ValueError("reason must be one of the closed codes")
         self.rows.append(dict(actor=actor, action=action, resource=resource, outcome=outcome, call_id=call_id, reason=reason))
 
 

@@ -73,6 +73,7 @@ services:
       <<: [*tls, *trace-tls]
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
+      MEMORY_URL: https://memory:8801
       LIVEKIT_URL: https://livekit:9980
       LIVEKIT_WS_URL: wss://call.localhost:9980
       CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800"

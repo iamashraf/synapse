@@ -88,8 +88,8 @@ def test_audit_rows_and_no_echo(tmp_path):  # mutants: raw id in audit resource;
     assert CID not in r.text and CID not in json.dumps(rows(e))
     assert [(x["action"], x["outcome"], x["reason"], x["resource"]) for x in rows(e)] == [
         ("erasure.run", "attempt", "ok", "customer:C**21"), ("erasure.run", "success", "forgotten", "customer:C**21")]
-    from synapse.audit.reasons import registered
-    assert all(registered(x["reason"]) for x in rows(e))
+    from synapse.console.audit import REASONS
+    assert all(x["reason"] in REASONS for x in rows(e))
 
 
 def test_partial_is_reported(tmp_path):  # mutant: partial reported as done
@@ -97,7 +97,7 @@ def test_partial_is_reported(tmp_path):  # mutant: partial reported as done
     e.cs.result = {"done": False, "remaining": ["voiceprint"]}
     r = post(e.su)
     assert r.json()["done"] is False and r.json()["remaining"] == ["voiceprint"]
-    assert rows(e)[-1]["outcome"] == "failure" and rows(e)[-1]["reason"] == "partial: voiceprint"
+    assert rows(e)[-1]["outcome"] == "failure" and rows(e)[-1]["reason"] == "partial_voiceprint"
 
 
 @pytest.mark.parametrize("mode", ["down", "garbage"])

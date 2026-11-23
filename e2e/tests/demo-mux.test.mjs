@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBlack, parseRange, rangesFromMeta, normalizeRanges, muteFilter, muxArgs, main } from '../demo/mux.mjs';
 
-test('parseBlack picks the first 0.15..0.8 s black run, not a long one', () => {
-  const err = 'x black_start:0 black_end:3.2 black_duration:3.2\n[blackdetect] black_start:4.04 black_end:4.36 black_duration:0.32\n';
-  assert.deepEqual(parseBlack(err), { start: 4.04, end: 4.36 });
+test('parseBlack picks the first 0.5..0.8 s black run, not a long one', () => {
+  const err = 'x black_start:0 black_end:3.2 black_duration:3.2\n[blackdetect] black_start:0 black_end:0.32 black_duration:0.32\n[blackdetect] black_start:4.04 black_end:4.64 black_duration:0.6\n';
+  assert.deepEqual(parseBlack(err), { start: 4.04, end: 4.64 });
   assert.equal(parseBlack('black_start:0 black_end:3.2 black_duration:3.2'), null);
 });
 
@@ -41,10 +41,10 @@ test('muxArgs: offset input order, trim as output option, mute only when asked, 
 });
 
 test('main finds the marker with a fake ffmpeg and builds the mute from --mute and --pad', () => {
-  const run = () => ({ stderr: '[blackdetect] black_start:2 black_end:2.3 black_duration:0.3', status: 0 });
+  const run = () => ({ stderr: '[blackdetect] black_start:2 black_end:2.6 black_duration:0.6', status: 0 });
   const a = main(['v.webm', 'a.webm', 'o.mp4', '--mute', '5-6', '--pad', '0', '--dry-run'], { run });
   assert.deepEqual(a.slice(4, 6), ['-itsoffset', '2']);
-  assert.ok(a.join(' ').includes("between(t,7,8)") && a.join(' ').includes('-ss 2.3'));
+  assert.ok(a.join(' ').includes("between(t,7,8)") && a.join(' ').includes('-ss 2.6'));
   assert.throws(() => main(['v', 'a', 'o', '--dry-run'], { run: () => ({ stderr: '' }) }), /no sync marker/);
   assert.equal(main(['v', 'a', 'o', '--offset', '0', '--dry-run'], { run }).includes('-ss'), false);
 });

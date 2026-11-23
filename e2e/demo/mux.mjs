@@ -5,11 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-// first black stretch of 0.1..0.8 s in `ffmpeg -vf blackdetect` stderr: the sync marker the mixer shows when its recorder starts
+// first black stretch of 0.5..0.8 s (the 0.6 s marker; a shorter run is the page-load black) in `ffmpeg -vf blackdetect` stderr: the sync marker the mixer shows when its recorder starts
 export function parseBlack(stderr) {
   for (const m of stderr.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)/g)) {
     const [start, end, dur] = [m[1], m[2], m[3]].map(Number);
-    if (dur >= 0.1 && dur <= 0.8) return { start, end };
+    if (dur >= 0.5 && dur <= 0.8) return { start, end };
   }
   return null;
 }
@@ -71,7 +71,7 @@ export function main(argv, { run = spawnSync } = {}) {
   if (offset === undefined) {
     const r = run('ffmpeg', ['-hide_banner', '-i', video, '-vf', 'blackdetect=d=0.1:pix_th=0.10', '-an', '-f', 'null', '-'], { encoding: 'utf8' });
     const black = parseBlack(r.stderr ?? '');
-    if (!black) throw new Error('no sync marker (a 0.1..0.8 s black frame run) found in the video; pass --offset S');
+    if (!black) throw new Error('no sync marker (a 0.5..0.8 s black frame run) found in the video; pass --offset S');
     ({ start: offset, end: trim } = black);
   }
   const args = muxArgs({ video, audio, out, offset, trim, mutes: normalizeRanges(mutes, o.pad), aac: o.aac });

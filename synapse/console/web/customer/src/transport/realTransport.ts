@@ -103,8 +103,9 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       const made = (await res.json().catch(() => ({}))) as { ref?: unknown };
       channel = ch;
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });
-      startStream();
-      if (ch === 'call') await joinCall();
+      // a voice-only call has no chat stream upstream (409), so it must not be followed
+      if (ch === 'chat') startStream();
+      else await joinCall();
     },
     async send(text) {
       await api('/customer/chat/messages', 'POST', { text });
@@ -129,6 +130,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         return;
       }
       await api('/customer/chat/switch', 'POST');
+      startStream(); // a call that switches to chat gains the stream here
       await room?.leave();
       room = undefined;
       channel = to;

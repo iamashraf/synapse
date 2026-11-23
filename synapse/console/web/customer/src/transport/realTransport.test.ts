@@ -57,6 +57,15 @@ describe('requests', () => {
     expect(events[0]).toEqual({ type: 'started', ref: 'ab12cd34', channel: 'chat' });
     await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBeGreaterThan(0); });
   });
+  it('a voice-only call does not open the chat event stream; switching to chat does', async () => {
+    const join: JoinRoom = async () => ({ leave: async () => undefined, setMuted: async () => undefined });
+    const { gw, transport } = make({ 'POST /customer/session': () => json(200, { ref: 'ab12cd34' }), 'POST /customer/call/token': () => json(200, { token: 't', livekit_url: 'ws://x' }), 'POST /customer/chat/switch': () => json(200, {}) }, { join });
+    await transport.start('call', 'lost_card');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gw.count('GET /customer/events')).toBe(0);
+    await transport.switchChannel('chat');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(1); });
+  });
   it('every POST route sends the CSRF header and a JSON body', async () => {
     const ok = () => json(200, {});
     const { gw, transport } = make({ 'POST /customer/chat/messages': ok, 'POST /customer/voice/forget': ok, 'POST /customer/feedback': ok, 'POST /customer/end': ok });

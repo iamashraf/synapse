@@ -23,4 +23,6 @@ These demos are the source of truth for open-source users. Each one shows a real
 |---|---|---|
 | 1 | [Lost card in chat](01-lost-card-chat/README.md): verify, freeze, order a replacement | spec written, awaiting first run |
 
+Before each take, reseed the demo callers: [reseed-demo-callers.md](reseed-demo-callers.md).
+
 Audio capture notes for voice demos are in [capture-notes.md](capture-notes.md).

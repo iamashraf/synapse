@@ -1,4 +1,4 @@
-/* global console, process, document, URL */
+/* global console, process, document, history, dispatchEvent, PopStateEvent, URL */
 // Screenshots of the flow editor against the fixtures, next to the mockup frame, with layout asserts.
 // Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs <screen> [<screen>...]
 import { createRequire } from 'node:module';

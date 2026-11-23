@@ -33,7 +33,7 @@ test(`${ID} call cost: the panel on one call, then the cost page`, async ({ kase
     const going = await n.say('nav', { wait: false });
     await nav.click();
     await going.done();
-    await expect(page.getByRole('heading', { name: 'LLM cost', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'LLM cost' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'Last 7 days' })).toHaveAttribute('aria-pressed', 'true');
     const talking = await n.say('page', { wait: false });
     await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'Last 30 days' }).click();

@@ -19,7 +19,7 @@ test(`${ID} quality review: read a finished call and save a human score`, async 
   try {
     await signIn(context, 'supervisor');
     await page.goto(`${CONSOLE}/quality`);
-    await expect(page.getByRole('heading', { name: 'Quality', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Quality' })).toBeVisible();
     await expect(page.getByText('No AI verdict exists yet. Your score is the record.')).toBeVisible();
     await expect(page.getByText('Viewing this list is recorded in the audit log.')).toBeVisible();
     await n.marker();

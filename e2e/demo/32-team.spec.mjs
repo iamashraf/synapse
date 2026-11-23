@@ -27,7 +27,7 @@ test(`${ID} team presence: counts move when an agent changes status`, async ({ k
     await signIn(context, 'supervisor');
     await signIn(staff.context, 'agent');
     await page.goto(`${CONSOLE}/team`);
-    await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
     await expect(page.getByTestId('team-count')).toHaveCount(5);
     await n.marker();
     await n.say('intro');

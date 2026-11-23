@@ -64,7 +64,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
 
   await test.step('1 open the caller page', async () => {
     await page.goto(CALLER);
-    await page.addStyleTag({ content: 'html { zoom: 0.75; }' }); // the whole chat panel fits the 720 px frame
+    await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; }); // CSSOM is allowed by the page's CSP, a style tag is not; the whole chat panel fits the frame
     await caption(page, 'A caller opens the help page');
     await expect(page.getByText('Not yet verified')).toBeVisible();
     await pause(page, THINK);

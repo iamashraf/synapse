@@ -1,0 +1,54 @@
+# Demo 3: talk to a person
+
+Status: spec and WAV tooling written. Not yet run. Everything marked "unverified" needs one live dry run.
+
+A caller phones the "Talk to a person" line. The assistant puts her in the queue, and a staff member who is Ready on the agent desk takes the call and talks to her. Staff end the call and save a wrap-up. The video carries both voices.
+
+## Use case
+
+- Who: a fictional bank customer who wants a human, and a staff member on the agent desk.
+- Goal: reach a person without repeating herself.
+- Why it matters: the assistant hands off cleanly. It goes quiet when the person joins, and the person already has the call details.
+
+No one is verified in this demo. The `person` line has no bank tools, so there is no persona, no keypad and no one-time code.
+
+## Flow
+
+1. Staff sign in to the agent desk (`/desk`, user `demo-agent-1`) and set the status to Ready.
+2. The caller opens the page, picks "Talk to a person" on the "Call us" tab and presses "Call us". The assistant says its fixed greeting.
+3. She says she wants a person. The assistant says it is getting someone. The page shows "Waiting for a person".
+4. The desk shows a "Voice call offer". Staff press "Accept", then "Join audio" at once. The page shows "{name} has joined the call".
+5. Staff and caller talk. The assistant stays silent and makes no model calls.
+6. Staff press "End call", pick "Resolved" and save the wrap-up. The caller page shows "Call ended".
+
+## Run it
+
+The live stack must be up with human handoff on (`ESCALATION_HUMANS=1`, set in `deploy/compose.demo.yaml`), queue `general` open, and `demo-agent-1` free of other calls. No reseed is needed.
+
+```sh
+# 1. WAVs: caller in am_michael, staff in am_adam (STAFF_VOICE changes it)
+DEMO_SET=person PKI_DIR=<repo>/.pki/live/agent-client scripts/demo_caller_wavs.sh results/demo-out/wav-person
+# 2. the take (headed, from e2e/)
+cd e2e && DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/03-talk-to-person.spec.mjs
+# 3. mux each side (the spec prints both lines), then join them
+scripts/demo_join.sh results/demo-out/demo-03/caller.webm results/demo-out/demo-03/staff.webm docs/demo/03-talk-to-person/talk-to-person-demo.mp4
+```
+
+The spec refuses without `DEMO_CONFIRM=1` and prints no secret. Sign-in uses the roster (`DEMO_ROSTER`). Output goes to `$DEMO_OUT/demo-03/`: `caller.webm`, `staff.webm`, `call-audio.*` (caller side, holds all voices), `call-audio-staff.*`, screenshots. Do not commit them. Commit only the combined MP4 (at most 1 MB, see [the demo rules](../README.md)).
+
+Audio works as in [demo 2](../02-call/README.md#how-the-audio-works): each context has its own mixer, microphone and sync marker.
+
+## Dry run first
+
+Run once with nobody Ready (skip step 1 by hand). The expected result is the greeting, the caller line, then the fixed "no one free" line and the end of the call. That proves the voice path before a staff member is involved.
+
+## Unverified until a live dry run
+
+- The whole voice handoff to a browser desk. This has not been seen working.
+- Whether the live stack runs with `ESCALATION_HUMANS=1`, and whether routing is in offer mode.
+- Whether call-state sends the "Waiting for a person" and "has joined the call" frames for a voice call.
+- WebAudio hears the remote tracks and livekit accepts the replaced microphone, on both the :8901 and the desk page.
+- The desk selectors: heading "Agent desk", button "Ready", `desk-offer`, "Accept", "Join audio", "You are on the call.", "End call", "How did it end", "Save wrap-up".
+- The 15 second window: staff must join audio quickly. The spec clicks "Join audio" right after "Accept".
+- Whether the caller page shows "Call ended" when staff end the call.
+- Which Kokoro voice reads well for staff (`am_adam` is a guess).

@@ -4,6 +4,7 @@
 # The customer ID line is spoken from the seeded callers file; the text goes in over stdin, so it is in no argument list and never printed.
 # The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
+# DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam); it needs no persona.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
 set -eu
 OUT="${1:?usage: $0 OUT_DIR}"
@@ -11,8 +12,9 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO_PERSONA:-Ana Demo}"
 PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_michael}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
-ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
-[ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
+SET="${DEMO_SET:-lost-card}"
+[ "$SET" = person ] || ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
+[ "$SET" = person ] || [ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
 mkdir -p "$OUT"
 PY='import sys,json,ssl,urllib.request as u
 x=ssl.create_default_context(cafile="/tls/ca.crt") if sys.argv[1].startswith("https") else None
@@ -25,6 +27,16 @@ speak() { # name, text on stdin
   ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
   echo "wrote $1.wav"
 }
+if [ "$SET" = person ]; then # the lines of 03-talk-to-person.spec.mjs
+  printf '%s' "I would like to talk to a person, please." | speak person
+  printf '%s' "Hi, I have a question about a charge on my account." | speak reason
+  printf '%s' "Thank you, that is all I needed." | speak thanks
+  (VOICE="${STAFF_VOICE:-am_adam}"
+   printf '%s' "Hello, this is the agent desk. How can I help you today?" | speak staff-hello
+   printf '%s' "Of course. The assistant passed me your details, so you do not need to repeat them." | speak staff-help
+   printf '%s' "You are welcome. Have a good day." | speak staff-bye)
+  exit 0
+fi
 # the lines of 02-call.spec.mjs (LINES), by file name
 printf '%s' "Hi, I lost my debit card." | speak lost
 printf '%s' "Done." | speak done

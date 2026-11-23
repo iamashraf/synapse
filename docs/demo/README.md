@@ -25,6 +25,7 @@ These demos are the source of truth for open-source users. Each one shows a real
 |---|---|---|
 | 1 | [Lost card in chat](01-lost-card-chat/README.md): verify, freeze, order a replacement | spec written, awaiting first run |
 | 2 | [Lost card by voice](02-call/README.md): chat to Call us, keypad verify, freeze, replacement, recorded audio | spec and tooling written, awaiting dry run |
+| 3 | [Talk to a person](03-talk-to-person/README.md): the assistant hands a voice call to staff on the agent desk | spec written, awaiting dry run |
 
 Before each take, reseed the demo callers: [reseed-demo-callers.md](reseed-demo-callers.md).
 

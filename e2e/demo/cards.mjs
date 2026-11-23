@@ -1,0 +1,57 @@
+// Full-viewport title and chapter cards, and a small chapter chip, drawn in the page in the console's light look (tokens.css).
+// Styled through element.style only, so a strict CSP is fine. A card is narratable: pass { say: '<line id>' } and the card stays up while n.say plays.
+// Each chapter card records a chapter in cues.json (chapters: [{ title, start, seat? }]) through n.chapter(); the muxer prints the times.
+import { pause } from './ui.mjs';
+
+export const CARD_MS = 2000; // a silent card (chapter title card in the strategy: 2 s, no narration)
+// light-theme values of synapse/console/web/src/styles/tokens.css
+export const LOOK = { bg: '#F2F4F1', surface: '#FFFFFF', text: '#151A19', muted: '#4B5552', accent: '#1F5BC4', accentBg: '#E4ECFA', border: '#D5DAD4', font: '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' };
+
+// what a card shows: { title, subtitle?, num? (kicker "Chapter N"), kicker?, tag? }; e.g. the seat goes in subtitle
+export function cardModel({ num, title, subtitle, kicker, tag }) {
+  if (!title) throw new Error('a card needs a title');
+  return { kicker: kicker ?? (num ? `Chapter ${num}` : ''), title, subtitle: subtitle ?? '', tag: tag ?? '' };
+}
+
+async function draw(page, m) {
+  await page.evaluate(([m, L]) => {
+    document.getElementById('demo-card')?.remove();
+    const mk = (parent, css, text) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; parent.append(e); return e; };
+    const root = document.createElement('div'); root.id = 'demo-card';
+    root.style.cssText = `position:fixed;inset:0;z-index:2147483646;background:${L.bg};color:${L.text};font-family:${L.font};display:flex;align-items:center;justify-content:center;`;
+    const box = mk(root, `background:${L.surface};border:1px solid ${L.border};border-radius:12px;box-shadow:0 8px 24px rgba(21,26,25,.16);padding:48px 64px;max-width:860px;text-align:left;border-left:6px solid ${L.accent};`);
+    if (m.kicker) mk(box, `color:${L.accent};font-weight:600;font-size:18px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:12px;`, m.kicker);
+    mk(box, 'font-weight:600;font-size:44px;line-height:1.15;', m.title);
+    if (m.subtitle) mk(box, `color:${L.muted};font-size:22px;line-height:1.4;margin-top:16px;`, m.subtitle);
+    if (m.tag) mk(box, `display:inline-block;margin-top:28px;background:${L.accentBg};color:${L.accent};font-weight:600;font-size:15px;padding:4px 12px;border-radius:999px;`, m.tag);
+    document.body.append(root);
+  }, [m, LOOK]);
+}
+const erase = (page) => page.evaluate(() => document.getElementById('demo-card')?.remove());
+
+// Shows a card. With { say } and a narrator `n` the card stays while that line plays; otherwise for `ms`.
+export async function card(page, spec, { n, say, ms = CARD_MS } = {}) {
+  await draw(page, cardModel(spec));
+  if (say) await n.say(say); else await pause(page, ms);
+  await erase(page);
+}
+
+// A chapter card: records the chapter start (cues.json) as the card appears, then shows it
+export async function chapterCard(page, n, spec, opts = {}) {
+  n.chapter(cardModel(spec).title);
+  return card(page, spec, { n, ...opts });
+}
+
+// Small chip, top-left, naming the chapter while it runs; empty text removes it
+export async function chip(page, text) {
+  await page.evaluate(([t, L]) => {
+    let el = document.getElementById('demo-chip');
+    if (!t) { el?.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'demo-chip';
+      el.style.cssText = `position:fixed;top:8px;left:8px;z-index:2147483645;background:${L.accentBg};color:${L.accent};border:1px solid ${L.border};font:600 13px ${L.font};padding:4px 10px;border-radius:999px;pointer-events:none;`;
+      document.body.append(el);
+    }
+    el.textContent = t;
+  }, [text, LOOK]);
+}

@@ -1,6 +1,6 @@
 # Narration kit
 
-A small kit for demos with a spoken narrator. The spec logs when each line begins and waits the clip's length. Afterwards one script lays the clips on those times and muxes one small MP4 (at most 2 MB).
+A small kit for demos with a spoken narrator. The spec logs when each line begins and waits the clip's length. Afterwards one script lays the clips on those times and muxes one small MP4 (at most 4 MB).
 
 The narrator is not played in the page. The mixer's `say` also feeds the microphone, so a call would hear it.
 
@@ -79,7 +79,36 @@ node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.web
 - With `--call`, the call audio is turned down to half volume (-6 dB) under each clip. The call recording and the cue log must share the marker, which they do when the spec uses the mixer and calls `n.marker()` after its recorder started. With `--call`, the mux reads `call-audio.json` next to the call file and fails if its `t0` differs from the cue log's `marker` by more than 150 ms.
 - It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30 --abr 16k`, Opus. `mux.mjs` also takes these flags itself. Its defaults are unchanged.
 - Hiding a secret on screen (blur) stays in the spec.
-- Check the size. Over 2 MB means the demo is too long: split it.
+- Check the size. Over 4 MB means the demo is too long: split it.
+
+## Two seats and cards (stories like j1)
+
+One browser page per seat. Make one narrator per page, share one cue log, and take one marker per seat:
+
+```js
+const log = { marker: 0, cues: [] };
+const cust = narrator(custPage, lines, { dir, seat: 'customer', log });
+const sup = narrator(supPage, lines, { dir, seat: 'supervisor', log });
+await cust.marker();  // ... customer part ...
+await sup.marker();   // ... supervisor part ...
+writeCueLog(dir, log);
+```
+
+`cues.json` then has `markers: { customer, supervisor }`, a `seat` on every cue and `chapters: [{ title, start, seat }]`.
+
+```
+node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,call.webm] --seat supervisor=supervisor.webm [--fade 0.5]
+```
+
+- Each seat is muxed with its own cues and marker, then the seats play in the order of their markers with a 0.5 s cross-fade (full 1280x720, not side by side). Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
+- It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.
+- The single-video form (`DIR video.webm out.mp4`) is unchanged.
+
+Cards: `e2e/demo/cards.mjs`, console light look, `element.style` only (CSP-safe).
+
+- `card(page, { title, subtitle?, num?, tag? }, { n, say, ms })`: full-viewport card. With `{ n, say: '<line id>' }` it stays while that line plays (narrated); otherwise for `ms` (default 2 s). `num` adds the kicker "Chapter N"; `tag` is a pill such as "Demo data".
+- `chapterCard(page, n, spec, opts)`: the same, and logs the chapter in `cues.json` for the timestamps.
+- `chip(page, 'Chapter 2: Prove who you are')`: small chip top-left while the chapter runs. `chip(page, '')` removes it.
 
 ## Dry run offline (fixture console)
 
@@ -103,7 +132,7 @@ The test title's first word is the demo id (`${ID} what this shows`). It names t
 
 ## Tests
 
-`node --test e2e/tests/demo-narrate.test.mjs e2e/tests/demo-narrated-mux.test.mjs e2e/tests/demo-mux.test.mjs`
+`node --test e2e/tests/demo-narrate.test.mjs e2e/tests/demo-narrated-mux.test.mjs e2e/tests/demo-mux.test.mjs e2e/tests/demo-cards.test.mjs`
 
 ## Recording a narrated demo (live, as run for 23-agents and 04-flow-list)
 
@@ -117,7 +146,7 @@ PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh <id>
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
   perl -e 'alarm 600; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/<id>.spec.mjs
 cd ..
-# 3. mix and mux (writes the MP4 next to the README; at most 2 MB)
+# 3. mix and mux (writes the MP4 next to the README; at most 4 MB)
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/admin.webm demos/<id>/<id>-demo.mp4
 python3 scripts/check_demo_assets.py
 ```

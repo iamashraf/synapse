@@ -33,7 +33,8 @@ def test_tracked_files_are_small():
 def test_one_small_combined_demo_video_is_allowed():
     ok = "demos/01-lost-card-chat/lost-card-demo.mp4"
     assert problems([(ok, 900_000)]) == []
-    assert problems([(ok, 2_100_000)])  # over 2 MB
+    assert problems([(ok, 4_100_000)])  # over 4 MB
+    assert problems([(ok, 3_900_000)]) == []
     assert problems([(ok, 10), ("demos/01-lost-card-chat/other-demo.mp4", 10)])  # two for one demo
     assert problems([("demos/01-lost-card-chat/caller.mp4", 10), ("demos/x/a-demo.webm", 10)])  # only *-demo.mp4
 

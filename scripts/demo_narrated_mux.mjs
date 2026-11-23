@@ -1,11 +1,14 @@
 // Lays the narrator clips on one track at the logged cue times, ducks any recorded call audio under them, then muxes it with the screen
 // recording (sync by the black marker, see e2e/demo/mux.mjs) into one small MP4: fps 10, crf 30, Opus 16k.
 // Usage: node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR/narration] [--dry-run]
+// Two seats: node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=video.webm[,call.webm] --seat supervisor=video.webm [--fade 0.5] [--dry-run]
+//   Each seat is muxed with its own cues and marker (cues.json: markers { seat: ms }, a seat on every cue), then the seats are played in the
+//   order of their markers with a cross-fade (1280x720 stays full size). It writes DIR/chapters.txt (m:ss title, from cues.json chapters).
 // DIR is the case dir ($DEMO_OUT/<id>): it holds cues.json (written by the spec) and narration/<line id>.wav + durations.json (scripts/demo_narration.sh).
 import { spawnSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { parseCueLog, cueSeconds } from '../e2e/demo/narrate.mjs';
+import { parseCueLog, cueSeconds, seatsOf, seatMarker } from '../e2e/demo/narrate.mjs';
 import { normalizeRanges, main as mux } from '../e2e/demo/mux.mjs';
 
 export const DUCK = 0.5; // call audio at half volume (-6 dB) under the narrator
@@ -46,28 +49,77 @@ export function mixFilter(clips, duck, hasCall) {
 export const mixArgs = ({ clips, duck, call, out }) => ['-y', '-hide_banner', ...(call ? ['-i', call] : []), ...clips.flatMap((c) => ['-i', c.file]),
   '-filter_complex', mixFilter(clips, duck, !!call), '-map', '[out]', '-c:a', 'pcm_s16le', out];
 
+export const MARKER_S = 0.6; // the mux trims the sync marker off the start of each seat
+
+// seats joined with a cross-fade: [{ dur }] seconds -> ffmpeg args (fps 10, crf 30, Opus 16k like the single path)
+export function joinArgs({ parts, durs, fade = 0.5, out }) {
+  const v = [], a = [];
+  parts.forEach((_, i) => { v.push(`[${i}:v]fps=10,format=yuv420p,setpts=PTS-STARTPTS[v${i}]`); a.push(`[${i}:a]aresample=${rate},aformat=channel_layouts=mono[a${i}]`); });
+  let vl = 'v0', al = 'a0', sum = 0;
+  for (let k = 1; k < parts.length; k++) {
+    sum += durs[k - 1];
+    v.push(`[${vl}][v${k}]xfade=transition=fade:duration=${fade}:offset=${+(sum - k * fade).toFixed(3)}[x${k}]`);
+    a.push(`[${al}][a${k}]acrossfade=d=${fade}[y${k}]`);
+    vl = `x${k}`; al = `y${k}`;
+  }
+  return ['-y', '-hide_banner', ...parts.flatMap((p) => ['-i', p]), '-filter_complex', [...v, ...a].join(';'), '-map', `[${vl}]`, '-map', `[${al}]`,
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', '-b:a', '16k', '-ac', '1', '-application', 'voip', '-movflags', '+faststart', out];
+}
+
+// chapter times on the joined video: seat k starts at (sum of the earlier seats' lengths) - k * fade; inside a seat, marker start + MARKER_S is 0
+export function chapterTimes(log, durs, fade = 0.5) {
+  const seats = seatsOf(log), start = (seat) => { const k = Math.max(0, seats.indexOf(seat)); return durs.slice(0, k).reduce((x, y) => x + y, 0) - k * fade; };
+  return (log.chapters ?? []).map((c) => {
+    const seat = c.seat ?? seats[0];
+    return { title: c.title, at: Math.max(0, start(seat) + (c.start - seatMarker(log, seats.length ? seat : undefined)) / 1000 - MARKER_S) };
+  });
+}
+export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const chapterText = (chapters) => chapters.map((c) => `${fmtTime(c.at)} ${c.title}`).join('\n') + (chapters.length ? '\n' : '');
+
+// one video + its cues -> one narrated mp4 (the whole single-video path)
+function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec }) {
+  const cues = cueSeconds(log, seat);
+  const meta = call?.replace(/\.[^./]+$/, '.json');
+  if (meta && existsSync(meta)) checkMarker(seatMarker(log, seat), JSON.parse(readFileSync(meta, 'utf8')).t0);
+  else if (call) console.error(`warning: no ${meta}, the marker cross-check is skipped`);
+  const { clips, duck } = layout(cues, JSON.parse(readFileSync(`${wavs}/durations.json`, 'utf8')), wavs);
+  const mixed = `${dir}/narration-mix${seat ? '-' + seat : ''}.wav`;
+  const args = mixArgs({ clips, duck, call, out: mixed });
+  if (dry) console.log(['ffmpeg', ...args].join(' '));
+  else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg mix failed');
+  mux([video, mixed, out, '--crf', '30', '--abr', '16k', '--fps', '10', ...(dry ? ['--offset', '0', '--dry-run'] : [])], { run: exec }); // a dry run has no video to detect the marker in
+}
+
+const probeSeconds = (file, exec) => Number(exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout);
+
 export function run(argv, { exec = spawnSync } = {}) {
-  const pos = [], o = {};
+  const pos = [], seatArgs = [], o = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--call') o.call = argv[++i];
     else if (a === '--cues') o.cues = argv[++i];
     else if (a === '--wavs') o.wavs = argv[++i];
+    else if (a === '--seat') seatArgs.push(argv[++i]);
+    else if (a === '--fade') o.fade = Number(argv[++i]);
     else if (a === '--dry-run') o.dry = true;
     else pos.push(a);
   }
-  if (pos.length !== 3) throw new Error('usage: demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]');
-  const [dir, video, out] = pos, wavs = o.wavs ?? `${dir}/narration`;
-  const log = parseCueLog(readFileSync(o.cues ?? `${dir}/cues.json`, 'utf8')), cues = cueSeconds(log);
-  const meta = o.call?.replace(/\.[^./]+$/, '.json');
-  if (meta && existsSync(meta)) checkMarker(log.marker, JSON.parse(readFileSync(meta, 'utf8')).t0);
-  else if (o.call) console.error(`warning: no ${meta}, the marker cross-check is skipped`);
-  const { clips, duck } = layout(cues, JSON.parse(readFileSync(`${wavs}/durations.json`, 'utf8')), wavs);
-  const mixed = `${dir}/narration-mix.wav`;
-  const args = mixArgs({ clips, duck, call: o.call, out: mixed });
+  if (pos.length !== (seatArgs.length ? 2 : 3)) throw new Error('usage: demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]\n   or: demo_narrated_mux.mjs DIR out.mp4 --seat name=video.webm[,call.webm]... [--fade S]');
+  const dir = pos[0], wavs = o.wavs ?? `${dir}/narration`;
+  const log = parseCueLog(readFileSync(o.cues ?? `${dir}/cues.json`, 'utf8'));
+  if (!seatArgs.length) return renderOne({ dir, video: pos[1], out: pos[2], call: o.call, log, wavs, dry: o.dry, exec });
+  const out = pos[1], fade = o.fade ?? 0.5, files = new Map(seatArgs.map((s) => { const [name, rest = ''] = s.split('='), [video, call] = rest.split(','); return [name, { video, call }]; }));
+  const seats = seatsOf(log);
+  if (!seats.length || seats.length !== files.size || seats.some((s) => !files.get(s)?.video)) throw new Error(`--seat must name every seat in the cue log, in any order: ${seats.join(', ') || '(the log has no markers)'}`);
+  const parts = seats.map((seat) => { const part = `${dir}/seat-${seat}.mp4`; renderOne({ dir, ...files.get(seat), out: part, log, seat, wavs, dry: o.dry, exec }); return part; });
+  const durs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
+  const args = joinArgs({ parts, durs, fade, out });
   if (o.dry) console.log(['ffmpeg', ...args].join(' '));
-  else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg mix failed');
-  mux([video, mixed, out, '--crf', '30', '--abr', '16k', '--fps', '10', ...(o.dry ? ['--dry-run'] : [])], { run: exec });
+  else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join failed');
+  const text = chapterText(chapterTimes(log, durs, fade));
+  if (!o.dry) writeFileSync(`${dir}/chapters.txt`, text);
+  console.log(text);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

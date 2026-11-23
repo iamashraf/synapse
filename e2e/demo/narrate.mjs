@@ -46,17 +46,28 @@ export const lineSeconds = (line, durations = {}) => durations[line.id] ?? (line
 // how long to wait after a cue began so that the whole clip plus the tail has played
 export const remainingMs = (seconds, elapsedMs, tailMs = TAIL_MS) => Math.max(0, Math.round(seconds * 1000 + tailMs - elapsedMs));
 
-// the cue log: { marker: epoch ms of the sync marker, cues: [{ id, start: epoch ms }] }
+// the cue log: { marker: epoch ms of the sync marker, cues: [{ id, start: epoch ms }] }.
+// Two-seat demos add markers: { <seat>: epoch ms } (one sync marker per browser seat), a seat on every cue, and chapters: [{ title, start, seat? }].
 export function parseCueLog(text) {
   const log = JSON.parse(text);
   if (!Number.isFinite(log?.marker) || !Array.isArray(log.cues) || log.cues.some((c) => typeof c.id !== 'string' || !Number.isFinite(c.start))) throw new Error('bad cue log: want { marker, cues: [{ id, start }] }');
+  if (log.markers && Object.values(log.markers).some((m) => !Number.isFinite(m))) throw new Error('bad cue log: markers must be { seat: epoch ms }');
+  if (log.chapters && log.chapters.some((c) => typeof c.title !== 'string' || !Number.isFinite(c.start))) throw new Error('bad cue log: chapters must be [{ title, start }]');
   return log;
 }
-// cue start in seconds from the marker; a cue before the marker is an error (the marker must come first)
-export const cueSeconds = (log) => log.cues.map((c) => {
-  if (c.start < log.marker) throw new Error(`cue ${c.id} starts before the sync marker`);
-  return { id: c.id, at: (c.start - log.marker) / 1000 };
-});
+// seats in the order their markers were taken (the story order); [] for a one-seat log
+export const seatsOf = (log) => Object.keys(log.markers ?? {});
+// the sync marker of a seat (or the single marker when no seat is asked for)
+export function seatMarker(log, seat) {
+  if (seat === undefined) return log.marker;
+  if (!Number.isFinite(log.markers?.[seat])) throw new Error(`cue log has no marker for seat "${seat}"`);
+  return log.markers[seat];
+}
+// cue start in seconds from the marker (of the seat, if given: only that seat's cues); a cue before the marker is an error (the marker must come first)
+export const cueSeconds = (log, seat) => { const m = seatMarker(log, seat); return log.cues.filter((c) => seat === undefined || c.seat === seat).map((c) => {
+  if (c.start < m) throw new Error(`cue ${c.id} starts before the sync marker`);
+  return { id: c.id, at: (c.start - m) / 1000 };
+}); };
 
 export const writeCueLog = (dir, log, name = 'cues.json') => writeFileSync(`${dir}/${name}`, JSON.stringify(log, null, 2));
 
@@ -72,7 +83,8 @@ export async function marker(page) {
   }));
 }
 
-// narrator(pageOrKase, lines, { page, dir, durations, wavDir, captions })
+// narrator(pageOrKase, lines, { page, dir, durations, wavDir, captions, seat, log })
+//   seat + log: a two-seat demo makes one narrator per page, each with its seat name, all sharing one `log` (written once, as cues.json)
 //   n.marker()          flash the sync marker (once, right after the first page load, before the first say). With the audio mixer, call it AFTER the
 //                       mixer's recorder started (it reuses __mix.t0); the mux fails if it differs from call-audio.json t0 by more than 150 ms
 //   n.say(id, opts)     log the cue, show the line's caption (if it has one), wait the clip's length; { wait: false } returns at once with .done()
@@ -83,18 +95,25 @@ export function narrator(target, lines, opts = {}) {
   const durations = opts.durations ?? loadDurations(opts.wavDir ?? `${dir}/narration`);
   const live = process.env.DEMO_FIXTURES !== '1';
   let pending = Promise.resolve(); // the previous line's wait: a new line starts only after it, so clips never overlap
-  const log = { marker: 0, cues: [] };
+  const log = opts.log ?? { marker: 0, cues: [] }, seat = opts.seat;
+  const markerOf = () => (seat ? log.markers?.[seat] : log.marker);
   return {
-    log,
-    async marker() { log.marker = await marker(page); return log.marker; },
+    log, seat,
+    async marker() {
+      const t = await marker(page);
+      if (seat) { (log.markers ??= {})[seat] = t; log.marker ||= t; } else log.marker = t;
+      return t;
+    },
+    // a chapter starts now (cards.mjs calls this); the muxer prints its time on the final video
+    chapter(title) { (log.chapters ??= []).push({ title, start: Date.now(), ...(seat && { seat }) }); },
     async say(id, { wait = true } = {}) {
       const line = byId.get(id);
       if (!line) throw new Error(`no narration line "${id}" (have: ${[...byId.keys()].join(', ')})`);
-      if (!log.marker) throw new Error('call n.marker() before the first say()');
+      if (!markerOf()) throw new Error('call n.marker() before the first say()');
       if (live && !(id in durations)) throw new Error(`no duration for "${id}" in durations.json (re-run scripts/demo_narration.sh)`);
       await pending;
       const start = Date.now();
-      log.cues.push({ id, start });
+      log.cues.push({ id, start, ...(seat && { seat }) });
       if (opts.captions !== false) await caption(page, line.caption ?? ''); // no caption: clears the previous one
       const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start));
       const done = () => p;

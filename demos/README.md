@@ -5,14 +5,14 @@ These demos are the source of truth for open-source users. Each one shows a real
 ## Rules
 
 - Each demo's Playwright spec reproduces it. If the spec and the README disagree, fix the README.
-- Each demo commits one combined video, `demos/<id>/<name>-demo.mp4` (caller, then supervisor), at most 2 MB. The README embeds a link to it.
+- Each demo commits one combined video, `demos/<id>/<name>-demo.mp4` (caller, then supervisor), at most 4 MB. The README embeds a link to it.
 - Demos use fictional personas. No demo contains credentials, one-time codes, tokens or real caller data.
 - Where a fact was not checked on a live stack, the README says "unverified".
 
 ## What gets committed
 
 - Raw recordings and audio stay out of git. Runs record them locally under `results/demo-out` or `$DEMO_OUT`, and `.gitignore` blocks them.
-- The one exception is the combined `demos/<id>/*-demo.mp4`: at most one per demo, at most 2 MB. Make it with `scripts/demo_join.sh caller.webm supervisor.webm demos/<id>/<name>-demo.mp4`.
+- The one exception is the combined `demos/<id>/*-demo.mp4`: at most one per demo, at most 4 MB. Make it with `scripts/demo_join.sh caller.webm supervisor.webm demos/<id>/<name>-demo.mp4`.
 - Commit only each demo's README plus up to 6 small screenshots (under 300 KB each) that show the steps, for example verified, frozen, replacement, wall and audit.
 - Copy shots with `python3 scripts/demo_publish_shots.py demo-01 verified.png frozen.png`. It shrinks them and refuses videos.
 - Make the MP4 with `scripts/demo_encode.sh results/demo-out/demo-01/caller.webm`. It writes H.264 (crf 30, at most 1280 wide, 15 fps, faststart) next to the input, with no audio unless you pass an audio file as the third argument. Expect 1 to 3 MB per 2.5 minute demo (estimate, check the first one).

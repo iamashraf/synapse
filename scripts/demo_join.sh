@@ -1,6 +1,6 @@
 #!/bin/sh
 # Join a demo's caller and supervisor recordings into one MP4, full size, one after the other: the caller's story, then the supervisor's review.
-# Usage: scripts/demo_join.sh caller.(webm|mp4) supervisor.webm [out.mp4]   (the one committed demo video, at most 2 MB)
+# Usage: scripts/demo_join.sh caller.(webm|mp4) supervisor.webm [out.mp4]   (the one committed demo video, at most 4 MB)
 # A caller file with an audio track (the output of scripts/demo_mux.sh) keeps it, then silence under the supervisor part.
 # FPS (default 15), CRF (default 30) and ABR (audio bit rate, default 12k) tune the size.
 set -eu

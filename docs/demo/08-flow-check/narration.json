@@ -26,7 +26,7 @@
   },
   {
     "id": "ok",
-    "text": "The toolbar says No errors again. The server runs the same check when you save a draft.",
+    "text": "The toolbar says No errors again. The server runs the same check when you save a draft. The Save draft button is blocked again with the note No changes to save, because the page matches the saved version.",
     "caption": "No errors again"
   },
   {

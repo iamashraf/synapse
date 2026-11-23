@@ -6,7 +6,7 @@
   },
   {
     "id": "dialog",
-    "text": "The dialog says what rejecting does: the version is marked Rejected, and it can no longer be published or bound to a phone number. The consequence is written out in the dialog before you confirm.",
+    "text": "The dialog says what rejecting does: the version is marked Rejected, and it can no longer be published or bound to a phone number. The consequence is written out in the dialog before you confirm. The dialog names the flow and the version, so it is clear what is being rejected.",
     "caption": "Reject: what changes"
   },
   {
@@ -16,7 +16,7 @@
   },
   {
     "id": "done",
-    "text": "With a reason, the version is rejected. Its state is now Rejected, and the Publish and Reject buttons are gone. Versions are never deleted. The rejected version stays in the history, you can still open it.",
+    "text": "With a reason, the version is rejected. Its state is now Rejected, and the Publish and Reject buttons are gone. Versions are never deleted. The rejected version stays in the history, you can still open it. The state pill beside the version number reads Rejected.",
     "caption": "Rejected, with a reason"
   }
 ]

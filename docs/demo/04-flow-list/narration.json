@@ -6,7 +6,7 @@
   },
   {
     "id": "list",
-    "text": "There is one row per flow. You can see which version is published, how many phone numbers run it, how many versions exist, and the state of the latest one. The Published version column says Not published when a flow has no live version.",
+    "text": "There is one row per flow. You can see which version is published, how many versions exist, and the state of the latest one. The Published version column says Not published when a flow has no live version.",
     "caption": "One row per flow"
   },
   {

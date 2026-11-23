@@ -11,12 +11,12 @@
   },
   {
     "id": "result",
-    "text": "The page now lists what changed from the older version to this one. It names steps that were added or removed, steps that changed, and connections that were added or removed. A connection is named by its source step, its event and its target.",
+    "text": "The page now lists what changed from the older version to this one. It names steps that were added or removed, steps that changed, and connections that were added or removed. A connection is named by its source step, its event and its target. Each name is shown with its step type, such as AI, Confirm or Action.",
     "caption": "What changed, step by step"
   },
   {
     "id": "fields",
-    "text": "A changed step lists each field as it was and as it is now. The start step and the description are reported too, when they differ.",
+    "text": "A changed step lists each field as it was and as it is now. The start step and the description are reported too, when they differ. Where a field was empty, the page says empty.",
     "caption": "Each field: was, now"
   },
   {

@@ -16,6 +16,7 @@ test(`${ID} edit an AI step and save a draft`, async ({ kase }) => {
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
+    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
     await ensureShape(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');
@@ -30,7 +31,7 @@ test(`${ID} edit an AI step and save a draft`, async ({ kase }) => {
     const panel = inspector(page);
     const choosing = await n.say('line', { wait: false });
     await panel.getByLabel('entry_line', { exact: true }).selectOption('GREETING');
-    await expect(panel.getByText(/^Hello, you.re through to /)).toBeVisible();
+    await expect(panel.getByText(/Hello, you.re through to /)).toBeVisible();
     await choosing.done();
     const limit = panel.getByLabel('max_turns', { exact: true });
     await limit.scrollIntoViewIfNeeded();

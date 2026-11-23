@@ -16,6 +16,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
+    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
     await ensureShape(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');

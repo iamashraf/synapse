@@ -30,7 +30,7 @@ scripts/demo_narration.sh 10-flow-publish
 cd e2e && DEMO_CONFIRM=1 DEMO_FLOWS_DIR=<live repo>/flows npx playwright test -c demo/playwright.config.mjs --headed demo/10-flow-publish.spec.mjs
 ```
 
-Run demos 05 to 07 first if you want the published version to carry their edits. Run this one before demo 13, which needs a published `demo_studio_flow`.
+Each of the demos 05 to 07 starts from the starter graph, so only the last edit is in the newest Draft. Run this one before demo 13, which needs a published `demo_studio_flow`.
 
 ## Record
 

@@ -29,4 +29,5 @@ test('pickFlowWithVersions needs two versions', () => {
   const f = (name, n) => ({ name, versions: Array.from({ length: n }, (_, i) => i) });
   assert.equal(pickFlowWithVersions([f('a', 1), f('b', 3), f('c', 2)]).name, 'b');
   assert.equal(pickFlowWithVersions([f('a', 1)]), undefined);
+  assert.equal(pickFlowWithVersions([f('demo_x', 9), f('a', 2)]).name, 'a');
 });

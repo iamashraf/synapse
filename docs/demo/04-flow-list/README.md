@@ -4,7 +4,7 @@ Shows the Call flows page: one row per flow, one flow's version history, the sta
 
 ## What it shows
 
-1. The list: published version, phone numbers, version count, latest state.
+1. The list: published version, version count, latest state. (The Phone numbers column reads None for every flow: the flows API returns no bindings, so the demo does not use it.)
 2. One flow's history, newest first, with the state of each version.
 3. Copying a fingerprint (the toast reads "Copied.").
 4. Opening a version.

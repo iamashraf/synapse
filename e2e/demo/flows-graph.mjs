@@ -61,5 +61,5 @@ export function pickRollback(versions, current) {
   return [...ok].reverse().find((v) => n(v) < n(current)) ?? ok[0] ?? null;
 }
 
-// The flow to show in demos 04 and 09: one with at least two versions, the most versions first.
-export const pickFlowWithVersions = (items, min = 2) => [...items].filter((f) => f.versions.length >= min).sort((a, b) => b.versions.length - a.versions.length)[0];
+// The flow to show in demos 04 and 09: one with at least two versions, the most versions first. The demo_ flows are left out: they grow with every take.
+export const pickFlowWithVersions = (items, min = 2) => [...items].filter((f) => !f.name.startsWith('demo_') && f.versions.length >= min).sort((a, b) => b.versions.length - a.versions.length)[0];

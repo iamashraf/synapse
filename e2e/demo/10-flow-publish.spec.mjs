@@ -15,6 +15,7 @@ test(`${ID} publish a draft and read the gate`, async ({ kase }) => {
   const W = writes(kase.dir);
   try {
     const a = api(context, await signIn(context, 'admin'));
+    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
     const draft = await ensureCandidate(a, W);
     await page.goto(`${CONSOLE}/flows`);
     await useRole(page, 'admin');

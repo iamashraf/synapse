@@ -20,6 +20,7 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
   let a, orig;
   try {
     a = api(context, await signIn(context, 'demo-admin-sup'));
+    W.guard(); // fails now, before the marker, when DEMO_FLOWS_DIR is wrong
     const flow = FIXTURES ? undefined : await getFlow(a);
     if (!FIXTURES) expect(flow?.active, `${FLOW} needs a published version: run demo 10 first`).toBeTruthy();
     const active = flow?.active ?? 'v001';
@@ -51,12 +52,11 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
     await page.getByRole('button', { name: 'Start chat' }).click();
     const callId = (await (await created).json()).call_id;
     await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
-    const replies = page.locator('.thread-log li.bub.ai');
-    const before = await replies.count();
+    const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
     const asking = await n.say('chat', { wait: false });
     await page.getByLabel('Your message to the bank').fill(QUESTION);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(replies).toHaveCount(before + 1, { timeout: 120000 });
+    await expect(replies.first()).toBeVisible({ timeout: 120000 });
     await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
     await asking.done();
     await page.getByRole('button', { name: 'End chat' }).click();
@@ -83,7 +83,7 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
     if (orig) await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(orig.flow);
     await n.say('done');
   } finally {
-    if (a && orig) await restoreLine(a, W, LINE, orig); // safety net: never leave the line on the demo flow
     n.write();
+    if (a && orig) await restoreLine(a, W, LINE, orig); // safety net: never leave the line on the demo flow
   }
 });

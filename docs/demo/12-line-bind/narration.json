@@ -16,12 +16,12 @@
   },
   {
     "id": "confirm",
-    "text": "Confirm, and the number runs that version from now on. Calls that are already in progress keep the version they started with.",
+    "text": "Confirm, and the number runs that version from now on. Calls that are already in progress keep the version they started with. A message says the number was updated, and its row now shows the other version.",
     "caption": "Calls in progress keep their version"
   },
   {
     "id": "restore",
-    "text": "To put it back, open the same dialog and pick the version the number ran before.",
+    "text": "To put it back, open the same dialog and pick the version the number ran before. The version list marks which version the number runs now.",
     "caption": "Put it back the same way"
   },
   {

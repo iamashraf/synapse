@@ -1,6 +1,47 @@
 {
   "components": {
     "schemas": {
+      "ActionItem": {
+        "properties": {
+          "action": {
+            "enum": [
+              "request_freeze",
+              "confirm_freeze",
+              "freeze_card",
+              "request_order_card",
+              "confirm_order_card",
+              "order_card"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "refused"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "outcome"
+        ],
+        "title": "ActionItem",
+        "type": "object"
+      },
       "AgentOut": {
         "additionalProperties": false,
         "properties": {
@@ -237,6 +278,32 @@
           "expected"
         ],
         "title": "BindIn",
+        "type": "object"
+      },
+      "CallActions": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "items",
+          "truncated"
+        ],
+        "title": "CallActions",
         "type": "object"
       },
       "CallCost": {
@@ -3620,6 +3687,45 @@
           }
         },
         "summary": "Get Call"
+      }
+    },
+    "/api/calls/{call_id}/actions": {
+      "get": {
+        "operationId": "call_actions_api_calls__call_id__actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallActions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Actions"
       }
     },
     "/api/calls/{call_id}/cost": {

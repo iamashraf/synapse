@@ -1,4 +1,4 @@
-/* global console, process, document, history, dispatchEvent, PopStateEvent, URL */
+/* global console, process, document, history, dispatchEvent, PopStateEvent, URL, getComputedStyle */
 // Screenshots of the flow editor against the fixtures, next to the mockup frame, with layout asserts.
 // Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs <screen> [<screen>...]
 import { createRequire } from 'node:module';
@@ -17,14 +17,83 @@ const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const MOCKUP = `file://${homedir()}/notes/synapse/specs/2026-11-23-flow-editor-redesign-mockup-v2.html`;
 const OUT = process.env.SHOTS_OUT ?? mkdtempSync(join(tmpdir(), 'flow-editor-shots-'));
 
-/** name -> { path, prepare(page), mockup, canvas }; later tasks add screens. `canvas` defaults to true. */
+const pickLostCard = (page) => page.locator('.flows-canvas-node', { hasText: /^lost_card/ }).first().click();
+/**
+ * name -> { path, prepare(page), mockup, canvas, themes, zoom }; later tasks add screens. `canvas` defaults to true,
+ * `themes` to light and dark. `zoom` is the readout the fitted canvas must show: { min } or { exact }.
+ */
 const screens = {
-  editor: {
-    path: '/flows/lost_card_line?version=v005',
-    prepare: (page) => page.locator('.flows-canvas-node', { hasText: /^lost_card/ }).first().click(),
+  editor: { path: '/flows/lost_card_line?version=v005', prepare: pickLostCard, mockup: 'editor', zoom: { min: 95 } },
+  dark: { path: '/flows/lost_card_line?version=v005', prepare: pickLostCard, mockup: 'dark', themes: ['dark'], zoom: { min: 95 } },
+  // The screen keeps its version when only the query changes, so v4 is picked from the version select.
+  v4: {
+    path: '/flows/lost_card_line?version=v004',
+    prepare: async (page) => { await page.getByRole('combobox', { name: 'Flow version' }).selectOption('v004'); await page.waitForTimeout(500); await pickLostCard(page); },
     mockup: 'editor',
+    zoom: { min: 95 },
   },
+  floor: { path: '/flows/main_line?version=v005', prepare: async () => {}, mockup: 'editor', zoom: { exact: 75 }, minimap: true },
 };
+
+/** Canvas asserts: no overlaps, everything drawn inside the canvas, dashed tethers clear of outcome lines, zoom, minimap, contrast. */
+async function canvasChecks(page, name, theme, screen) {
+  const r = await page.evaluate(() => {
+    const canvas = document.querySelector('.flows-canvas');
+    const cb = canvas.getBoundingClientRect();
+    const items = [...canvas.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach')].map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const label = (el) => `${el.className.split(' ')[0]}:${(el.getAttribute('aria-label') ?? el.textContent).slice(0, 24)}`;
+    const overlaps = [];
+    items.forEach((a, i) => items.slice(i + 1).forEach((b) => {
+      if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) overlaps.push(`${label(a.el)} / ${label(b.el)}`);
+    }));
+    // Only meaningful when the whole scene is meant to fit.
+    const outside = items.filter(({ r: b }) => b.left < cb.left || b.right > cb.right || b.top < cb.top || b.bottom > cb.bottom).map(({ el }) => label(el));
+    const points = (path, step) => {
+      const m = path.getScreenCTM();
+      const len = path.getTotalLength();
+      const out = [];
+      for (let d = 0; d <= len; d += step) { const p = path.getPointAtLength(d); out.push([m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f]); }
+      return out;
+    };
+    const lines = [...canvas.querySelectorAll('.flows-canvas-edge')].flatMap((p) => points(p, 2));
+    let nearest = Infinity;
+    for (const tether of canvas.querySelectorAll('.flows-canvas-tethers path')) {
+      for (const [x, y] of points(tether, 2)) for (const [lx, ly] of lines) nearest = Math.min(nearest, Math.hypot(x - lx, y - ly));
+    }
+    const chips = [...canvas.querySelectorAll('.flows-canvas-edge-label')].map((el) => ({ text: el.textContent, w: Math.round(el.getBoundingClientRect().width * 10) / 10, est: 7 * el.textContent.length + 16, say: el.querySelector('svg') !== null }));
+    const rgb = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); return m ? m[1].split(',').map((v) => parseFloat(v)) : null; };
+    const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const ratio = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; };
+    const bg = getComputedStyle(canvas).backgroundColor;
+    const node = canvas.querySelector('.flows-canvas-node:not(.is-selected):not(.has-error):not(.has-warning)');
+    const chip = canvas.querySelector('.flows-canvas-edge-label:not(.is-on)');
+    const stub = canvas.querySelector('.flows-canvas-stub:not(.is-on)');
+    const sum = canvas.querySelector('.flows-canvas-node:not(.is-selected) .flows-canvas-sub');
+    const fallback = canvas.querySelector('.flows-canvas-edge.is-fallback:not(.is-selected)');
+    const contrast = {
+      node: node && ratio(getComputedStyle(node).borderTopColor, bg),
+      chip: chip && ratio(getComputedStyle(chip).borderTopColor, bg),
+      stub: stub && ratio(getComputedStyle(stub).borderTopColor, bg),
+      fallback: fallback && ratio(getComputedStyle(fallback).stroke, bg),
+      chipText: chip && ratio(getComputedStyle(chip).color, getComputedStyle(chip).backgroundColor),
+      summary: sum && ratio(getComputedStyle(sum).color, getComputedStyle(node).backgroundColor),
+    };
+    return { overlaps, outside, nearest: Math.round(nearest * 10) / 10, chips, contrast, zoom: canvas.querySelector('.flows-canvas-zoom')?.textContent ?? '', minimap: canvas.querySelector('.react-flow__minimap') !== null };
+  });
+  check(r.overlaps.length === 0, `${name} ${theme}: no overlaps among cards, chips, stubs, attachments${r.overlaps.length ? `: ${r.overlaps.join('; ')}` : ''}`);
+  const zoom = parseInt(r.zoom, 10);
+  if (screen.zoom?.min !== undefined) {
+    check(zoom >= screen.zoom.min, `${name} ${theme}: zoom ${r.zoom} (need ${screen.zoom.min}% or more)`);
+    check(r.outside.length === 0, `${name} ${theme}: everything inside the canvas${r.outside.length ? `: ${r.outside.join('; ')}` : ''}`);
+  }
+  if (screen.zoom?.exact !== undefined) check(zoom === screen.zoom.exact, `${name} ${theme}: zoom ${r.zoom} (need ${screen.zoom.exact}%)`);
+  check(r.minimap === Boolean(screen.minimap), `${name} ${theme}: overview map ${r.minimap ? 'shown' : 'hidden'}`);
+  check(r.nearest >= 4, `${name} ${theme}: dashed attachment lines keep ${r.nearest} px from every outcome line (need 4)`);
+  const c = r.contrast;
+  for (const k of ['node', 'chip', 'stub', 'fallback']) if (c[k] !== null) check(c[k] >= 3, `${name} ${theme}: ${k} border contrast ${c[k]} (need 3)`);
+  for (const k of ['chipText', 'summary']) if (c[k] !== null) check(c[k] >= 4.5, `${name} ${theme}: ${k} contrast ${c[k]} (need 4.5)`);
+  if (theme === 'light') console.log(`     chips (rendered px vs 7 x chars + 16): ${r.chips.map((x) => `${x.text}${x.say ? ' +say' : ''} ${x.w}/${x.est}`).join(', ')}`);
+}
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((w) => !(w in screens));
@@ -47,9 +116,10 @@ for (const name of wanted) {
   await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, screen.path);
   await page.waitForTimeout(800);
   await screen.prepare(page);
-  for (const theme of ['light', 'dark']) {
+  for (const theme of screen.themes ?? ['light', 'dark']) {
     if (theme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     await page.waitForTimeout(400);
+    if (screen.canvas !== false) await canvasChecks(page, name, theme, screen);
     if (screen.canvas !== false) {
       const box = await page.locator('.flows-canvas').first().boundingBox();
       check(box !== null && box.width >= 900 && box.height >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} (need 900 x 600)`);

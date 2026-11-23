@@ -4,7 +4,7 @@
 # Lines come from docs/demo/<demo-id>/narration.json ([{ id, text }]); clips go to $DEMO_OUT/<demo-id>/narration/<id>.wav (DEMO_OUT default results/demo-out, gitignored).
 # The text goes in over stdin, so it is in no argument list. The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key).
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
-# Usage: scripts/demo_narration.sh <demo-id>      env: NARRATOR_VOICE (default af_nicole), PKI_DIR, TTS_URL, TTS_NET, APP_IMAGE, DEMO_OUT
+# Usage: scripts/demo_narration.sh <demo-id>      env: NARRATOR_VOICE (default: alternates by demo number), PKI_DIR, TTS_URL, TTS_NET, APP_IMAGE, DEMO_OUT
 #        scripts/demo_narration.sh --sample       one short clip each for af_nicole, bf_emma, am_eric into $DEMO_OUT/narrator-sample/, to pick a voice
 set -eu
 ARG="${1:?usage: $0 <demo-id> | --sample}"
@@ -32,7 +32,9 @@ fi
 SRC="$REPO/docs/demo/$ARG/narration.json"
 [ -r "$SRC" ] || { echo "no narration file at $SRC" >&2; exit 1; }
 D="$OUTROOT/$ARG/narration"; mkdir -p "$D"
-VOICE="${NARRATOR_VOICE:-af_nicole}"
+# the voice alternates between demos by the demo's leading number (04 nicole, 05 emma, 06 eric, 07 nicole ...); NARRATOR_VOICE overrides
+N=$(printf '%s' "$ARG" | sed -n 's/^\([0-9][0-9]*\).*/\1/p'); N=$((10#${N:-0}))
+set -- af_nicole bf_emma am_eric; shift $(((N + 2) % 3)); VOICE="${NARRATOR_VOICE:-$1}"
 node -e 'for (const l of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(l.id + "\t" + l.text.replace(/\s+/g, " "))' "$SRC" |
 while IFS="$(printf '\t')" read -r id text; do
   printf '%s' "$text" | speak "$D" "$id" "$VOICE"

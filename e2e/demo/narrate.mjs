@@ -88,6 +88,7 @@ export async function marker(page) {
 //   n.marker()          flash the sync marker (once, right after the first page load, before the first say). With the audio mixer, call it AFTER the
 //                       mixer's recorder started (it reuses __mix.t0); the mux fails if it differs from call-audio.json t0 by more than 150 ms
 //   n.say(id, opts)     log the cue, show the line's caption (if it has one), wait the clip's length; { wait: false } returns at once with .done()
+//   opts.tailMs         quiet after each line (default TAIL_MS); 600 keeps a bare line >= 0.5 s from the next cue (scripts/check_demo_gaps.mjs)
 //   opts.captionPos     { top } or { bottom } px: where the caption band sits (default bottom 12)
 //   n.write()           write cues.json to the case dir (call it in `finally`)
 export function narrator(target, lines, opts = {}) {
@@ -116,7 +117,7 @@ export function narrator(target, lines, opts = {}) {
       const start = Date.now();
       log.cues.push({ id, start, ...(seat && { seat }) });
       if (opts.captions !== false) await caption(page, line.caption ?? '', opts.captionPos); // no caption: clears the previous one
-      const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start));
+      const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start, opts.tailMs));
       const done = () => p;
       if (!wait) return { id, start, done };
       await p;

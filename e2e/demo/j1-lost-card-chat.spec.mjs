@@ -31,6 +31,11 @@ function personaFrom(text, name) {
 // the one-time code is blurred the moment it enters the DOM, so no frame shows it
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
 
+// call ids and trace ids on the supervisor page (12+ hex digits, or the short form "Call ab12") are blurred as soon as they enter the DOM, so no frame shows them
+const BLUR_IDS = `const hit = (el) => !el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()));
+const run = () => { for (const el of document.querySelectorAll('h1, h2, h3, span, code, div, td, a, p, li')) if (hit(el) && el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; };
+new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
+
 // several locators as one spotlight target (their bounding box together)
 const together = (...locs) => ({
   scrollIntoViewIfNeeded: () => locs[0].scrollIntoViewIfNeeded(),
@@ -49,11 +54,11 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
   const log = { marker: 0, cues: [] };
 
   const { page } = await kase.open('customer', { initScript: BLUR_CODE });
-  const sup = await kase.open('supervisor');
+  const sup = await kase.open('supervisor', { initScript: BLUR_IDS });
   const s = sup.page;
-  const top = { top: 12 }; // captions go to the top band: the bottom of both pages holds content
-  const nc = narrator(kase, lines, { page, dir: kase.dir, seat: 'customer', log, captionPos: top });
-  const ns = narrator(kase, lines, { page: s, dir: kase.dir, seat: 'supervisor', log, captionPos: top });
+  const top = { top: 12 }, tailMs = 600; // tailMs: >= 0.5 s between a bare line and the next cue // captions go to the top band: the bottom of both pages holds content
+  const nc = narrator(kase, lines, { page, dir: kase.dir, seat: 'customer', log, captionPos: top, tailMs });
+  const ns = narrator(kase, lines, { page: s, dir: kase.dir, seat: 'supervisor', log, captionPos: top, tailMs });
 
   const bots = page.locator('.msg.bot .b');
   const typing = page.locator('.typing');
@@ -145,14 +150,14 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await expect(page.getByText('We have confirmed it is you')).toBeVisible({ timeout: 120000 });
       await expect(page.getByText(digits)).toHaveCount(0); // the code is not echoed in the chat
       await kase.shot(page, '02-verified');
-      await nc.point('verified', page.getByRole('status', { name: 'Verification status' }), { hold: 2500 });
+      await nc.point('verified', page.getByRole('status', { name: 'Verification status' }), { hold: 3000 });
     });
 
     await test.step('3 freeze the card', async () => {
       await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' });
       await lastMatching(/freeze[\s\S]*go ahead/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified
       await nc.point('readback', bots.last(), { hold: 300 });
-      await answered(nc, 'yes-1', composer, '#msg', 'Yes, freeze it.', { hold: 300 });
+      await answered(nc, 'yes-1', composer, '#msg', 'Yes, freeze it.', { hold: 1500 });
       const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome');
       expect(done, 'the freeze is confirmed').toMatch(/\b(is|been|now) frozen/i);
       expect(done, 'the confirmation did not time out').not.toMatch(/haven't/i);
@@ -166,7 +171,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 1500 });
       const readback = await lastMatching(/(replacement|new card)[\s\S]*go ahead/i, 'the order read-back');
       await nc.point('order-readback', bots.last(), { hold: 3000 });
-      await answered(nc, 'yes-2', composer, '#msg', 'Yes, please go ahead.', { hold: 300 });
+      await answered(nc, 'yes-2', composer, '#msg', 'Yes, please go ahead.', { hold: 1500 });
       const done = await lastMatching(/on its way|already|sorry|plain yes|can't tell/i, 'the order outcome');
       expect(done, 'reseed needed: stale order').not.toMatch(/already been ordered/i);
       expect(done, 'the order is placed').toMatch(/replacement[^.]*on its way/i);
@@ -193,16 +198,14 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await ns.show('sup-row', row, () => row.click(), { hold: 1500 });
       await expect(s.getByText('Call ended')).toBeVisible({ timeout: 30000 });
       await expect(s.getByTestId('call-detail-turn').first(), 'the transcript is shown').toBeVisible();
-      // blur the call id, its short form and the trace ids so none reaches the video
-      await s.evaluate(() => { for (const el of document.querySelectorAll('h1, h2, span, code, div, td')) if (!el.children.length && (/[0-9a-f]{12,}/.test(el.textContent) || /^Call [0-9a-f]{4}$/.test(el.textContent.trim()))) el.style.filter = 'blur(8px)'; });
       const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
       expect(transcript, 'the date of birth is masked').not.toContain(persona.dob);
       expect(transcript, 'the customer id is masked').not.toContain(persona.id);
       await kase.shot(s, '05-call-detail');
-      await ns.point('sup-path', s.getByTestId('call-detail-path-item').first().locator('xpath=..'), { hold: 2500 });
+      await ns.point('sup-path', s.getByTestId('call-detail-path-item').first().locator('xpath=..'), { hold: 3000 });
       const withheld = s.getByTestId('call-detail-turn').filter({ hasText: /withheld/ }).first();
       await expect(withheld, 'a withheld value in the transcript').toBeVisible();
-      await ns.point('sup-transcript', withheld, { hold: 2500 });
+      await ns.point('sup-transcript', withheld, { hold: 3000 });
       const actions = s.getByTestId('call-actions');
       await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
       const rows = (a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}]`);

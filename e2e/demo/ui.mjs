@@ -11,7 +11,7 @@ export async function caption(page, text, { bottom = 12, top } = {}) { // top: p
     if (!t) { el?.remove(); return; } // empty text clears the caption
     if (!el) {
       el = document.createElement('div'); el.id = 'demo-caption';
-      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 16px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
+      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 22px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
       document.body.append(el);
     }
     el.style.bottom = tp === undefined ? `${b}px` : 'auto';

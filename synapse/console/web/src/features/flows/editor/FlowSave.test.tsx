@@ -89,8 +89,8 @@ describe('validate and save draft', () => {
     await userEvent.click(saveButton()); // before the debounced check answers
     expect(await screen.findByText(/The flow has problems/)).toBeTruthy();
     expect(screen.getByText('Fix 1 error before saving.')).toBeTruthy();
-    expect(screen.getByText('1 problem')).toBeTruthy(); // the bar shows the problems in place of the Unsaved pill, to stay on one row
-    expect(screen.getByText(/Your edits are still here/)).toBeTruthy();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(screen.getByText('1 problem')).toBeTruthy();
     expect(screen.queryByText('Draft saved.')).toBeNull();
   });
 

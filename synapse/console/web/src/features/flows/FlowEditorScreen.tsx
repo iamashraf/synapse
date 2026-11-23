@@ -97,7 +97,7 @@ export default function FlowEditorScreen() {
     <>
       {back}
       <span className="flows-bar-crumb">{messages.editor.bar.flows} /</span>
-      {flow.description === '' ? <h1>{name}</h1> : <Tooltip text={flow.description}><h1 tabIndex={0}>{name}</h1></Tooltip>}
+      {flow.description === '' ? <h1 title={name}>{name}</h1> : <Tooltip text={flow.description}><h1 tabIndex={0} title={name}>{name}</h1></Tooltip>}
       <Select
         value={version}
         aria-label={messages.editor.versionLabel}

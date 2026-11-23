@@ -1,13 +1,14 @@
 /* The editor chrome: one bar, the stage, the closable dock, floating tools and strips. Tokens only. */
 .flows-bar { flex: none; display: flex; align-items: center; gap: var(--s-3); height: var(--editor-bar-h); padding: 0 var(--s-3); box-sizing: border-box; background: var(--bg-surface); border-bottom: var(--bw) solid var(--line); min-width: 0; }
 .flows-bar-start, .flows-bar-mid, .flows-bar-end { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.flows-bar-start { flex: 0 1 auto; }
+.flows-bar-start { flex: 0 1 auto; gap: var(--s-1); }
 .flows-bar-mid { flex: 1 1 auto; justify-content: flex-end; }
 .flows-bar-end { flex: none; }
+.flows-bar-mid { gap: var(--s-1); min-width: min-content; }
 .flows-bar h1 { margin: 0; font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .flows-bar-start > * { flex: none; }
-.flows-bar-start > h1, .flows-bar-start > .tip:has(> h1), .flows-bar-start > .flows-editor-saved { flex: 0 1 auto; min-width: var(--s-6); }
-.flows-bar-start > .tip:has(> h1) { min-width: 0; }
+.flows-bar-start > .flows-editor-saved { flex: 0 1 auto; min-width: 0; }
+.flows-bar-start > h1, .flows-bar-start > .tip:has(> h1) { flex: none; max-width: 28ch; }
 .flows-bar select.in { width: auto; field-sizing: content; padding: 0 var(--s-2); }
 .flows-bar .seg button { padding: 0 var(--s-2); font-size: var(--fs-sm); }
 .flows-bar-mid > *, .flows-bar-slot > *, .flows-bar-end > * { flex: none; }

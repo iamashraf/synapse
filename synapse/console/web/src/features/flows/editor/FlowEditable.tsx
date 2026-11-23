@@ -134,7 +134,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     <>
       <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={!editor.canUndo} onClick={undo} />
       <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={!editor.canRedo} onClick={redo} />
-      {dirty && !(check.current && errors > 0) && <Pill tone="warning">{t.dirty}</Pill>}
+      {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={checkText === sv.checked || !dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
       {check.current && errors > 0 && <Pill tone="danger">{sv.problems(errors)}</Pill>}
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: errors > 0 && check.current && dirty ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>

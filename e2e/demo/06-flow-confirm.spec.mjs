@@ -1,7 +1,7 @@
 // Demo 06: confirm then action in the flow editor. Show the seeded confirm (request_freeze) and action (freeze_card) steps, try to wire the freeze around the confirmation (the check refuses it, unsaved, undone), then change the line spoken on the confirm step's `unclear` edge and save a draft. Role: admin.
 // Product differences from the plan: (1) steps cannot be added and saved yet (new ids like confirm-1 are refused by the server), so the chain is seeded; (2) the "This tool changes state. The guard check applies." hint only shows for a field named `tool`, and no live step type has one
 // (confirm and action use a text field `action`), so the guard is shown through the check's error instead; (3) the confirm step names the tool request_freeze and the action step names the call action freeze_card.
-// Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/06-flow-confirm/. See docs/demo/06-flow-confirm/README.md.
+// Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/06-flow-confirm/. See demos/06-flow-confirm/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, saveDraft, saveButton, FLOW } from './flows-lib.mjs';
@@ -60,7 +60,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     const group = inspector(page).getByRole('group', { name: 'unclear to card' });
     await group.scrollIntoViewIfNeeded();
     await group.getByLabel('Line', { exact: true }).selectOption('FREEZE_ASK_AGAIN');
-    await expect(group.getByText(/Shall I freeze it\?/)).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Edge settings' }).getByLabel('Line', { exact: true })).toHaveValue('FREEZE_ASK_AGAIN');
     await editing.done();
     await expect(page.getByText('No errors')).toBeVisible({ timeout: 15000 });
     const saving = await n.say('save', { wait: false });

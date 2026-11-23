@@ -113,6 +113,13 @@ const routes: readonly Route[] = [
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
     return found ? { status: 200, body: wireCallDetail(found) } : failure(404, 'not_found', 'There is no such call.');
   }, 'calls.read'),
+  route('GET', '/api/calls/{id}/actions', ({ params, empty }) => ({
+    status: 200,
+    body: { call_id: params['id'], truncated: false, items: empty ? [] : [
+      { at: '2026-11-22T10:01:21Z', action: 'freeze_card', outcome: 'done' },
+      { at: '2026-11-22T10:02:40Z', action: 'order_card', outcome: 'done' },
+    ] },
+  }), 'calls.watch'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
     // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.

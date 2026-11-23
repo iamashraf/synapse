@@ -1,4 +1,5 @@
 import { useCan } from '@/auth';
+import { CallActionsPanel } from '@/features/actions/CallActionsPanel';
 import { CallCostPanel } from '@/features/cost/CallCostPanel';
 import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetailScreen';
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
@@ -12,11 +13,16 @@ export function CostSlot({ callId }: { readonly callId: string }) {
 }
 const costPanel = (callId: string) => <CostSlot callId={callId} />;
 
+export function ActionsSlot({ callId, live }: { readonly callId: string; readonly live: boolean }) {
+  return useCan()('calls.watch') ? <CallActionsPanel callId={callId} live={live} /> : null;
+}
+const actionsPanel = (callId: string, live: boolean) => <ActionsSlot callId={callId} live={live} />;
+
 export function MonitorSlot({ callId, ended }: { readonly callId: string; readonly ended: boolean }) {
   return useCan()('calls.monitor') ? <MonitorPanel callId={callId} ended={ended} /> : null;
 }
 const monitorPanel = (callId: string, ended: boolean) => <MonitorSlot callId={callId} ended={ended} />;
 
 export default function CallDetailRoute() {
-  return <CallDetailScreen flowView={flowView} costPanel={costPanel} monitorPanel={monitorPanel} />;
+  return <CallDetailScreen flowView={flowView} costPanel={costPanel} actionsPanel={actionsPanel} monitorPanel={monitorPanel} />;
 }

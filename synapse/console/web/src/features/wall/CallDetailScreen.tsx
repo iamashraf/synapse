@@ -43,6 +43,8 @@ interface CallDetailScreenProps {
   readonly flowView?: (props: FlowViewProps) => ReactNode;
   /** app/ passes the cost panel here (features may not import each other). */
   readonly costPanel?: (callId: string) => ReactNode;
+  /** app/ passes the card actions panel here; `live` is true while the call is open. */
+  readonly actionsPanel?: (callId: string, live: boolean) => ReactNode;
   /** app/ passes the supervisor's listen-in and whisper panel here; it decides who sees it. */
   readonly monitorPanel?: (callId: string, ended: boolean) => ReactNode;
 }
@@ -98,7 +100,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function Detail({ call, flowView, costPanel, monitorPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
+function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
@@ -181,6 +183,7 @@ function Detail({ call, flowView, costPanel, monitorPanel }: { readonly call: Ca
       )}
       {facts}
       {costPanel?.(call.id)}
+      {actionsPanel?.(call.id, !ended)}
       {monitorPanel?.(call.id, ended)}
       {narrow ? (
         <Tabs
@@ -204,7 +207,7 @@ function Detail({ call, flowView, costPanel, monitorPanel }: { readonly call: Ca
   );
 }
 
-export default function CallDetailScreen({ flowView, costPanel, monitorPanel }: CallDetailScreenProps) {
+export default function CallDetailScreen({ flowView, costPanel, actionsPanel, monitorPanel }: CallDetailScreenProps) {
   const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
@@ -225,7 +228,7 @@ export default function CallDetailScreen({ flowView, costPanel, monitorPanel }: 
       </div>
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(actionsPanel ? { actionsPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>

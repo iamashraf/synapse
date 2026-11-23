@@ -23,7 +23,7 @@ export const TRANSCRIPT_POLL_MS = 2500;
  *  (call-state carries no owner on them), so it also re-reads until the call ends. */
 export function useCallTranscript(id: string) {
   return useQuery({ ...apiQuery(endpoints.call, { params: { id } }),
-    refetchInterval: (q) => (q.state.data?.state === 'ended' ? false : TRANSCRIPT_POLL_MS) });
+    refetchInterval: (q) => (q.state.data?.state === 'ended' || q.state.errorUpdateCount >= 3 ? false : TRANSCRIPT_POLL_MS) });
 }
 
 /** Keeps the agent signed in to call-state while not Offline. A missed beat is retried by the next one. */

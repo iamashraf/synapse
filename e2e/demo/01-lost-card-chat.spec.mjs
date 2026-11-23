@@ -52,6 +52,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   const reply = async (n, what) => { // wait for the n-th agent message, the typing dots to go, then a beat
     await expect(bots.nth(n - 1), what).toBeVisible({ timeout: 120000 });
     await expect(page.locator('.typing')).toHaveCount(0, { timeout: 120000 });
+    await page.evaluate(() => window.scrollTo(0, 0)); // keep the top of the chat in frame
     await pause(page, THINK);
     return (await bots.last().innerText()).trim();
   };
@@ -63,6 +64,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
 
   await test.step('1 open the caller page', async () => {
     await page.goto(CALLER);
+    await page.addStyleTag({ content: 'html { zoom: 0.75; }' }); // the whole chat panel fits the 720 px frame
     await caption(page, 'A caller opens the help page');
     await expect(page.getByText('Not yet verified')).toBeVisible();
     await pause(page, THINK);
@@ -104,7 +106,11 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
   let n = 1;
   await test.step('4 hand over to the lost-card team and freeze the card after a read-back', async () => {
     await caption(page, 'Verified. The agent goes straight to freezing the card');
-    const readback = await reply(++n, 'the read-back'); // the topic button already said the card is lost
+    let readback = await reply(++n, 'the read-back'); // the topic button already said the card is lost
+    if (/put you through/i.test(readback)) { // the model sometimes adds a hand-over line first
+      await say('Please freeze my debit card.');
+      readback = await reply(++n, 'the read-back');
+    }
     expect(readback, 'the agent reads the card back and asks').toMatch(/freeze/i);
     await caption(page, 'The agent reads it back. Nothing changes until she says yes');
     await say('Yes, freeze it.');

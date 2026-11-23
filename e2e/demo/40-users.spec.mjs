@@ -27,7 +27,7 @@ test(`${ID} add a person, invite, team, disable`, async ({ kase }) => {
     await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'Users list' })).toBeVisible();
     await expect(row, `${NAME} is already in the list: set DEMO_NEWHIRE to an unused name`).toHaveCount(0);
-    await page.addStyleTag({ content: '.users-code { filter: blur(10px) !important; }' }); // the invite code never shows in clear on video
+    await page.evaluate(() => { new MutationObserver(() => { for (const el of document.querySelectorAll('.users-code')) el.style.filter = 'blur(10px)'; }).observe(document.body, { childList: true, subtree: true }); }); // the invite code never shows in clear on video
     await n.marker();
 
     await n.say('intro');

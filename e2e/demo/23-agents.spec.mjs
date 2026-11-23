@@ -21,25 +21,23 @@ test(`${ID} agent roster and each agent's tools`, async ({ kase }) => {
     await expect(page.getByText('Read only.')).toBeVisible();
     const cards = page.getByRole('main').getByRole('region'); // one Panel (section) per agent
     await expect(cards.first()).toBeVisible();
-    await n.say('intro');
+    const h1 = page.getByRole('heading', { level: 1, name: 'Specialist agents' });
+    await n.point('title', h1);
+    await n.point('readonly', page.getByText('Read only.'));
 
     const first = cards.first();
+    await n.point('card', first);
     await expect(first.getByText('Prompt version')).toBeVisible();
-    await first.scrollIntoViewIfNeeded();
-    await n.say('roster');
+    await n.point('version', first.getByText('Prompt version').first());
 
     const withTools = cards.filter({ has: page.getByRole('list') }).first(); // an agent that lists tools
     await expect(withTools).toBeVisible();
-    await withTools.scrollIntoViewIfNeeded();
-    await withTools.hover();
-    await n.say('tools');
+    await n.point('tools', withTools.getByRole('list').first());
 
     const tag = page.getByText('Changes data', { exact: true }).first();
     await expect(tag, 'at least one tool changes data').toBeVisible();
-    await tag.scrollIntoViewIfNeeded();
-    await n.say('changes');
-    await page.getByRole('heading', { level: 1, name: 'Specialist agents' }).scrollIntoViewIfNeeded();
-    await n.say('close');
+    await n.point('changes', tag);
+    await n.point('close', h1);
   } finally {
     n.write();
   }

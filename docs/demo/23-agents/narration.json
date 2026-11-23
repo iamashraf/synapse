@@ -1,7 +1,9 @@
 [
-{"id":"intro","text":"This is the Specialist agents page. These are the AI specialists that a flow can hand a step to. The page is read only. Agents come from the product's code, so nobody creates or edits them here.","caption":"Specialist agents: read only"},
-{"id":"roster","text":"Each card is one specialist. It shows the agent's name, its id, and the version of its prompt. The id is the name a flow step uses when it picks this agent.","caption":"One card per specialist"},
-{"id":"tools","text":"Each card also lists the tools that agent may use. An agent can use only the tools on its card, and nothing else.","caption":"The tools each agent may use"},
-{"id":"changes","text":"Some tools carry a warning tag that says Changes data. Such a tool can change a customer's data, so the page marks it. The tag comes from the actions a tool runs during a call.","caption":"Changes data: marked"},
-{"id":"close","text":"That is the full roster. The page only shows it, so there is nothing to save or undo here. To use an agent, an administrator adds an agent step to a flow and picks it from this list.","caption":"Use an agent from a flow step"}
+{"id":"title","text":"This is the Specialist agents page. These are the AI specialists a flow can hand a step to.","caption":"Specialist agents"},
+{"id":"readonly","text":"The page is read only. Agents come from the product's code, so nobody edits them here.","caption":"Read only"},
+{"id":"card","text":"Each card is one specialist. It shows the agent's name and its id. A flow step uses that id to pick the agent.","caption":"One card per specialist"},
+{"id":"version","text":"Here is the version of the agent's prompt.","caption":"Prompt version"},
+{"id":"tools","text":"This list is the tools the agent may use. It can use only these, and nothing else.","caption":"The tools each agent may use"},
+{"id":"changes","text":"This tag says Changes data. That tool can change a customer's data, so the page marks it.","caption":"Changes data: marked"},
+{"id":"close","text":"That is the roster. To use an agent, an administrator adds an agent step to a flow and picks it here.","caption":"Use an agent from a flow step"}
 ]

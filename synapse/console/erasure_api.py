@@ -73,10 +73,10 @@ def build_router(calls) -> APIRouter:
                 raw = await client.forget_customer(body.customer_id)
             out = ErasureOut.model_validate({"done": raw["done"], "remaining": raw.get("remaining", []), "customer": tail})
         except (CallStateDown, Refused, ValidationError, KeyError, TypeError) as e:
-            audit(ctx, who.user.id, "erasure.run", res, "failure", "call state unavailable")
+            audit(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         audit(ctx, who.user.id, "erasure.run", res, "success" if out.done else "failure",
-              "forgotten" if out.done else f"partial: {out.remaining[0]}" if out.remaining else "refused")
+              "forgotten" if out.done else f"partial_{out.remaining[0]}" if out.remaining else "refused")
         return out
 
     @r.get("/summary", response_model=Summary)

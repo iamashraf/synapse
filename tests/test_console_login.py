@@ -36,6 +36,8 @@ class Rows:
     def write(self, actor, action, resource, outcome, call_id=None, reason=None):
         if self.fail:
             raise OSError("disk full")
+        if reason is not None and reason not in REASONS:  # the real JsonlAudit refuses these too
+            raise ValueError("reason must be one of the closed codes")
         self.rows.append(dict(actor=actor, action=action, resource=resource, outcome=outcome, call_id=call_id, reason=reason))
 
 
@@ -468,7 +470,7 @@ def test_reason_is_a_closed_set():
                             "demo_posture", "citation_mandatory",
                             "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
-                            "tool_config_invalid"}
+                            "tool_config_invalid", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

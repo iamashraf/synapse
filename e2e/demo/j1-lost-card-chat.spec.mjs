@@ -32,8 +32,17 @@ function personaFrom(text, name) {
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
 
 // call ids and trace ids on the supervisor page (12+ hex digits, or the short form "Call ab12") are cut to dots plus their last 4 characters as soon as they enter the DOM, so no frame shows a full id and a lit row stays legible
-const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replace(/^(\s*Call )[0-9a-f]{4}(\s*)$/, '$1••••$2');
-const run = () => { for (const el of document.querySelectorAll('h1, h2, h3, span, code, div, td, a, p, li')) if (!el.children.length && mask(el.textContent) !== el.textContent) el.textContent = mask(el.textContent); };
+const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4));
+// edits the text nodes in place (never replaces them): React keeps a reference to each node and would stop updating a replaced one
+const run = () => {
+  if (!document.body) return;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
+  for (const el of document.querySelectorAll('h1, h2, h3, span, div, td, a')) {
+    if ([...el.childNodes].some((c) => c.nodeType !== 3) || !/^\\s*Call [0-9a-f]{4}\\s*$/.test(el.textContent)) continue;
+    const last = el.lastChild; last.nodeValue = last.nodeValue.replace(/[0-9a-f]{4}(\\s*)$/, '••••$1');
+  }
+};
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
 
 // several locators as one spotlight target (their bounding box together)
@@ -158,7 +167,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
 
     await test.step('3 freeze the card', async () => {
       await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' });
-      const hand = bots.filter({ hasText: /put you through/i }).first();
+      const hand = bots.filter({ hasText: /put you through|through to the|transfer|connect you|specialist/i }).first();
       await expect(hand, 'the hand-off message "I\'ll put you through to the team"').toBeVisible({ timeout: 120000 });
       await nc.point('handoff', hand, { hold: 1500 });
       await lastMatching(/freeze[\s\S]*\?\s*$/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified

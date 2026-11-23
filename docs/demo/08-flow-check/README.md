@@ -6,7 +6,7 @@ Shows the flow editor checking a flow as you edit it. A connection is deleted, t
 
 1. The newest version of `demo_studio_flow` with "No errors".
 2. Select the `help` step and delete its `timeout` connection.
-3. "1 problem" in the toolbar, "Fix 1 error before saving.", and the error on the step.
+3. The problem count in the toolbar ("1 problem" or more) and "Fix N errors before saving.", and the error on the step.
 4. Undo. "No errors" and "No changes to save." return.
 
 ## Needs

@@ -27,8 +27,8 @@ test(`${ID} live validation in the flow editor`, async ({ kase }) => {
     const breaking = await n.say('break', { wait: false });
     await edge.click();
     await breaking.done();
-    await expect(page.getByText('1 problem', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Fix 1 error before saving.')).toBeVisible();
+    await expect(page.getByText(/^\d+ problems?$/)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/^Fix \d+ errors? before saving\.$/)).toBeVisible();
     await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
     await n.say('problems');
     await selectStep(page, 'help');

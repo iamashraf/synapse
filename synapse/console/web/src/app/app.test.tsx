@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
@@ -21,6 +21,19 @@ describe('shell', () => {
     await screen.findByRole('navigation', { name: 'Main' });
     expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
     expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shrinks the navigation to a rail on the flow editor only, with every link still named', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows');
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(document.querySelector('.app')?.classList.contains('is-rail')).toBe(false);
+    const names = navLinks();
+    cleanup();
+    renderApp('/flows/card-lost');
+    await screen.findByRole('heading', { level: 1, name: 'card-lost' });
+    expect(document.querySelector('.app')?.classList.contains('is-rail')).toBe(true);
+    expect(navLinks()).toEqual(names);
   });
 
   it('sends "/" to the first navigation entry', async () => {

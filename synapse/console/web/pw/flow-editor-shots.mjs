@@ -54,6 +54,21 @@ for (const name of wanted) {
       const box = await page.locator('.flows-canvas').first().boundingBox();
       check(box !== null && box.width >= 900 && box.height >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} (need 900 x 600)`);
     }
+    if (screen.canvas !== false) {
+      for (const density of ['Comfortable', 'Compact']) {
+        await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: density }).click();
+        // scrollWidth counts hidden tooltips, so measure what is drawn: the right edge of everything but tooltip text, and the three groups side by side.
+        const bar = await page.getByRole('toolbar', { name: 'Flow' }).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
+          const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
+          const h1 = el.querySelector('h1');
+          return { h: box.height, over: Math.round(right - box.right), apart: a.right <= b.left + 1 && b.right <= c.left + 1, cut: h1.scrollWidth > h1.clientWidth };
+        });
+        check(Math.round(bar.h) === 44 && bar.over <= 0 && bar.apart, `${name} ${theme} ${density}: bar height ${Math.round(bar.h)} (need 44), overflow ${bar.over}, groups apart ${bar.apart}, name cut ${bar.cut}`);
+      }
+      await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable' }).click();
+    }
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
     await page.screenshot({ path: join(OUT, `app-${name}-${theme}.png`) });

@@ -1,6 +1,7 @@
 import { useId, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { Tooltip } from './Tooltip';
 import type { IconName } from './icons';
 import './Button.css';
 
@@ -21,6 +22,8 @@ type ButtonProps = PlainVariant &
      * (aria-disabled), ignores clicks, and the reason shows beside it.
      */
     readonly disabledReason?: string;
+    /** Where the reason shows: `text` beside the button (default), or `tooltip` on hover and focus, for a bar with no room. */
+    readonly reasonAs?: 'text' | 'tooltip';
   };
 
 export function Button(props: ButtonProps) {
@@ -32,6 +35,7 @@ export function Button(props: ButtonProps) {
     size = 'md',
     loading = false,
     disabledReason,
+    reasonAs = 'text',
     onClick,
     ...rest
   } = props;
@@ -63,6 +67,7 @@ export function Button(props: ButtonProps) {
   );
 
   if (disabledReason === undefined) return button;
+  if (reasonAs === 'tooltip') return <Tooltip text={disabledReason}>{button}</Tooltip>;
   return (
     <>
       {button}

@@ -41,6 +41,7 @@
   --live: #B83A0B;      --live-bg: #FAE8DF;      --live-bd: #E39A78;
   /* elevation: overlays only */
   --shadow-pop: 0 8px 24px rgba(21,26,25,.16), 0 1px 3px rgba(21,26,25,.12);
+  --shadow-float: 0 2px 6px rgba(21,26,25,.12);
   --scrim: rgba(21,26,25,.45);
   /* type */
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -55,7 +56,7 @@
   /* space: 4 px base */
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
   /* shape */
-  --r-1: 4px; --r-2: 6px; --r-pill: 999px;
+  --r-1: 4px; --r-2: 6px; --r-3: 10px; --r-pill: 999px;
   /* density: comfortable */
   --row-h-compact: 28px; --row-h: 36px; --ctl-h: 32px; --pad: 16px; --gap: 12px;
   /* motion */
@@ -77,6 +78,7 @@
   --switch-w: 32px; --switch-h: 18px; --switch-thumb: 12px; --check: 16px;
   --topbar-h: 48px; --callbar-h: 40px; --nav-w: 200px; --nav-item-h: 32px;
   --brand-w: 168px; --brand-mark: 22px; --nav-rail-w: 56px;
+  --editor-bar-h: 44px; --dock-w: 320px; --dock-min: 280px; --dock-max: 480px; --flyout-w: 240px;
   --toast-w: 340px; --dialog-w: 480px; --dialog-max: 92vw; --tip-gap: 6px;
   --main-max: 1600px; --page-pad-x: var(--s-5); --page-pad-wide: var(--s-7);
   --nowrap-cell-max: 240px; --kv-label-w: 96px; --field-max: 640px; --card-min: 360px; --grid-sm: 12rem; --grid-md: 16rem; --grid-lg: 22rem;
@@ -118,6 +120,7 @@
     --locked: #F08BB6;     --locked-bg: #3B1427;     --locked-bd: #8F3A62;
     --live: #FF9A6B;       --live-bg: #3A1C0F;       --live-bd: #944B2A;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+    --shadow-float: 0 2px 6px rgba(0,0,0,.5);
     --scrim: rgba(0,0,0,.6);
   }
 }
@@ -148,5 +151,6 @@
   --locked: #F08BB6;     --locked-bg: #3B1427;     --locked-bd: #8F3A62;
   --live: #FF9A6B;       --live-bg: #3A1C0F;       --live-bd: #944B2A;
   --shadow-pop: 0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+  --shadow-float: 0 2px 6px rgba(0,0,0,.5);
   --scrim: rgba(0,0,0,.6);
 }

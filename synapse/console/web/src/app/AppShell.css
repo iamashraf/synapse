@@ -116,3 +116,17 @@ h1, h2, h3 { overflow-wrap: anywhere; }
   .crumb { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }
+
+/* Rail mode (a route with shell: 'rail'): icons only, and the screen gets the whole main area. Under 1024 px the drawer is unchanged. */
+@media (min-width: 1024px) {
+  .app.is-rail { grid-template-columns: var(--nav-rail-w) minmax(0, 1fr); }
+  .app.is-rail .side { padding: var(--s-3) var(--s-2); overflow: visible; }
+  .app.is-rail .side h4,
+  .app.is-rail .nav > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app.is-rail .nav { justify-content: center; padding: 0; }
+  .app.is-rail .nav-group { align-items: stretch; }
+  .app.is-rail .side .tip { display: flex; flex-direction: column; }
+  .app.is-rail .side .tip-text { top: 50%; left: calc(100% + var(--tip-gap)); transform: translateY(-50%); }
+  .app.is-rail .main { padding: 0; overflow: hidden; }
+  .app.is-rail .main > .col { height: 100%; gap: 0; }
+}

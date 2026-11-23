@@ -119,6 +119,7 @@ describe('publish, reject and compare', () => {
 
   it('compares two versions read only', async () => {
     await open('supervisor', '/flows/card-lost?version=v003');
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Compare with' }), 'v002');
     const panel = await screen.findByRole('region', { name: 'Changes from v2 to v3' });
     expect(within(panel).getByText('Changed steps')).toBeTruthy();

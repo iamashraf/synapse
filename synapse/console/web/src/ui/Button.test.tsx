@@ -32,6 +32,16 @@ describe('Button', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('with reasonAs tooltip keeps the reason out of the layout and still describes the button', () => {
+    render(<Button disabledReason="Save first." reasonAs="tooltip">Publish v3</Button>);
+    const button = screen.getByRole('button', { name: 'Publish v3' });
+    const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(reason?.textContent).toBe('Save first.');
+    expect(reason?.getAttribute('role')).toBe('tooltip');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.querySelector('.btn-reason')).toBeNull();
+  });
+
   it('ignores clicks while loading and says it is busy', async () => {
     const onClick = vi.fn();
     render(

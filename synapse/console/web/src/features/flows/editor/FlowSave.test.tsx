@@ -29,10 +29,20 @@ describe('validate and save draft', () => {
     expect(screen.getByText('No changes to save.')).toBeTruthy();
   });
 
+  it('keeps "No changes to save." as text and gives the Publish reason through aria-describedby, not beside the button', async () => {
+    await open();
+    expect(screen.getByText('No changes to save.').getAttribute('role')).toBeNull();
+    await addSay();
+    const publish = screen.getByRole('button', { name: 'Publish v3' });
+    const reason = document.getElementById(publish.getAttribute('aria-describedby') ?? '');
+    expect(reason?.textContent).toBe('Save or discard your edits first. Publishing uses the saved version.');
+    expect(reason?.getAttribute('role')).toBe('tooltip');
+  });
+
   it('shows a warning on the step list without blocking Save', async () => {
     await open();
     await addSay();
-    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    await userEvent.click(screen.getByRole('button', { name: 'List' }));
     await screen.findByText('No errors');
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     expect(screen.getAllByText(/1 issue/).length).toBeGreaterThan(0);
@@ -41,7 +51,7 @@ describe('validate and save draft', () => {
   it('blocks Save with the reason when the check finds an error, and marks the step', async () => {
     await open();
     await addStep('Action');
-    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    await userEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(await screen.findByText('Fix 1 error before saving.')).toBeTruthy();
     expect(saveButton().getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('1 problem')).toBeTruthy();
@@ -79,7 +89,8 @@ describe('validate and save draft', () => {
     await userEvent.click(saveButton()); // before the debounced check answers
     expect(await screen.findByText(/The flow has problems/)).toBeTruthy();
     expect(screen.getByText('Fix 1 error before saving.')).toBeTruthy();
-    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(screen.getByText('1 problem')).toBeTruthy(); // the bar shows the problems in place of the Unsaved pill, to stay on one row
+    expect(screen.getByText(/Your edits are still here/)).toBeTruthy();
     expect(screen.queryByText('Draft saved.')).toBeNull();
   });
 

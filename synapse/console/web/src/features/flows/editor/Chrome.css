@@ -1,0 +1,50 @@
+/* The editor chrome: one bar, the stage, the closable dock, floating tools and strips. Tokens only. */
+.flows-bar { flex: none; display: flex; align-items: center; gap: var(--s-3); height: var(--editor-bar-h); padding: 0 var(--s-3); box-sizing: border-box; background: var(--bg-surface); border-bottom: var(--bw) solid var(--line); min-width: 0; }
+.flows-bar-start, .flows-bar-mid, .flows-bar-end { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.flows-bar-start { flex: 0 1 auto; }
+.flows-bar-mid { flex: 1 1 auto; justify-content: flex-end; }
+.flows-bar-end { flex: none; }
+.flows-bar h1 { margin: 0; font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.flows-bar-start > * { flex: none; }
+.flows-bar-start > h1, .flows-bar-start > .tip:has(> h1), .flows-bar-start > .flows-editor-saved { flex: 0 1 auto; min-width: var(--s-6); }
+.flows-bar-start > .tip:has(> h1) { min-width: 0; }
+.flows-bar select.in { width: auto; field-sizing: content; padding: 0 var(--s-2); }
+.flows-bar .seg button { padding: 0 var(--s-2); font-size: var(--fs-sm); }
+.flows-bar-mid > *, .flows-bar-slot > *, .flows-bar-end > * { flex: none; }
+.flows-bar-crumb { color: var(--text-2); white-space: nowrap; }
+.flows-bar .hint { white-space: nowrap; }
+.flows-bar .btn-reason { white-space: nowrap; }
+
+.flows-stage { flex: 1; min-height: 0; display: flex; position: relative; }
+.flows-stage[hidden] { display: none; }
+.flows-stage-main { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.flows-stage-main:focus { outline: none; }
+.flows-stage-canvas { flex: 1; min-height: 0; min-width: 0; }
+.flows-stage-list { flex: 1; min-height: 0; overflow-y: auto; padding-top: calc(var(--s-7) + var(--s-1)); background: var(--bg-app); }
+.flows-stage-tools { position: absolute; top: var(--s-3); left: var(--s-3); z-index: var(--z-top); display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-float); }
+.flows-stage-tools:empty { display: none; }
+.flows-stage-float { position: absolute; top: calc(var(--s-3) + var(--s-7)); left: var(--s-3); z-index: var(--z-top); width: min(var(--dialog-w), calc(100% - 2 * var(--s-3))); display: flex; flex-direction: column; gap: var(--s-2); }
+.flows-stage-float:empty { display: none; }
+.flows-strip { border-radius: var(--r-3); box-shadow: var(--shadow-float); background: var(--bg-surface); }
+.flows-stage-changes { position: absolute; inset: 0; z-index: var(--z-top); overflow-y: auto; padding: var(--s-4); background: var(--bg-app); display: flex; flex-direction: column; gap: var(--s-3); }
+
+.flows-dock { flex: none; position: relative; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--bg-surface); border-left: var(--bw) solid var(--line); }
+.flows-dock-sep { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--s-1)); width: var(--s-2); z-index: 1; cursor: col-resize; }
+.flows-dock-sep:hover, .flows-dock-sep:focus-visible { background: color-mix(in srgb, var(--accent) 30%, transparent); outline: none; }
+.flows-dock-head { flex: none; display: flex; justify-content: flex-end; padding: var(--s-1) var(--s-2) 0; }
+.flows-dock-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-3); }
+.flows-dock-body .flows-inspector { width: auto; flex: none; padding: 0; border: 0; overflow: visible; }
+.flows-dock-body h3 { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.flows-unplaced { margin: 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
+
+/* Below 1024 px the page scrolls (the shell drawer is in): the bar wraps and the canvas gets a fixed height. */
+@media (max-width: 1023.98px) {
+  .flows-bar { height: auto; min-height: var(--editor-bar-h); flex-wrap: wrap; padding-top: var(--s-1); padding-bottom: var(--s-1); }
+  .flows-bar-start, .flows-bar-mid { flex-wrap: wrap; }
+  .flows-stage-canvas { flex: none; height: 24rem; }
+}
+@media (max-width: 900px) {
+  .flows-stage { flex-direction: column; }
+  .flows-dock { width: auto !important; border-left: 0; border-top: var(--bw) solid var(--line); }
+  .flows-dock-sep { display: none; }
+}

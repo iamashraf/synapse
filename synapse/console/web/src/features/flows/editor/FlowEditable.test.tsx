@@ -16,13 +16,13 @@ const addSay = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Add step: Say' }));
 };
-const steps = () => userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+const steps = () => userEvent.click(screen.getByRole('button', { name: 'List' }));
 const status = () => screen.getByRole('status', { hidden: true });
 
 describe('flow editing', () => {
   it('gives the admin a palette and toolbar on the latest version, with controls disabled when empty', async () => {
     await open();
-    expect(screen.getByRole('toolbar', { name: 'Editing' })).toBeTruthy();
+    expect(screen.getByRole('toolbar', { name: 'Flow' })).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Redo, Ctrl+Shift+Z' }).disabled).toBe(true);
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -30,21 +30,22 @@ describe('flow editing', () => {
 
   it('shows no palette or toolbar to a supervisor, and says why', async () => {
     await open('supervisor');
-    expect(screen.queryByRole('toolbar', { name: 'Editing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
     expect(screen.getByText('View only. Editing flows needs an administrator or a superuser.')).toBeTruthy();
   });
 
   it('is read only on an older version', async () => {
     await open('admin', '/flows/card-lost?version=v001');
-    expect(screen.queryByRole('toolbar', { name: 'Editing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
     expect(screen.getByText('Edit by opening the latest version')).toBeTruthy();
+    expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
   });
 
   it('opens the latest version from the read-only notice', async () => {
     await open('admin', '/flows/card-lost?version=v001');
     await userEvent.click(screen.getByRole('button', { name: 'Open latest (v3)' }));
-    expect(await screen.findByRole('toolbar', { name: 'Editing' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Undo, Ctrl+Z' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v003');
   });
 
@@ -83,7 +84,7 @@ describe('flow editing', () => {
     const start = nodes()[0];
     if (!start) throw new Error('no node');
     fireEvent.click(start);
-    await userEvent.click(screen.getByRole('button', { name: 'Delete selected, Delete' }));
+    fireEvent.keyDown(start, { key: 'Delete' });
     expect(status().textContent).toMatch(/start step cannot be deleted/);
   });
 
@@ -136,15 +137,14 @@ describe('flow editing', () => {
     await steps();
     const tree = screen.getByRole('tree', { name: 'Steps' });
     await userEvent.click(within(tree).getByText('ask_card, Collect'));
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy();
+    await steps(); // back to the canvas
     expect(nodes().filter((n) => n.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
     fireEvent.click(nodes()[0] ?? document.body);
-    expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy(); // the canvas switches to Settings
+    expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy(); // the dock stays open on the new selection
     await steps();
     expect(within(screen.getByRole('tree', { name: 'Steps' })).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, Say');
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('done to ask_card'));
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
   });
 
@@ -152,7 +152,6 @@ describe('flow editing', () => {
     await open();
     await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'text' });
     await userEvent.clear(text);
     await userEvent.type(text, 'Hello there');
@@ -164,7 +163,6 @@ describe('flow editing', () => {
     await open('supervisor');
     await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
     expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
@@ -197,5 +195,49 @@ describe('flow editing', () => {
     expect(labels.every((l) => l.tabIndex === -1)).toBe(true);
     fireEvent.click(labels[0] ?? document.body);
     expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
+  });
+
+  it('keeps the dock closed with nothing selected, opens it on a step, and closes it with Escape or Close panel, returning focus to the step', async () => {
+    await open();
+    expect(document.querySelector('.flows-dock')).toBeNull();
+    const first = nodes()[0] ?? document.body;
+    fireEvent.click(first);
+    expect(document.querySelector('.flows-dock')).not.toBeNull();
+    const id = first.getAttribute('aria-label');
+    fireEvent.keyDown(first, { key: 'Escape' });
+    expect(document.querySelector('.flows-dock')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(id);
+    fireEvent.click(first);
+    expect(document.querySelector('.flows-dock')).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(document.querySelector('.flows-dock')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(id);
+  });
+
+  it('resizes the dock with the arrow keys, inside its limits', async () => {
+    await open();
+    fireEvent.click(nodes()[0] ?? document.body);
+    const sep = screen.getByRole('separator', { name: 'Resize panel' });
+    expect(sep.getAttribute('aria-valuenow')).toBe('320');
+    sep.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(sep.getAttribute('aria-valuenow')).toBe('336');
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
+    expect(sep.getAttribute('aria-valuenow')).toBe('280');
+  });
+
+  it('keeps edits and undo when the view switches to Versions and back', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/card-lost?version=v003');
+    await screen.findByRole('group', { name: 'Flow canvas' });
+    const before = nodes().length;
+    await addSay();
+    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    expect(document.querySelector('.flows-stage')?.hasAttribute('hidden')).toBe(true);
+    expect(window.location.search).toBe('?version=v003&view=versions');
+    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    expect(document.querySelector('.flows-stage')?.hasAttribute('hidden')).toBe(false);
+    expect(nodes()).toHaveLength(before + 1);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);
   });
 });

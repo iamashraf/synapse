@@ -59,7 +59,7 @@ export function PublishControls({ flow, info, dirty }: Props) {
     <>
       {info.state === 'candidate' && (
         <Can action="flows.publish">
-          <Button variant="primary" icon="check" {...(dirty ? { disabledReason: m.unsaved } : {})} onClick={() => { open('publish'); }}>{m.button(version)}</Button>
+          <Button variant="primary" icon="check" {...(dirty ? { disabledReason: m.unsaved, reasonAs: 'tooltip' as const } : {})} onClick={() => { open('publish'); }}>{m.button(version)}</Button>
           <Button variant="danger" onClick={() => { open('reject'); }}>{messages.reject.button}</Button>
         </Can>
       )}

@@ -65,6 +65,26 @@ describe('flow page', () => {
   });
 });
 
+describe('flow editor bar', () => {
+  it('holds the flow name as the page heading in one toolbar, with a View switch of Editor, Changes and Versions', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/flows/card-lost');
+    const bar = await screen.findByRole('toolbar', { name: 'Flow' });
+    expect(within(bar).getByRole('heading', { level: 1, name: 'card-lost' })).toBeTruthy();
+    const view = within(bar).getByRole('group', { name: 'View' });
+    expect(within(view).getAllByRole('button').map((b) => b.textContent)).toEqual(['Editor', 'Changes', 'Versions']);
+    expect(within(bar).queryByRole('button', { name: 'Runs' })).toBeNull();
+  });
+
+  it('shows the bar with the version select while the version request is pending', async () => {
+    setFixtureUser('supervisor');
+    setTransport((request) => (request.url.includes('/versions/') ? new Promise<Response>(() => undefined) : fixtureTransport(request)));
+    renderApp('/flows/card-lost');
+    const bar = await screen.findByRole('toolbar', { name: 'Flow' });
+    expect(within(bar).getByRole('combobox', { name: 'Flow version' })).toBeTruthy();
+  });
+});
+
 describe('flow canvas states', () => {
   const failing = (status: number, code: string) => {
     setTransport((request) =>

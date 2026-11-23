@@ -1,8 +1,8 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
-import { Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, Tooltip, cx, iconNames, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
 import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
@@ -65,10 +65,11 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); };
   }, [navOpen]);
+  const rail = findRoute(path)?.route.shell === 'rail';
   const crumb = current && path !== current.path ? findRoute(path)?.route.title ?? current.label : current?.label;
 
   return (
-    <div className="app">
+    <div className={cx('app', rail && 'is-rail')}>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -132,12 +133,15 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
           {groupNav(me.nav).map(({ group, items }) => (
             <div key={group} className="nav-group">
               <h4>{group}</h4>
-              {items.map((entry) => (
-                <Link key={entry.id} to={entry.path} className="nav" onClick={closeNav}>
-                  <Icon name={iconFor(entry.icon)} />
-                  <span>{entry.label}</span>
-                </Link>
-              ))}
+              {items.map((entry) => {
+                const link = (
+                  <Link to={entry.path} className="nav" onClick={closeNav}>
+                    <Icon name={iconFor(entry.icon)} />
+                    <span>{entry.label}</span>
+                  </Link>
+                );
+                return rail ? <Tooltip key={entry.id} text={entry.label}>{link}</Tooltip> : <Fragment key={entry.id}>{link}</Fragment>;
+              })}
             </div>
           ))}
         </nav>

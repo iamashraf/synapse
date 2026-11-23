@@ -23,6 +23,8 @@ export interface RouteDef {
   readonly component: LazyExoticComponent<ComponentType>;
   /** The nav path that grants this route when it is not the route's own (an alias). */
   readonly navPath?: string;
+  /** `rail`: the shell shrinks the navigation to an icon rail and gives the screen the whole main area. */
+  readonly shell?: 'rail';
 }
 
 

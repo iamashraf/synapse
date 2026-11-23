@@ -124,11 +124,19 @@ export const messages = {
     forbiddenWhat: 'this flow',
     notFound: (version: string) => `There is no version ${version} of this flow.`,
     readOnly: { notLatest: 'Edit by opening the latest version', openLatest: (version: string) => `Open latest (${version})`, noPermission: (needed: string) => `View only. Editing flows needs ${needed}.` },
+    bar: {
+      label: 'Flow',
+      flows: 'Flows',
+      saved: (when: string) => `Saved ${when}`,
+      ago: (when: string) => `${when} ago`,
+      readOnlyPill: 'Read only',
+      view: { label: 'View', editor: 'Editor', changes: 'Changes', versions: 'Versions' },
+    },
+    dock: { label: 'Details', close: 'Close panel', resize: 'Resize panel', problems: 'Problems' },
+    tools: { label: 'Canvas tools' },
     toolbar: {
-      label: 'Editing',
       undo: 'Undo',
       redo: 'Redo',
-      remove: 'Delete selected',
       dirty: 'Unsaved changes',
       tip: (name: string, keys: string) => `${name}, ${keys}`,
     },
@@ -177,7 +185,6 @@ export const messages = {
       consequence: 'Your edits to this flow are not saved. Leaving discards them.',
       confirm: 'Discard edits',
     },
-    panel: { label: 'Side panel', settings: 'Settings', steps: 'Steps' },
     inspector: {
       stepLabel: 'Step settings',
       edgeLabel: 'Edge settings',
@@ -230,8 +237,6 @@ export const messages = {
     list: {
       label: 'Steps',
       title: 'Step list',
-      view: 'Flow view',
-      canvas: 'Canvas',
       list: 'List',
       step: (id: string, type: string) => `${id}, ${type}`,
       issueCount: (n: number) => `${String(n)} ${n === 1 ? 'issue' : 'issues'}`,

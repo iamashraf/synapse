@@ -1,7 +1,7 @@
 [
 {"id":"intro","text":"This is the connector registry on the Tools page. A connector is an outside service that a tool may call. The registry lists the name, the host and the port of each one.","caption":"The connector registry"},
 {"id":"owner","text":"Read the note above the table. Connectors are registered by the owner, from the shell. The console only reads them. A tool can use a registered connector, and nothing else. The host names are blurred in this recording.","caption":"Only the owner registers connectors"},
-{"id":"ask","text":"What happens if an administrator tries to add a host anyway? We open Add a host and fill in a name, a host and a port. The dialog already warns that administrators cannot add hosts.","caption":"An administrator tries to add a host"},
+{"id":"ask","text":"What happens if an administrator tries to add a host anyway? We open Add a host and fill in a name and a host. The port is already 443. The dialog already warns that administrators cannot add hosts.","caption":"An administrator tries to add a host"},
 {"id":"refused","text":"We confirm. The request is refused. The message says only the owner can register hosts, and it shows the reason code. The registry has not changed.","caption":"Refused: only the owner can register hosts"},
-{"id":"trail","text":"The refusal shows in the actions list for this session, and it is also recorded in the audit log. So the egress list stays under the owner's control, and an attempt to widen it leaves a trace.","caption":"The refusal is recorded"}
+{"id":"trail","text":"The refusal shows in the actions list for this session, and it is also recorded in the audit log. So the list of outside hosts stays under the owner's control, and an attempt to widen it leaves a trace.","caption":"The refusal is recorded"}
 ]

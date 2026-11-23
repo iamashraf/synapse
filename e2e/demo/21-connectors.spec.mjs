@@ -19,13 +19,13 @@ test(`${ID} connector registry and the refused add`, async ({ kase }) => {
     await signIn(context, 'admin');
     await page.goto(`${CONSOLE}/overview`);
     await useRole(page, 'admin');
+    // blur the Host column (2nd cell of each row) before the first frame, so no hostname reaches the video
+    await page.addStyleTag({ content: '[aria-label="Connector registry"] tbody td:nth-child(2) { filter: blur(8px); }' });
     await n.marker();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tools' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible();
     const registry = page.getByRole('region', { name: 'Connector registry' });
     await expect(registry.getByRole('table', { name: 'Connector registry' })).toBeVisible();
-    // blur the Host column (2nd cell of each row) so no hostname reaches the video
-    await page.addStyleTag({ content: '[aria-label="Connector registry"] tbody td:nth-child(2) { filter: blur(8px); }' });
     const before = await registry.getByRole('row').count();
     await registry.scrollIntoViewIfNeeded();
     await n.say('intro');

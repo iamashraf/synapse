@@ -27,4 +27,4 @@ node scripts/demo_narrated_mux.mjs $DEMO_OUT/21-connectors $DEMO_OUT/21-connecto
 
 Offline dry run: see [the narration kit](../narration-kit.md#dry-run-offline-fixture-console). Output goes to `$DEMO_OUT/21-connectors/` (video, `cues.json`, `writes.json`). Commit only the MP4.
 
-Host names: the spec blurs the Host column. The coordinator still checks frames at 1 fps and may add an opaque `drawbox` at encode.
+Host names: the spec blurs the Host column before the first frame. The refusal banner may show a request Reference id (not a secret). The coordinator still checks frames at 1 fps and may add an opaque `drawbox` at encode.

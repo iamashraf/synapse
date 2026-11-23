@@ -7,10 +7,18 @@ A caller phones the "Talk to a person" line. The assistant puts her in the queue
 ## Use case
 
 - Who: a fictional bank customer who wants a human, and a staff member on the agent desk.
-- Goal: reach a person without repeating herself.
-- Why it matters: the assistant hands off cleanly. It goes quiet when the person joins, and the person already has the call details.
+- Goal: reach a person.
+- Why it matters: the assistant hands off cleanly and goes quiet when the person joins.
 
 No one is verified in this demo. The `person` line has no bank tools, so there is no persona, no keypad and no one-time code.
+
+## What the handoff carries
+
+- The offer on the desk shows the priority, the reason (what the assistant chose: `asked_for_person`, `complaint` or `cannot_help`), the trigger (`caller_request`) and a summary. The spec asserts the reason and trigger and captions the reason.
+- For a voice request the summary is empty: the worker sends no attachment. The offer has no verified badge and no identity.
+- After Accept, the staff member sees the live transcript, which holds what was said so far. Staff must ask the caller again what it is about, as the spec does.
+
+Product gaps, not covered by this demo (see the report with this commit): a voice handoff passes no summary and no verification state to the desk, and the voice caller page never shows a verified state because a voice-only call has no event stream. On the `main` line a caller can verify on the keypad before asking for a person, but the desk would still not show it.
 
 ## Flow
 

@@ -33,7 +33,7 @@ if [ "$SET" = person ]; then # the lines of 03-talk-to-person.spec.mjs
   printf '%s' "Thank you, that is all I needed." | speak thanks
   (VOICE="${STAFF_VOICE:-am_adam}"
    printf '%s' "Hello, this is the agent desk. How can I help you today?" | speak staff-hello
-   printf '%s' "Of course. The assistant passed me your details, so you do not need to repeat them." | speak staff-help
+   printf '%s' "Of course. I will look into that charge for you." | speak staff-help
    printf '%s' "You are welcome. Have a good day." | speak staff-bye)
   exit 0
 fi

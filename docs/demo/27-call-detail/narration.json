@@ -11,7 +11,7 @@
   },
   {
     "id": "flow",
-    "text": "The Flow panel draws the workflow this call ran on. Arrows show how a call can move from one step to another.",
+    "text": "The Flow panel shows the workflow this call ran on, as a diagram or a list of steps.",
     "caption": "The flow it ran on"
   },
   {
@@ -26,7 +26,7 @@
   },
   {
     "id": "end",
-    "text": "With these three views a supervisor can see which route a call took and what was said, after the call is over.",
+    "text": "With these four views a supervisor can see which route a call took and what was said, after the call is over.",
     "caption": "Facts, flow, path, transcript"
   }
 ]

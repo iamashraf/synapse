@@ -31,8 +31,8 @@ test(`${ID} live wall: a new chat appears, filters, the chat ends`, async ({ kas
 
     const talking = await n.say('start', { wait: false });
     await openChat(chat);
-    await chatSend(chat, 'Hello, what are your opening hours?');
     chatting = true;
+    await chatSend(chat, 'Hello, what are your opening hours?');
     logWrite('one chat started on the caller page');
     const cid = await newLiveCall(context, CONSOLE, before);
     const row = page.locator(`[data-testid="wall-row"][data-call-id="${cid}"]`);

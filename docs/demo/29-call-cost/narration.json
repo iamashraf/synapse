@@ -31,7 +31,7 @@
   },
   {
     "id": "calls",
-    "text": "Here each role also has a Calls column, which is the number of calls the role took part in. The table ends with a total for the whole period.",
+    "text": "Here each role also has a Calls column, which is the number of calls the role took part in. Under the table is the total for the whole period.",
     "caption": "Calls per role, and the total"
   },
   {

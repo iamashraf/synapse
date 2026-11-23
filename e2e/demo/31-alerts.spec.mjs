@@ -36,8 +36,8 @@ test(`${ID} long wait alert: nobody Ready, a caller waits for a person`, async (
     await expect(staff.page.getByTestId('desk-away-reason')).toBeVisible();
     logWrite('demo-agent-1 presence: not_ready (Break)');
     await openChat(chat);
-    await chat.getByRole('button', { name: 'Talk to a person' }).click();
     chatting = true;
+    await chat.getByRole('button', { name: 'Talk to a person' }).click();
     logWrite('one chat started and asked for a person');
     const cid = await newLiveCall(context, CONSOLE, before);
     await expect(chat.getByText('Waiting for a person').first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 120000 });

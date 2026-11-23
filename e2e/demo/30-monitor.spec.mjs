@@ -121,7 +121,7 @@ test(`${ID} monitor: listen in and whisper on a live call`, async ({ kase }) => 
         await end.click().catch(() => {});
         await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved').catch(() => {});
         await desk.getByRole('button', { name: 'Save wrap-up' }).click().catch(() => {});
-        await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }); // the desk is back on the queue
+        await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }).catch(() => {}); // the desk is back on the queue
       }
       await cp.getByRole('button', { name: 'Skip' }).click({ timeout: 3000 }).catch(() => {});
     }

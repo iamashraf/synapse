@@ -97,7 +97,7 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved');
       await kase.shot(desk, '08-wrap-up');
       await desk.getByRole('button', { name: 'Save wrap-up' }).click();
-      await expect(desk.getByRole('heading', { name: /Offers/ })).toBeVisible({ timeout: 30000 });
+      await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }); // the desk is back on the queue
       await pause(page, THINK); // the voice page has no stream to say the call ended; its room closes with the call
       await kase.shot(page, '09-caller-ended');
       const [c, s] = [await saveCallAudio(page, kase.dir), await saveCallAudio(desk, kase.dir, 'call-audio-staff')]; // before "Skip", which starts a new session

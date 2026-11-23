@@ -1,7 +1,7 @@
 /** Lines, chips, return stubs and attachment circles of the redesigned canvas, drawn from step positions. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
 import {
-  ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, bundlesOf, CARD_H, CHIP_H, chipText, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
+  ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, CARD_H, CHIP_H, chipText, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
   type Attachment, type Bundle, type Point, type Positions,
 } from './model';
 
@@ -12,7 +12,15 @@ export interface Box { readonly x: number; readonly y: number; readonly w: numbe
 export interface Route { readonly bundle: Bundle; readonly path: string; readonly chip: Box; readonly chipText: string; readonly says: boolean }
 export interface Stub { readonly bundle: Bundle; readonly box: Box; readonly above: boolean; readonly text: string; readonly curve: string }
 export interface PlacedAttachment extends Attachment { readonly cx: number; readonly cy: number; readonly r: number }
-export interface Scene { readonly routes: readonly Route[]; readonly stubs: readonly Stub[]; readonly attachments: readonly PlacedAttachment[]; readonly bounds: Box }
+export interface Scene {
+  readonly routes: readonly Route[];
+  readonly stubs: readonly Stub[];
+  readonly attachments: readonly PlacedAttachment[];
+  /** Cards, chips, stubs, attachment circles with their labels, and every line and drawn return curve. */
+  readonly bounds: Box;
+  /** Bundles whose chip found no free spot and sits where it overlaps least. Empty for layoutFlow positions of real flows. */
+  readonly crowded: readonly string[];
+}
 
 const RADIUS = 6;
 /** A chip ends this far before its target, and slides back in steps of this size. */
@@ -94,12 +102,14 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     list.forEach((a, i) => {
       const placed = { ...a, cx: left + ATTACH_R + i * ATTACH_STEP, cy: p.y + CARD_H + ATTACH_GAP + ATTACH_R, r: ATTACH_R };
       attachments.push(placed);
-      taken.push({ x: placed.cx - ATTACH_R, y: placed.cy - ATTACH_R, w: 2 * ATTACH_R, h: 2 * ATTACH_R });
+      // The circle and its label below it.
+      taken.push({ x: placed.cx - LABEL_W / 2, y: placed.cy - ATTACH_R, w: LABEL_W, h: p.y + CARD_H + ATTACH_BELOW - (placed.cy - ATTACH_R) });
     });
   }
 
   // Stubs sit above a step with attachments, below the others, stacked; the box stops short of a line leaving that side.
   const stubs: Stub[] = [];
+  const curves: Point[] = [];
   const perStep = new Map<string, number>();
   for (const b of bundles) {
     const s = positions[b.from];
@@ -119,14 +129,22 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     const ey = t ? Math.min(Math.max(sy, t.y + 10), t.y + CARD_H - 10) : sy;
     const curve = t ? `M${num(s.x)} ${num(sy)} C ${num(s.x - 56)} ${num(sy)}, ${num(ex + 64)} ${num(ey)}, ${num(ex)} ${num(ey)}` : `M${num(s.x)} ${num(sy)}`;
     stubs.push({ bundle: b, box, above, text, curve });
+    if (t && options?.showReturns) curves.push([s.x, sy], [s.x - 56, sy], [ex + 64, ey], [ex, ey]);
     taken.push(box);
   }
 
+  const crowded: string[] = [];
+  const overlap = (a: Box) => taken.reduce((sum, b) => sum + (hits(a, b) ? (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + 2) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 2) : 0), 0);
   const routes: Route[] = plan.legs.map((leg) => {
     const text = chipText(leg.bundle.events);
-    const spots = chipSpots(leg.points, textWidth(text));
     const last = leg.points.at(-1) ?? [0, 0];
-    const chip = spots.find((spot) => !taken.some((box) => hits(spot, box))) ?? spots[0] ?? { x: last[0], y: last[1] - CHIP_H / 2, w: textWidth(text), h: CHIP_H };
+    const spots = chipSpots(leg.points, textWidth(text));
+    let chip = spots.find((spot) => !taken.some((box) => hits(spot, box)));
+    if (!chip) {
+      // No free spot: take the one that overlaps least (the first on a tie) and say so.
+      crowded.push(leg.bundle.id);
+      chip = spots.reduce<Box | undefined>((best, spot) => (best && overlap(best) <= overlap(spot) ? best : spot), undefined) ?? { x: last[0], y: last[1] - CHIP_H / 2, w: textWidth(text), h: CHIP_H };
+    }
     taken.push(chip);
     return { bundle: leg.bundle, path: pathOf(leg.points), chip, chipText: text, says: leg.bundle.lines.some((line) => line !== undefined) };
   });
@@ -134,10 +152,12 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     for (const stub of stubs) routes.push({ bundle: stub.bundle, path: stub.curve, chip: stub.box, chipText: chipText(stub.bundle.events), says: stub.bundle.lines.some((line) => line !== undefined) });
   }
 
-  const left = Math.min(...taken.map((b) => b.x));
-  const top = Math.min(...taken.map((b) => b.y));
-  const bounds = taken.length > 0
-    ? { x: left, y: top, w: Math.max(...taken.map((b) => b.x + b.w)) - left, h: Math.max(...taken.map((b) => b.y + b.h)) - top }
+  // A curve stays inside its control points, so they bound it.
+  const all = [...taken, ...[...plan.legs.flatMap((leg) => leg.points), ...curves].map(([x, y]) => ({ x, y, w: 0, h: 0 }))];
+  const left = Math.min(...all.map((b) => b.x));
+  const top = Math.min(...all.map((b) => b.y));
+  const bounds = all.length > 0
+    ? { x: left, y: top, w: Math.max(...all.map((b) => b.x + b.w)) - left, h: Math.max(...all.map((b) => b.y + b.h)) - top }
     : { x: 0, y: 0, w: 0, h: 0 };
-  return { routes, stubs, attachments, bounds };
+  return { routes, stubs, attachments, bounds, crowded };
 }

@@ -216,7 +216,9 @@ export const STUB_H = 18;
 /** One stub plus the 6 px between it and the card or the stub before it. */
 export const STUB_SLOT = 24;
 /** Card bottom to the bottom of the attachment labels: an AI step is 157 px tall in all (spike). */
-const ATTACH_BELOW = 97;
+export const ATTACH_BELOW = 97;
+/** An attachment label is this wide, centred under its circle. */
+export const LABEL_W = 44;
 /** Past this many tools the row shows 5 and a "+N" attachment. */
 const MAX_TOOLS = 6;
 const ROW_SPACE = 24;
@@ -432,9 +434,23 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
   return out;
 }
 
+interface Rect { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+interface Choice { readonly kind: LegKind; readonly y?: number }
+
+/** A segment (zero width or height) or box comes within `pad` of another box. */
+const near = (a: Rect, b: Rect, pad: number) => a.x < b.x + b.w + pad && b.x - pad < a.x + a.w && a.y < b.y + b.h + pad && b.y - pad < a.y + a.h;
+const hSeg = (x1: number, x2: number, y: number): Rect => ({ x: Math.min(x1, x2), y, w: Math.abs(x2 - x1), h: 0 });
+const vSeg = (x: number, y1: number, y2: number): Rect => ({ x, y: Math.min(y1, y2), w: 0, h: Math.abs(y2 - y1) });
+/** Width of an attachment row's labels, which are wider than its circles. */
+export const rowWidth = (count: number): number => (count - 1) * ATTACH_STEP + LABEL_W;
+/** The leftmost an attachment row (labels included) can reach under a card at x, whichever lines leave the card's bottom. */
+const rowReach = (x: number, count: number) => Math.min(x + NODE_W / 2 - rowWidth(count) / 2, x + NODE_W - 64 - rowWidth(count));
+
 /**
  * Where each drawn bundle leaves and enters, and the corners of its path, from the positions alone.
  * Shared by layoutFlow (to size the gaps) and sceneOf (to draw), so both agree.
+ * A line that passes other columns (or leaves an AI step's corner) runs in its target's row when that row is clear
+ * of cards, stubs and attachment rows; else in the nearest clear row, turning in a lane of the gap before its target.
  */
 export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly Bundle[], attachments: Readonly<Record<string, readonly Attachment[]>>): Plan {
   const ai = new Set(graph.nodes.filter((node) => node.type === 'agent').map((node) => node.id));
@@ -443,6 +459,40 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   const xs = [...new Set(Object.values(positions).map((p) => p.x))];
   const skips = (from: number, to: number) => xs.some((x) => x >= from + NODE_W && x + NODE_W <= to);
   const isFold = (b: Bundle) => at(b.to).x === at(b.from).x && at(b.to).y > at(b.from).y;
+  /** Left edge of the gap before x: the right edge of the nearest column left of it. */
+  const gapLeft = (x: number) => {
+    const lefts = xs.map((v) => v + NODE_W).filter((r) => r <= x);
+    return lefts.length > 0 ? Math.max(...lefts) : x - MIN_GAP;
+  };
+
+  // What a line must keep clear of: cards, stubs (full text width) and attachment rows with their labels (wherever the row may slide).
+  const obstacles: { readonly owner: string; readonly card: boolean; readonly box: Rect; readonly line?: boolean }[] = [];
+  for (const [id, p] of Object.entries(positions)) obstacles.push({ owner: id, card: true, box: { x: p.x, y: p.y, w: NODE_W, h: CARD_H } });
+  const stubCount = new Map<string, number>();
+  for (const b of bundles) {
+    const p = positions[b.from];
+    if (!b.isReturn || !p) continue;
+    const k = stubCount.get(b.from) ?? 0;
+    stubCount.set(b.from, k + 1);
+    const above = (attachments[b.from]?.length ?? 0) > 0;
+    obstacles.push({ owner: b.from, card: false, box: { x: p.x, y: above ? p.y - 6 - STUB_H - STUB_SLOT * k : p.y + CARD_H + 6 + STUB_SLOT * k, w: textWidth(stubText(b)), h: STUB_H } });
+  }
+  for (const [step, list] of Object.entries(attachments)) {
+    const p = positions[step];
+    if (!p || list.length === 0) continue;
+    const left = rowReach(p.x, list.length);
+    obstacles.push({ owner: step, card: false, box: { x: left, y: p.y + CARD_H + ATTACH_GAP, w: p.x + NODE_W - left, h: ATTACH_BELOW - ATTACH_GAP } });
+  }
+  const outer = Math.min(0, ...obstacles.map((o) => o.box.y)) - 12;
+  /** Clear of everything but the source's own boxes and the target's card. Crossing another line is fine; running along it is not. */
+  const clear = (segs: readonly Rect[], from: string, to: string) =>
+    segs.every((seg) => obstacles.every((o) => o.owner === from || (o.owner === to && o.card) || (o.line === true && seg.h > 0) || !near(seg, o.box, 4)));
+  /** Candidate rows for a run from x1 to x2: the target's entry first, then just above or below each box in the way, nearest first. */
+  const rowsNear = (x1: number, x2: number, e: number) => {
+    const ys = [e];
+    for (const o of obstacles) if (o.box.x < x2 && x1 < o.box.x + o.box.w) ys.push(o.box.y - 12, o.box.y + o.box.h + 12);
+    return [...new Set(ys)].sort((a, b) => Math.abs(a - e) - Math.abs(b - e) || a - b);
+  };
 
   // Entry heights on each target's left side. Lines from above enter higher the closer their source, lines from below lower, so none cross.
   const entry = new Map<string, number>();
@@ -456,6 +506,12 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   const legs = new Map<string, Leg>();
   const verticals: Record<string, { top: number[]; bottom: number[] }> = {};
   const lanes = new Map<number, number>();
+  /** The next free lane of the gap whose left edge is `key`. */
+  const take = (key: number) => {
+    const k = lanes.get(key) ?? 0;
+    lanes.set(key, k + 1);
+    return key + 16 + LANE * k;
+  };
   const bySource = groupBy(drawn, (b) => b.from);
   for (const from of [...bySource.keys()].sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x)) {
     const list = bySource.get(from) ?? [];
@@ -466,49 +522,71 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const into = (b: Bundle) => entry.get(b.id) ?? at(b.to).y;
     // The right side faces a target that is level with the card and not past another column.
     const faces = list.some((b) => !isFold(b) && at(b.to).x >= right && !skips(s.x, at(b.to).x) && Math.abs(at(b.to).y - s.y) < CARD_H);
-    const kindOf = (b: Bundle): LegKind => {
+    const sideOf = (y: number) => (y < s.y - 6 ? 'top' : y > bottom + 6 ? 'bottom' : undefined);
+    const edge = (side: 'top' | 'bottom') => (side === 'top' ? s.y : bottom);
+    const choose = (b: Bundle): Choice => {
       const t = at(b.to);
-      if (isFold(b)) return 'fold';
-      if (t.x < right) return 'back';
-      const far = skips(s.x, t.x) || (ai.has(from) && faces && Math.abs(t.y - s.y) >= CARD_H);
-      if (far && into(b) < s.y - 6) return 'top';
-      return far && into(b) > bottom + 6 ? 'bottom' : 'right';
+      if (isFold(b)) return { kind: 'fold' };
+      if (t.x < right) return { kind: 'back' };
+      const skip = skips(s.x, t.x);
+      if (!skip && !(ai.has(from) && faces && Math.abs(t.y - s.y) >= CARD_H)) return { kind: 'right' };
+      const e = into(b);
+      const cx = right - 12;
+      const direct = sideOf(e);
+      // A row taken by one line is kept clear for the next, so two lines never run on top of each other.
+      const keep = (choice: Choice, x1: number, x2: number, y: number): Choice => { obstacles.push({ owner: '', card: false, box: hSeg(x1, x2, y), line: true }); return choice; };
+      if (direct && clear([vSeg(cx, edge(direct), e), hSeg(cx, t.x, e)], from, b.to)) return keep({ kind: direct }, cx, t.x, e);
+      if (!skip) return { kind: 'right' };
+      const gx = gapLeft(t.x) + 16;
+      for (const y of rowsNear(s.x, t.x, e)) {
+        const side = sideOf(y);
+        if (side && clear([vSeg(cx, edge(side), y), hSeg(cx, gx, y), vSeg(gx, y, e)], from, b.to)) return keep({ kind: side, y }, cx, gx, y);
+      }
+      const lx = right + 16;
+      const y = rowsNear(right, t.x, e).find((v) => clear([vSeg(lx, mid, v), hSeg(lx, gx, v), vSeg(gx, v, e)], from, b.to)) ?? outer;
+      return keep({ kind: 'right', y }, lx, gx, y);
     };
-    const kinds = new Map(list.map((b) => [b.id, kindOf(b)]));
-    const of = (kind: LegKind) => list.filter((b) => kinds.get(b.id) === kind);
+    const choices = new Map(list.map((b) => [b.id, choose(b)]));
+    const of = (kind: LegKind) => list.filter((b) => choices.get(b.id)?.kind === kind);
+    const run = (b: Bundle) => (isFold(b) ? at(b.to).y : (choices.get(b.id)?.y ?? into(b)));
+    /** Into the target: from a lane in the gap before it when the line ran in another row. */
+    const tail = (b: Bundle, y: number): Point[] => {
+      const t = at(b.to);
+      if (y === into(b)) return [[t.x, into(b)]];
+      const gx = take(gapLeft(t.x));
+      return [[gx, y], [gx, into(b)], [t.x, into(b)]];
+    };
 
-    // Top and bottom exits: the nearest target leaves closest to the corner, so a farther line never crosses a nearer one.
-    const top = of('top').sort((a, b) => into(b) - into(a));
-    const below = [...of('bottom'), ...of('fold')].sort((a, b) => (isFold(a) ? at(a.to).y : into(a)) - (isFold(b) ? at(b.to).y : into(b)));
+    // Top and bottom exits: the nearest row leaves closest to the corner, so a farther line never crosses a nearer one.
+    const top = of('top').sort((a, b) => run(b) - run(a));
+    const below = [...of('bottom'), ...of('fold')].sort((a, b) => run(a) - run(b));
     // A folded step's line keeps its chip inside the card's width when it can.
     const cornerX = (i: number) => right - 12 - 12 * i;
     const belowX = below.map((b, i) => (isFold(b) ? Math.min(cornerX(i), right - textWidth(chipText(b.events)) / 2 - 2) : cornerX(i)));
     verticals[from] = { top: top.map((_, i) => cornerX(i)), bottom: belowX };
-    top.forEach((b, i) => legs.set(b.id, { bundle: b, kind: 'top', points: [[cornerX(i), s.y], [cornerX(i), into(b)], [at(b.to).x, into(b)]] }));
+    top.forEach((b, i) => legs.set(b.id, { bundle: b, kind: 'top', points: [[cornerX(i), s.y], [cornerX(i), run(b)], ...tail(b, run(b))] }));
     below.forEach((b, i) => {
       const x = belowX[i] ?? cornerX(i);
       legs.set(b.id, isFold(b)
         ? { bundle: b, kind: 'fold', points: [[x, bottom], [x, at(b.to).y]] }
-        : { bundle: b, kind: 'bottom', points: [[x, bottom], [x, into(b)], [at(b.to).x, into(b)]] });
+        : { bundle: b, kind: 'bottom', points: [[x, bottom], [x, run(b)], ...tail(b, run(b))] });
     });
 
-    // Right-side exits, 12 px apart in target row order. A line that turns takes a lane: the innermost goes to the farthest row.
-    const side = [...of('right'), ...of('back')].sort((a, b) => into(a) - into(b));
+    // Right-side exits, 12 px apart in row order. A line that turns takes a lane: the innermost goes to the farthest row.
+    const side = [...of('right'), ...of('back')].sort((a, b) => run(a) - run(b));
     const exits = new Map(spread(side.length, 12).map((offset, i) => [side[i]?.id ?? '', mid + offset]));
-    const turning = side.filter((b) => kinds.get(b.id) === 'back' || exits.get(b.id) !== into(b));
-    const up = turning.filter((b) => into(b) < (exits.get(b.id) ?? mid));
+    const turning = side.filter((b) => choices.get(b.id)?.kind === 'back' || exits.get(b.id) !== run(b));
+    const up = turning.filter((b) => run(b) < (exits.get(b.id) ?? mid));
     const down = turning.filter((b) => !up.includes(b)).reverse();
+    const laneX = new Map([...up, ...down].map((b) => [b.id, take(right)]));
     for (const b of side) {
       const y = exits.get(b.id) ?? mid;
       const t = at(b.to);
-      const lane = [...up, ...down].indexOf(b);
-      if (lane < 0) { legs.set(b.id, { bundle: b, kind: 'right', points: [[right, y], [t.x, y]] }); continue; }
-      const x = right + 16 + LANE * ((lanes.get(right) ?? 0) + lane);
-      legs.set(b.id, kinds.get(b.id) === 'back'
-        ? { bundle: b, kind: 'back', points: [[right, y], [x, y], [x, t.y - 16], [t.x - 16, t.y - 16], [t.x - 16, into(b)], [t.x, into(b)]] }
-        : { bundle: b, kind: 'right', points: [[right, y], [x, y], [x, into(b)], [t.x, into(b)]] });
+      const x = laneX.get(b.id);
+      if (x === undefined) legs.set(b.id, { bundle: b, kind: 'right', points: [[right, y], [t.x, y]] });
+      else if (choices.get(b.id)?.kind === 'back') legs.set(b.id, { bundle: b, kind: 'back', points: [[right, y], [x, y], [x, t.y - 16], [t.x - 16, t.y - 16], [t.x - 16, into(b)], [t.x, into(b)]] });
+      else legs.set(b.id, { bundle: b, kind: 'right', points: [[right, y], [x, y], [x, run(b)], ...tail(b, run(b))] });
     }
-    lanes.set(right, (lanes.get(right) ?? 0) + turning.length);
   }
 
   // Attachment rows sit under the card, never past its right edge and left of every line that leaves its bottom.
@@ -637,14 +715,21 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   const trial = planOf(graph, xAt(Array.from({ length: count }, (_, k) => k * PROVISIONAL)), bundles, attachments);
   const column = (x: number) => Math.round(x / PROVISIONAL);
   const chips = new Array<number>(count).fill(0);
+  // Past 3 lines into one step the entries are under 20 px apart, so their chips stagger back along the run: leave room for that.
+  const fanIn = new Map<string, number>();
+  for (const leg of trial.legs) if (leg.kind !== 'fold') fanIn.set(leg.bundle.to, (fanIn.get(leg.bundle.to) ?? 0) + 1);
   for (const leg of trial.legs) {
     const target = column(leg.points.at(-1)?.[0] ?? 0);
-    if (leg.kind !== 'fold') chips[target] = Math.max(chips[target] ?? 0, textWidth(chipText(leg.bundle.events)));
+    const n = fanIn.get(leg.bundle.to) ?? 1;
+    const staggers = n > 3 ? Math.ceil((CHIP_H + 2) * (n - 1) / (CARD_H - 12)) : 1;
+    const w = textWidth(chipText(leg.bundle.events));
+    if (leg.kind !== 'fold') chips[target] = Math.max(chips[target] ?? 0, staggers * (w + 14) - 14);
   }
   const overhang = new Array<number>(count).fill(0);
-  for (const [step, left] of Object.entries(trial.rows)) {
+  // The furthest a row may reach, as the routing assumes it does, so the gaps keep it clear of the column before.
+  for (const [step, list] of Object.entries(attachments)) {
     const k = colOf.get(step) ?? 0;
-    overhang[k % LAYERS_PER_BAND] = Math.max(overhang[k % LAYERS_PER_BAND] ?? 0, (k % LAYERS_PER_BAND) * PROVISIONAL - left);
+    if (list.length > 0) overhang[k % LAYERS_PER_BAND] = Math.max(overhang[k % LAYERS_PER_BAND] ?? 0, -rowReach(0, list.length));
   }
   const colX = [overhang[0] ?? 0];
   for (let k = 0; k + 1 < count; k += 1) {
@@ -654,18 +739,22 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
   }
   const positions = xAt(colX);
 
-  // Bounds: cards, stubs, attachment rows and labels.
+  // Bounds: cards, stubs, attachment rows with their labels, and line paths (the same as sceneOf's bounds, chips aside: they sit on the lines).
+  const final = planOf(graph, positions, bundles, attachments);
   const boxes: [number, number, number, number][] = [];
   for (const [id, p] of Object.entries(positions)) {
-    const k = (colOf.get(id) ?? 0) % LAYERS_PER_BAND;
-    const rowLeft = trial.rows[id];
-    const left = rowLeft === undefined ? p.x : Math.min(p.x, p.x + rowLeft - k * PROVISIONAL);
-    boxes.push([left, p.y - above(id), p.x + NODE_W, p.y + CARD_H + below(id)]);
+    const rowLeft = final.rows[id];
+    const count = attachments[id]?.length ?? 0;
+    const pad = LABEL_W / 2 - ATTACH_R;
+    const left = rowLeft === undefined ? p.x : Math.min(p.x, rowLeft - pad);
+    const right = rowLeft === undefined ? p.x + NODE_W : Math.max(p.x + NODE_W, rowLeft + (count - 1) * ATTACH_STEP + 2 * ATTACH_R + pad);
+    boxes.push([left, p.y - above(id), right, p.y + CARD_H + below(id)]);
   }
   for (const b of bundles) {
     const p = positions[b.from];
     if (b.isReturn && p) boxes.push([p.x, p.y, p.x + textWidth(stubText(b)), p.y]);
   }
+  for (const leg of final.legs) for (const [x, py] of leg.points) boxes.push([x, py, x, py]);
   const minX = Math.min(...boxes.map((b) => b[0]));
   const minY = Math.min(...boxes.map((b) => b[1]));
   const shifted: Record<string, { x: number; y: number }> = {};

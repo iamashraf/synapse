@@ -1,0 +1,9 @@
+[
+  { "id": "intro", "text": "This is the flow editor, open on the latest version of the demo flow. The canvas shows each step and the connections between them.", "caption": "The flow editor" },
+  { "id": "select", "text": "Select the AI step that answers from the knowledge base. Its settings come from the step catalogue, so every field gets the right kind of control.", "caption": "Select the AI step" },
+  { "id": "line", "text": "The entry line is a fixed sentence that the step says when the call arrives. Choose Greeting, and the exact words appear under the field.", "caption": "Entry line: a fixed sentence" },
+  { "id": "limit", "text": "The turn limit is a whole number. The panel shows the range that is allowed.", "caption": "Turn limit: a whole number in a range" },
+  { "id": "tools", "text": "The tools this step may use are listed here, read only. This editor changes settings and connections. It does not change the tool list.", "caption": "Tools are shown, not edited" },
+  { "id": "save", "text": "The toolbar says No errors, so Save draft is available. Saving makes a new draft version. It is not live until someone publishes it.", "caption": "Save draft: a new version, not live" },
+  { "id": "saved", "text": "The page opens the new version, and its state is Draft.", "caption": "The new version is a Draft" }
+]

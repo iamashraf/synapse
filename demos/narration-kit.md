@@ -36,10 +36,12 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 
 | Call | What it does |
 |---|---|
-| `n.show(id, target, action, { hold = 1200, glide = 700 })` | Starts the line, scrolls to `target` (a locator), glides a pointer dot and highlight ring to it, runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, clears the ring, waits 0.7 s. |
+| `n.show(id, target, action, { hold = 1200, glide = 700 })` | Starts the line, scrolls to `target` (a locator), fades in a spotlight and glides an arrow cursor to it, shows a click ripple and runs `action` (async, may be `null`), holds the result for `hold` ms, waits for the line to end, fades the spotlight out (0.4 s), waits 0.7 s. |
 | `n.point(id, target)` | Same with no action: the line only names something, which is highlighted while it is spoken. |
 
-The ring and dot are injected with `element.style` (no stylesheet, so a strict CSP is fine), have `pointer-events: none` and are removed after each beat.
+The spotlight dims the rest of the page (black at 45%) around a rounded cut-out with 8 px padding and a 2 px ring in the console's accent colour (`--accent`, else blue; never orange). The arrow cursor lands on the cut-out's bottom-right corner, so it never covers the text. Targets under 160 px wide or 40 px high get 16 px padding (no zoom).
+
+The spotlight slides and fades over 0.4 s, and the helper waits for that before the action. It is injected with `element.style` and SVG attributes (no stylesheet, so a strict CSP is fine), has `pointer-events: none` and the top z-index (the caption stays above it). It fades out after each beat; `clearPointer(page, { remove: true })` removes it. At the muxer's 10 fps with mpdecimate the glide and fade keep every frame (about 50 KB per 10 s), so no encoder change is needed.
 
 Rules:
 

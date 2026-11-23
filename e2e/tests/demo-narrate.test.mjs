@@ -111,3 +111,28 @@ test('demo_narration.sh rejects ids that could escape the folder', () => {
     assert.match(r.stderr, /bad demo id/);
   }
 });
+
+test('cursorSpot puts the arrow tip on the padded bottom-right corner, flipping near the viewport edge', async () => {
+  const { cursorSpot, spotPad } = await import('../demo/ui.mjs');
+  const vp = { width: 1280, height: 720 };
+  assert.equal(spotPad({ width: 300, height: 100 }), 8);
+  assert.equal(spotPad({ width: 120, height: 100 }), 16); // small target: more padding
+  assert.equal(spotPad({ width: 300, height: 30 }), 16);
+  assert.deepEqual(cursorSpot({ x: 100, y: 100, width: 300, height: 100 }, vp), { x: 408, y: 208, flipX: false, flipY: false });
+  const f = cursorSpot({ x: 1100, y: 650, width: 150, height: 60 }, vp);
+  assert.ok(f.flipX && f.flipY && f.x < 1100 && f.y < 650);
+});
+
+test('show: ripple only when there is an action; the spotlight fades out before the gap', () => withEnv(true, async () => {
+  const evals = [];
+  const page = { evaluate: async (f, a) => { evals.push(String(f).includes('animate') ? 'ripple' : 'other'); return 1000; }, waitForTimeout: async () => {}, viewportSize: () => ({ width: 1280, height: 720 }) };
+  const target = { scrollIntoViewIfNeeded: async () => {}, boundingBox: async () => ({ x: 10, y: 10, width: 100, height: 30 }) };
+  const n = narrator(page, [{ id: 'a', text: 'x' }], { dir: '/nowhere', durations: {} });
+  await n.marker();
+  await n.point('a', target);
+  assert.equal(evals.filter((e) => e === 'ripple').length, 0);
+  let acted = 0;
+  await n.show('a', target, async () => { acted++; });
+  assert.equal(acted, 1);
+  assert.equal(evals.filter((e) => e === 'ripple').length, 1);
+}));

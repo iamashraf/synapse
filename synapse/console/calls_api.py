@@ -61,6 +61,7 @@ class CallsConfig:
 
 class CallBase(BaseModel):
     id: Id
+    channel: Chan = None
     line: Name = None
     flow: Name = None
     version: Name = None

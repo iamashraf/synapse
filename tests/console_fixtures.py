@@ -133,13 +133,13 @@ class FakeCallState:
         self.events_log.append({"seq": self.seq, "kind": kind, "id": id, "trace_id": self.calls[id]["trace_id"],
                                 "at": f"2026-11-13T16:31:{self.seq:02d}Z", "data": data})
 
-    def start(self, id=CALL, trace_id=TRACE, line="main"):
-        self.calls[id] = {"id": id, "line": line, "flow": "lost_card_line", "version": "v001", "step": "front",
+    def start(self, id=CALL, trace_id=TRACE, line="main", channel="voice"):
+        self.calls[id] = {"id": id, "channel": channel, "line": line, "flow": "lost_card_line", "version": "v001", "step": "front",
                           "step_type": "agent", "agent": "triage", "tier": "unverified", "state": "live",
                           "started_at": "2026-11-13T16:31:00Z", "step_entered_at": "2026-11-13T16:31:00Z",
                           "trace_id": trace_id, "transcript": [], "path": [], "graph_ref": {"flow": "lost_card_line", "version": "v001"},
                           "ended_reason": None}
-        self.emit("call.started", id, line=line, flow="lost_card_line", version="v001")
+        self.emit("call.started", id, line=line, flow="lost_card_line", version="v001", channel=channel)
 
     def step(self, id, step, event, step_type="agent"):
         c = self.calls[id]

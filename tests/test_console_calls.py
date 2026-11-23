@@ -10,7 +10,7 @@ from console_fixtures import PW, CALL, CALL2, PLANTED, TRACE, Env, calls_env
 from test_console_masking import SPOKEN, leaked
 from synapse.console.callstate_client import CallStateDown, HttpCallState
 
-ITEM = {"id", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
+ITEM = {"id", "channel", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
         "trace_id", "can"}
 DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason"}
 
@@ -90,7 +90,7 @@ def test_an_agent_reads_only_a_call_it_owns_and_the_owner_is_never_returned(tmp_
     assert env.agent.get(f"/api/calls/{CALL}").status_code == 404  # another agent's call
     env.cs.calls[CALL]["owner"] = "ann"
     r = env.agent.get(f"/api/calls/{CALL}")
-    assert r.status_code == 200 and "owner" not in r.json() and "ann" not in r.text
+    assert r.status_code == 200 and "owner" not in r.json() and '"ann"' not in r.text  # quoted: "channel" contains ann
     env.cs.calls[CALL]["owner"] = "bob"
     assert "owner" not in env.sup.get(f"/api/calls/{CALL}").json()  # a supervisor reads any call
 
@@ -106,6 +106,14 @@ def test_detail_shape_and_trace_ref(tmp_path):
     assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
     u = env.sup.get(f"/api/calls/{CALL2}").json()
     assert u["trace_id"] is None and u["trace_ref"] is None and u["ended_reason"] is None
+
+
+def test_a_chat_call_keeps_its_channel_in_list_and_detail(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL, channel="chat")
+    env.cs.start(CALL2)
+    assert {r["id"]: r["channel"] for r in env.sup.get("/api/calls?state=all").json()["items"]} == {CALL: "chat", CALL2: "voice"}
+    assert env.sup.get(f"/api/calls/{CALL}").json()["channel"] == "chat"
 
 
 def test_unknown_call_is_the_same_404_as_any_other(tmp_path):

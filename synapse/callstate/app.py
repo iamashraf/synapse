@@ -35,6 +35,7 @@ from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
+from synapse.callstate.actions import read_actions
 from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
 from synapse.guard import cue_state
@@ -2515,7 +2516,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
-              voice_status=voice_status if voice_enrol else None)
+              voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid))
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

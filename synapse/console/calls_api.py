@@ -22,7 +22,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
-from .auth import Subject, require
+from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
@@ -107,6 +107,23 @@ class CallDetail(CallItem):
     ended_reason: Reason = None
 
 
+ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")
+ActionName = Literal["request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card"]
+ActionOutcome = Literal["done", "refused"]
+
+
+class ActionItem(BaseModel):
+    at: Stamp = None
+    action: ActionName
+    outcome: ActionOutcome
+
+
+class CallActions(BaseModel):
+    call_id: Id
+    items: list[ActionItem]
+    truncated: bool
+
+
 class CallList(BaseModel):
     items: list[CallItem]
     next: safe(r"[A-Za-z0-9_-]{1,64}") | None = None
@@ -165,7 +182,7 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, CallActions, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
@@ -274,6 +291,26 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e)) from None
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
+        return out
+
+    @r.get("/calls/{call_id}/actions", response_model=CallActions)
+    async def call_actions(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
+        if not CALL_ID.fullmatch(call_id):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if hub.cause or client is None:
+            raise _down(request, who, call_id, hub.cause or "missing", action="calls.watch")
+        try:
+            with _trace(request):
+                row = await client.call_actions(call_id)
+            if row is None:
+                raise ApiError(404, "not_found", "Nothing was found here.")
+            # a row call-state sends that this console does not know is dropped, not a 503
+            items = [i for i in row["items"] if isinstance(i, dict) and i.get("action") in ACTIONS and i.get("outcome") in ("done", "refused")]
+            out = CallActions.model_validate({"call_id": call_id, "items": items, "truncated": row["truncated"] is True}).model_dump()
+        except (CallStateDown, ValidationError, TypeError, KeyError) as e:
+            log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
+            raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
+        audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "success", "ok", call_id=call_id)  # who viewed; a failed write is a 503 and nothing is returned
         return out
 
     @r.get("/events", response_class=Response, responses={200: {"description": "Server-sent events", "content": {

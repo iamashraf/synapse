@@ -39,4 +39,8 @@ Log mode ran live with identities on and found no mismatches. The flip to `stric
 - Call-state writes a hash-chained audit log. Verify it with `scripts/audit_verify.py verify --log-dir D --key-dir K`.
 - Cue words (pin, cvv, security code and similar) withhold the numbers on that line in transcripts and traces.
 
+| Console field | Role | Source | Not a chain check |
+|---|---|---|---|
+| `at`, `action`, `outcome` of a call's card acts (`GET /api/calls/{id}/actions`) | `calls.watch` (supervisor) | Call-state's plain `AUDIT_LOG`, cut down by an allowlist | The panel reads a file with no hash. It does not verify the HMAC chain |
+
 Verified: row 28. Row 30 (the mTLS proof script) is unverified.

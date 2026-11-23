@@ -19,7 +19,7 @@ from . import masking, store
 from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import CallStateDown
-from .calls_api import CALL_ID, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace
+from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace
 from .errors import ApiError
 from .masking import Masked, mask_capped, safe
 
@@ -69,6 +69,12 @@ class Turn(BaseModel):
     text: Masked
 
 
+class ReviewAction(BaseModel):
+    tool: ActionName
+    at: int
+    outcome: ActionOutcome
+
+
 class Review(Saved):
     call_id: Id
     caller_label: Label
@@ -78,7 +84,7 @@ class Review(Saved):
     transcript: list[Turn]
     timings: dict[Code, int]
     signals: list[None]  # always empty until the observer lands: no free text can ride in it
-    actions: list[None]
+    actions: list[ReviewAction]
     quality_verdict: None = None
     trace_url: Url = None
     can_score: bool
@@ -181,9 +187,18 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
         can = authorize(who.user, "reviews.score").allowed
+        acts = []
+        if authorize(who.user, "calls.watch").allowed:  # the actions panel's gate; a failure leaves the review without them
+            try:
+                with _trace(request):
+                    got = await client.call_actions(cid)
+                acts = [{"tool": i["action"], "at": _secs(d["started_at"], i.get("at")), "outcome": i["outcome"]}
+                        for i in (got or {}).get("items", []) if isinstance(i, dict) and i.get("action") in ACTIONS and i.get("outcome") in ("done", "refused")]
+            except (CallStateDown, TypeError, AttributeError):
+                log.warning(json.dumps({"event": "reviews_actions_failed", "call_id": cid}))
         out = {"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
                "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
-               "timings": {}, "signals": [], "actions": [], "quality_verdict": None, "trace_url": None,
+               "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": None,
                **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role"}
         return Review.model_validate(out).model_dump()
 

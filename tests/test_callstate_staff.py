@@ -29,7 +29,9 @@ def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
                            {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": f"token {STAFF}"}]}
 
 
-def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None):
+def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub"):
+    if call_actions == "stub":
+        call_actions = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
     audits = []
     if token is not None:
         f = tmp_path / "staff"
@@ -51,13 +53,13 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None)
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
               flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
-              gate=None, check_caller=None)
+              gate=None, check_caller=None, call_actions=call_actions)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
 
 
-ROUTES = ["/staff/calls", "/staff/calls/c1"]
+ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions"]
 CALLS = lambda: [mkcall("c1"), mkcall("c2", ended=True, n=10), mkcall("c3", ended=True, n=20), mkcall("c-menu", n=5, trace_id=None)]
 
 
@@ -88,6 +90,23 @@ def ok(tmp_path, monkeypatch, calls=None):
     c, audits = build(tmp_path, calls or CALLS(), monkeypatch=monkeypatch)
     c.headers["X-Staff-Token"] = STAFF
     return c, audits
+
+
+def test_actions_route_shape(tmp_path, monkeypatch):
+    c, audits = ok(tmp_path, monkeypatch)
+    r = c.get("/staff/calls/c1/actions")
+    assert r.status_code == 200 and r.json()["items"][0]["action"] == "freeze_card" and r.json()["truncated"] is False
+    assert audits == []
+
+
+def test_actions_unknown_call_404(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    assert c.get("/staff/calls/nope/actions").status_code == 404
+
+
+def test_actions_without_reader_503(tmp_path, monkeypatch):
+    c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_actions=None)
+    assert c.get("/staff/calls/c1/actions", headers={"X-Staff-Token": STAFF}).status_code == 503
 
 
 def test_list_filters_and_order(tmp_path, monkeypatch):

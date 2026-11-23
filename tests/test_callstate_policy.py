@@ -592,7 +592,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /admin/customers/{customer_id}/dob_unlock": ("staff.dob_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
-                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
         "MOUNT /": ("page.read", ("public",), True),

@@ -1,6 +1,47 @@
 {
   "components": {
     "schemas": {
+      "ActionItem": {
+        "properties": {
+          "action": {
+            "enum": [
+              "request_freeze",
+              "confirm_freeze",
+              "freeze_card",
+              "request_order_card",
+              "confirm_order_card",
+              "order_card"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "refused"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "outcome"
+        ],
+        "title": "ActionItem",
+        "type": "object"
+      },
       "AgentOut": {
         "additionalProperties": false,
         "properties": {
@@ -237,6 +278,32 @@
           "expected"
         ],
         "title": "BindIn",
+        "type": "object"
+      },
+      "CallActions": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "items",
+          "truncated"
+        ],
+        "title": "CallActions",
         "type": "object"
       },
       "CallCost": {
@@ -819,45 +886,6 @@
         "title": "CoverageOut",
         "type": "object"
       },
-      "CreateBody": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
-          },
-          "roles": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roles"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "CreateBody",
-        "type": "object"
-      },
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
@@ -1323,6 +1351,33 @@
         "title": "IssueOut",
         "type": "object"
       },
+      "KeypadBody": {
+        "additionalProperties": false,
+        "properties": {
+          "card_last4": {
+            "maxLength": 16,
+            "title": "Card Last4",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 64,
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "pin",
+          "card_last4"
+        ],
+        "title": "KeypadBody",
+        "type": "object"
+      },
       "LineKindOut": {
         "additionalProperties": false,
         "properties": {
@@ -1519,6 +1574,40 @@
           "since"
         ],
         "title": "Member",
+        "type": "object"
+      },
+      "MessageBody": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MessageBody",
+        "type": "object"
+      },
+      "Monitor": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "listen",
+              "whisper"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "Monitor",
         "type": "object"
       },
       "PathItem": {
@@ -2567,6 +2656,42 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VerifyCodeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "VerifyCodeBody",
+        "type": "object"
+      },
+      "VerifyStartBody": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "dob": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Dob",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "dob"
+        ],
+        "title": "VerifyStartBody",
+        "type": "object"
+      },
       "VersionDetail": {
         "additionalProperties": false,
         "properties": {
@@ -2746,6 +2871,70 @@
         ],
         "title": "Wrapup",
         "type": "object"
+      },
+      "synapse__console__sim_api__CreateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "voice",
+              "chat"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "line": {
+            "maxLength": 24,
+            "pattern": "^[a-z][a-z0-9_]{0,23}$",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "channel"
+        ],
+        "title": "CreateBody",
+        "type": "object"
+      },
+      "synapse__console__users_api__CreateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateBody",
+        "type": "object"
       }
     }
   },
@@ -2860,6 +3049,22 @@
           }
         },
         "summary": "Summary"
+      }
+    },
+    "/api/agent/aside": {
+      "get": {
+        "operationId": "aside_api_agent_aside_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Aside"
       }
     },
     "/api/agent/escalations/mine": {
@@ -3484,6 +3689,45 @@
         "summary": "Get Call"
       }
     },
+    "/api/calls/{call_id}/actions": {
+      "get": {
+        "operationId": "call_actions_api_calls__call_id__actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallActions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Actions"
+      }
+    },
     "/api/calls/{call_id}/cost": {
       "get": {
         "operationId": "call_cost_api_calls__call_id__cost_get",
@@ -3521,6 +3765,125 @@
           }
         },
         "summary": "Call Cost"
+      }
+    },
+    "/api/calls/{call_id}/monitor": {
+      "delete": {
+        "operationId": "monitor_stop_api_calls__call_id__monitor_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Monitor Stop"
+      },
+      "post": {
+        "operationId": "monitor_start_api_calls__call_id__monitor_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Monitor"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Monitor Start"
+      }
+    },
+    "/api/calls/{call_id}/monitor/renew": {
+      "post": {
+        "operationId": "monitor_renew_api_calls__call_id__monitor_renew_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Monitor Renew"
       }
     },
     "/api/catalogue": {
@@ -4602,6 +4965,413 @@
         "summary": "Routing Save"
       }
     },
+    "/api/sim/calls": {
+      "post": {
+        "operationId": "create_api_sim_calls_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/synapse__console__sim_api__CreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/api/sim/calls/{call_id}/end": {
+      "post": {
+        "operationId": "end_api_sim_calls__call_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End"
+      }
+    },
+    "/api/sim/calls/{call_id}/messages": {
+      "post": {
+        "operationId": "messages_api_sim_calls__call_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Messages"
+      }
+    },
+    "/api/sim/calls/{call_id}/stream": {
+      "get": {
+        "operationId": "stream_api_sim_calls__call_id__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream"
+      }
+    },
+    "/api/sim/calls/{call_id}/verify": {
+      "post": {
+        "operationId": "verify_api_sim_calls__call_id__verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeypadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify"
+      }
+    },
+    "/api/sim/calls/{call_id}/verify/code": {
+      "post": {
+        "operationId": "verify_code_api_sim_calls__call_id__verify_code_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCodeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Code"
+      }
+    },
+    "/api/sim/calls/{call_id}/verify/start": {
+      "post": {
+        "operationId": "verify_start_api_sim_calls__call_id__verify_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyStartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Start"
+      }
+    },
+    "/api/sim/calls/{call_id}/voice-leg": {
+      "post": {
+        "operationId": "voice_leg_api_sim_calls__call_id__voice_leg_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-keypad-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Keypad-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Leg"
+      }
+    },
     "/api/studio/chat/sessions": {
       "post": {
         "operationId": "create_api_studio_chat_sessions_post",
@@ -5171,7 +5941,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateBody"
+                "$ref": "#/components/schemas/synapse__console__users_api__CreateBody"
               }
             }
           },

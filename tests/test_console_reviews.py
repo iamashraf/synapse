@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from synapse.console.callstate_client import CallStateDown
 from console_fixtures import CALL, CALL2, PLANTED, SAY, Env, calls_env
 
 QUERIES = (Path(__file__).resolve().parent.parent / "synapse" / "console" / "web" / "src" / "features" / "quality" / "queries.ts").read_text()
@@ -65,6 +66,19 @@ def test_detail_keys_are_exactly_the_parser_keys(env):
     t = d["transcript"][0]
     assert set(t) == {"at", "who", "text"} and isinstance(t["at"], int) and t["who"] == "caller"
     assert set(d["timings"].values()) <= {0} and d["signals"] == [] and d["actions"] == []
+
+
+def test_review_lists_actions_in_seconds(env):
+    env.cs.actions[CALL] = {"items": [{"at": "2026-11-13T16:31:34Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
+    assert env.sup.get(f"/api/reviews/{CALL}").json()["actions"] == [{"tool": "freeze_card", "at": 34, "outcome": "done"}]
+
+
+def test_review_still_loads_when_actions_fail(env):
+    async def boom(id):
+        raise CallStateDown("x")
+    env.cs.call_actions = boom
+    r = env.sup.get(f"/api/reviews/{CALL}")
+    assert r.status_code == 200 and r.json()["actions"] == []
 
 
 def test_saved_keys_are_exactly_the_parser_keys(env):

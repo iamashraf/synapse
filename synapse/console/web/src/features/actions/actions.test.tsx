@@ -1,0 +1,54 @@
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setTransport } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { renderWithProviders } from '@/test/helpers';
+import { CallActionsPanel } from './CallActionsPanel';
+
+const ID = 'a'.repeat(32);
+const rows = [
+  { at: '2026-11-22T10:01:21Z', action: 'freeze_card', outcome: 'done' },
+  { at: '2026-11-22T10:02:40Z', action: 'order_card', outcome: 'refused' },
+];
+const answer = (body: unknown, status = 200) => { setTransport(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))); };
+
+beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
+
+describe('call actions panel', () => {
+  it('lists each act with its label and outcome', async () => {
+    answer({ call_id: ID, items: rows, truncated: false });
+    renderWithProviders(<CallActionsPanel callId={ID} />);
+    const table = await screen.findByRole('table', { name: 'Account actions' });
+    expect(within(table).getByText('Card frozen')).toBeTruthy();
+    expect(within(table).getByText('Replacement ordered')).toBeTruthy();
+    const found = screen.getAllByTestId('call-actions-row');
+    expect(found.map((r) => [r.dataset['action'], r.dataset['outcome']])).toEqual([['freeze_card', 'done'], ['order_card', 'refused']]);
+    expect(within(table).getByText('Done')).toBeTruthy();
+    expect(within(table).getByText('Refused')).toBeTruthy();
+  });
+
+  it('has loading, empty, error and forbidden states', async () => {
+    answer({ call_id: ID, items: [], truncated: false });
+    const first = renderWithProviders(<CallActionsPanel callId={ID} />);
+    expect(screen.getByRole('status', { name: 'Loading actions' })).toBeTruthy();
+    expect(await screen.findByTestId('call-actions-empty')).toBeTruthy();
+    expect(screen.getByText('No account actions on this call')).toBeTruthy();
+    first.unmount();
+    answer({ error: { code: 'dependency_down', message: 'x' } }, 503);
+    const second = renderWithProviders(<CallActionsPanel callId={'b'.repeat(32)} />);
+    expect(await screen.findByTestId('call-actions-error', undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    second.unmount();
+    answer({ error: { code: 'forbidden', message: 'x' } }, 403);
+    renderWithProviders(<CallActionsPanel callId={'c'.repeat(32)} />);
+    expect(await screen.findByText('Actions are visible to supervisors.')).toBeTruthy();
+  });
+
+  it('never renders a card or customer id', async () => {
+    answer({ call_id: ID, items: [{ ...rows[0], card_id: 'CARD-0001-A', customer_id: 'C0001' }], truncated: false });
+    renderWithProviders(<CallActionsPanel callId={ID} />);
+    await screen.findByTestId('call-actions-row');
+    expect(document.body.textContent).not.toMatch(/CARD-0001-A|C0001/);
+  });
+});

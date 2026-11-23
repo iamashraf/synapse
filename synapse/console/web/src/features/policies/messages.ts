@@ -1,7 +1,7 @@
 /** Every visible string of the policies page (retrieval settings). */
 export const messages = {
   title: 'Policies',
-  intro: 'How each knowledge specialist searches the policies and writes its answers. A change applies when the knowledge service restarts.',
+  intro: 'How each knowledge specialist searches the policies and writes its answers. A saved change applies to the next question, with no restart.',
   scope: { general_help: 'General help', products_loans: 'Products and loans' } as Readonly<Record<string, string>>,
   scopeLabel: (scope: string) => messages.scope[scope] ?? scope,
   fields: {

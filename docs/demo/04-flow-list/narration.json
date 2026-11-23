@@ -1,8 +1,32 @@
 [
-  { "id": "intro", "text": "This is the call flows page. A call flow is the script that a phone number follows. Each flow is kept as a set of numbered versions.", "caption": "Call flows: scripts kept as numbered versions" },
-  { "id": "list", "text": "There is one row per flow. You can see which version is published, how many phone numbers run it, how many versions exist, and the state of the latest one.", "caption": "One row per flow" },
-  { "id": "expand", "text": "Open a row to see its version history. The newest version is at the top.", "caption": "Version history, newest first" },
-  { "id": "states", "text": "Every version has a state: draft, published, retired or rejected. When a new version is published, the one that was published before it is retired.", "caption": "Draft, published, retired or rejected" },
-  { "id": "sha", "text": "Every version also has a SHA-256 fingerprint of its content. Select the short form to copy the full value. The fingerprint changes whenever the content changes.", "caption": "Copy the SHA-256 fingerprint" },
-  { "id": "open", "text": "Select Open to look at one version. You see its steps and connections on a canvas.", "caption": "Open a version to see its steps" }
+  {
+    "id": "intro",
+    "text": "This is the call flows page. A call flow is the script that a phone number follows. Each flow is kept as a set of numbered versions.",
+    "caption": "Call flows: scripts kept as numbered versions"
+  },
+  {
+    "id": "list",
+    "text": "There is one row per flow. You can see which version is published, how many phone numbers run it, how many versions exist, and the state of the latest one. The Published version column says Not published when a flow has no live version.",
+    "caption": "One row per flow"
+  },
+  {
+    "id": "expand",
+    "text": "Open a row to see its version history. The newest version is at the top.",
+    "caption": "Version history, newest first"
+  },
+  {
+    "id": "states",
+    "text": "Every version has a state: draft, published, retired or rejected. When a new version is published, the one that was published before it is retired. A draft can be published or rejected. A rejected version cannot be bound to a phone number.",
+    "caption": "Draft, published, retired or rejected"
+  },
+  {
+    "id": "sha",
+    "text": "Every version also has a SHA-256 fingerprint of its content. Select the short form to copy the full value. The fingerprint changes whenever the content changes.",
+    "caption": "Copy the SHA-256 fingerprint"
+  },
+  {
+    "id": "open",
+    "text": "Select Open to look at one version. You see its steps and connections on a canvas. Flows are only ever added to. A new version never overwrites an old one.",
+    "caption": "Open a version to see its steps"
+  }
 ]

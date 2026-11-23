@@ -1,8 +1,32 @@
 [
-  { "id": "intro", "text": "This is the phone numbers page. Each phone number runs one version of a call flow. The Runs column shows which one.", "caption": "Each phone number runs one flow version" },
-  { "id": "open", "text": "Select Change version on one number. The dialog lists the flow's versions and the state of each.", "caption": "Change version" },
-  { "id": "dialog", "text": "Pick another version of the same flow. When it is an earlier one, the dialog calls it a roll back, and it says exactly what will change.", "caption": "A roll back says what changes" },
-  { "id": "confirm", "text": "Confirm, and the number runs that version from now on. Calls that are already in progress keep the version they started with.", "caption": "Calls in progress keep their version" },
-  { "id": "restore", "text": "To put it back, open the same dialog and pick the version the number ran before.", "caption": "Put it back the same way" },
-  { "id": "done", "text": "The number runs its original version again. The Last change and By columns record who changed it.", "caption": "Back where it was" }
+  {
+    "id": "intro",
+    "text": "This is the phone numbers page. Each phone number runs one version of a call flow. The Runs column shows which one. A number is bound to one specific version, so publishing a new version does not change what a number runs.",
+    "caption": "Each phone number runs one flow version"
+  },
+  {
+    "id": "open",
+    "text": "Select Change version on one number. The dialog lists the flow's versions and the state of each.",
+    "caption": "Change version"
+  },
+  {
+    "id": "dialog",
+    "text": "Pick another version of the same flow. When it is an earlier one, the dialog calls it a roll back, and it says exactly what will change. The server checks the change: the version must be published or retired, never a draft or a rejected one.",
+    "caption": "A roll back says what changes"
+  },
+  {
+    "id": "confirm",
+    "text": "Confirm, and the number runs that version from now on. Calls that are already in progress keep the version they started with.",
+    "caption": "Calls in progress keep their version"
+  },
+  {
+    "id": "restore",
+    "text": "To put it back, open the same dialog and pick the version the number ran before.",
+    "caption": "Put it back the same way"
+  },
+  {
+    "id": "done",
+    "text": "The number runs its original version again. The Last change and By columns record who changed it. If the call service cannot take a change, the binding is put back automatically.",
+    "caption": "Back where it was"
+  }
 ]

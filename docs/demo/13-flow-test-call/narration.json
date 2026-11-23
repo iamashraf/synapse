@@ -1,10 +1,42 @@
 [
-  { "id": "intro", "text": "This demo tests a new workflow in a test chat. First, point a phone number at the published version of the demo flow.", "caption": "Test a new workflow in a chat" },
-  { "id": "bind", "text": "Open Change version, pick the demo flow, and confirm. The dialog says that this switches the number to a different flow.", "caption": "Point a number at the demo flow" },
-  { "id": "sim", "text": "Now open the caller simulator. It is a test page. Choose Chat with us, and pick the same phone number. The list shows which flow answers it.", "caption": "The caller simulator" },
-  { "id": "chat", "text": "Send a question. The assistant answers, starting from the first step of the demo flow.", "caption": "Ask a question" },
-  { "id": "end", "text": "End the chat, then open the live wall. The chat is listed with its line, its flow and its last step.", "caption": "The chat on the live wall" },
-  { "id": "detail", "text": "Open the call. The path lists the steps that this chat went through. The flow named here is the demo flow, so the new workflow answered it.", "caption": "The path through the flow" },
-  { "id": "restore", "text": "Finally, put the phone number back on the flow it ran before, with the same Change version dialog.", "caption": "Put the number back" },
-  { "id": "done", "text": "The number runs its original flow again.", "caption": "Back where it was" }
+  {
+    "id": "intro",
+    "text": "This demo tests a new workflow in a test chat. First, point a phone number at the published version of the demo flow. A test chat runs the real flow, so it is a good check before callers get a new version.",
+    "caption": "Test a new workflow in a chat"
+  },
+  {
+    "id": "bind",
+    "text": "Open Change version, pick the demo flow, and confirm. The dialog says that this switches the number to a different flow.",
+    "caption": "Point a number at the demo flow"
+  },
+  {
+    "id": "sim",
+    "text": "Now open the caller simulator. It is a test page. Choose Chat with us, and pick the same phone number. The list shows which flow answers it.",
+    "caption": "The caller simulator"
+  },
+  {
+    "id": "chat",
+    "text": "Send a question. The assistant answers, starting from the first step of the demo flow.",
+    "caption": "Ask a question"
+  },
+  {
+    "id": "end",
+    "text": "End the chat, then open the live wall. The chat is listed with its line, its flow and its last step.",
+    "caption": "The chat on the live wall"
+  },
+  {
+    "id": "detail",
+    "text": "Open the call. The path lists the steps that this chat went through. The flow named here is the demo flow, so the new workflow answered it. The page also shows the state of the call and the AI agent that handled it.",
+    "caption": "The path through the flow"
+  },
+  {
+    "id": "restore",
+    "text": "Finally, put the phone number back on the flow it ran before, with the same Change version dialog.",
+    "caption": "Put the number back"
+  },
+  {
+    "id": "done",
+    "text": "The number runs its original flow again.",
+    "caption": "Back where it was"
+  }
 ]

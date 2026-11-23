@@ -1,7 +1,27 @@
 [
-  { "id": "intro", "text": "This is a draft version of the demo flow. A draft is not live. The Publish button is the only way to make a version the published one.", "caption": "A draft is not live" },
-  { "id": "dialog", "text": "The dialog says which version becomes published, and that the version published now will be retired. Phone numbers keep their versions until you change them.", "caption": "Publish: what changes" },
-  { "id": "gate", "text": "When you confirm, the gate runs first. It recomputes three checks from the saved files. Validation. Whether every AI step has an active prompt. And walk coverage, which asks whether every connection can be reached by some path through the flow.", "caption": "The gate: validation, prompts, walk" },
-  { "id": "result", "text": "All three passed, so the version is published. If a check fails, nothing changes and the dialog lists the reasons.", "caption": "All checks passed" },
-  { "id": "after", "text": "The version now shows as Published. Pointing a phone number at it is a separate step on the Phone numbers page.", "caption": "Published. Binding is a separate step" }
+  {
+    "id": "intro",
+    "text": "This is a draft version of the demo flow. A draft is not live. The Publish button is the only way to make a version the published one. Saving a draft and publishing are separate actions, so a reviewer can look first.",
+    "caption": "A draft is not live"
+  },
+  {
+    "id": "dialog",
+    "text": "The dialog says which version becomes published, and that the version published now will be retired. Phone numbers keep their versions until you change them. The dialog uses the saved version, so unsaved edits must be saved or discarded first.",
+    "caption": "Publish: what changes"
+  },
+  {
+    "id": "gate",
+    "text": "When you confirm, the gate runs first. It recomputes three checks from the saved files. Validation. Whether every AI step has an active prompt. And walk coverage, which asks whether every connection can be reached by some path through the flow.",
+    "caption": "The gate: validation, prompts, walk"
+  },
+  {
+    "id": "result",
+    "text": "All three passed, so the version is published. If a check fails, nothing changes and the dialog lists the reasons. The walk check reports how many connections were covered.",
+    "caption": "All checks passed"
+  },
+  {
+    "id": "after",
+    "text": "The version now shows as Published. Pointing a phone number at it is a separate step on the Phone numbers page. Call-state reloads its flows when a version is published.",
+    "caption": "Published. Binding is a separate step"
+  }
 ]

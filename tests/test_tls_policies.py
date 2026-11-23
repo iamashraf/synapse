@@ -46,6 +46,7 @@ CALLSTATE = {
     "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
+    "GET /staff/calls/{call_id}/actions": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},

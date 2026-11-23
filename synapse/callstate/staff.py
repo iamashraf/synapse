@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
@@ -70,6 +70,13 @@ def router(ctx: Ctx) -> APIRouter:
             picked = sorted((c for c in every if state == "all" or c["state"] != "ended"),
                             key=lambda c: c["created_at"], reverse=True)
         return {"items": [_item(ctx, c) for c in picked[:limit]]}
+
+    @r.get("/staff/calls/{call_id}/actions")
+    def actions(call_id: str):
+        ctx.fresh(call_id)  # 404 for an unknown call
+        if ctx.call_actions is None:
+            raise HTTPException(503, "not available")
+        return ctx.call_actions(call_id)
 
     @r.get("/staff/calls/{call_id}")
     def detail(call_id: str):

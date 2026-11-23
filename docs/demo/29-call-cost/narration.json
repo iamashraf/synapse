@@ -15,6 +15,11 @@
     "caption": "The total for one call"
   },
   {
+    "id": "scope",
+    "text": "Cost is split by role, so a supervisor can see which part of the system made the requests. The panel never shows what was said on the call, only counts and dollars.",
+    "caption": "By role, never the call text"
+  },
+  {
     "id": "nav",
     "text": "To see the cost of many calls, open LLM cost in the menu.",
     "caption": "Menu: LLM cost"

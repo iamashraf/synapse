@@ -63,3 +63,30 @@ export async function setAway(page) {
   await page.getByLabel('Reason').selectOption({ label: 'Break' });
   await page.getByRole('button', { name: 'Go away', exact: true }).click();
 }
+
+// Caller page chat (CALLER, the live :8901 page). Selectors as in demo 01. A voice-less chat: one or two model calls.
+import { CALLER } from './lib.mjs';
+import { typeSlow } from './ui.mjs';
+export async function openChat(page) {
+  await page.goto(CALLER);
+  await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; }); // CSSOM is allowed by the page's CSP
+  const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  if (await tab.count()) await tab.click();
+  await page.getByRole('region', { name: 'Chat with us' }).waitFor();
+}
+export async function chatSend(page, text) { await page.locator('#msg').click(); await typeSlow(page, text); await page.keyboard.press('Enter'); }
+export async function endChat(page) { // the header button, then the confirm in the alert
+  await page.getByRole('button', { name: 'End chat', exact: true }).first().click();
+  await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
+}
+// the id of the call that appears in the live list after `before` was read, polled up to `timeout` ms
+export async function newLiveCall(context, consoleUrl, before, timeout = 60000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const fresh = newIds(before, await liveIds(context, consoleUrl));
+    if (fresh.length === 1) return fresh[0];
+    if (fresh.length > 1) throw new Error('more than one new call appeared: another caller is on the stack, retry later');
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error('no new call appeared on the live list');
+}

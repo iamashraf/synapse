@@ -1,0 +1,42 @@
+[
+  {
+    "id": "intro",
+    "text": "This is the live wall. Behind the scenes a caller has phoned the Talk to a person line, and a staff member has taken the call. This demo shows how a supervisor listens in and whispers.",
+    "caption": "The live wall"
+  },
+  {
+    "id": "row",
+    "text": "On the wall the call is a row of its own. The supervisor clicks the row to open the call.",
+    "caption": "Open the call"
+  },
+  {
+    "id": "panel",
+    "text": "Below the facts there is a panel called Monitor this call. Its note explains the two modes. Listen is silent, so the caller and the agent cannot hear or see the supervisor. Whisper is heard only by the person on the call.",
+    "caption": "Monitor this call"
+  },
+  {
+    "id": "listen",
+    "text": "We press Listen in. The pill says Listening, and the status line says that nobody can hear us. The two people on the call carry on talking.",
+    "caption": "Listen in: nobody can hear you"
+  },
+  {
+    "id": "whisper",
+    "text": "Now we stop, and press Whisper to agent. The pill changes to Whisper. The microphone stays off until the supervisor presses Talk.",
+    "caption": "Whisper to agent: microphone off"
+  },
+  {
+    "id": "talk",
+    "text": "We press Talk. The status line says that we are talking to the agent only. We press it again to mute, and then stop monitoring.",
+    "caption": "Talk: the agent only"
+  },
+  {
+    "id": "audited",
+    "text": "Both buttons carry an Audited tag. Listening in and whispering are recorded in the audit log, with the call and the mode, and never with the audio.",
+    "caption": "Both actions are audited"
+  },
+  {
+    "id": "end",
+    "text": "So a supervisor can follow a call quietly, or coach the agent in the middle of it, and the caller hears neither.",
+    "caption": "Listen quietly, or coach"
+  }
+]

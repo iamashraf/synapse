@@ -34,6 +34,8 @@ test(`${ID} call actions: freeze read back, confirmed, frozen`, async ({ kase })
     await expect(panel.getByText('Caller confirmed the freeze')).toBeVisible();
     await expect(panel.getByText('Card frozen')).toBeVisible();
     await n.say('freeze');
+    await expect(panel.getByText('Done').first()).toBeVisible();
+    await n.say('outcomes');
     await expect(page.getByText('Not a live card status.')).toBeVisible();
     await n.say('footer');
     await n.say('private');

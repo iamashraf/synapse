@@ -29,6 +29,7 @@ test(`${ID} call cost: the panel on one call, then the cost page`, async ({ kase
     await n.say('panel');
     await expect(page.getByTestId('cost-total')).toContainText('Total:');
     await n.say('total');
+    await n.say('scope');
     const nav = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'LLM cost' });
     const going = await n.say('nav', { wait: false });
     await nav.click();

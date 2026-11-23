@@ -15,6 +15,11 @@
     "caption": "Freeze read back, confirmed, frozen"
   },
   {
+    "id": "outcomes",
+    "text": "The outcome column is a pill. An action that was refused would show as Refused, and it would still be listed. The panel is read only, so a supervisor cannot freeze a card or order a replacement from here.",
+    "caption": "Done or Refused, read only"
+  },
+  {
     "id": "footer",
     "text": "The footer is honest about what this is. It is what the call service recorded when each action ran. It is not a live card status.",
     "caption": "A record, not a live card status"

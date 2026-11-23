@@ -15,6 +15,11 @@
     "caption": "One row per agent"
   },
   {
+    "id": "states",
+    "text": "Not ready means the agent is signed in but away. Offline means the agent is signed out. A supervisor sees the agents of their own team here, so the counts are for that team only.",
+    "caption": "Not ready and Offline"
+  },
+  {
     "id": "ready",
     "text": "Now one agent of the team opens the agent desk and sets their status to Ready. The page refreshes every ten seconds, and live updates can move a count sooner. The Ready count goes up.",
     "caption": "The agent sets Ready"

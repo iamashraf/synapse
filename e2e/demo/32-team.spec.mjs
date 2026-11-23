@@ -33,6 +33,7 @@ test(`${ID} team presence: counts move when an agent changes status`, async ({ k
     await n.say('intro');
     await n.say('strip');
     await n.say('agents');
+    await n.say('states');
     await desk.goto(`${CONSOLE}/desk`);
     await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible();
 

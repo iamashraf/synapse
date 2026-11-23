@@ -68,10 +68,10 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       await expect(offer).toHaveAccessibleName('Voice call offer');
       // what the handoff carries: why (the reason the assistant chose), the trigger, the caller's tier label and a fixed summary sentence. No identity.
       const reason = (await offer.locator('dt', { hasText: /^Why$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
-      const trigger = (await offer.locator('dt', { hasText: /^Trigger$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
+      const trigger = (await offer.locator('dt', { hasText: /^Trigger$/ }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/^Untrusted text:\s*/, '').trim();
       expect(reason, 'the offer says why').not.toBe('');
       expect(trigger, 'the offer says what triggered it').toBe('caller_request');
-      const summary = (await offer.locator('dt', { hasText: /^Summary$/ }).locator('xpath=following-sibling::dd[1]').innerText()).trim();
+      const summary = (await offer.locator('dt', { hasText: /^Summary$/ }).locator('xpath=following-sibling::dd[1]').innerText()).replace(/^Untrusted text:\s*/, '').trim();
       expect(summary, 'the summary is one of the fixed sentences').toMatch(/^The (caller asked for a person|caller has a complaint|assistant could not help the caller)\.$/);
       await expect(offer.getByText('not verified', { exact: true }), 'the person line has no verify tool, so the badge says not verified').toBeVisible();
       await caption(desk, `The offer says why: "${reason.replace(/_/g, ' ')}", and its summary: "${summary}". The badge says she is not verified. It does not say who she is`);

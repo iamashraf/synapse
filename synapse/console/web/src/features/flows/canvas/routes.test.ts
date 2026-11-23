@@ -74,8 +74,9 @@ describe('sceneOf on lost_card_line', () => {
   it('puts the stub above a step that has attachments and below the others', () => {
     const stub = (from: string) => s.stubs.find((x) => x.bundle.from === from);
     const top = (id: string) => at[id]?.y ?? NaN;
-    // The line up to human leaves the top corner, so the stub stops short of it.
-    expect(stub('lost_card')).toMatchObject({ above: true, text: 'front handoff_front…' });
+    // The line up to human leaves the top corner, so the stub box stops short of it; the text stays whole.
+    expect(stub('lost_card')).toMatchObject({ above: true, text: 'front handoff_front_door' });
+    expect(stub('lost_card')?.box.w).toBeLessThan(7 * 'front handoff_front_door'.length + 16);
     expect((stub('lost_card')?.box.y ?? NaN) + (stub('lost_card')?.box.h ?? NaN)).toBeLessThanOrEqual(top('lost_card'));
     for (const id of ['freeze', 'freeze_confirm', 'order_confirm']) {
       expect(stub(id)?.above, id).toBe(false);
@@ -125,6 +126,22 @@ describe('dense and large flows', () => {
     expect(row.map((a) => a.kind)).toEqual(['prompt', 'tool', 'tool', 'tool', 'tool', 'tool', 'more']);
     expect(row.at(-1)?.label).toBe('+7');
     expect(collisions(s, at)).toEqual([]);
+  });
+
+  it('the same 12 outcomes from a step that is not AI turn in lanes, with no overlaps and no line through a card', () => {
+    const plain: FlowGraph = { ...dense, nodes: [{ id: 'hub', type: 'say' }, ...targets.map((id) => ({ id, type: 'say' }))] };
+    const at = layoutFlow(plain, fixtureCatalogue).positions;
+    const s = sceneOf(plain, at, fixtureCatalogue);
+    expect(s.routes).toHaveLength(5);
+    expect(collisions(s, at)).toEqual([]);
+    // Four of the five lines turn, each in its own lane right of the hub.
+    const lanes = new Set(s.routes.flatMap((r) => segments(r.path).filter((seg) => seg.w === 0 && seg.h > 0).map((seg) => seg.x)));
+    expect(lanes.size).toBe(4);
+    for (const r of s.routes) {
+      for (const seg of segments(r.path)) {
+        for (const [id, p] of Object.entries(at)) if (id !== r.bundle.from && id !== r.bundle.to) expect(touches(seg, { x: p.x, y: p.y, w: NODE_W, h: CARD_H }), `${r.bundle.id} through ${id}`).toBe(false);
+      }
+    }
   });
 
   const big: FlowGraph = (() => {

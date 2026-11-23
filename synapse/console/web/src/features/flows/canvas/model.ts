@@ -517,7 +517,8 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const s = positions[step];
     if (!s || list.length === 0) continue;
     const width = (list.length - 1) * ATTACH_STEP + 2 * ATTACH_R;
-    const limit = Math.min(s.x + NODE_W, ...(verticals[step]?.bottom ?? []).map((x) => x - 8));
+    // 16 px: the 44 px label under a circle stays 8 px clear of the line.
+    const limit = Math.min(s.x + NODE_W, ...(verticals[step]?.bottom ?? []).map((x) => x - 16));
     rows[step] = Math.min(s.x + NODE_W / 2 - width / 2, limit - width);
   }
   return { legs: drawn.flatMap((b) => legs.get(b.id) ?? []), rows, verticals, lanes };

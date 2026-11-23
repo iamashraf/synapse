@@ -98,7 +98,7 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     });
   }
 
-  // Stubs sit above a step with attachments, below the others, stacked, and stop short of a line leaving that side.
+  // Stubs sit above a step with attachments, below the others, stacked; the box stops short of a line leaving that side.
   const stubs: Stub[] = [];
   const perStep = new Map<string, number>();
   for (const b of bundles) {
@@ -110,9 +110,9 @@ export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Cata
     const y = above ? s.y - 6 - STUB_H - STUB_SLOT * k : s.y + CARD_H + 6 + STUB_SLOT * k;
     const lines = (above ? plan.verticals[b.from]?.top : plan.verticals[b.from]?.bottom) ?? [];
     const room = lines.length > 0 ? Math.min(...lines) - 8 - s.x : Infinity;
-    const full = stubText(b);
-    const text = textWidth(full) <= room ? full : `${full.slice(0, Math.max(1, Math.floor((room - 16) / 7) - 1))}…`;
-    const box = { x: s.x, y, w: textWidth(text), h: STUB_H };
+    const text = stubText(b);
+    // The canvas cuts the text at the box width.
+    const box = { x: s.x, y, w: Math.min(textWidth(text), room), h: STUB_H };
     const t = positions[b.to];
     const sy = y + STUB_H / 2;
     const ex = (t?.x ?? 0) + NODE_W + 4;

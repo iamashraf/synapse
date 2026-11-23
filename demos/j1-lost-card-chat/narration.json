@@ -1,0 +1,126 @@
+[
+  { "id": "cold-1",
+    "text": "A customer lost a debit card. Minutes later, it's frozen.",
+    "caption": "Lost card, frozen"
+  },
+  { "id": "cold-2",
+    "text": "A new card is on its way too. Staff can check every step. Here's how.",
+    "caption": "A new card is ordered"
+  },
+  { "id": "title",
+    "text": "This is Lost card in chat. The bank and its customers are made up.",
+    "caption": "Demo data"
+  },
+  { "id": "risk",
+    "text": "The risk is simple. An assistant must never freeze a card for a stranger.",
+    "caption": "No freeze for a stranger"
+  },
+  { "id": "status",
+    "text": "So the help page starts with this status: Not yet verified.",
+    "caption": "Status: Not yet verified"
+  },
+  { "id": "tab",
+    "text": "The customer goes to Chat with us.",
+    "caption": "Open the chat"
+  },
+  { "id": "topic",
+    "text": "Then they choose a topic: Lost or stolen card.",
+    "caption": "Choose a topic"
+  },
+  { "id": "id-ask",
+    "text": "The assistant asks for a Customer ID, in a private field.",
+    "caption": "Customer ID, typed as dots"
+  },
+  { "id": "id-hidden",
+    "text": "Now look at the chat. It shows only: customer ID withheld.",
+    "caption": "The chat shows: withheld"
+  },
+  { "id": "dob-ask",
+    "text": "Next, a private field asks for a Date of birth.",
+    "caption": "Date of birth, typed as dots"
+  },
+  { "id": "dob-hidden",
+    "text": "Again the chat shows only this: date of birth withheld.",
+    "caption": "The chat shows: withheld"
+  },
+  { "id": "phone",
+    "text": "A one-time code comes next. This Demo phone panel stands in for the customer's phone.",
+    "caption": "Demo phone. Code blurred in this video"
+  },
+  { "id": "code",
+    "text": "The customer types it into the One-time code field.",
+    "caption": "One-time code, typed as dots"
+  },
+  { "id": "verified",
+    "text": "Now watch the status: We have confirmed it is you.",
+    "caption": "The status has changed"
+  },
+  { "id": "readback",
+    "text": "The assistant doesn't act yet. It reads the request back: Shall I go ahead?",
+    "caption": "Read-back before any change"
+  },
+  { "id": "yes-1",
+    "text": "The customer answers yes.",
+    "caption": "The customer says yes"
+  },
+  { "id": "done-1",
+    "text": "Here is the assistant's reply: Done. The card is now frozen.",
+    "caption": "Reply: card frozen"
+  },
+  { "id": "order-ask",
+    "text": "Next the customer asks for a replacement card.",
+    "caption": "Ask for a replacement"
+  },
+  { "id": "order-readback",
+    "text": "Same pattern. The assistant reads the order back first.",
+    "caption": "Read-back before the order"
+  },
+  { "id": "yes-2",
+    "text": "The customer answers yes again.",
+    "caption": "The customer says yes"
+  },
+  { "id": "done-2",
+    "text": "This time the reply says a replacement is on its way.",
+    "caption": "Reply: replacement on its way"
+  },
+  { "id": "end-chat",
+    "text": "Last, the customer presses End chat.",
+    "caption": "End the chat"
+  },
+  { "id": "sup-ended",
+    "text": "A different seat now. The supervisor filters the Live wall to Ended.",
+    "caption": "Live wall: Ended"
+  },
+  { "id": "sup-row",
+    "text": "There's the chat. The supervisor opens that row.",
+    "caption": "Open the call"
+  },
+  { "id": "sup-path",
+    "text": "On the call page, the path shows each step it took.",
+    "caption": "The path"
+  },
+  { "id": "sup-transcript",
+    "text": "Below that is the transcript. Private values are still withheld here.",
+    "caption": "The transcript"
+  },
+  { "id": "sup-freeze",
+    "text": "Here's the proof: Account actions. The freeze was read back, confirmed, then done.",
+    "caption": "Account actions: the freeze"
+  },
+  { "id": "sup-order",
+    "text": "The replacement order is listed the same way: Done.",
+    "caption": "Account actions: the order"
+  },
+  { "id": "recap",
+    "text": "So: identity checked, each change confirmed, every step on record.",
+    "caption": "Checked, confirmed, recorded"
+  },
+  { "id": "limits",
+    "text": "What this video does not show: a refused freeze, a phone call, or a real bank.",
+    "caption": "What this does not show"
+  },
+  { "id": "next",
+    "text": "To try it yourself, follow section 5 of the tutorial.",
+    "caption": "Tutorial, section 5"
+  }
+]

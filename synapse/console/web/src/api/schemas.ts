@@ -290,6 +290,7 @@ export const parseOffer = object({
   reason: str,
   offerExpires: field('offer_expires', num),
   summary: str,
+  verification: optional(str),
   kind: parseHandoffKind,
 });
 

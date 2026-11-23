@@ -113,7 +113,8 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def offers(request: Request, who: Subject = Depends(require(ACTION))):
         out = await proxy(request, who, "GET", "/staff/escalations/offers")
         try:
-            return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", "")))} for o in out["offers"]]}
+            return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", ""))),
+                                 "verification": masking.mask_text(str(o.get("verification", "")))} for o in out["offers"]]}
         except (KeyError, TypeError, AttributeError):
             raise _down(request, who, None, "down", ACTION) from None
 

@@ -26,7 +26,7 @@ export function fixtureOffers(): readonly Record<string, unknown>[] {
   if (Date.now() - firstLook < delayMs) return [];
   const expires = Math.floor(Date.now() / 1000) + 90;
   return [
-    { eid: VOICE, call_id: 'a210', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: expires, summary: 'Caller reports a lost card and wants a person.', kind: 'voice' },
+    { eid: VOICE, call_id: 'a210', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: expires, summary: 'Caller reports a lost card and wants a person.', verification: 'verified: keypad', kind: 'voice' },
     { eid: CHAT, call_id: 'k1c7', priority: 'high', trigger: 'policy', reason: 'fraud_suspected', offer_expires: expires, summary: 'Chat about an unrecognised payment.', kind: 'chat' },
   ].filter((offer) => !resolved.has(offer.eid));
 }

@@ -49,7 +49,7 @@ class Desk:
         if p.endswith("/offers"):
             return httpx.Response(200, json={"offers": [{"eid": EID, "call_id": "c" * 32, "priority": "normal", "trigger": "caller_request",
                                                          "reason": "asked_for_person", "offer_expires": 1.0,
-                                                         "summary": f"card {CARD} lost"}]})
+                                                         "summary": f"card {CARD} lost", "verification": f"verified: {CARD}"}]})
         if p.endswith("/wrapup"):
             return httpx.Response(200, json={"state": "ready", "disposition": "resolved"})
         if p.endswith("/presence"):
@@ -100,7 +100,7 @@ def test_audit_rows_only_for_the_state_changes(desk, m, p, body, um, up):
 def test_offers_summary_is_masked_again(desk):
     r = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None)
     o, = r.json()["offers"]
-    assert CARD not in r.text and o["eid"] == EID and o["call_id"] == "c" * 32
+    assert CARD not in r.text and o["verification"].startswith("verified:") and o["eid"] == EID and o["call_id"] == "c" * 32
 
 
 @pytest.mark.parametrize("who", ["sup", "admin"])

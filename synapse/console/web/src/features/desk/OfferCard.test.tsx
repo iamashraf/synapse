@@ -14,6 +14,12 @@ describe('OfferCard', () => {
     expect(screen.getByText('<b>fraud</b>')).toBeTruthy();
     expect(document.querySelector('img')).toBeNull();
   });
+  it('shows the caller tier as a badge, verified or not', () => {
+    const { rerender } = render(<OfferCard offer={{ ...offer, verification: 'not verified' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('not verified')).toBeTruthy();
+    rerender(<OfferCard offer={{ ...offer, verification: 'verified: keypad' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('verified: keypad')).toBeTruthy();
+  });
   it('calls accept and decline with the offer', async () => {
     const onAccept = vi.fn();
     const onDecline = vi.fn();

@@ -6,14 +6,14 @@ import { resetFixtureDesk, setFixtureDeskDelay } from './fixtures/desk';
 import { parseAcceptHandoff, parseOfferList, parseRestore } from './schemas';
 import { ShapeError } from './validate';
 
-const offer = { eid: 'a1b2c3d4e5f6', call_id: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: 1800000000, summary: 'Lost card', kind: 'chat' };
+const offer = { eid: 'a1b2c3d4e5f6', call_id: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: 1800000000, summary: 'Lost card', verification: 'not verified', kind: 'chat' };
 const voice = { eid: 'a1b2c3d4e5f6', state: 'accepted', token: 'secret-jwt', room: 'call-c-1', identity: 'agent-human-ava', kind: 'voice' };
 const chat = { eid: 'a1b2c3d4e5f6', state: 'accepted', token: null, room: 'call-c-1', identity: 'agent-human-ava', kind: 'chat', history: [{ seq: 1, role: 'caller', text: 'hi <img onerror=x>', ts: '2026-11-14T10:00:00Z' }] };
 
 describe('desk parsers', () => {
   it('parses an offer row to camelCase and ignores unknown fields', () => {
     const { offers } = parseOfferList({ offers: [{ ...offer, extra: 1 }] });
-    expect(offers).toEqual([{ eid: offer.eid, callId: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: offer.reason, offerExpires: 1800000000, summary: 'Lost card', kind: 'chat' }]);
+    expect(offers).toEqual([{ eid: offer.eid, callId: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: offer.reason, offerExpires: 1800000000, summary: 'Lost card', verification: 'not verified', kind: 'chat' }]);
   });
   it('drops a row with a bad kind and keeps the rest', () => {
     const { offers } = parseOfferList({ offers: [{ ...offer, kind: 'sms' }, { ...offer, eid: 'ffffffffffff', kind: 'voice' }, { ...offer, kind: undefined }] });

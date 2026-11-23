@@ -23,6 +23,7 @@ export function OfferCard({ offer, now, busy, onAccept, onDecline }: OfferCardPr
         <div className="col g3 desk-offer">
           <div className="row g2">
             <Pill tone={offer.priority === 'high' ? 'warning' : 'unverified'}>{offer.priority === 'high' ? m.offer.high : m.offer.normal}</Pill>
+            {offer.verification && <Pill tone={offer.verification.startsWith('verified') ? 'verified' : 'unverified'}>{offer.verification}</Pill>}
             {!expired && <span className="sm">{m.offer.expiresIn(formatDuration(left))}</span>}
           </div>
           <dl className="kv">

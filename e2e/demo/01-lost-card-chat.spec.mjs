@@ -103,7 +103,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await caption(page, 'Date of birth (typed in a private field, never shown in the chat)');
     await secret('Date of birth', persona.dob, 'the date of birth field appears');
     await expect(page.getByText('[date of birth withheld]')).toBeVisible();
-    await caption(page, 'A one-time code arrives on the caller's demo phone');
+    await caption(page, 'A one-time code arrives on the caller\'s demo phone');
     await expect(page.getByRole('group', { name: /^Demo phone/ }), 'the demo phone panel is missing: the customer bundle must be built with VITE_DEMO_PHONE=1 (podman build --build-arg VITE_DEMO_PHONE=1)').toBeVisible({ timeout: 120000 });
     const code = page.locator('.phone .code'); // present only in the demo build; blurred so the recording shows no code
     await expect(code, 'the demo phone shows a code').toBeVisible({ timeout: 120000 });
@@ -183,7 +183,7 @@ test('demo-01 lost card in chat: verify, freeze, order a replacement, supervisor
     await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
     await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
     await actions.scrollIntoViewIfNeeded();
-    await caption(s, 'What the agent actually did to the caller's account: froze the card, ordered a replacement.');
+    await caption(s, 'What the agent actually did to the caller\'s account: froze the card, ordered a replacement.');
     await pause(s, SUP_THINK);
     await kase.shot(s, '07-call-actions');
   });

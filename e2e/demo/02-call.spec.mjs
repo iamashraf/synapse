@@ -154,7 +154,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
       await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
       await actions.scrollIntoViewIfNeeded();
-      await caption(s, 'What the agent actually did to the caller's account: froze the card, ordered a replacement.');
+      await caption(s, 'What the agent actually did to the caller\'s account: froze the card, ordered a replacement.');
       await pause(s, THINK);
       await kase.shot(s, '11-call-actions');
     });

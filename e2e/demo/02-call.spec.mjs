@@ -70,7 +70,7 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
     const s = sup.page;
     await test.step('3 the supervisor finds the live call on the wall', async () => {
       await s.goto(`${CONSOLE}/wall`);
-      await caption(s, 'A supervisor watches the live call on the wall');
+      await caption(s, 'A supervisor watches the live voice call on the wall');
       await expect(s.getByTestId('wall-row').first(), 'the live call is on the wall').toBeVisible({ timeout: 60000 });
       await kase.shot(s, '04-wall-live');
     });
@@ -147,6 +147,14 @@ test('demo-02 lost card by voice: call us, keypad verify, freeze, replacement, s
       for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin]]) expect(flat, `the ${what} is masked`).not.toContain(squash(v));
       await pause(s, THINK);
       await kase.shot(s, '10-call-detail');
+      const actions = s.getByTestId('call-actions'); // what the agent did to the account
+      await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
+      await expect(actions.locator('[data-testid=call-actions-row][data-action=freeze_card][data-outcome=done]')).toBeVisible();
+      await expect(actions.locator('[data-testid=call-actions-row][data-action=order_card][data-outcome=done]')).toBeVisible();
+      await actions.scrollIntoViewIfNeeded();
+      await caption(s, 'What the agent actually did to her account: froze the card, ordered a replacement.');
+      await pause(s, THINK);
+      await kase.shot(s, '11-call-actions');
     });
   } finally {
     if (!saved) await saveCallAudio(page, kase.dir).catch(() => {}); // a failed take still keeps its audio

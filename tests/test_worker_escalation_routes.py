@@ -49,6 +49,21 @@ def test_escalate_then_directives(w):
     assert w.c.get(f"/calls/{cid}/directives", params={"after": d["directives"][-1]["seq"]}, headers=h).json()["directives"] == []
 
 
+def test_a_person_handoff_without_an_attachment_carries_a_coarse_tier_and_a_plain_summary(w):
+    cid, h = call_of(w)
+    assert esc(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    offer = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"][0]
+    assert offer["verification"] == "not verified" and offer["summary"] == "The caller asked for a person."
+    cid2, h2 = call_of(w, ready=False)
+    rec = w.app.state.calls[cid2]["record"]
+    rec.tier = "strong_verified"
+    rec.finish_pending("x", "froze credit card")
+    assert esc(w, cid2, h2).status_code == 200
+    stored = w.app.state.escalation.store.open_escalation_of(cid2).attachment
+    assert stored == {"summary": "The caller asked for a person. A card was frozen on this call.", "verification": "verified: keypad"}
+
+
 def test_long_poll_early_and_timeout(w):
     cid, h = call_of(w)
     t = time.monotonic()

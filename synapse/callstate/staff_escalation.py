@@ -150,6 +150,20 @@ class RoutingMode(BaseModel):
     version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
 
 
+_TIER_LABEL = {"unverified": "not verified", "voice_verified": "verified: voice", "strong_verified": "verified: keypad"}
+_WHY = {"asked_for_person": "The caller asked for a person.", "complaint": "The caller has a complaint.",
+        "cannot_help": "The assistant could not help the caller."}
+
+
+def person_note(call, reason) -> dict:
+    """What the desk offer shows when the worker sends no attachment: the call's own tier as a coarse label and one or two
+    fixed sentences from structured facts (the closed reason, whether a card was frozen). No caller text, id or number."""
+    rec = call["record"]
+    froze = any(d.startswith("froze ") for d in rec.done)
+    return {"summary": _WHY.get(reason, "The call was passed to a person.") + (" A card was frozen on this call." if froze else ""),
+            "verification": _TIER_LABEL.get(rec.tier, "not verified")}
+
+
 class Escalate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
@@ -347,7 +361,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def offers(user: str = Depends(user_of)):
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
                             "reason": e.reason, "offer_expires": e.offer_expires,
-                            "summary": mask_display(str((e.attachment or {}).get("summary", ""))), "kind": e.kind}
+                            "summary": mask_display(str((e.attachment or {}).get("summary", ""))),
+                            "verification": mask_display(str((e.attachment or {}).get("verification", ""))), "kind": e.kind}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.get("/staff/monitor")
@@ -553,7 +568,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                  rec: Rec = Depends(raise_logged)):
         call = ctx.worker_call(call_id, authorization)
         m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
-                                         attachment=body.attachment and body.attachment.model_dump(),
+                                         attachment=body.attachment.model_dump() if body.attachment else person_note(call, body.reason),
                                          kind="chat" if call.get("channel") == "chat" else "voice"))
         rec.eid = m.eid
         if m.mode == "waiting":

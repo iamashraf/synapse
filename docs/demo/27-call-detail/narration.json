@@ -11,7 +11,7 @@
   },
   {
     "id": "flow",
-    "text": "The Flow panel shows the workflow this call ran on, as a diagram or a list of steps.",
+    "text": "The Flow panel shows the workflow this call ran on, as a diagram when the call has one, or as a plain list of steps when it does not. The list shows the order of the steps.",
     "caption": "The flow it ran on"
   },
   {

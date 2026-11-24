@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { setTransport, type Scenario } from '@/api';
+import { apiQuery, createQueryClient, setTransport, type Scenario } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
@@ -106,6 +106,23 @@ describe('validate and save draft', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save mine as v5 and compare' }));
     expect(await screen.findByText('Draft saved.')).toBeTruthy();
     await waitFor(() => { expect(window.location.search).toBe('?version=v005&view=changes&compare=v004'); });
+  });
+
+  it('keeps Save on an older version while there are edits, and the save then reports the conflict', async () => {
+    const queryClient = createQueryClient();
+    setFixtureUser('admin');
+    renderApp('/flows/card-lost?version=v003', { queryClient });
+    await screen.findByRole('group', { name: 'Flow canvas' });
+    await addSay();
+    const { request, endpoints } = await import('@/api');
+    const { fixtureGraph } = await import('@/api/fixtures/data');
+    await request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph: fixtureGraph('card-lost'), base: { version: 'v003', sha256: 'x' } } });
+    // the list refetches: v003 is no longer the newest
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.flows).queryKey }); });
+    await waitFor(() => { expect(screen.getByRole('option', { name: /^v4/ })).toBeTruthy(); });
+    expect(saveButton().getAttribute('aria-disabled')).toBeNull();
+    await userEvent.click(saveButton());
+    expect(await screen.findByText(/Someone saved v4\. Your edits are not saved/)).toBeTruthy();
   });
 
   it('shows the issues of a refused save and keeps the edits', async () => {

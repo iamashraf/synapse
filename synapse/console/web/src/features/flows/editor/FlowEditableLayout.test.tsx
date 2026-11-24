@@ -46,6 +46,41 @@ describe('the layout a user keeps in this browser', () => {
     expect(layoutOf()).toBe(tidied);
   });
 
+  /** The server's layout for card-lost v003 is these two steps; the rest of the answer is as it is. */
+  const serverLayout = (ids: readonly string[]) => {
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (req.method !== 'GET' || !req.url.endsWith('/flows/card-lost/versions/v003')) return res;
+      const body = (await res.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, layout: Object.fromEntries(ids.map((id, i) => [id, { x: 100 + i, y: 200 + i }])) }), { status: res.status, headers: res.headers });
+    });
+  };
+
+  it('puts a stored layout over the server layout and keeps the server position of a step the stored one lacks', async () => {
+    const [a, b] = fixtureGraph('card-lost').nodes.map((n) => n.id);
+    serverLayout([a ?? '', b ?? '']);
+    await mount();
+    const server = JSON.parse(layoutOf()) as Record<string, { x: number; y: number }>;
+    expect(server[a ?? '']).toEqual({ x: 100, y: 200 });
+    // another user key is not this user's: write for this user by dragging, then keep only the dragged step
+    await userEvent.click(screen.getByRole('button', { name: 'drag start step' }));
+    const key = Object.keys(window.localStorage).find((k) => k.endsWith(':card-lost@v003')) ?? '';
+    const start = fixtureGraph('card-lost').start;
+    window.localStorage.setItem(key, JSON.stringify({ [start]: { x: 777, y: 555 } }));
+    await remount();
+    const merged = JSON.parse(layoutOf()) as Record<string, { x: number; y: number }>;
+    expect(merged[start]).toEqual({ x: 777, y: 555 });
+    const other = [a, b].find((id) => id !== start) ?? '';
+    expect(merged[other]).toEqual(server[other]);
+  });
+
+  it('lays the stored positions over the version in the Changes view', async () => {
+    await mount();
+    await userEvent.click(screen.getByRole('button', { name: 'drag start step' }));
+    await remount('admin', '/flows/card-lost?version=v003&view=changes&compare=v002');
+    await waitFor(() => { expect(layoutOf()).toContain('"x":777'); });
+  });
+
   it('keeps a drag on an editable version', async () => {
     await mount();
     await userEvent.click(screen.getByRole('button', { name: 'drag start step' }));

@@ -38,6 +38,8 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
   const [target, setTarget] = useState(pendingTarget);
   const add = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  // Bumped by a delete so the next row starts clean instead of inheriting the deleted row's draft. Rows are keyed by position, which survives event and target edits (focus stays).
+  const [deleted, setDeleted] = useState(0);
   const [seen, setSeen] = useState(pendingTarget);
   if (pendingTarget !== seen) {
     setSeen(pendingTarget);
@@ -49,9 +51,9 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
   return (
     <div className="flows-connections">
       {outgoing.length === 0 && <p className="hint">{m.noOutgoing}</p>}
-      {outgoing.map(({ e, id }) => (
+      {outgoing.map(({ e, id }, index) => (
         <EdgeControls
-          key={`${e.from}:${e.event}`}
+          key={`${String(deleted)}:${String(index)}`}
           edge={e}
           events={events}
           taken={new Set(graph.edges.filter((o) => o !== e && o.from === e.from).map((o) => o.event))}
@@ -61,7 +63,7 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
           issues={issues?.[id]}
           focus={focusEdge === id}
           onPatch={(patch) => { edit?.updateEdge(id, patch); }}
-          onDelete={() => { refocus.current = true; edit?.removeEdge(id, node.id); }}
+          onDelete={() => { refocus.current = true; setDeleted((n) => n + 1); edit?.removeEdge(id, node.id); }}
         />
       ))}
       {connect && (adding

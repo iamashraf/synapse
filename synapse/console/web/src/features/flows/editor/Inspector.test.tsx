@@ -396,6 +396,7 @@ describe('Inspector connections', () => {
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Done', 'Timed out', 'Other event']);
     await userEvent.selectOptions(select, 'timeout');
     expect(graphOut().edges[0]).toMatchObject({ event: 'timeout' });
+    expect(document.activeElement).toBe(select);
   });
 
   it('takes a prefixed event as an input that must keep the prefix', async () => {

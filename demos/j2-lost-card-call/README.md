@@ -1,8 +1,6 @@
 # j2: Lost card by phone
 
-> Status: re-take pending after review. The spec and `narration.json` now narrate the call in the order it happens (voice match, status with the date-of-birth note, hand-off, read-back, yes), number the chapters 1 to 4 and respell a few words for the narrator. The video and the times below are from the 3:27 take.
-
-A customer phones the help page about a lost debit card. The assistant recognises them by voice, reads the freeze back, freezes the card on a yes, and a supervisor checks the record. About 3.5 minutes (3:27), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
+A customer phones the help page about a lost debit card. The assistant recognises them by voice, reads the freeze back, freezes the card on a yes, and a supervisor checks the record. About 3.5 minutes (3:17), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
 
 [Watch the video](j2-lost-card-call-demo.mp4) (`j2-lost-card-call-demo.mp4`).
 
@@ -17,7 +15,7 @@ A customer phones the help page about a lost debit card. The assistant recognise
 |---|---|---|
 | Start the call | Customer | The customer picks "Lost or stolen card" and presses Call us. The page says "On a call" and the greeting is heard |
 | Prove who you are | Customer | The assistant asks for the customer ID by voice. The customer says it (muted in the video). The same audio is matched to the voice enrolled for this customer, and the assistant says "We have confirmed it is you". No keypad opens |
-| Freeze the card | Customer | The assistant hands the call to the lost-card specialist, which reads the freeze back and asks. The customer says yes and the assistant says the card is frozen (heard, digits muted). The status reads "Partly verified" |
+| Freeze the card | Customer | The assistant hands the call to the lost-card specialist, which reads the freeze back and asks (heard, digits muted). The status reads "Partly verified", and the spotlight lands on "we also need your date of birth" while the narrator says a demo setting lets the voice match freeze the card. The customer says yes within about 14 s and the assistant says the card is frozen |
 | Supervisor view | Supervisor | Live wall filtered to Ended, the call page (Verification: voice_verified, the Path with handoff_lost_card, freeze_confirm and freeze yes, the transcript from its first turn with the card number withheld) and Account actions: "Freeze read back", "Caller confirmed the freeze" and "Card frozen", each "Done" |
 
 ## What it does not show
@@ -40,9 +38,9 @@ Times are from `chapters.txt` written by the mux (seat start plus card time, abo
 | Time | Chapter |
 |---|---|
 | 0:32 | Start the call |
-| 0:53 | Prove who you are |
-| 1:28 | Freeze the card |
-| 2:22 | Supervisor view |
+| 0:52 | Prove who you are |
+| 1:26 | Freeze the card |
+| 2:11 | Supervisor view |
 
 ## Voices
 
@@ -57,15 +55,17 @@ Synapse Bank, the customer ("Ana Demo") and the account are fictional. A "Demo d
 
 | Audio clock (s) | What is muted |
 |---|---|
-| 83.1 to 85.6 | The customer saying the demo customer ID |
-| 99.0 to 101.4 | The assistant saying the card's last 4 digits in the read-back |
-| 115.4 to 117.8 | The same digits in "is now frozen" |
+| 78.9 to 81.4 | The customer saying the demo customer ID |
+| 94.4 to 96.9 | The assistant saying the card's last 4 digits in the read-back |
+| 117.0 to 119.4 | The same digits in "is now frozen" |
 
-The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text (whisper-small) word times on the call recording. Checked on the final MP4: speech-to-text of its whole audio hears neither the ID, the last 4 digits nor the PIN, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
+The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text (whisper-small) word times on the call recording. Checked on the final MP4: speech-to-text of its whole audio hears neither the ID, the last 4 digits, the PIN nor a date of birth, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
 
 ## Timing notes
 
-Nothing is trimmed. Two clocks are on screen and differ on purpose: the customer page's timer runs until End call (01:38), while the call page's "Call length" for an ended call runs from the start to the last step change, here the freeze (01:10). The longest stretch without narration is about 19 s from the customer saying the ID to the read-back. It holds the muted ID, the voice match reply, the chapter card, the hand-off line and the read-back, all heard. The caption "Customer ID: muted in this video" stays up for about 12 s of it. Other waits on the assistant are 3 to 8 s. The caller answers the read-back within about 8 s: the confirmation lapses after 20 s of silence (`synapse/workers/confirm.py`), so the narrator keeps that stretch short.
+Nothing is trimmed. Two clocks are on screen and differ on purpose: the customer page shows "Call length 01:27" at End call, while the call page's "Call length" for an ended call runs from the start to the last step change, here the freeze (01:13).
+
+The narrator speaks in the order things happen: the muted ID, the match reply, "The voice matched", then the chapter card while the hand-off and the read-back play. The longest stretch without narration is about 11 s (the card plus those two assistant lines). Other waits on the assistant are 3 to 7 s, and no caption stays up over 10 s. The caller answers the read-back about 14 s after it ends: the confirmation lapses after 20 s of silence (`synapse/workers/confirm.py`), so the narration in that window is two lines.
 
 ## Reproduce
 

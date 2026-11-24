@@ -16,13 +16,18 @@
   },
   {
     "id": "risk",
-    "text": "The risk is the same as in chat. No freeze for a stranger, and no PIN said aloud.",
+    "text": "The risk: a stranger freezes someone else's card.",
     "caption": "No freeze for a stranger"
   },
   {
     "id": "scope",
-    "text": "This demo shows the safe path. A later demo covers the refusal for a stranger.",
-    "caption": "Refusal for a stranger: a later demo"
+    "text": "This demo shows the safe path. A later demo covers a stranger's call.",
+    "caption": "A stranger's call: a later demo"
+  },
+  {
+    "id": "voice",
+    "text": "The customer's voice is synthetic. The same voice was enrolled for this demo.",
+    "caption": "Synthetic voice, enrolled beforehand"
   },
   {
     "id": "status",
@@ -51,58 +56,33 @@
   },
   {
     "id": "wait-1",
-    "text": "The assistant is listening, then working out its reply.",
+    "text": "Now the assistant works out its reply. This takes a few seconds.",
     "caption": "The assistant is working"
   },
   {
     "id": "ask-id",
-    "text": "The assistant asks for the customer ID, spoken aloud.",
-    "caption": "It asks for the customer ID"
+    "text": "The assistant asks for the customer ID, spoken aloud. It also checks the voice.",
+    "caption": "It asks for the ID, by voice"
   },
   {
-    "id": "wrong-1",
-    "text": "For this demo, the customer says a number that does not match.",
-    "caption": "A made-up number"
+    "id": "say-id",
+    "text": "The customer says the ID. The video mutes it, because it is private.",
+    "caption": "Customer ID: muted in this video"
   },
   {
-    "id": "miss-1",
-    "text": "That didn't match, so the assistant asks again.",
-    "caption": "No match: it asks again"
-  },
-  {
-    "id": "miss-2",
-    "text": "Still no match. It asks one more time.",
-    "caption": "Still no match"
-  },
-  {
-    "id": "fallback",
-    "text": "After three misses, the assistant opens a keypad.",
-    "caption": "Fallback: the keypad"
-  },
-  {
-    "id": "pin-note",
-    "text": "The page says these keys go straight to the bank, not to the assistant.",
-    "caption": "The PIN goes straight to the bank"
-  },
-  {
-    "id": "typing",
-    "text": "The customer types the Customer ID, the last 4 digits of the card, and the PIN.",
-    "caption": "Typed in private fields"
-  },
-  {
-    "id": "send",
-    "text": "Then Send PIN.",
-    "caption": "Send PIN"
+    "id": "voice-ok",
+    "text": "The assistant says: We have confirmed it is you. The voice matched.",
+    "caption": "Voice match"
   },
   {
     "id": "verified",
-    "text": "Now watch the status: We have confirmed it is you.",
-    "caption": "The status has changed"
+    "text": "The page now says Partly verified. This demo setup lets a voice match freeze a card.",
+    "caption": "Status: Partly verified"
   },
   {
-    "id": "say-done",
-    "text": "The customer tells the assistant they are done.",
-    "caption": "The customer speaks"
+    "id": "ask-card",
+    "text": "The call moves on to the lost-card steps. The assistant asks about the card.",
+    "caption": "It asks about the card"
   },
   {
     "id": "ask-freeze",
@@ -111,13 +91,13 @@
   },
   {
     "id": "wait-2",
-    "text": "Another short wait.",
+    "text": "The assistant works out its reply again.",
     "caption": "The assistant is working"
   },
   {
     "id": "readback",
-    "text": "The assistant reads the request back and asks first.",
-    "caption": "Read-back before any change"
+    "text": "It read the freeze back and asked first. The card digits are muted here.",
+    "caption": "Read-back first, digits muted"
   },
   {
     "id": "yes-1",
@@ -126,12 +106,12 @@
   },
   {
     "id": "wait-3",
-    "text": "One more short wait.",
+    "text": "Again, a few seconds while it works.",
     "caption": "The assistant is working"
   },
   {
     "id": "done-1",
-    "text": "The assistant says the card is now frozen.",
+    "text": "It said the card is now frozen. The supervisor's record shows this next.",
     "caption": "Reply: card frozen"
   },
   {
@@ -151,8 +131,8 @@
   },
   {
     "id": "sup-verified",
-    "text": "On the call page, Verification reads strong verified.",
-    "caption": "Verification: strong_verified"
+    "text": "On the call page, Verification reads voice verified. No PIN was used.",
+    "caption": "Verification: voice_verified"
   },
   {
     "id": "sup-path",
@@ -161,7 +141,7 @@
   },
   {
     "id": "sup-step-hand",
-    "text": "The handoff lost card step passed the call to the lost-card specialist.",
+    "text": "This step passed the call from the front desk to the lost-card specialist.",
     "caption": "handoff_lost_card: the hand-off"
   },
   {
@@ -171,8 +151,13 @@
   },
   {
     "id": "sup-transcript",
-    "text": "Below that is the transcript, with both sides of the call. The card number is withheld here too.",
-    "caption": "The transcript"
+    "text": "Below that is the transcript, with both sides of the call.",
+    "caption": "The transcript: both sides"
+  },
+  {
+    "id": "sup-withheld",
+    "text": "In the frozen reply, the card number is withheld.",
+    "caption": "Card number withheld"
   },
   {
     "id": "sup-freeze",
@@ -181,7 +166,7 @@
   },
   {
     "id": "limits",
-    "text": "This was the call page, not the audit log. The card lists what is not shown.",
+    "text": "The record shown is the call page. The end card lists what is not shown.",
     "caption": "Record shown: the call page"
   },
   {

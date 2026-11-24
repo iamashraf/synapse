@@ -1,0 +1,192 @@
+[
+  {
+    "id": "cold-1",
+    "text": "A customer lost a debit card. They phoned, and minutes later it was frozen.",
+    "caption": "Lost card, frozen by phone"
+  },
+  {
+    "id": "cold-2",
+    "text": "Staff can check every step. Here's how.",
+    "caption": "Staff can check every step"
+  },
+  {
+    "id": "title",
+    "text": "This is Lost card by phone. The bank and its customers are made up.",
+    "caption": "Demo data"
+  },
+  {
+    "id": "risk",
+    "text": "The risk is the same as in chat. No freeze for a stranger, and no PIN said aloud.",
+    "caption": "No freeze for a stranger"
+  },
+  {
+    "id": "scope",
+    "text": "This demo shows the safe path. A later demo covers the refusal for a stranger.",
+    "caption": "Refusal for a stranger: a later demo"
+  },
+  {
+    "id": "status",
+    "text": "So the help page starts with this status: Not yet verified.",
+    "caption": "Status: Not yet verified"
+  },
+  {
+    "id": "topic",
+    "text": "The customer picks the line Lost or stolen card.",
+    "caption": "Choose the line"
+  },
+  {
+    "id": "call",
+    "text": "Then they press Call us.",
+    "caption": "Start the call"
+  },
+  {
+    "id": "live",
+    "text": "The page says On a call. The assistant has greeted them.",
+    "caption": "On a call"
+  },
+  {
+    "id": "say-lost",
+    "text": "The customer says they lost their debit card.",
+    "caption": "The customer speaks"
+  },
+  {
+    "id": "wait-1",
+    "text": "The assistant is listening, then working out its reply.",
+    "caption": "The assistant is working"
+  },
+  {
+    "id": "ask-id",
+    "text": "The assistant asks for the customer ID, spoken aloud.",
+    "caption": "It asks for the customer ID"
+  },
+  {
+    "id": "wrong-1",
+    "text": "For this demo, the customer says a number that does not match.",
+    "caption": "A made-up number"
+  },
+  {
+    "id": "miss-1",
+    "text": "That didn't match, so the assistant asks again.",
+    "caption": "No match: it asks again"
+  },
+  {
+    "id": "miss-2",
+    "text": "Still no match. It asks one more time.",
+    "caption": "Still no match"
+  },
+  {
+    "id": "fallback",
+    "text": "After three misses, the assistant opens a keypad.",
+    "caption": "Fallback: the keypad"
+  },
+  {
+    "id": "pin-note",
+    "text": "The page says these keys go straight to the bank, not to the assistant.",
+    "caption": "The PIN goes straight to the bank"
+  },
+  {
+    "id": "typing",
+    "text": "The customer types the Customer ID, the last 4 digits of the card, and the PIN.",
+    "caption": "Typed in private fields"
+  },
+  {
+    "id": "send",
+    "text": "Then Send PIN.",
+    "caption": "Send PIN"
+  },
+  {
+    "id": "verified",
+    "text": "Now watch the status: We have confirmed it is you.",
+    "caption": "The status has changed"
+  },
+  {
+    "id": "say-done",
+    "text": "The customer tells the assistant they are done.",
+    "caption": "The customer speaks"
+  },
+  {
+    "id": "ask-freeze",
+    "text": "The customer asks the assistant to freeze the card.",
+    "caption": "Ask to freeze the card"
+  },
+  {
+    "id": "wait-2",
+    "text": "Another short wait.",
+    "caption": "The assistant is working"
+  },
+  {
+    "id": "readback",
+    "text": "The assistant reads the request back and asks first.",
+    "caption": "Read-back before any change"
+  },
+  {
+    "id": "yes-1",
+    "text": "The customer answers yes.",
+    "caption": "The customer says yes"
+  },
+  {
+    "id": "wait-3",
+    "text": "One more short wait.",
+    "caption": "The assistant is working"
+  },
+  {
+    "id": "done-1",
+    "text": "The assistant says the card is now frozen.",
+    "caption": "Reply: card frozen"
+  },
+  {
+    "id": "end-call",
+    "text": "Last, the customer presses End call.",
+    "caption": "End the call"
+  },
+  {
+    "id": "sup-ended",
+    "text": "A different seat now. The supervisor filters the Live wall to Ended.",
+    "caption": "Live wall: Ended"
+  },
+  {
+    "id": "sup-row",
+    "text": "There's the call, with its type and verification tier. The supervisor opens that row.",
+    "caption": "Open the call"
+  },
+  {
+    "id": "sup-verified",
+    "text": "On the call page, Verification reads strong verified.",
+    "caption": "Verification: strong_verified"
+  },
+  {
+    "id": "sup-path",
+    "text": "Here is the path: the steps this call took, in order.",
+    "caption": "The path"
+  },
+  {
+    "id": "sup-step-hand",
+    "text": "The handoff lost card step passed the call to the lost-card specialist.",
+    "caption": "handoff_lost_card: the hand-off"
+  },
+  {
+    "id": "sup-step-freeze",
+    "text": "Then freeze confirm waited for the customer's yes.",
+    "caption": "freeze_confirm: waits for yes"
+  },
+  {
+    "id": "sup-transcript",
+    "text": "Below that is the transcript, with both sides of the call. The card number is withheld here too.",
+    "caption": "The transcript"
+  },
+  {
+    "id": "sup-freeze",
+    "text": "Here's the proof: Account actions. The freeze was read back, confirmed, then done.",
+    "caption": "Account actions: the freeze"
+  },
+  {
+    "id": "limits",
+    "text": "This was the call page, not the audit log. The card lists what is not shown.",
+    "caption": "Record shown: the call page"
+  },
+  {
+    "id": "next",
+    "text": "To try it yourself, follow section 6 of the tutorial.",
+    "caption": "Tutorial, section 6"
+  }
+]

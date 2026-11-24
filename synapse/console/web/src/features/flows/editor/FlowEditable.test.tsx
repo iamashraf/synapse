@@ -67,20 +67,67 @@ describe('flow editing', () => {
     expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
   });
 
-  it('searches steps and outcomes with Ctrl+K, picks with Enter, and closes with Escape', async () => {
-    await open();
+  const searchFor = async (text: string) => {
     await userEvent.keyboard('{Control>}k{/Control}');
-    const box = await screen.findByRole('searchbox', { name: 'Search' });
-    await userEvent.type(box, 'finish');
-    const list = within(screen.getByRole('list', { name: 'Matches' }));
-    expect(list.getAllByRole('button').length).toBeGreaterThan(0);
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search' }), text);
+    return within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').map((b) => b.textContent);
+  };
+
+  const lostCard = '/flows/lost_card_line?version=v005';
+  it('finds steps and outcomes by id, type label and event', async () => {
+    await open('admin', lostCard);
+    const byId = await searchFor('freeze');
+    expect(byId.length).toBeGreaterThan(0);
+    expect(byId.every((l) => /freeze/i.test(l))).toBe(true);
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'hand to a person');
+    expect(within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').every((b) => (b.textContent).startsWith("Step "))).toBe(true);
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'timeout');
+    expect(within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').every((b) => (b.textContent).startsWith("Outcome "))).toBe(true);
+  });
+
+  it('selects the highlighted match with Enter and closes', async () => {
+    await open('admin', lostCard);
+    const found = await searchFor('hand to a person');
+    expect(found[0]).toMatch(/^Step human/);
     await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole('searchbox')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Search steps and outcomes' }));
+    expect((await screen.findByRole('group', { name: 'Step panel' })).closest('.flows-dock')?.textContent).toContain('human');
+  });
+
+  it('returns focus to the button that opened it on Escape', async () => {
+    await open();
+    const opener = screen.getByRole('button', { name: 'Search steps and outcomes' });
+    await userEvent.click(opener);
     await userEvent.click(await screen.findByRole('searchbox', { name: 'Search' }));
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('walks bar, canvas tools, canvas, dock with Tab, and focus never lands on the page body', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
+    await screen.findByRole('group', { name: 'Step panel' });
+    (document.activeElement as HTMLElement).blur();
+    const part = (el: Element) => (
+      el.closest('[role="toolbar"][aria-label="Flow"]') ? 'bar'
+        : el.closest('[aria-label="Step panel"]') ? 'dock'
+          : /^(Add step|List|Tidy|Return paths)/.test(el.getAttribute('aria-label') ?? el.textContent) ? 'tools' : el.closest('.flows-canvas') ? 'canvas' : 'other'
+    );
+    const seen: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(document.body);
+      seen.push(part(document.activeElement ?? document.body));
+      if (seen.includes('dock')) break;
+    }
+    const first = (p: string) => seen.indexOf(p);
+    expect([first('bar'), first('tools'), first('canvas'), first('dock')].every((n) => n >= 0)).toBe(true);
+    expect(first('bar')).toBeLessThan(first('tools'));
+    expect(first('tools')).toBeLessThan(first('canvas'));
+    expect(first('canvas')).toBeLessThan(first('dock'));
   });
 
   it('tidies as one undo step without unsaved changes, and toggles return paths', async () => {
@@ -232,7 +279,7 @@ describe('flow editing', () => {
     await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
-    expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'Text' }).disabled).toBe(true);
+    expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'Text' }).getAttribute('aria-disabled')).toBe('true');
     expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();

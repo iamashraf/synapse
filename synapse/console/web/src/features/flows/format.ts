@@ -29,4 +29,7 @@ export function newestFirst(versions: readonly FlowVersionInfo[]): FlowVersionIn
   return [...versions].sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));
 }
 
+/** The name a save on top of `version` will get: the same prefix and padding, one more (v004 becomes v005). */
+export const nextVersion = (version: string): string => version.replace(/\d+$/, (n) => String(Number(n) + 1).padStart(n.length, '0'));
+
 export const latestVersion = (flow: FlowSummary): FlowVersionInfo | undefined => newestFirst(flow.versions)[0];

@@ -1,4 +1,4 @@
-/* global console, process, document, history, dispatchEvent, PopStateEvent, URL, getComputedStyle */
+/* global console, process, window, document, history, dispatchEvent, PopStateEvent, URL, getComputedStyle */
 // Screenshots of the flow editor against the fixtures, next to the mockup frame, with layout asserts.
 // Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs <screen> [<screen>...]
 import { createRequire } from 'node:module';
@@ -40,7 +40,13 @@ const screens = {
     zoom: { min: 95 },
   },
   // The density clicks in the checks are outside clicks and close the flyout, so it opens again just before the shot.
-  palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => { await page.getByRole('button', { name: 'Add step' }).click(); await page.getByRole('button', { name: 'Add step: End' }).waitFor(); }, mockup: 'palette', zoom: { min: 95 } },
+  palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => {
+    await page.getByRole('button', { name: 'Add step' }).click();
+    await page.getByRole('button', { name: 'Add step: End' }).waitFor();
+    // all seven palette rows are drawn inside the 720 px viewport with the flyout open
+    const rows = await page.getByRole('button', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
+    check(rows.length === 7 && rows.every((r) => r.ok), `palette: ${rows.length} rows, all inside 720 px: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'yes'}`);
+  }, mockup: 'palette', zoom: { min: 95 } },
   problems: {
     path: '/flows/lost_card_line?version=v005',
     prepare: async (page) => {
@@ -82,6 +88,7 @@ const screens = {
       await page.waitForTimeout(400);
     },
     mockup: 'conflict',
+    widths: [1024, 1100], // the longest bar: unsaved, a warning, Save draft off, dock open
     zoom: { min: 95 },
   },
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
@@ -201,6 +208,15 @@ async function effectiveChecks(page, name, theme) {
   check(r.border.ratio >= 3, `${name} ${theme}: effective card border contrast, lowest: ${Math.round(r.border.ratio * 100) / 100} (${r.border.what}; need 3)`);
 }
 
+/** The bar's height, how far anything drawn runs past its right edge (tooltip text aside), whether its three groups sit side by side, and whether the name is cut. */
+const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
+          const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
+          const h1 = el.querySelector('h1');
+          return { h: box.height, over: Math.round(right - box.right), apart: a.right <= b.left + 1 && b.right <= c.left + 1, cut: h1.scrollWidth > h1.clientWidth };
+        });
+
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((w) => !(w in screens));
 if (wanted.length === 0 || unknown.length > 0) {
@@ -235,16 +251,18 @@ for (const name of wanted) {
       for (const density of ['Comfortable', 'Compact']) {
         await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: density }).click();
         // scrollWidth counts hidden tooltips, so measure what is drawn: the right edge of everything but tooltip text, and the three groups side by side.
-        const bar = await page.getByRole('toolbar', { name: 'Flow' }).evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
-          const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
-          const h1 = el.querySelector('h1');
-          return { h: box.height, over: Math.round(right - box.right), apart: a.right <= b.left + 1 && b.right <= c.left + 1, cut: h1.scrollWidth > h1.clientWidth };
-        });
+        const bar = await barMetrics(page);
         check(Math.round(bar.h) === 44 && bar.over <= 0 && bar.apart, `${name} ${theme} ${density}: bar height ${Math.round(bar.h)} (need 44), overflow ${bar.over}, groups apart ${bar.apart}, name cut ${bar.cut}`);
       }
       await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable' }).click();
+    }
+    for (const width of screen.widths ?? []) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForTimeout(300);
+      const bar = await barMetrics(page);
+      check(bar.over <= 0 && bar.apart && Math.round(bar.h) === 44, `${name} ${theme} at ${width} px: bar height ${Math.round(bar.h)} (need 44), overflow ${bar.over}, groups apart ${bar.apart}`);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.waitForTimeout(300);
     }
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);

@@ -7,7 +7,7 @@ import { Button, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, us
 import { FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
 import { ChangeList } from '../components/ChangeList';
 import { diffMarks } from '../diff';
-import { newestFirst } from '../format';
+import { newestFirst, nextVersion } from '../format';
 import { messages } from '../messages';
 import { useCatalogue, useVersionPair } from '../queries';
 import { Dock } from './Dock';
@@ -107,10 +107,12 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   /** The newest version when a save was refused for being behind it. */
   const [conflict, setConflict] = useState<{ readonly version: string; readonly sha256: string } | null>(null);
   const { graph: draft, layout: draftLayout } = state;
-  const firstLayout = useRef(state.layout);
-  // Layout is kept per user in this browser: after a drag ends, a tidy, or an undo of either.
+  const written = useRef(state.layout);
+  // Layout is kept per user in this browser: after a drag ends, a tidy, or an undo of either (an undo back to the first layout writes it too).
   useEffect(() => {
-    if (state.drag === null && state.layout !== firstLayout.current) saveLayout(userId, flow, version, state.layout);
+    if (state.drag !== null || state.layout === written.current) return;
+    written.current = state.layout;
+    saveLayout(userId, flow, version, state.layout);
   }, [state.layout, state.drag, userId, flow, version]);
   const save = async (base: { readonly version: string; readonly sha256: string } = { version, sha256: sha }) => {
     setSaving(true);
@@ -309,7 +311,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                 actions={
                   <>
                     <Button size="sm" onClick={() => { onCompareNewest(conflict.version); }}>{sv.conflict.see(formatVersion(conflict.version))}</Button>
-                    <Button size="sm" variant="primary" loading={saving} onClick={() => { void save(conflict); }}>{sv.conflict.saveMine(formatVersion(`v${String(Number(conflict.version.slice(1)) + 1).padStart(3, '0')}`))}</Button>
+                    <Button size="sm" variant="primary" loading={saving} onClick={() => { void save(conflict); }}>{sv.conflict.saveMine(formatVersion(nextVersion(conflict.version)))}</Button>
                   </>
                 }
               >

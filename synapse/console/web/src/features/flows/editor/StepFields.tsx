@@ -59,6 +59,12 @@ interface RowProps {
   readonly onPatch: (value: JsonValue) => void;
 }
 
+/** A read-only control stays focusable and says why (aria-disabled, not native disabled); its change handlers must ignore input while `disabled`. */
+export const lockProps = (c: { readonly 'aria-describedby'?: string | undefined }, disabled: boolean, reasonId: string | undefined) => ({
+  ...(disabled ? { 'aria-disabled': true as const } : {}),
+  'aria-describedby': [c['aria-describedby'], disabled ? reasonId : undefined].filter(Boolean).join(' ') || undefined,
+});
+
 function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch }: RowProps) {
   const control = controlFor(field, value);
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -92,7 +98,7 @@ function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch 
   if (control === 'bool') {
     return (
       <Field label={label}>
-        {(c) => <Input {...c} type="checkbox" disabled={disabled} checked={value === true} onChange={(event) => { onPatch(event.target.checked); }} />}
+        {(c) => <Input {...c} {...lockProps(c, disabled, reasonId)} type="checkbox" checked={value === true} onChange={(event) => { if (!disabled) onPatch(event.target.checked); }} />}
       </Field>
     );
   }
@@ -110,7 +116,8 @@ function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch 
         {(c) => (
           <Input
             {...c}
-            disabled={disabled}
+            {...lockProps(c, disabled, reasonId)}
+            readOnly={disabled}
             value={draft ?? shown}
             {...(control === 'number' ? { inputMode: 'numeric' as const } : {})}
             onChange={(event) => { setDraft(event.target.value); setError(undefined); }}
@@ -128,7 +135,7 @@ function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch 
     <Field label={label} {...(tool?.stateChanging === true ? { hint: m.stateChanging } : {})}>
       {(c) => (
         <>
-          <Select {...c} disabled={disabled} value={shown} onChange={(event) => { onPatch(event.target.value === '' ? (field.required ? '' : null) : event.target.value); }}>
+          <Select {...c} {...lockProps(c, disabled, reasonId)} value={shown} onChange={(event) => { if (!disabled) onPatch(event.target.value === '' ? (field.required ? '' : null) : event.target.value); }}>
             {(!field.required || shown === '') && <option value="">{field.required ? m.choose : m.none}</option>}
             {!known && shown !== '' && <option value={shown}>{m.lineGone(shown)}</option>}
             {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

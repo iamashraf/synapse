@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Catalogue, FlowEdge } from '@/api';
 import { Button, Field, Input, Pill, Select, UntrustedText } from '@/ui';
 import type { CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import { eventLabel } from './labels';
 import type { EdgePatch } from './state';
+import { lockProps } from './StepFields';
 
 const m = messages.editor.inspector;
 const CUSTOM = '\u0000custom';
@@ -31,6 +32,7 @@ interface Props {
 export function EdgeControls({ edge, events, taken, catalogue, steps, reason, issues, focus, onPatch, onDelete }: Props) {
   const { fixed, prefixes } = events;
   const disabled = reason !== undefined;
+  const reasonId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -51,12 +53,14 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
 
   return (
     <div ref={root} role="group" aria-label={m.edgeLine(edge.event, edge.to)} tabIndex={-1} className={`flows-conn${issues?.some((i) => i.severity === 'error') ? ' is-error' : ''}`}>
+      {disabled && <span id={reasonId} className="sr">{reason}</span>}
       <div className="flows-conn-top">
         <Select
           aria-label={m.event}
-          disabled={disabled}
+          {...lockProps({}, disabled, reasonId)}
           value={custom ? CUSTOM : edge.event}
           onChange={(event) => {
+            if (disabled) return;
             if (event.target.value === CUSTOM) { setCustom(true); setDraft(offList ? edge.event : ''); return; }
             setCustom(false); setError(undefined); setDraft(null);
             onPatch({ event: event.target.value });
@@ -73,12 +77,12 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
       </div>
       {custom && (
         <Field label={m.eventCustom} hint={m.eventPrefix(prefixes)} {...(error === undefined ? {} : { error })}>
-          {(c) => <Input {...c} disabled={disabled} value={draft ?? edge.event} onChange={(event) => { setDraft(event.target.value); setError(undefined); }} onBlur={commit} />}
+          {(c) => <Input {...c} {...lockProps(c, disabled, reasonId)} readOnly={disabled} value={draft ?? edge.event} onChange={(event) => { setDraft(event.target.value); setError(undefined); }} onBlur={commit} />}
         </Field>
       )}
       <Field label={m.goesTo}>
         {(c) => (
-          <Select {...c} disabled={disabled} value={edge.to} onChange={(event) => { onPatch({ to: event.target.value }); }}>
+          <Select {...c} {...lockProps(c, disabled, reasonId)} value={edge.to} onChange={(event) => { if (!disabled) onPatch({ to: event.target.value }); }}>
             {!steps.includes(edge.to) && <option value={edge.to}>{edge.to}</option>}
             {steps.map((id) => <option key={id} value={id}>{id}</option>)}
           </Select>
@@ -87,7 +91,7 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
       <Field label={m.says}>
         {(c) => (
           <>
-            <Select {...c} disabled={disabled} value={edge.line ?? ''} onChange={(event) => { onPatch({ line: event.target.value === '' ? null : event.target.value }); }}>
+            <Select {...c} {...lockProps(c, disabled, reasonId)} value={edge.line ?? ''} onChange={(event) => { if (!disabled) onPatch({ line: event.target.value === '' ? null : event.target.value }); }}>
               <option value="">{m.saysNothing}</option>
               {edge.line !== undefined && line === undefined && <option value={edge.line}>{m.lineGone(edge.line)}</option>}
               {catalogue.lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}

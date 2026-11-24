@@ -479,6 +479,14 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         onDelete();
       }}
     >
+      {/* First in the DOM so Tab reaches the tools before the cards. */}
+      {hasTools && (
+        <div className="flows-canvas-float is-tools" role="group" aria-label={t.tools}>
+          {tools}
+          {tidy && <Button variant="quiet" icon="layout" aria-keyshortcuts="L" onClick={tidy}>{t.tidy}<kbd>L</kbd></Button>}
+          {onToggleReturns && <Button variant="quiet" icon="undo" aria-pressed={showReturns} onClick={onToggleReturns}>{t.returns}</Button>}
+        </div>
+      )}
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -514,13 +522,6 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
         <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} />
       </ReactFlow>
-      {hasTools && (
-        <div className="flows-canvas-float is-tools" role="group" aria-label={t.tools}>
-          {tools}
-          {tidy && <Button variant="quiet" icon="layout" aria-keyshortcuts="L" onClick={tidy}>{t.tidy}<kbd>L</kbd></Button>}
-          {onToggleReturns && <Button variant="quiet" icon="undo" aria-pressed={showReturns} onClick={onToggleReturns}>{t.returns}</Button>}
-        </div>
-      )}
       {model.nodes.length === 0 && (
         <div className="flows-canvas-empty">
           <p>{t.empty}</p>

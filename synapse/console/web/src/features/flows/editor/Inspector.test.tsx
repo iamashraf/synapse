@@ -226,7 +226,7 @@ describe('Inspector typed editors', () => {
     await userEvent.click(box);
     expect(box.checked).toBe(true);
     expect(node('lost_card')).toMatchObject({ tools: ['list_cards', 'request_freeze', 'order_replacement_card', 'recall_memory'] });
-    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Turn limit' }).disabled).toBe(true);
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Turn limit' }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('ignores typing and shows no add or remove buttons in read-only options', async () => {
@@ -481,14 +481,14 @@ describe('Inspector connections', () => {
     render(<Harness graph={sayGraph()} catalogue={real} reason="No permission" start={{ kind: 'node', id: 'greet' }} />);
     const p = within(panel());
     expect(p.getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
-    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' }).disabled).toBe(true);
-    expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'Line' }).disabled).toBe(true);
-    expect(p.getByRole<HTMLInputElement>('checkbox', { name: 'Required' }).disabled).toBe(true);
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' }).getAttribute('aria-disabled')).toBe('true');
+    expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'Line' }).getAttribute('aria-disabled')).toBe('true');
+    expect(p.getByRole<HTMLInputElement>('checkbox', { name: 'Required' }).getAttribute('aria-disabled')).toBe('true');
     await userEvent.click(p.getByRole('button', { name: 'Connections' }));
     const del = p.getByRole('button', { name: 'Delete edge ok to bye' });
     expect(del.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(del);
-    expect(within(p.getByRole('group', { name: 'ok to bye' })).getByRole<HTMLSelectElement>('combobox', { name: 'Goes to' }).disabled).toBe(true);
+    expect(within(p.getByRole('group', { name: 'ok to bye' })).getByRole<HTMLSelectElement>('combobox', { name: 'Goes to' }).getAttribute('aria-disabled')).toBe('true');
     expect(p.queryByRole('button', { name: 'Add connection' })).toBeNull();
     expect(graphOut()).toEqual(sayGraph());
   });

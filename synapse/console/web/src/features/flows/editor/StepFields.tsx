@@ -16,6 +16,8 @@ interface Props {
   readonly fields: readonly StepField[];
   readonly catalogue: Catalogue;
   readonly disabled: boolean;
+  /** Id of the text that says why the panel is read only. */
+  readonly reasonId?: string | undefined;
   readonly onPatch: (patch: Readonly<Record<string, JsonValue>>) => void;
 }
 
@@ -37,11 +39,11 @@ function Group({ name, children }: { readonly name: string; readonly children: R
 }
 
 /** One typed control per catalogue field. Nothing the catalogue does not list gets a control. */
-export function StepFields({ node, fields, catalogue, disabled, onPatch }: Props) {
+export function StepFields({ node, fields, catalogue, disabled, reasonId, onPatch }: Props) {
   return (
     <>
       {fields.map((field) => (
-        <FieldRow key={`${node.id}:${field.name}`} field={field} value={node[field.name]} agent={typeof node['agent'] === 'string' ? node['agent'] : undefined} catalogue={catalogue} disabled={disabled} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
+        <FieldRow key={`${node.id}:${field.name}`} field={field} value={node[field.name]} agent={typeof node['agent'] === 'string' ? node['agent'] : undefined} catalogue={catalogue} disabled={disabled} reasonId={reasonId} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
       ))}
     </>
   );
@@ -53,10 +55,11 @@ interface RowProps {
   readonly agent: string | undefined;
   readonly catalogue: Catalogue;
   readonly disabled: boolean;
+  readonly reasonId: string | undefined;
   readonly onPatch: (value: JsonValue) => void;
 }
 
-function FieldRow({ field, value, agent, catalogue, disabled, onPatch }: RowProps) {
+function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch }: RowProps) {
   const control = controlFor(field, value);
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [draft, setDraft] = useState<string | null>(null);
@@ -69,15 +72,15 @@ function FieldRow({ field, value, agent, catalogue, disabled, onPatch }: RowProp
   if (control === 'tools') {
     return (
       <Group name={field.name}>
-        <ToolsField value={asStrings(value) ?? []} agentTools={catalogue.agents.find((a) => a.id === agent)?.tools ?? []} tools={catalogue.tools} max={field.max} disabled={disabled} onChange={onPatch} />
+        <ToolsField value={asStrings(value) ?? []} agentTools={catalogue.agents.find((a) => a.id === agent)?.tools ?? []} tools={catalogue.tools} max={field.max} disabled={disabled} reasonId={reasonId} onChange={onPatch} />
       </Group>
     );
   }
   if (control === 'chips') {
-    return <Group name={field.name}><ChipsField label={fieldLabel(field.name)} value={asStrings(value) ?? []} disabled={disabled} onChange={onPatch} /></Group>;
+    return <Group name={field.name}><ChipsField label={fieldLabel(field.name)} value={asStrings(value) ?? []} disabled={disabled} describedBy={disabled ? reasonId : undefined} onChange={onPatch} /></Group>;
   }
   if (control === 'options') {
-    return <Group name={field.name}><OptionsField value={asOptions(value) ?? {}} field={field} disabled={disabled} onChange={onPatch} /></Group>;
+    return <Group name={field.name}><OptionsField value={asOptions(value) ?? {}} field={field} disabled={disabled} reasonId={reasonId} onChange={onPatch} /></Group>;
   }
   if (control === 'json') {
     return (

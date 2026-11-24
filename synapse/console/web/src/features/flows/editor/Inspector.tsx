@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
 import { Button, Icon, Pill, SkeletonRows, UntrustedText, stepTypeLabel } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
@@ -37,9 +38,10 @@ function Validity({ issues }: { readonly issues: readonly CanvasIssue[] }) {
 
 /** The right panel: settings of the selected step or edge, from the catalogue. It edits only the graph, through `edit`. */
 export function Inspector({ graph, catalogue, selection, select, issues, edit, reason }: Props) {
+  const reasonId = useId();
   const readOnly = edit === undefined;
   const why = readOnly ? m.readOnly(reason ?? '') : undefined;
-  const note = why === undefined ? null : <p className="flows-inspector-reason"><Icon name="lock" size="sm" /> {why}</p>;
+  const note = why === undefined ? null : <p className="flows-inspector-reason" id={reasonId}><Icon name="lock" size="sm" /> {why}</p>;
   const keys = edgeIds(graph);
     const node = selection.kind === 'node' ? graph.nodes.find((n) => n.id === selection.id) : undefined;
   const edge = selection.kind === 'edge' ? graph.edges[keys.indexOf(selection.id)] : undefined;
@@ -86,7 +88,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
         </header>
         {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}
         <h4>{m.settings}</h4>
-        {type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>}
+        {type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>}
         <h4>{m.connections}</h4>
         <h5>{m.outgoing}</h5>
         {outgoing.length === 0 ? <p className="hint">{m.noOutgoing}</p> : outgoing.map(({ e, id }) => (

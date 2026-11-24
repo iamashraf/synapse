@@ -253,6 +253,7 @@ export const messages = {
       optionsMin: (n: number) => `Add at least ${String(n)} options.`,
       optionsMax: (n: number) => `At most ${String(n)} options.`,
       optionPhrases: (min: number, max: number) => `Each option needs ${String(min)} to ${String(max)} phrases.`,
+      optionsUnsaved: 'Not saved yet. Complete every option to save.',
       optionDuplicate: 'Two options have the same label.',
       optionNoLabel: 'Give every option a label.',
       optionLabel: (n: number) => `Option ${String(n)} label`,

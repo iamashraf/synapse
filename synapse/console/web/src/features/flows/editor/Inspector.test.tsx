@@ -181,14 +181,6 @@ describe('Inspector typed editors', () => {
     expect(node('lost_card')).toMatchObject({ tools: ['list_cards'] });
   });
 
-  it('disables every typed control when read only', () => {
-    render(<Harness graph={lostCardV5} reason="No permission" start={pick} />);
-    const p = within(panel());
-    expect(p.getAllByRole<HTMLInputElement>('checkbox').every((c) => c.disabled)).toBe(true);
-    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Turn limit' }).disabled).toBe(true);
-    expect(p.getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
-  });
-
   it('edits options as rows and writes only a valid set', async () => {
     render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
     const p = within(panel());
@@ -215,6 +207,79 @@ describe('Inspector typed editors', () => {
     await userEvent.type(second, 'Yes');
     await userEvent.tab();
     expect(p.getByText('Two options have the same label.')).toBeTruthy();
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes'], no: ['no'] } });
+  });
+
+  it('keeps typed controls focusable and unchanged when read only, tied to the reason', async () => {
+    render(<Harness graph={lostCardV5} reason="No permission" start={pick} />);
+    const p = within(panel());
+    const box = p.getByRole<HTMLInputElement>('checkbox', { name: 'List cards' });
+    expect(box.getAttribute('aria-disabled')).toBe('true');
+    expect(box.disabled).toBe(false);
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    const reason = document.getElementById(box.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '');
+    expect(reason?.textContent).toContain('No permission');
+    await userEvent.click(box);
+    expect(box.checked).toBe(true);
+    expect(node('lost_card')).toMatchObject({ tools: ['list_cards', 'request_freeze', 'order_replacement_card', 'recall_memory'] });
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Turn limit' }).disabled).toBe(true);
+  });
+
+  it('ignores typing and shows no add or remove buttons in read-only options', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} reason="No permission" start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    const phrase = p.getByRole('textbox', { name: 'Phrases for yes' });
+    expect(phrase.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.type(phrase, 'sure{Enter}');
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes'], no: ['no'] } });
+    expect(p.queryByRole('button', { name: 'Add option' })).toBeNull();
+    expect(p.queryByRole('button', { name: 'Remove option no' })).toBeNull();
+  });
+
+  it('ties the tool limit message to the checkbox, announces it and marks it invalid', async () => {
+    const g: FlowGraph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, tools: ['list_cards'] } : n)) };
+    const cat: Catalogue = { ...fixtureCatalogue, stepTypes: fixtureCatalogue.stepTypes.map((t) => (t.type === 'agent' ? { ...t, fields: t.fields.map((f) => (f.name === 'tools' ? { ...f, max: 1 } : f)) } : t)) };
+    render(<Harness graph={g} catalogue={cat} start={pick} />);
+    const p = within(panel());
+    const box = p.getByRole('checkbox', { name: 'Recall memory' });
+    await userEvent.click(box);
+    const alert = p.getByRole('alert');
+    expect(alert.textContent).toBe('At most 1 tools. Untick one first.');
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    const described = (box.getAttribute('aria-describedby') ?? '').split(' ').map((i) => document.getElementById(i)?.textContent);
+    expect(described).toEqual(['1 of 1', 'At most 1 tools. Untick one first.']);
+  });
+
+  it('ties an options error to its field, and flags an empty label inline on blur', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    await userEvent.click(p.getByRole('button', { name: 'Add option' }));
+    const fresh = p.getByRole('textbox', { name: 'Option 3 label' });
+    expect(document.activeElement).toBe(fresh);
+    await userEvent.tab();
+    const alert = p.getByRole('alert');
+    expect(alert.textContent).toBe('Give every option a label.');
+    expect(fresh.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(fresh.getAttribute('aria-describedby') ?? '')).toBe(alert);
+    expect(p.getByText('Not saved yet. Complete every option to save.')).toBeTruthy();
+    expect(p.getByRole('textbox', { name: 'Option 1 label' }).getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('keeps row state when a middle row is removed', async () => {
+    render(<Harness graph={optionsGraph({ a: ['1'], b: ['2'], c: ['3'] })} start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    const typed = p.getByRole<HTMLInputElement>('textbox', { name: 'Phrases for c' });
+    await userEvent.click(p.getByRole('button', { name: 'Remove option b' }));
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Phrases for c' })).toBe(typed);
+    expect(node('ask')).toMatchObject({ options: { a: ['1'], c: ['3'] } });
+  });
+
+  it('does not add typed text when the blur is a click on a chip remove button', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes', 'sure'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    await userEvent.type(p.getByRole('textbox', { name: 'Phrases for yes' }), 'maybe');
+    await userEvent.click(p.getByRole('button', { name: 'Remove sure' }));
     expect(node('ask')).toMatchObject({ options: { yes: ['yes'], no: ['no'] } });
   });
 });

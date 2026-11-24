@@ -8,7 +8,7 @@ Each demo is one narrated story on a live local stack, from the customer's first
 |---|---|---|---|---|
 | `h0` | Synapse in 90 seconds | Everyone | 90 s | Planned (cut from j1 to j4) |
 | `j1` | [Lost card in chat](j1-lost-card-chat/README.md) | Skimmer, buyer, risk | 4 min | Recorded and approved |
-| `j2` | [Lost card by phone](j2-lost-card-call/README.md) | Buyer, operations | 4 min | Recorded (voice auth, 3:27), awaiting review |
+| `j2` | [Lost card by phone](j2-lost-card-call/README.md) | Buyer, operations | 3.5 min | Recorded (voice auth, 3:27); review fixes prepared, re-take pending |
 | `j3` | [A person takes over](j3-person-takes-over/README.md) (the agent desk) | Human agent, operations | 4 min | Spec and narration ready; recording pending |
 | `j4` | A supervisor's shift | Supervisor, operations | 5 min | Planned |
 | `j5` | Answers from approved documents | Risk, admin | 3.5 min | Planned |

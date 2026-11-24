@@ -1,5 +1,7 @@
 # j2: Lost card by phone
 
+> Status: re-take pending after review. The spec and `narration.json` now narrate the call in the order it happens (voice match, status with the date-of-birth note, hand-off, read-back, yes), number the chapters 1 to 4 and respell a few words for the narrator. The video and the times below are from the 3:27 take.
+
 A customer phones the help page about a lost debit card. The assistant recognises them by voice, reads the freeze back, freezes the card on a yes, and a supervisor checks the record. About 3.5 minutes (3:27), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
 
 [Watch the video](j2-lost-card-call-demo.mp4) (`j2-lost-card-call-demo.mp4`).
@@ -44,7 +46,7 @@ Times are from `chapters.txt` written by the mux (seat start plus card time, abo
 
 ## Voices
 
-- Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json).
+- Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json). Some words there are respelled for the narrator only ("kard", "the button Call us", "voice, verified"): Orpheus said "cart", "call less" and "voice verify". Captions keep the normal spelling.
 - Customer: a synthetic voice (Kokoro `am_michael`) played into the call as the microphone, through the real call path. Lines are in `scripts/demo_caller_wavs.sh`.
 - Assistant: the product's own text-to-speech.
 - The narrator speaks only while the call is quiet: every line waits until the assistant has been silent for 1.5 s.
@@ -63,7 +65,7 @@ The ranges come from the caller's tagged line (`--mute-tag id`) and from local s
 
 ## Timing notes
 
-Nothing is trimmed. The longest stretch without narration is about 19 s from the customer saying the ID to the read-back. It holds the muted ID, the voice match reply, the chapter card, the hand-off line and the read-back, all heard. The caption "Customer ID: muted in this video" stays up for about 12 s of it. Other waits on the assistant are 3 to 8 s. The caller answers the read-back within about 8 s: the confirmation lapses after 20 s of silence (`synapse/workers/confirm.py`), so the narrator keeps that stretch short.
+Nothing is trimmed. Two clocks are on screen and differ on purpose: the customer page's timer runs until End call (01:38), while the call page's "Call length" for an ended call runs from the start to the last step change, here the freeze (01:10). The longest stretch without narration is about 19 s from the customer saying the ID to the read-back. It holds the muted ID, the voice match reply, the chapter card, the hand-off line and the read-back, all heard. The caption "Customer ID: muted in this video" stays up for about 12 s of it. Other waits on the assistant are 3 to 8 s. The caller answers the read-back within about 8 s: the confirmation lapses after 20 s of silence (`synapse/workers/confirm.py`), so the narrator keeps that stretch short.
 
 ## Reproduce
 

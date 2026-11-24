@@ -11,12 +11,12 @@
   },
   {
     "id": "title",
-    "text": "This is Lost card by phone. The bank and its customers are made up.",
+    "text": "This is Lost kard by phone. The bank and its customers are made up.",
     "caption": "Demo data"
   },
   {
     "id": "risk",
-    "text": "The risk: a stranger freezes someone else's card.",
+    "text": "The risk: a stranger freezes someone else's kard.",
     "caption": "No freeze for a stranger"
   },
   {
@@ -36,12 +36,12 @@
   },
   {
     "id": "topic",
-    "text": "The customer picks the line Lost or stolen card.",
+    "text": "The customer picks the line Lost or stolen kard.",
     "caption": "Choose the line"
   },
   {
     "id": "call",
-    "text": "Then they press Call us.",
+    "text": "Then they press the button Call us.",
     "caption": "Start the call"
   },
   {
@@ -66,32 +66,32 @@
   },
   {
     "id": "say-id",
-    "text": "The customer says the ID. The video mutes it, because it is private.",
+    "text": "The customer says the ID. It is muted here.",
     "caption": "Customer ID: muted in this video"
   },
   {
     "id": "voice-ok",
-    "text": "Earlier, the assistant said: We have confirmed it is you. The voice matched.",
+    "text": "The voice matched.",
     "caption": "Voice match"
   },
   {
     "id": "verified",
-    "text": "The page now says Partly verified. This demo setup lets a voice match freeze a card.",
-    "caption": "Status: Partly verified"
+    "text": "Normally, a date of birth is needed too. A demo setting lets the voice match freeze the kard.",
+    "caption": "Demo setting: voice alone can freeze"
   },
   {
     "id": "handoff",
-    "text": "Then the assistant passed the call to its lost-card specialist.",
+    "text": "Then the assistant passed the call to its lost-kard specialist.",
     "caption": "Hand-off to the lost-card specialist"
   },
   {
     "id": "ask-card",
-    "text": "The specialist asked about the card.",
+    "text": "The specialist asked about the kard.",
     "caption": "It asks about the card"
   },
   {
     "id": "ask-freeze",
-    "text": "The customer asks the assistant to freeze the card.",
+    "text": "The customer asks the assistant to freeze the kard.",
     "caption": "Ask to freeze the card"
   },
   {
@@ -101,12 +101,12 @@
   },
   {
     "id": "readback-early",
-    "text": "It passed the call on, then read the freeze back.",
+    "text": "It passed the call on and read the freeze back, digits muted. The customer says yes.",
     "caption": "Read-back first, digits muted"
   },
   {
     "id": "readback",
-    "text": "It read the freeze back and asked first. The card digits are muted here.",
+    "text": "It read the freeze back and asked first. The kard digits are muted here.",
     "caption": "Read-back first, digits muted"
   },
   {
@@ -121,7 +121,7 @@
   },
   {
     "id": "done-1",
-    "text": "It said the card is now frozen. The supervisor's record shows this next.",
+    "text": "It said the kard is now frozen. The supervisor's record comes next.",
     "caption": "Reply: card frozen"
   },
   {
@@ -131,7 +131,7 @@
   },
   {
     "id": "sup-ended",
-    "text": "A different seat now. The supervisor filters the Live wall to Ended.",
+    "text": "A different seat now. The supervisor filters the Live wall to calls that have ended.",
     "caption": "Live wall: Ended"
   },
   {
@@ -141,7 +141,7 @@
   },
   {
     "id": "sup-verified",
-    "text": "On the call page, Verification reads voice verified. No PIN was used.",
+    "text": "On the call page, Verification reads: voice, verified. No PIN was used.",
     "caption": "Verification: voice_verified"
   },
   {
@@ -151,7 +151,7 @@
   },
   {
     "id": "sup-step-hand",
-    "text": "This step passed the call from the front desk to the lost-card specialist.",
+    "text": "This step passed the call from the front desk to the lost-kard specialist.",
     "caption": "handoff_lost_card: the hand-off"
   },
   {
@@ -166,7 +166,7 @@
   },
   {
     "id": "sup-withheld",
-    "text": "In the frozen reply, the card number is withheld.",
+    "text": "In the frozen reply, the kard number is withheld.",
     "caption": "Card number withheld"
   },
   {
@@ -176,7 +176,7 @@
   },
   {
     "id": "limits",
-    "text": "The record shown is the call page. The end card lists what is not shown.",
+    "text": "The record shown is the call page. The end kard lists what is not shown.",
     "caption": "Record shown: the call page"
   },
   {

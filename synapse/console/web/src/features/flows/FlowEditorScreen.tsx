@@ -36,6 +36,8 @@ export default function FlowEditorScreen() {
   const [dirty, setDirty] = useState(false);
   const [view, setView] = useState(viewFromUrl);
   const [compare, setCompare] = useState(compareFromUrl);
+  // After a refused save: the newest version, which Changes shows against the open one while the edits stay put.
+  const [newer, setNewer] = useState<string | null>(null);
   // What the user asked for while edits are unsaved; it runs once they confirm.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const leave = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
@@ -78,13 +80,15 @@ export default function FlowEditorScreen() {
     const older = newestFirst(flow.versions).filter((v) => v.version.localeCompare(shown, 'en', { numeric: true }) < 0);
     return older.find((v) => v.version === asked)?.version ?? older[0]?.version ?? '';
   };
-  const from = compareFor(version, compare);
+  const shown = newer ?? version;
+  const from = compareFor(shown, newer === null ? compare : compare || version);
   const allowed = can('flows.draft', flow);
   const editable = isLatest && allowed;
   const open = (next: string) => {
     leave(() => {
       setChosen(next);
       setCompare('');
+      setNewer(null);
       navigate(addressOf(path, next, view, compareFor(next, '')), { replace: true });
     });
   };
@@ -94,24 +98,24 @@ export default function FlowEditorScreen() {
     leave(() => {
       setChosen(next);
       setCompare('');
+      setNewer(null);
       setView(to);
       navigate(addressOf(path, next, to, compareFor(next, '')), { replace: true });
     });
   };
-  // A saved draft is a new version: edits are clean now, so open it without asking.
-  const saved = (next: string) => {
+  // A saved draft is a new version: edits are clean now, so open it without asking. After "Save mine" it opens on Changes from the newest version it was saved on top of.
+  const saved = (next: string, compareWith?: string) => {
+    const to: EditorView = compareWith === undefined ? view : 'changes';
     setDirty(false);
     setChosen(next);
-    setCompare('');
-    navigate(addressOf(path, next, view, compareFor(next, '')), { replace: true });
+    setCompare(compareWith ?? '');
+    setNewer(null);
+    setView(to);
+    navigate(addressOf(path, next, to, compareWith ?? compareFor(next, '')), { replace: true });
   };
-  // Another save made a newer version: refresh the list, then open the newest (this asks before discarding edits).
-  const reload = async () => {
-    const fresh = await query.refetch();
-    const newest = newestFirst(fresh.data?.items.find((item) => item.name === name)?.versions ?? [])[0]?.version;
-    if (newest !== undefined) open(newest);
-  };
-  const switchView = (next: EditorView) => { setView(next); navigate(addressOf(path, version, next, from), { replace: true }); };
+  // A save was refused: show what the newest version changed, keeping the edits (the editor stays mounted).
+  const compareNewest = (newest: string) => { setNewer(newest); setCompare(version); setView('changes'); };
+  const switchView = (next: EditorView) => { setNewer(null); setView(next); navigate(addressOf(path, version, next, from), { replace: true }); };
   const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
 
   const start = (
@@ -132,7 +136,7 @@ export default function FlowEditorScreen() {
       <Tooltip text={messages.editor.sha(info.sha256)}>
         <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>
       </Tooltip>
-      <span className="flows-editor-saved">{messages.editor.bar.saved(savedWhen(info.createdAt))}</span>
+      {!dirty && <span className="flows-editor-saved">{messages.editor.bar.saved(savedWhen(info.createdAt))}</span>}
       <Segmented
         label={messages.editor.bar.view.label}
         value={view}
@@ -154,14 +158,15 @@ export default function FlowEditorScreen() {
   );
   const changes = {
     from,
+    to: newer ?? undefined,
     versions: flow.versions,
     onFrom: (next: string) => { setCompare(next); navigate(addressOf(path, version, 'changes', next), { replace: true }); },
-    foot: <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} />,
+    foot: newer === null ? <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} /> : null,
   };
   const versionsView = <VersionsView flow={flow} version={version} dirty={dirty} onOpen={(next) => { show(next, 'editor'); }} onReview={(next) => { show(next, 'changes'); }} />;
   return (
     <div className="flows-editor">
-      <FlowEditable flow={name} version={version} view={view} barStart={start} barEnd={end} changes={view === 'changes' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onReload={reload} readOnlyReason={editable ? undefined : reason} />
+      <FlowEditable flow={name} version={version} view={view} barStart={start} barEnd={end} changes={view === 'changes' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onCompareNewest={compareNewest} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

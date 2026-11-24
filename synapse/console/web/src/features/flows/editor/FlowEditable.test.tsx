@@ -32,14 +32,55 @@ describe('flow editing', () => {
     await open('supervisor');
     expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    expect(screen.getByText('View only. Editing flows needs an administrator or a superuser.')).toBeTruthy();
+    expect(screen.getAllByText('View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
+  });
+
+  it('tells a supervisor on an older version, in a strip on the canvas, that they can look and why not change', async () => {
+    await open('supervisor', '/flows/card-lost?version=v001');
+    const strip = screen.getByText('You can look, not change.').closest('.flows-strip');
+    expect(strip?.textContent).toContain('View only. Editing flows needs');
+    expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open latest (v3)' })).toBeNull();
+    for (const name of ['Add step', 'Save draft', 'Reject', /^Publish/]) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(document.querySelector('.flows-editor-stage > .alert')).toBeNull();
+  });
+
+  it('opens the latest version button and the strip on an older version for an admin', async () => {
+    await open('admin', '/flows/card-lost?version=v001');
+    expect(screen.getByText('You can look, not change.').closest('.flows-strip')?.textContent).toContain('Edit by opening the latest version');
+    expect(screen.getByRole('button', { name: 'Open latest (v3)' })).toBeTruthy();
+  });
+
+  it('keeps a tidy on a read-only version for the same user and version, and a drag on an editable one', async () => {
+    window.localStorage.clear();
+    await open('admin', '/flows/card-lost?version=v001');
+    await userEvent.click(screen.getByRole('button', { name: /^Tidy/ }));
+    const stored = Object.keys(window.localStorage).filter((k) => k.startsWith('synapse.flow-layout.v1:') && k.endsWith(':card-lost@v001'));
+    expect(stored).toHaveLength(1);
+    expect(Object.keys(JSON.parse(window.localStorage.getItem(stored[0] ?? '') ?? '{}') as object).length).toBeGreaterThan(0);
   });
 
   it('is read only on an older version', async () => {
     await open('admin', '/flows/card-lost?version=v001');
     expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
-    expect(screen.getByText('Edit by opening the latest version')).toBeTruthy();
+    expect(screen.getAllByText('Edit by opening the latest version').length).toBeGreaterThan(0);
     expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
+  });
+
+  it('searches steps and outcomes with Ctrl+K, picks with Enter, and closes with Escape', async () => {
+    await open();
+    await userEvent.keyboard('{Control>}k{/Control}');
+    const box = await screen.findByRole('searchbox', { name: 'Search' });
+    await userEvent.type(box, 'finish');
+    const list = within(screen.getByRole('list', { name: 'Matches' }));
+    expect(list.getAllByRole('button').length).toBeGreaterThan(0);
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Search steps and outcomes' }));
+    await userEvent.click(await screen.findByRole('searchbox', { name: 'Search' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('tidies as one undo step without unsaved changes, and toggles return paths', async () => {

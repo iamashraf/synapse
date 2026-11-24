@@ -17,10 +17,10 @@ interface Props {
   readonly issues?: Readonly<Record<string, readonly CanvasIssue[]>> | undefined;
 }
 
-interface Row { readonly selection: Selection & { readonly id: string }; readonly depth: number }
+export interface Row { readonly selection: Selection & { readonly id: string }; readonly depth: number }
 
 /** Steps in graph order (start first, then breadth first, unreachable last), each followed by its outgoing edges. */
-function rowsOf(graph: FlowGraph): Row[] {
+export function rowsOf(graph: FlowGraph): Row[] {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const order: string[] = byId.has(graph.start) ? [graph.start] : [];
   for (const id of order) for (const e of graph.edges) if (e.from === id && byId.has(e.to) && !order.includes(e.to)) order.push(e.to);

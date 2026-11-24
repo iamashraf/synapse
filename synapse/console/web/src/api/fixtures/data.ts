@@ -434,7 +434,7 @@ let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
 let stateChanges: Readonly<Record<string, FlowState>> = {};
 /** Line bindings made in this session, keyed by line id. */
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
-export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; };
+export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; staleFired = new Set(); };
 
 /** Retrieval settings saved in this session, keyed by scope (wire shape). */
 const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, citation_required: true };
@@ -456,6 +456,19 @@ export function fixturePublish(name: string, version: string): void {
 export const fixtureReject = (name: string, version: string): void => { stateChanges = { ...stateChanges, [`${name}@${version}`]: 'rejected' }; };
 export function fixtureBind(id: string, flow: string, version: string, number?: string | null): void {
   rebound = { ...rebound, [id]: { flow, version, boundAt: new Date().toISOString(), by: 'Ari Admin', ...(number === undefined ? {} : { number }) } };
+}
+
+/**
+ * Marker for the conflict screen: a draft with a step whose `text` is `stale` first saves the current latest graph as a real
+ * newer draft, then the caller answers 409 `stale_base`. It fires once per base version: the refused base and the version it made are both marked, so "Save mine" on top of it succeeds.
+ */
+let staleFired = new Set<string>();
+export function fixtureStaleMarker(name: string, graph: FlowGraph, base: { readonly version: string } | null | undefined): boolean {
+  const latest = fixtureLatest(name);
+  if (!latest || !base || staleFired.has(`${name}@${base.version}`) || !graph.nodes.some((n) => n['text'] === 'stale')) return false;
+  const made = fixtureSaveDraft(name, fixtureFlowVersion(name, latest.version)?.graph ?? graph, null);
+  staleFired = new Set([...staleFired, `${name}@${base.version}`, `${name}@${made.version}`]);
+  return true;
 }
 
 /** Saves a draft as the next version of a flow, new flows included. */

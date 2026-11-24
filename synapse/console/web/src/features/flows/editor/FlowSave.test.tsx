@@ -68,19 +68,43 @@ describe('validate and save draft', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
-  it('keeps the edits and offers a reload on stale_base, and never says saved', async () => {
+  const staleSave = async () => {
     await open('/flows/card-lost?version=v003');
     await addSay();
     // someone else saves first: the fixture's latest moves to v004
     const { request, endpoints } = await import('@/api');
     const { fixtureGraph } = await import('@/api/fixtures/data');
     await request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph: fixtureGraph('card-lost'), base: { version: 'v003', sha256: 'x' } } });
+    const height = () => document.querySelector('.flows-editor-stage')?.getBoundingClientRect().height;
+    const before = height();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Someone else saved a newer version/)).toBeTruthy();
+    expect(await screen.findByText(/Someone saved v4\. Your edits are not saved and are still here\./)).toBeTruthy();
+    expect(height()).toBe(before);
+  };
+
+  it('shows a conflict strip on stale_base, with no banner, Save draft off, and the edits kept', async () => {
+    await staleSave();
+    expect(document.querySelector('.banner')).toBeNull();
     expect(screen.queryByText('Draft saved.')).toBeNull();
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Open the latest version' }));
-    expect(await screen.findByRole('dialog', { name: /Leave without saving/ })).toBeTruthy();
+    expect(saveButton().getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getAllByText('A newer version was saved. Choose one of the two actions.').length).toBeGreaterThan(0);
+  });
+
+  it('"See what changed" opens Changes from the open version to the newest and the edit is still there on return', async () => {
+    await staleSave();
+    await userEvent.click(screen.getByRole('button', { name: 'See what changed in v4' }));
+    expect(await screen.findByText(/Changes? from v3 to v4|v3.*v4/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^say-?\d*, Say$/ })).toBeTruthy();
+  });
+
+  it('"Save mine" saves on top of the newest version and opens Changes from it to the new one', async () => {
+    await staleSave();
+    await userEvent.click(screen.getByRole('button', { name: 'Save mine as v5 and compare' }));
+    expect(await screen.findByText('Draft saved.')).toBeTruthy();
+    await waitFor(() => { expect(window.location.search).toBe('?version=v005&view=changes&compare=v004'); });
   });
 
   it('shows the issues of a refused save and keeps the edits', async () => {

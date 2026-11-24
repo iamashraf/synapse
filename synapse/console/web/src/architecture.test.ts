@@ -123,9 +123,9 @@ describe('security in the browser (spec 6.4)', () => {
     expect(filesContaining(/\beval\s*\(|new Function\s*\(/)).toEqual([]);
   });
 
-  it('keeps localStorage to the theme and recent usernames and nothing else in storage', () => {
-    // The second file holds usernames only, never a password or token (owner decision 2026-11-14).
-    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts']);
+  it('keeps localStorage to the theme, recent usernames and per-user flow layouts and nothing else in storage', () => {
+    // The second file holds usernames only, never a password or token (owner decision 2026-11-14). The third holds step positions only (owner decision 2026-11-23).
+    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts', '/src/features/flows/editor/layoutStore.ts']);
     expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
   });
 

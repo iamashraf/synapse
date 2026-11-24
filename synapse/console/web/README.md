@@ -81,6 +81,19 @@ Layers are checked by `src/architecture.test.ts`:
 
 **Handle a live event.** Add the event type and parser in `live/events.ts`, and its cache update in `live/cache.ts`. Screens read queries only. Offers and banners are not cached: subscribe with `useLiveEvents`.
 
+## Flow editor
+
+`/flows/:name` opens a flow in the editor. The bar switches between three views: Editor (canvas, step panel), Changes (what a version changed, marked on the canvas) and Versions (history, publish, roll back). Ctrl+K searches steps and outcomes.
+
+Step positions are kept in this browser, per user, flow and version, under `synapse.flow-layout.v1:<user>:<flow>@<version>`. They hold step ids and coordinates only. The server writes a layout only with a new version, so this is the stand-in until it can store one on its own (owner decision 2026-11-23).
+
+Screenshots against the fixtures, with layout checks and the mockup frame beside each:
+
+```
+VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174
+BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs editor readonly conflict
+```
+
 ## Fonts
 
 Tokens name IBM Plex first and fall back to the system fonts. To self-host Plex, put the four woff2 files in `src/styles/fonts/` and add the `@font-face` rules in `src/styles/fonts.css` (the file explains how). No component changes.

@@ -55,6 +55,35 @@ const screens = {
     mockup: 'problems',
     zoom: { min: 95 },
   },
+  // A supervisor on an older version: the strip says why, and nothing edits.
+  readonly: {
+    user: 'supervisor',
+    path: '/flows/lost_card_line?version=v004',
+    prepare: async (page) => {
+      await page.getByText('You can look, not change.').waitFor();
+      for (const name of ['Add step', 'Save draft', 'Reject']) if (await page.getByRole('button', { name }).count() > 0) check(false, `readonly: "${name}" must not show`);
+    },
+    mockup: 'readonly',
+    zoom: { min: 95 },
+  },
+  // The fixture marker: a Say step with text "stale" makes the save answer 409 after saving a newer version first.
+  conflict: {
+    path: '/flows/lost_card_line?version=v005',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Add step' }).click();
+      await page.getByRole('button', { name: 'Add step: Say' }).click();
+      await page.getByRole('textbox', { name: 'Text' }).fill('stale');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(700);
+      await page.getByRole('button', { name: 'Save draft' }).click();
+      await page.getByText(/Your edits are not saved and are still here/).waitFor();
+      await page.getByRole('group', { name: 'Flow canvas' }).focus();
+      await page.keyboard.press('0'); // the new step lies outside the fitted view: refit
+      await page.waitForTimeout(400);
+    },
+    mockup: 'conflict',
+    zoom: { min: 95 },
+  },
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
   diff: {
     path: '/flows/lost_card_line?version=v005&view=changes',
@@ -190,6 +219,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 
 for (const name of wanted) {
   const screen = screens[name];
+  await page.selectOption('select', screen.user ?? 'admin');
   await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, screen.path);
   await page.waitForTimeout(800);
   await screen.prepare(page);

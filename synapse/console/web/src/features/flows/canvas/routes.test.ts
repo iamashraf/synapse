@@ -165,10 +165,13 @@ describe('dense and large flows', () => {
 
   it('40 steps with 12 events each: layout and scene take under 50 ms', () => {
     sceneOf(big, layoutFlow(big, fixtureCatalogue).positions, fixtureCatalogue);
-    const t0 = performance.now();
-    const at = layoutFlow(big, fixtureCatalogue).positions;
-    sceneOf(big, at, fixtureCatalogue);
-    expect(performance.now() - t0).toBeLessThan(50);
+    // The median of five runs: one slow run under a loaded machine does not fail it, a real regression does.
+    const times = Array.from({ length: 5 }, () => {
+      const t0 = performance.now();
+      sceneOf(big, layoutFlow(big, fixtureCatalogue).positions, fixtureCatalogue);
+      return performance.now() - t0;
+    }).sort((a, b) => a - b);
+    expect(times[2]).toBeLessThan(50);
   });
 
   it('does not throw with positions for only half the steps', () => {

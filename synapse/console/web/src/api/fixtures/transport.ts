@@ -9,7 +9,7 @@ import { assistantFixture } from './assistant';
 import { fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
   fixtureStats, fixtureTeam, currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
 import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
@@ -152,7 +152,7 @@ const routes: readonly Route[] = [
     const { graph, base, layout } = (body ?? {}) as Partial<DraftBody>;
     if (!graph) return failure(422, 'invalid_body', 'A graph is required.');
     const latest = fixtureLatest(params['name'] ?? '');
-    if (base !== null && base !== undefined && base.version !== latest?.version) {
+    if (fixtureStaleMarker(params['name'] ?? '', graph, base) || (base !== null && base !== undefined && base.version !== latest?.version)) {
       return failure(409, 'stale_base', 'A newer version exists. Reload before saving.');
     }
     const check = fixtureValidate(graph);

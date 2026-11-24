@@ -2,20 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowLayout, type FlowVersionInfo } from '@/api';
-import { Banner, Button, IconButton, IdText, PanelErrorBoundary, Pill, useToast } from '@/ui';
+import { useMe } from '@/auth';
+import { Button, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, useToast } from '@/ui';
 import { FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
 import { ChangeList } from '../components/ChangeList';
 import { diffMarks } from '../diff';
+import { newestFirst } from '../format';
 import { messages } from '../messages';
 import { useCatalogue, useVersionPair } from '../queries';
 import { Dock } from './Dock';
 import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
 import { blockingCount, placeIssues } from './issues';
+import { loadLayout, saveLayout } from './layoutStore';
 import { Palette } from './Palette';
 import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { StepList } from './StepList';
+import { StepSearch } from './StepSearch';
 import { Strip } from './Strip';
 import { useFlowEditor } from './useFlowEditor';
 import { useValidation } from './useValidation';
@@ -26,9 +30,9 @@ interface Props {
   readonly version: string;
   readonly onDirtyChange: (dirty: boolean) => void;
   /** A draft was saved as this version and the version list is fresh: open it. */
-  readonly onSaved: (version: string) => void;
-  /** Open the newest version, asking before edits are discarded. */
-  readonly onReload: () => Promise<void>;
+  readonly onSaved: (version: string, compareWith?: string) => void;
+  /** A save was refused because `newest` exists: show the Changes view from this version to it, keeping the edits. */
+  readonly onCompareNewest: (newest: string) => void;
   /** Set when this version cannot be edited: why. The canvas, list and inspector stay, read only. */
   readonly readOnlyReason?: string | undefined;
   /** The main view. Every view keeps the editor mounted, so edits and undo survive a switch. */
@@ -37,7 +41,7 @@ interface Props {
   readonly barStart: ReactNode;
   readonly barEnd?: ReactNode;
   /** The Changes view: the version to compare with, the version list for its select, and what sits at the foot of the list. */
-  readonly changes?: undefined | { readonly from: string; readonly versions: readonly FlowVersionInfo[]; readonly onFrom: (version: string) => void; readonly foot: ReactNode };
+  readonly changes?: undefined | { readonly from: string; /** The version Changes shows, when it is not the open one (after a conflict). */ readonly to?: string | undefined; readonly versions: readonly FlowVersionInfo[]; readonly onFrom: (version: string) => void; readonly foot: ReactNode };
   /** The Versions view, in place of the stage. The editor stays mounted behind it. */
   readonly versions?: ReactNode;
 }
@@ -66,9 +70,12 @@ export function FlowEditable({ flow, version, barStart, barEnd, versions, ...res
   );
 }
 
-function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onReload, readOnlyReason, view, changes, slot }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions'> & { readonly version: string; readonly sha: string; readonly slot: HTMLElement | null }) {
+function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onCompareNewest, readOnlyReason, view, changes, slot }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions'> & { readonly version: string; readonly sha: string; readonly slot: HTMLElement | null }) {
   const catalogue = useCatalogue().data;
-  const editor = useFlowEditor({ graph, layout, key: sha }, catalogue);
+  const userId = useMe().id;
+  // Positions this user placed here beat the server's, step by step.
+  const [start] = useState(() => loadLayout(userId, flow, version, new Set(graph.nodes.map((n) => n.id))) ?? layout);
+  const editor = useFlowEditor({ graph, layout: start, key: sha }, catalogue);
   const { state, dirty, undo, redo } = editor;
   const t = messages.editor.toolbar;
   const sv = messages.editor.save;
@@ -76,7 +83,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   // The Changes view shows the saved version through the diff: nothing in it edits.
   const inChanges = view === 'changes' && changes !== undefined;
   const locked = readOnly || inChanges;
-  const pair = useVersionPair(flow, changes?.from ?? '', version, inChanges);
+  const shown = changes?.to ?? version;
+  const pair = useVersionPair(flow, changes?.from ?? '', shown, inChanges);
   const diffed = useMemo(() => {
     const [a, b] = [pair.from.data, pair.to.data];
     if (!a || !b) return undefined;
@@ -95,29 +103,41 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const queryClient = useQueryClient();
   const { push } = useToast();
   const [saving, setSaving] = useState(false);
-  const [reloading, setReloading] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
+  /** The newest version when a save was refused for being behind it. */
+  const [conflict, setConflict] = useState<{ readonly version: string; readonly sha256: string } | null>(null);
   const { graph: draft, layout: draftLayout } = state;
-  const save = async () => {
+  const firstLayout = useRef(state.layout);
+  // Layout is kept per user in this browser: after a drag ends, a tidy, or an undo of either.
+  useEffect(() => {
+    if (state.drag === null && state.layout !== firstLayout.current) saveLayout(userId, flow, version, state.layout);
+  }, [state.layout, state.drag, userId, flow, version]);
+  const save = async (base: { readonly version: string; readonly sha256: string } = { version, sha256: sha }) => {
     setSaving(true);
     setProblem(null);
+    setConflict(null);
     try {
-      const ack = await request(endpoints.createDraft, { params: { name: flow }, body: { graph: draft, layout: draftLayout, base: { version, sha256: sha } } });
+      const ack = await request(endpoints.createDraft, { params: { name: flow }, body: { graph: draft, layout: draftLayout, base } });
       // The version list must know the new version before the screen opens it.
       await queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.flows).queryKey });
       push({ tone: 'success', title: sv.saved, body: sv.savedAs(ack.version) });
-      onSaved(ack.version);
+      onSaved(ack.version, base.version === version ? undefined : base.version);
     } catch (error) {
       const found = saveProblem(error);
       if (found.issues) check.report(draft, found.issues);
+      if (found.kind === 'stale') {
+        // Read the list directly: refreshing the shared one would make this version read only under the edits.
+        const newest = await request(endpoints.flows).then((list) => newestFirst(list.items.find((item) => item.name === flow)?.versions ?? [])[0], () => undefined);
+        if (newest !== undefined && newest.version !== version) setConflict({ version: newest.version, sha256: newest.sha256 });
+      }
       setProblem(found);
     } finally {
       setSaving(false);
     }
   };
-  const reload = () => { setReloading(true); void onReload().finally(() => { setReloading(false); }); };
-  const saveReason = inChanges ? messages.diff.editingOff : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
+  const saveReason = inChanges ? messages.diff.editingOff : conflict ? sv.conflict.blocked : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
   const [asList, setAsList] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [showReturns, setShowReturns] = useState(false);
   const [dismissed, setDismissed] = useState<object | null>(null);
   const [tab, setTab] = useState<InspectorTab>('parameters');
@@ -184,6 +204,16 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   }, [undo, redo, locked]);
 
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      setSearching(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, []);
+
+  useEffect(() => {
     if (locked) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTextEntry(event.target)) return;
@@ -209,6 +239,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const connectFrom = (from: string, to: string) => { select({ kind: 'node', id: from }); setTab('connections'); setPending({ from, to }); };
   // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
   const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : '';
+  const search = <IconButton icon="search" label={messages.editor.search.button} onClick={() => { setSearching(true); }} />;
   const middle = readOnly ? null : (
     <>
       <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undo} />
@@ -220,12 +251,13 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
           ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
           : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       </span>
-      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: inChanges || (errors > 0 && check.current && dirty) ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
+      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: inChanges || conflict !== null || (errors > 0 && check.current && dirty) ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
     </>
   );
   return (
     <div className="flows-editable-body">
-      {slot !== null && middle !== null && createPortal(middle, slot)}
+      {slot !== null && createPortal(<>{search}{middle}</>, slot)}
+      <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
       <div
         ref={stage}
         className="flows-stage flows-editor-stage"
@@ -269,18 +301,33 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
           )}
           <div className="flows-stage-float">
             {inChanges && dirty && <Strip tone="warning" icon="alert">{messages.diff.unsaved}</Strip>}
-            {problem && (
-              <Banner tone="danger" title={problem.title} action={problem.kind === 'stale' ? <Button size="sm" loading={reloading} onClick={reload}>{sv.reload}</Button> : undefined}>
-                {problem.body}
+            {readOnly && !inChanges && <Strip tone="neutral" icon="lock"><b>{messages.editor.readOnly.strip}</b> {readOnlyReason}</Strip>}
+            {!inChanges && conflict && (
+              <Strip
+                tone="warning"
+                icon="alert"
+                actions={
+                  <>
+                    <Button size="sm" onClick={() => { onCompareNewest(conflict.version); }}>{sv.conflict.see(formatVersion(conflict.version))}</Button>
+                    <Button size="sm" variant="primary" loading={saving} onClick={() => { void save(conflict); }}>{sv.conflict.saveMine(formatVersion(`v${String(Number(conflict.version.slice(1)) + 1).padStart(3, '0')}`))}</Button>
+                  </>
+                }
+              >
+                {sv.conflict.title(formatVersion(conflict.version))}
+              </Strip>
+            )}
+            {problem && !conflict && (
+              <Strip tone="danger" icon="alert">
+                <b>{problem.title}</b> {problem.body}
                 {problem.ref !== undefined && <> {sv.reference} <IdText value={problem.ref} label="reference" copy /></>}
-              </Banner>
+              </Strip>
             )}
           </div>
           {!locked && <Palette open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
         </div>
         {inChanges && !changesClosed && (
           <Dock label={messages.diff.dockLabel} onClose={() => { setChangesClosed(true); }}>
-            <ChangeList flow={flow} from={changes.from} to={version} versions={changes.versions} onFrom={changes.onFrom} onPick={(id) => { setPicked({ kind: 'node', id }); }} foot={changes.foot} />
+            <ChangeList flow={flow} from={changes.from} to={shown} versions={changes.versions} onFrom={changes.onFrom} onPick={(id) => { setPicked({ kind: 'node', id }); }} foot={changes.foot} />
           </Dock>
         )}
         {dockOpen && (

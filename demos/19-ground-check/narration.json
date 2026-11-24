@@ -1,8 +1,0 @@
-[
-{"id":"intro","text":"This is the Tools page. Below the tool list sits the ground check. It reads a proposed tool against a short policy text, and it only reads. It never approves, never starts a canary and never activates anything.","caption":"Tools: the ground check"},
-{"id":"fill","text":"We name a tool, here a branch lookup that does not exist yet. Then we write one policy rule. One rule per line. This rule says: deny this tool.","caption":"A rule that denies the tool"},
-{"id":"fail","text":"We run the check. It fails. The result says the policy denies this tool, and it shows the rule line that caused it. The check explains the reason, so an administrator can fix the draft before anyone approves it.","caption":"Failed: the policy denies this tool"},
-{"id":"change","text":"Now we change the rule so it denies a different tool, one this proposal does not use. We run the check again.","caption":"A rule about a different tool"},
-{"id":"pass","text":"This time it passes. The page says nothing was activated, and that a pass is not an approval. A pass only means no rule or connector problem was found.","caption":"Passed. A pass is not an approval"},
-{"id":"trail","text":"Both checks appear in the actions list for this session. The tool list above has not changed. Each check is also written to the audit log.","caption":"Both checks are in the session list"}
-]

@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 40: an admin adds a person, sees the one-time invite (blurred), puts them in a team and disables them.
 // Run: DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/40-users.spec.mjs   (offline: DEMO_FIXTURES=1, see demos/narration-kit.md)
 // Leaves one disabled user behind: the console cannot delete users. Each take needs an unused name: DEMO_NEWHIRE (default demo-newhire).

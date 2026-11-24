@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 09: compare two versions of a live flow (Compare with). Read only: no writes, no model calls. Role: admin.
 // Picks at run time the flow with the most versions and the newest older version whose steps or connections differ from the newest one.
 // Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/09-flow-diff/. See demos/09-flow-diff/README.md.

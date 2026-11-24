@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 26: the live wall. A supervisor watches the wall while a caller starts a chat (a new row), filters Live and Ended, and the caller ends the chat (the row turns Ended).
 // Spends one or two model calls (one chat message) and leaves one ended chat on the call list and an audit row (the detail page reads the call's actions). A chat stands in for the "background call" of the plan: the wall lists chats and calls alike.
 // Refuses without DEMO_CONFIRM=1 (it opens the live caller page). Never run under DEMO_FIXTURES. Needs no other caller on the stack: the new row is found by diffing the live list.

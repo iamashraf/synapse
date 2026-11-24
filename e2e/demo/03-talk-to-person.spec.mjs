@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 3: a caller phones the "Talk to a person" line; the assistant hands the call to a staff member, who takes it on the agent desk and talks to the caller.
 // Two browser contexts: the caller (:8901) and the staff user (console /desk, role agent). Both voices are WAVs played through the page-side mixer (audio-mixer.mjs).
 // No verification and no persona: the person line has no bank tools, so the desk offer shows the tier label "not verified", why the caller asked (reason, trigger) and one fixed summary sentence, with no identity or account details; the captions claim only that. Spends 1 to 2 model calls and takes a staff member's call.

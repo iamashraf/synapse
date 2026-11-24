@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 39: a caller asks for a person in the chat; the offer reaches the desk and the staff member declines it.
 // Two browser contexts: the staff desk (console /desk, role agent; the narrated video, agent.webm) and the caller page (chat only, caller.webm, not narrated).
 // Spends 1 to 2 model calls and leaves one test chat: the spec ends it from the caller side. Refuses without DEMO_CONFIRM=1.

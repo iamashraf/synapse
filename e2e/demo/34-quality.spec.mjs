@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 34: Quality. A supervisor opens the first unreviewed ended call, reads the review page (no AI verdict exists) and saves a human score of five items.
 // Writes ONE score row (kept: there is no delete) and audit rows for the list and the review. No call, no model spend. Needs at least one unreviewed ended call (run demo 01 or 02 first).
 // The score and comment are fixed neutral text. Do not type card numbers or PINs. No fixture dry run: it needs the live API.

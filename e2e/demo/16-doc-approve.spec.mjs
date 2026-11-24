@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 16: an admin uploads a Markdown document, reads the draft, approves it. Narrated; see demos/16-doc-approve/README.md.
 // Changes live state for good: the approved document cannot be withdrawn from the console. Fixed name demo-holiday-hours.md, audience Everyone.
 // A leftover draft of that name is deleted first (a draft is never searchable). An already approved one stops the take.

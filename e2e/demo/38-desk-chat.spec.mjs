@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 38: a caller asks for a person in the chat; the assistant hands the chat over; staff accept it on the desk, reply, end it and save the wrap-up.
 // Two browser contexts: the staff desk (console /desk, role agent; this is the narrated video, agent.webm) and the caller page (chat only, caller.webm, not narrated).
 // Spends 1 to 2 model calls (the assistant decides to hand over) and takes one chat offer. Refuses without DEMO_CONFIRM=1.

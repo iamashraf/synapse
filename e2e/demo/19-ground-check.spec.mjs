@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 19: the ground check on the Tools page reads a proposed tool against policy text (fail with a reason, then pass). It only reads: no tool is approved or activated.
 // Live side effect: two audit rows (tools.ground_check). Writes no flow and no tool. Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/19-ground-check.spec.mjs

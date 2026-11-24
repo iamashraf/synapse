@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 17: an admin changes how the General help knowledge agent searches (top-k), sees a bad value refused, then restores the original.
 // Writes the live retrieval settings file (the knowledge service re-reads it, no restart). The original is read at run time, logged to writes.json, and restored in the page and again in finally.
 // Run (from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/17-retrieval.spec.mjs   (offline: DEMO_FIXTURES=1, demos/narration-kit.md)

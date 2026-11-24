@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 07: send a failure edge to a person. Delete the timeout connection of the AI step `help`, connect timeout to the seeded Hand-to-a-person step `human` (queue general), save a draft. Role: admin.
 // Product difference from the plan: a step cannot be added and saved yet (the editor's new step ids like escalate-1 are refused by the server), so the escalate step comes from the seeded starter and the demo re-points an edge to it.
 // Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1.

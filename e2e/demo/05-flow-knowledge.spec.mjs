@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 05: edit the AI step of demo_studio_flow in the flow editor (entry line, turn limit), see the tools read only, save a draft. Role: admin.
 // Product difference from the plan: the editor's "Add step" names new steps like say-1 and the server refuses that id (steps are [a-z][a-z0-9_]{0,23}), so a step cannot be added and saved yet. This demo edits an existing step.
 // Starts from the starter shape: when the newest version differs, the spec first seeds a draft with the starter graph by API (flows/ backup and writes.json before any write). Leaves one new Draft version.

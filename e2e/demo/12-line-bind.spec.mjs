@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 12: point a phone number at another version of its flow (a roll back), then put it back. Role: admin+supervisor (demo-admin-sup): the plain admin lacks calls.read and sees "Not available".
 // Reads at run time: a public line whose flow has a second bindable (published or retired) version (DEMO_LINE forces one). Nothing is hard-coded.
 // Writes: two binds (to the other version and back). The `finally` restores the original binding by API with `expected` and asserts it against GET /api/lines. flows/ is backed up first, writes go to writes.json.

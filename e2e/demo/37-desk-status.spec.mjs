@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 37: an agent sets the desk status: Ready, Away with a reason, Offline. No call, no model spend.
 // Changes one live thing: the staff user's presence (demo-agent-1). The spec ends with the status Offline. Refuses without DEMO_CONFIRM=1.
 // Before the take: demo-agent-1 must be signed out of the desk elsewhere. Clips: scripts/demo_narration.sh 37-desk-status.

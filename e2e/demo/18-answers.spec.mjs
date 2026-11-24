@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 18: a caller asks a question the approved document 16 answers; a supervisor then reads the answer on the Answers page (outcome, checks, passages).
 // Needs demo 16 done (demo-holiday-hours approved, audience Everyone) and the main line on the live stack. Spends 1 to 3 model calls and leaves 1 chat. Writes nothing to flows/ or settings.
 // One browser page: supervisor console, then the caller page, then the console again (the session cookie stays in the context). Video label: supervisor.

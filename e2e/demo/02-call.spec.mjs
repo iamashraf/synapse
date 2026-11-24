@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 2: a caller moves from the chat tab to "Call us", is verified on the keypad, and the agent helps with a lost card by voice;
 // a supervisor watches the live call on the wall. The caller's voice is a set of WAVs played through a page-side mixer that also records both voices.
 // Spends model calls and changes live demo state (the card ends up frozen, a replacement is ordered). Refuses without DEMO_CONFIRM=1.

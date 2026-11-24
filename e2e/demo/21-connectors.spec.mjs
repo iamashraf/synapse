@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 21: the connector registry on the Tools page, and the refused attempt to add a host (owner only, audited).
 // Live side effect: one audit row (connectors.add, refused). Nothing is added to the registry. Refuses without DEMO_CONFIRM=1.
 // The Host column is blurred on screen (hostnames are not shown). Still check the frames before commit (demos plan, gate 3).

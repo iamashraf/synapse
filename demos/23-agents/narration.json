@@ -1,9 +1,0 @@
-[
-{"id":"title","text":"This is the Specialist agents page. Think of it as a team list. Each one handles a different job.","caption":"Specialist agents"},
-{"id":"readonly","text":"You can't edit anything here. The agents come from the product's code. This page just shows them.","caption":"Read only"},
-{"id":"card","text":"There. Each card is one specialist. It shows a name and an id. Flow steps pick it by id.","caption":"One card per specialist"},
-{"id":"version","text":"See this? That's the version of its prompt. So you always know which one you're running.","caption":"Prompt version"},
-{"id":"tools","text":"Down here is the tool list. The agent can use these. Nothing else.","caption":"The tools each agent may use"},
-{"id":"changes","text":"Look at this tag. Changes data. That tool can edit customer data, so it's marked.","caption":"Changes data: marked"},
-{"id":"close","text":"And that's the roster. To use one, add an agent step to a flow. Then pick it from here.","caption":"Use an agent from a flow step"}
-]

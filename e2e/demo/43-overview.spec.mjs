@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 43: the Overview page: one card per area, and the recent audit rows. Read only.
 // Run: DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/43-overview.spec.mjs   (offline: DEMO_FIXTURES=1)
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';

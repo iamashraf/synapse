@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 06: confirm then action in the flow editor. Show the seeded confirm (request_freeze) and action (freeze_card) steps, try to wire the freeze around the confirmation (the check refuses it, unsaved, undone), then change the line spoken on the confirm step's `unclear` edge and save a draft. Role: admin.
 // Product differences from the plan: (1) steps cannot be added and saved yet (new ids like confirm-1 are refused by the server), so the chain is seeded; (2) the "This tool changes state. The guard check applies." hint only shows for a field named `tool`, and no live step type has one
 // (confirm and action use a text field `action`), so the guard is shown through the check's error instead; (3) the confirm step names the tool request_freeze and the action step names the call action freeze_card.

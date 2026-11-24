@@ -138,7 +138,7 @@ The test title's first word is the demo id (`${ID} what this shows`). It names t
 
 `node --test e2e/tests/demo-narrate.test.mjs e2e/tests/demo-narrated-mux.test.mjs e2e/tests/demo-mux.test.mjs e2e/tests/demo-cards.test.mjs`
 
-## Recording a narrated demo (live, as run for 23-agents and 04-flow-list)
+## Recording a narrated demo (live, as run for j1-lost-card-chat)
 
 Run one live take at a time. From the repo root, with `<id>` the demo folder name:
 

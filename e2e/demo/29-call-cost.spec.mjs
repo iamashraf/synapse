@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 29: the LLM cost panel on an ended call, then the LLM cost page. Role: supervisor. No call, no model spend, no write. The detail page also reads the call's actions, which writes an audit row.
 // Needs an ended call with a cost record (run demo 01 or 02 first, or set DEMO_CALL_ID). Leaves behind audit rows only.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/29-call-cost.spec.mjs   (clips first: scripts/demo_narration.sh 29-call-cost)

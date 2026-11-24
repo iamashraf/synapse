@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 27: the detail page of an ended call: banner, facts, flow, path, transcript. Role: supervisor. No call, no model spend, no write. The detail page also reads the call's actions, which writes an audit row.
 // Needs an ended call with a path and a transcript (run demo 01 or 02 first, or set DEMO_CALL_ID). The wall lists live calls only, so the spec opens /wall/<id> as its first page.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/27-call-detail.spec.mjs   (clips first: scripts/demo_narration.sh 27-call-detail)

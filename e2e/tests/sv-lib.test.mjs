@@ -1,4 +1,4 @@
-// Supervisor-area demos 26-34 and 36: the guard, the id diff, the writes log, and a check of every narration file and spec header.
+// Supervisor-demo helpers: the guard, the id diff, the writes log, and a check of every narration file and spec header.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, existsSync } from 'node:fs';
@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { guardOk, newIds, begin } from '../demo/sv-lib.mjs';
 import { loadLines, lineSeconds } from '../demo/narrate.mjs';
 
-const IDS = ['26-wall', '27-call-detail', '28-call-actions', '29-call-cost', '30-monitor', '31-alerts', '32-team', '33-queue', '34-quality', '36-routing'];
-const CALLER_SPECS = ['26-wall', '30-monitor', '31-alerts', '33-queue'];
+const IDS = ['j1-lost-card-chat'];
+const CALLER_SPECS = [];
 
 test('guard: DEMO_CONFIRM, or a local fixture run for console-only specs', () => {
   assert.equal(guardOk({ fixtures: false, consoleUrl: 'http://127.0.0.1:8900', confirm: undefined }), false);

@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 31: a Long wait alert. One agent (demo-agent-1) is signed in on the desk but Away, so a caller who asks for a person is queued. After the queue's target time (30 s by default) the Alerts page shows "Long wait"; Open call goes to the call.
 // Spends one or two model calls, takes demo-agent-1's presence (ends Offline) and the call detail it opens writes an audit row. The chat is ended in `finally`. Refuses without DEMO_CONFIRM=1 (live caller page). Never run under DEMO_FIXTURES.
 // Before the take: demo-agent-1 signed out of the desk elsewhere (as demo 03), nobody else Ready, no other open alert (the spec checks that Open call lands on its own call). The assistant must choose to hand over from the "Talk to a person" topic: [U] until a live run.

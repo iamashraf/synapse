@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 10: publish a draft of demo_studio_flow and read the gate checks (validation, prompts_active, walk). Role: admin.
 // Needs a Draft as the newest version: when it is not, the spec first adds one by API (the same content again as a new version; flows/ backup and writes.json before any write).
 // Leaves the demo flow PUBLISHED (a version cannot be un-published; the next publish retires it). Nothing is bound to a phone number. Refuses without DEMO_CONFIRM=1.

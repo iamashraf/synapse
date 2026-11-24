@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 23: the read-only Specialist agents page: roster, each agent's tools, the "Changes data" tag.
 // Reads only. Writes nothing and leaves nothing behind. Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/23-agents.spec.mjs

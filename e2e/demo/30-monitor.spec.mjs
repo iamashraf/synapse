@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 30: a supervisor (demo-sup-1, Team Alpha) opens a live voice call between a caller and a staff member (demo-agent-1, same team), listens in, then whispers to the agent.
 // Three contexts: caller (:8901) and staff (console /desk) as in demo 03, both with the audio mixer and the demo 03 "person" WAVs; the supervisor page is the recording. The video is the supervisor screen plus the narrator: no call audio is mixed (the supervisor page has no mixer).
 // Spends 1 to 2 model calls, takes demo-agent-1's desk (ends Offline) and the call detail it opens writes an audit row. Refuses without DEMO_CONFIRM=1. Never run under DEMO_FIXTURES.

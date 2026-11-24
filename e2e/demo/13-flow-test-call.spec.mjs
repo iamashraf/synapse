@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 13: test a new workflow in a test chat. Bind a public phone number to the published demo_studio_flow in the Phone numbers dialog, open a chat on it in the Caller simulator, end it, find it on the Live wall and read its path on the call detail, then put the number back.
 // Role: admin+supervisor (demo-admin-sup: lines, simulator and wall). Needs a published demo_studio_flow (run demo 10 first); the line is DEMO_LINE (default `general`, whose usual flow is general_line).
 // Spends one model reply (the first AI step answers one question): book it in the demo spend ledger. The chat itself is a real call record on the live stack.

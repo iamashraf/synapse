@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 28: the Account actions panel of an ended lost-card call: freeze read back, caller confirmed, card frozen. Role: supervisor. Read only: no call, no model spend, no write.
 // Needs an ended call on the main or lost_card line whose card freeze ran (run demo 01 or 02 first, or set DEMO_CALL_ID). Opening a call's actions writes one audit row each time (the detail page does it too), so the search is limited to those lines and 6 checks.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/28-call-actions.spec.mjs   (clips first: scripts/demo_narration.sh 28-call-actions)

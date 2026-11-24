@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 33: the Queue and agents page. One agent (demo-agent-1) is signed in on the desk but Away, so nobody is Ready; a caller asks for a person and waits; the Queue page shows the waiting row, the agents and the counts; the Team page shows the queue target and the oldest wait.
 // Spends one or two model calls and takes demo-agent-1's presence (ends Offline). The chat is ended in `finally`. Refuses without DEMO_CONFIRM=1 (live caller page). Never run under DEMO_FIXTURES.
 // Before the take: demo-agent-1 signed out elsewhere (as demo 03), nobody else Ready. The assistant must hand over from the "Talk to a person" topic: [U] until a live run. The Queue page's own "Over limit" pill uses the 180 s maximum wait, so it is not shown here; the target comparison is on the Team page.

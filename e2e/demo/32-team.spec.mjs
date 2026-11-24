@@ -1,3 +1,4 @@
+// Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 32: the Team page. A supervisor (demo-sup-1, Team Alpha) watches the counts while an agent of the same team (demo-agent-1) goes Ready, Away (Break), then Offline on the desk.
 // No call, no model spend. Writes only presence (the agent ends Offline). Before the take: demo-agent-1 must be signed out of the desk elsewhere (same rule as demo 03). No fixture dry run: two contexts need the live API.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/32-team.spec.mjs   (clips first: scripts/demo_narration.sh 32-team)

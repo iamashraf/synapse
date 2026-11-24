@@ -42,13 +42,13 @@ If Orpheus is not set up or cannot start and the engine is not set explicitly, t
 
 Orpheus pipeline, per sentence: generate, check with local whisper (below `ASR_MIN=0.85` it re-rolls up to `ASR_REROLLS=2` times with another seed and keeps the best), trim silence over 0.5 s down to 0.3 s, speed up by `NARRATOR_SPEED` (tempo factor, default 1.05, gives about 2.4 to 3.1 words/s). Per line: same gaps, highpass, compression, loudnorm -18 LUFS, limiter, fades as Kokoro. Lines still under the threshold are listed as a WARNING and in `report.json`; the demo is not blocked, so read it. Respellings for the model only (never captions) live in `scripts/tts_orpheus/pronounce.txt`. `NARRATOR_VOICE=leo` picks another Orpheus voice.
 
-No one has listened to the Orpheus output yet; the numbers are objective only. On `23-agents`: 4.5 to 6.8 s per line, -17.3 to -18.0 LUFS, similarity 0.89 to 1.00, one re-roll.
+No one has listened to the Orpheus output yet; the numbers are objective only. Measured on an earlier demo (since removed): 4.5 to 6.8 s per line, -17.3 to -18.0 LUFS, similarity 0.89 to 1.00, one re-roll.
 
 ## Regenerate
 
 ```sh
-scripts/demo_narration.sh 23-agents                 # Orpheus
-NARRATOR_ENGINE=kokoro PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh 23-agents
+scripts/demo_narration.sh j1-lost-card-chat                 # Orpheus
+NARRATOR_ENGINE=kokoro PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh j1-lost-card-chat
 ```
 
-This writes `$DEMO_OUT/23-agents/narration/<id>.wav` and `durations.json`. Longer clips shift the demo's timing, so re-record the demo after.
+This writes `$DEMO_OUT/j1-lost-card-chat/narration/<id>.wav` and `durations.json`. Longer clips shift the demo's timing, so re-record the demo after.

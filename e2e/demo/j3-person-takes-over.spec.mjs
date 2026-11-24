@@ -16,11 +16,10 @@ import { narrator, loadLines, loadDurations } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { statusButton, callerAsksForPerson, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
-import { leaveOffline } from './sv-lib.mjs';
 
 const ID = 'j3-person-takes-over';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-person`;
-const LINES = ['person', 'reason', 'thanks', 'staff-hello', 'staff-help', 'staff-bye'];
+const LINES = ['person', 'reason', 'staff-hello', 'staff-help']; // the person set also has thanks and staff-bye: left out, so no caption stays over 10 s between narrator cues
 const RING_S = Number(process.env.DEMO_RING_S ?? 20); // an offer not answered in time sets the staff member Away (missed offer): the take is lost
 const SUMMARY = 'The caller asked for a person.'; // the fixed sentence the lines name (person_note in callstate)
 const REPLY = 'Hello, I am a member of the team. How can I help?';
@@ -70,7 +69,7 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
     console.log(`offer up, ${await offer.getByText(/Offer ends in/).innerText().catch(() => 'no countdown')}`);
   };
   // one person speaks, then the other side has heard it and gone quiet
-  const speak = async (from, to, name) => { const { start } = await say(from, wav(name), name); await waitAgentTurn(to, start); await pause(to, 1100); };
+  const speak = async (from, to, name) => { const { start } = await say(from, wav(name), name); await waitAgentTurn(to, start); }; // the other side quiet for 1.5 s: enough before the next narrator line
   // a voice-chapter line starts only when the caller has been quiet for 1.5 s (-1: nothing heard yet)
   const quiet = () => desk.waitForFunction(() => { const q = window.__mix.quietMs(); return q === -1 || q >= 1500; }, null, { polling: 150, timeout: 60000 });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
@@ -83,9 +82,11 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
     await desk.goto(`${CONSOLE}/desk`); // the only load of the desk: a reload would restart the mixer's recorder and its sync marker
     await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible();
     await noOffer();
-    if (await statusButton(desk, 'Offline').getAttribute('aria-pressed') !== 'true') await statusButton(desk, 'Offline').click(); // under the cover: the story starts Offline
+    if (await statusButton(desk, 'Offline').getAttribute('aria-pressed') !== 'true') await statusButton(desk, 'Offline').evaluate((el) => el.click()); // a DOM click: the cover is over the page and would take a pointer click. The story starts Offline
     await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true');
     await desk.evaluate(() => { document.body.style.paddingBottom = '64px'; });
+    // the offer's badges and the desk's status notes ("Sent.", "You are on the call.") are 12 px: about 15 px in the video. A constructed sheet, in case the CSP blocks a <style> tag
+    await desk.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.desk-offer .pill, .desk-active [role=status] { zoom: 1.25 }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });
     await demoTag(desk); // the Demo data tag stays on screen for the whole video
     await n.marker();
 
@@ -143,7 +144,10 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
       const box = desk.getByRole('textbox', { name: 'Your reply to the caller' });
       await n.show('reply', box, async () => { await box.click(); await typeSlow(desk, REPLY); }, { actAt: 1200, hold: 800 });
       const send = desk.getByRole('button', { name: 'Send', exact: true });
-      await n.show('send', send, async () => { await send.click(); await expect(desk.getByText('Sent.', { exact: true })).toBeVisible({ timeout: 15000 }); }, { actAt: 800, hold: 1500 });
+      await n.show('send', send, () => send.click(), { actAt: 1500, hold: 1200 });
+      const sent = desk.getByText('Sent.', { exact: true }); // stays until the next send
+      await expect(sent).toBeVisible({ timeout: 15000 });
+      await n.point('sent', sent, { hold: 2000 });
       await expect(chat.locator('.msg.agent .b').last(), 'the customer got the reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated: the customer's screen is not shown
       await n.show('end-chat', endBtn, async () => { await clearPointer(desk); await endBtn.click(); }, { actAt: 2200, hold: 800 });
       await expect(saveBtn).toBeVisible({ timeout: 30000 });
@@ -187,13 +191,13 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
       await kase.shot(desk, '06-on-call');
       await n.point('on-call', joined, { hold: 1500 });
       await calling; // the caller's side finished its turn (the assistant's "getting a person" line) before the staff member speaks
+      // one narrator cue before each turn, so no caption stays over 10 s
       await quiet(); await n.say('greet');
       await speak(desk, caller, 'staff-hello');
-      await speak(caller, desk, 'reason');
       await quiet(); await n.say('caller-says');
+      await speak(caller, desk, 'reason');
+      await quiet(); await n.say('staff-turn');
       await speak(desk, caller, 'staff-help');
-      await speak(caller, desk, 'thanks');
-      await speak(desk, caller, 'staff-bye');
       expect(await desk.evaluate(() => window.__mix.heardMs), 'the desk heard the caller').toBeGreaterThan(1000);
       await quiet();
       await n.show('end-call', endBtn, async () => { await clearPointer(desk); await endBtn.click(); }, { actAt: 2200, hold: 800 });
@@ -224,11 +228,16 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
     await endCallerChat(chat);
     await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
     // status changes are refused during a call or wrap-up: finish them first
-    await endBtn.click({ timeout: 2000 }).catch(() => {});
+    await endBtn.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
     if (await saveBtn.isVisible().catch(() => false)) {
       await wrapUp.selectOption('resolved').catch(() => {});
-      await saveBtn.click({ timeout: 5000 }).catch(() => {});
+      await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
+      await expect(empty).toBeVisible({ timeout: 15000 }).catch(() => {});
     }
-    await leaveOffline(desk); // proves Offline: a refused toggle fails the take instead of leaving the agent Ready
+    // DOM clicks: the kept end card covers the page and would take a pointer click. Then prove Offline: a refused toggle fails the take instead of leaving the agent Ready
+    if (desk.url().includes('/desk')) {
+      await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
+      await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+    }
   }
 });

@@ -15,8 +15,8 @@ A staff member works the agent desk. They go Ready, turn down one chat offer, ta
 |---|---|---|
 | Go Ready | Staff | "You are offline", then Ready pressed and "No one is waiting for you" |
 | Turn down an offer | Staff | A chat offer with the summary "The caller asked for a person.". Decline, then no offer on the desk and Ready still pressed |
-| Take a chat | Staff | The "not verified" badge, Accept, the transcript ("Sensitive values are hidden"), a typed reply and "Sent.", End call, the wrap-up "How did it end: Resolved", then "No one is waiting for you" |
-| A phone call arrives | Staff | A voice call offer, Accept, Join audio, "You are on the call.", the two people talk (heard), End call and the wrap-up |
+| Take a chat | Staff | The "not verified" badge, Accept, the transcript ("Sensitive values are hidden"), a typed reply, Send and "Sent.", End call, the wrap-up "How did it end: Resolved", then "No one is waiting for you" |
+| A phone call arrives | Staff | A voice call offer, Accept, Join audio, "You are on the call.", the staff member greets, the caller says what it is about, the staff member answers (heard), End call and the wrap-up |
 | Close | Staff | Offline, then the end card |
 
 The spec asserts each claim the narration makes: the summary text, the trigger `caller_request`, the badge, no offer left after Decline, Ready after each wrap-up, and that the chat customer received the reply as a person (asserted on the offscreen customer page, not narrated).
@@ -44,7 +44,8 @@ Filled in after the take (first full frame of each chapter card).
 
 - Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json).
 - Caller: Kokoro `am_michael`. Staff member: Kokoro `am_adam`. Both synthetic, played in as each side's microphone (`DEMO_SET=person` in `scripts/demo_caller_wavs.sh`).
-- During the phone call, a narrator line starts only after the caller has been quiet for 1.5 s.
+- During the phone call, a narrator line starts only after the caller has been quiet for 1.5 s, and one line comes before each turn. The WAV set also has "thanks" and "staff-bye"; the spec leaves them out so no caption stays up over 10 s.
+- The offer badges and the desk status notes are 12 px; the spec zooms them 1.25 with a constructed stylesheet.
 
 ## Demo data
 
@@ -56,7 +57,7 @@ Filled in after the take. Known waits: each offer takes model time to arrive, an
 
 ## Reproduce
 
-Needs the live stack with human handoff on (`ESCALATION_HUMANS=1`, set in `deploy/compose.demo.yaml`) and queue `general` open. Before each take, `demo-agent-1` must be signed out of the desk elsewhere and no other agent may be Ready. No reseed is needed. The take spends model calls for three handoffs and leaves `demo-agent-1` Offline.
+Needs the live stack with human handoff on (`ESCALATION_HUMANS=1`, set in `deploy/compose.demo.yaml`) and queue `general` open. Before each take, `demo-agent-1` must be signed out of the desk elsewhere and no other agent may be Ready. No reseed and no memory clearing are needed (nobody is verified, and memory is kept only for verified customers), but `scripts/demo_caller_wavs.sh` needs a readable callers file even for `DEMO_SET=person`. The take spends model calls for three handoffs and leaves `demo-agent-1` Offline.
 
 ```sh
 export DEMO_OUT=$HOME/synapse-run/demo-out

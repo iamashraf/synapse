@@ -91,7 +91,12 @@
   },
   {
     "id": "send",
-    "text": "Then Send. The desk says Sent.",
+    "text": "Then the staff member presses Send.",
+    "caption": "Send"
+  },
+  {
+    "id": "sent",
+    "text": "The desk says Sent.",
     "caption": "Sent."
   },
   {
@@ -136,22 +141,27 @@
   },
   {
     "id": "on-call",
-    "text": "The desk says You are on the call.",
+    "text": "The desk says You are on the call. Both voices you hear are synthetic.",
     "caption": "You are on the call."
   },
   {
     "id": "greet",
-    "text": "The staff member speaks first. Both voices are synthetic.",
-    "caption": "Synthetic voices"
+    "text": "The staff member speaks first.",
+    "caption": "The staff member speaks"
   },
   {
     "id": "caller-says",
-    "text": "The caller says it's about a charge on the account.",
+    "text": "Now the caller says what it's about.",
     "caption": "The caller explains"
   },
   {
+    "id": "staff-turn",
+    "text": "The staff member answers.",
+    "caption": "The staff member answers"
+  },
+  {
     "id": "end-call",
-    "text": "When they are done, the staff member presses End call.",
+    "text": "Then the staff member presses End call.",
     "caption": "End call"
   },
   {

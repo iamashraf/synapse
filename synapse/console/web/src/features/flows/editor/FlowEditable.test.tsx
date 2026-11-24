@@ -179,7 +179,7 @@ describe('flow editing', () => {
     await open();
     await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
-    const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'text' });
+    const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'Text' });
     await userEvent.clear(text);
     await userEvent.type(text, 'Hello there');
     await userEvent.tab();
@@ -191,7 +191,7 @@ describe('flow editing', () => {
     await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
-    expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
+    expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'Text' }).disabled).toBe(true);
     expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();

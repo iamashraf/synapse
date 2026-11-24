@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { Catalogue, FlowGraph, JsonValue, StepField } from '@/api';
 import { Field, Input, Select, UntrustedText } from '@/ui';
 import { messages } from '../messages';
-import { check, controlFor, hintFor, toValue } from './fields';
+import { asOptions, asStrings, check, controlFor, hintFor, toValue } from './fields';
+import { fieldLabel } from './labels';
+import { ChipsField } from './ChipsField';
+import { OptionsField } from './OptionsField';
+import { ToolsField } from './ToolsField';
 
 const m = messages.editor.inspector;
 type Node = FlowGraph['nodes'][number];
@@ -15,12 +19,29 @@ interface Props {
   readonly onPatch: (patch: Readonly<Record<string, JsonValue>>) => void;
 }
 
+/** The friendly label, then the raw key beside it for anyone who needs it. The key is hidden from screen readers. */
+function Label({ name }: { readonly name: string }): ReactNode {
+  const friendly = fieldLabel(name);
+  return <>{friendly}{friendly !== name && <span className="flows-key mono" aria-hidden="true">{name}</span>}</>;
+}
+
+/** A field made of several controls: a labelled group instead of one label for one control. */
+function Group({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="field" role="group" aria-labelledby={id}>
+      <div id={id} className="flows-group-label"><Label name={name} /></div>
+      {children}
+    </div>
+  );
+}
+
 /** One typed control per catalogue field. Nothing the catalogue does not list gets a control. */
 export function StepFields({ node, fields, catalogue, disabled, onPatch }: Props) {
   return (
     <>
       {fields.map((field) => (
-        <FieldRow key={`${node.id}:${field.name}`} field={field} value={node[field.name]} catalogue={catalogue} disabled={disabled} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
+        <FieldRow key={`${node.id}:${field.name}`} field={field} value={node[field.name]} agent={typeof node['agent'] === 'string' ? node['agent'] : undefined} catalogue={catalogue} disabled={disabled} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
       ))}
     </>
   );
@@ -29,20 +50,35 @@ export function StepFields({ node, fields, catalogue, disabled, onPatch }: Props
 interface RowProps {
   readonly field: StepField;
   readonly value: JsonValue | undefined;
+  readonly agent: string | undefined;
   readonly catalogue: Catalogue;
   readonly disabled: boolean;
   readonly onPatch: (value: JsonValue) => void;
 }
 
-function FieldRow({ field, value, catalogue, disabled, onPatch }: RowProps) {
-  const control = controlFor(field);
+function FieldRow({ field, value, agent, catalogue, disabled, onPatch }: RowProps) {
+  const control = controlFor(field, value);
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const label = field.name;
+  const label = <Label name={field.name} />;
   const hint = hintFor(field);
   const props = hint === undefined ? {} : { hint };
 
+  if (control === 'hidden') return null;
+  if (control === 'tools') {
+    return (
+      <Group name={field.name}>
+        <ToolsField value={asStrings(value) ?? []} agentTools={catalogue.agents.find((a) => a.id === agent)?.tools ?? []} tools={catalogue.tools} max={field.max} disabled={disabled} onChange={onPatch} />
+      </Group>
+    );
+  }
+  if (control === 'chips') {
+    return <Group name={field.name}><ChipsField label={fieldLabel(field.name)} value={asStrings(value) ?? []} disabled={disabled} onChange={onPatch} /></Group>;
+  }
+  if (control === 'options') {
+    return <Group name={field.name}><OptionsField value={asOptions(value) ?? {}} field={field} disabled={disabled} onChange={onPatch} /></Group>;
+  }
   if (control === 'json') {
     return (
       <Field label={label} hint={m.unknownKind(field.kind)}>

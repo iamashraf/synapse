@@ -16,4 +16,18 @@
 .flows-inspector-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .flows-inspector .in[type="checkbox"] { width: auto; height: auto; align-self: flex-start; }
 .flows-inspector .in[readonly] { color: var(--text-2); border-style: dashed; }
+/* A label reads friendly name first, the raw key small and mono at the far end. */
+.flows-inspector .field > label, .flows-group-label { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text); }
+.flows-key { margin-left: auto; font-size: var(--fs-2xs); font-weight: var(--fw-regular); color: var(--text-3); }
+.flows-tools { border: var(--bw) solid var(--line-strong); border-radius: var(--r-2); }
+.flows-tools + .flows-tools { margin-top: var(--s-2); }
+.flows-tools-title { padding: var(--s-1) var(--s-2); font-size: var(--fs-2xs); color: var(--text-2); border-bottom: var(--bw) solid var(--line); }
+.flows-tool { display: flex; align-items: center; gap: var(--s-2); min-height: var(--row-h-compact); padding: 0 var(--s-2); border-bottom: var(--bw) solid var(--line); font-size: var(--fs-sm); }
+.flows-tool:last-child { border-bottom: 0; }
+.flows-tool .pill { margin-left: auto; }
+.flows-option { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); border: var(--bw) solid var(--line); border-radius: var(--r-1); }
+.flows-option-head { display: flex; gap: var(--s-1); align-items: center; }
+.flows-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
+.flows-chip { display: inline-flex; align-items: center; gap: var(--s-1); padding-left: var(--s-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); font-size: var(--fs-xs); }
+.flows-chips .in { flex: 1; min-width: calc(var(--s-7) * 2); }
 @media (max-width: 900px) { .flows-inspector { width: auto; border-left: 0; border-top: var(--bw) solid var(--line); } }

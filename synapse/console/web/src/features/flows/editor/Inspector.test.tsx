@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Catalogue, FlowGraph } from '@/api';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
+import { lostCardV5 } from '@/api/fixtures/lostCardLine';
 import { parseFlowGraph } from '@/api/schemas';
 import { Inspector, type InspectorEdit } from './Inspector';
 import { StepList } from './StepList';
@@ -64,17 +65,17 @@ describe('Inspector fields', () => {
   it('renders a control per catalogue kind and a read-only JSON for the rest', () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
     const p = within(panel());
-    expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'line' }).value).toBe('HELLO');
-    const timeout = p.getByRole<HTMLInputElement>('textbox', { name: 'timeout_s' });
+    expect(p.getAllByRole<HTMLSelectElement>('combobox', { name: 'Line' })[0]?.value).toBe('HELLO');
+    const timeout = p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' });
     expect(timeout.inputMode).toBe('numeric');
     expect(p.getByText('Between 5 and 120.')).toBeTruthy();
-    expect(p.getByRole('checkbox', { name: 'required' })).toBeTruthy();
+    expect(p.getByRole('checkbox', { name: 'Required' })).toBeTruthy();
     expect(within(p.getByRole('combobox', { name: 'mood' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['(none)', 'calm', 'brisk']);
-    const lines = p.getByRole<HTMLInputElement>('textbox', { name: 'lines' });
-    expect(lines.readOnly).toBe(true);
-    expect(lines.value).toBe('{"a":"x"}');
+    expect(p.queryByRole('textbox', { name: 'lines' })).toBeNull();
+    expect(p.queryByText('{"a":"x"}')).toBeNull();
     expect(p.getByRole<HTMLInputElement>('textbox', { name: 'odd' }).value).toBe('{"deep":[1]}');
-    expect(p.getAllByText(/does not edit fields of kind/)).toHaveLength(3);
+    expect(p.getAllByText(/does not edit fields of kind/)).toHaveLength(1);
+    expect(p.getByRole('group', { name: 'Tools' })).toBeTruthy();
   });
 
   it('shows a fixed line text as text, never as markup', () => {
@@ -87,12 +88,12 @@ describe('Inspector fields', () => {
   it('shows the tool note for a state-changing tool and the agent and tool pickers from the catalogue', () => {
     render(<Harness start={{ kind: 'node', id: 'block' }} />);
     expect(within(panel()).getByText('This tool changes state. The guard check applies.')).toBeTruthy();
-    expect(within(panel()).getByRole('combobox', { name: 'tool' })).toBeTruthy();
+    expect(within(panel()).getByRole('combobox', { name: 'Tool' })).toBeTruthy();
   });
 
   it('checks required, minimum and maximum on blur and writes only a valid value', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
-    const input = within(panel()).getByRole<HTMLInputElement>('textbox', { name: 'timeout_s' });
+    const input = within(panel()).getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' });
     await userEvent.clear(input);
     await userEvent.tab();
     expect(within(panel()).getByText('Required.')).toBeTruthy();
@@ -121,10 +122,100 @@ describe('Inspector fields', () => {
     await userEvent.type(tone, 'toolong');
     await userEvent.tab();
     expect(within(panel()).getByText('At most 5 characters.')).toBeTruthy();
-    await userEvent.click(within(panel()).getByRole('checkbox', { name: 'required' }));
+    await userEvent.click(within(panel()).getByRole('checkbox', { name: 'Required' }));
     expect(node('greet')).toMatchObject({ required: true });
     await userEvent.selectOptions(within(panel()).getByRole('combobox', { name: 'mood' }), 'brisk');
     expect(node('greet')).toMatchObject({ mood: 'brisk' });
+  });
+});
+
+describe('Inspector typed editors', () => {
+  const pick = { kind: 'node', id: 'lost_card' } as const;
+  const optionsGraph = (options: Record<string, string[]>): FlowGraph => ({
+    schema: 1, flow: 'f', description: '', start: 'ask',
+    nodes: [{ id: 'ask', type: 'collect', prompt: 'Which?', slot: 'card', options }, { id: 'bye', type: 'end', outcome: 'resolved' }],
+    edges: [],
+  });
+
+  it('shows friendly labels with the raw key beside them, hidden from the accessible name', () => {
+    render(<Harness graph={lostCardV5} start={pick} />);
+    const p = within(panel());
+    const turns = p.getByRole('textbox', { name: 'Turn limit' });
+    const key = p.getByText('max_turns', { selector: '.flows-key' });
+    expect(key.getAttribute('aria-hidden')).toBe('true');
+    expect(key.closest('label')).toBe(document.querySelector(`label[for="${turns.id}"]`));
+    expect(p.getByText('Between 1 and 500.')).toBeTruthy();
+  });
+
+  it('lists the agent tools first with a state pill and a counter, and unticking keeps the order', async () => {
+    render(<Harness graph={lostCardV5} start={pick} />);
+    const p = within(panel());
+    const mine = within(p.getByRole('group', { name: "This agent's tools" }));
+    expect(mine.getAllByRole('checkbox').map((c) => c.getAttribute('id') && document.querySelector(`label[for="${c.id}"]`)?.textContent)).toEqual(['List cards', 'Recall memory', 'Request freeze']);
+    const row = mine.getByRole('checkbox', { name: 'Request freeze' }).closest<HTMLElement>('.flows-tool');
+    expect(row && within(row).getByText('changes state')).toBeTruthy();
+    const other = within(p.getByRole('group', { name: 'Other tools' }));
+    expect(other.getByRole('checkbox', { name: 'Order replacement card' })).toBeTruthy();
+    expect(p.getByText('4 of 12')).toBeTruthy();
+    await userEvent.click(mine.getByRole('checkbox', { name: 'List cards' }));
+    expect(node('lost_card')).toMatchObject({ tools: ['request_freeze', 'order_replacement_card', 'recall_memory'] });
+    expect(p.getByText('3 of 12')).toBeTruthy();
+    expect(p.queryByRole('textbox', { name: 'lines' })).toBeNull();
+  });
+
+  it('keeps a tool the catalogue lacks ticked, and an empty list stays empty', async () => {
+    const g: FlowGraph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, tools: ['gone_tool'] } : n)) };
+    render(<Harness graph={g} start={pick} />);
+    const box = within(panel()).getByRole<HTMLInputElement>('checkbox', { name: 'gone_tool (not in the catalogue)' });
+    expect(box.checked).toBe(true);
+    await userEvent.click(box);
+    expect(node('lost_card')).toMatchObject({ tools: [] });
+  });
+
+  it('stops at the tool limit and says why', async () => {
+    const g: FlowGraph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, tools: ['list_cards'] } : n)) };
+    const cat: Catalogue = { ...fixtureCatalogue, stepTypes: fixtureCatalogue.stepTypes.map((t) => (t.type === 'agent' ? { ...t, fields: t.fields.map((f) => (f.name === 'tools' ? { ...f, max: 1 } : f)) } : t)) };
+    render(<Harness graph={g} catalogue={cat} start={pick} />);
+    await userEvent.click(within(panel()).getByRole('checkbox', { name: 'Recall memory' }));
+    expect(within(panel()).getByText('At most 1 tools. Untick one first.')).toBeTruthy();
+    expect(node('lost_card')).toMatchObject({ tools: ['list_cards'] });
+  });
+
+  it('disables every typed control when read only', () => {
+    render(<Harness graph={lostCardV5} reason="No permission" start={pick} />);
+    const p = within(panel());
+    expect(p.getAllByRole<HTMLInputElement>('checkbox').every((c) => c.disabled)).toBe(true);
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Turn limit' }).disabled).toBe(true);
+    expect(p.getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
+  });
+
+  it('edits options as rows and writes only a valid set', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    expect(p.getByRole('textbox', { name: 'Option 1 label' })).toBeTruthy();
+    await userEvent.type(p.getByRole('textbox', { name: 'Phrases for yes' }), 'sure{Enter}');
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes', 'sure'], no: ['no'] } });
+    await userEvent.click(p.getByRole('button', { name: 'Remove option no' }));
+    expect(p.getByText('Add at least 2 options.')).toBeTruthy();
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes', 'sure'], no: ['no'] } });
+    await userEvent.click(p.getByRole('button', { name: 'Add option' }));
+    await userEvent.type(p.getByRole('textbox', { name: 'Option 2 label' }), 'maybe');
+    await userEvent.tab();
+    expect(p.getByText('Each option needs 1 to 6 phrases.')).toBeTruthy();
+    await userEvent.type(p.getByRole('textbox', { name: 'Phrases for maybe' }), 'perhaps{Enter}');
+    expect(p.queryByText('Each option needs 1 to 6 phrases.')).toBeNull();
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes', 'sure'], maybe: ['perhaps'] } });
+  });
+
+  it('refuses a repeated option label', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
+    const p = within(panel());
+    const second = p.getByRole('textbox', { name: 'Option 2 label' });
+    await userEvent.clear(second);
+    await userEvent.type(second, 'Yes');
+    await userEvent.tab();
+    expect(p.getByText('Two options have the same label.')).toBeTruthy();
+    expect(node('ask')).toMatchObject({ options: { yes: ['yes'], no: ['no'] } });
   });
 });
 
@@ -164,7 +255,7 @@ describe('Inspector connections', () => {
   it('lists outgoing edges with controls and incoming edges as text, deletes an edge, and makes another step the start', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
     const p = within(panel());
-    expect(p.getAllByRole('group').length).toBe(2);
+    expect(p.getAllByRole('group', { name: /to bye$/ })).toHaveLength(2);
     await userEvent.click(p.getByRole('button', { name: 'Delete edge ok to bye' }));
     expect(graphOut().edges).toHaveLength(1);
     await userEvent.click(within(screen.getByRole('tree')).getByText('bye, End'));
@@ -186,9 +277,9 @@ describe('Inspector connections', () => {
     render(<Harness graph={sayGraph()} catalogue={real} reason="No permission" start={{ kind: 'node', id: 'greet' }} />);
     const p = within(panel());
     expect(p.getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
-    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'timeout_s' }).disabled).toBe(true);
-    expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'line' }).disabled).toBe(true);
-    expect(p.getByRole<HTMLInputElement>('checkbox', { name: 'required' }).disabled).toBe(true);
+    expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' }).disabled).toBe(true);
+    expect(p.getAllByRole<HTMLSelectElement>('combobox', { name: 'Line' })[0]?.disabled).toBe(true);
+    expect(p.getByRole<HTMLInputElement>('checkbox', { name: 'Required' }).disabled).toBe(true);
     for (const name of ['Make start step', 'Delete step', 'Delete edge ok to bye']) {
       expect(p.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(p.getByRole('button', { name }));

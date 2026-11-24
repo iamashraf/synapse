@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request } from '@/api';
+import { apiQuery, endpoints, request, type FlowLayout, type FlowVersionInfo } from '@/api';
 import { Banner, Button, IconButton, IdText, PanelErrorBoundary, Pill, useToast } from '@/ui';
-import { FlowCanvas, layoutFlow, VersionData } from '../canvas';
+import { FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
+import { ChangeList } from '../components/ChangeList';
+import { diffMarks } from '../diff';
 import { messages } from '../messages';
-import { useCatalogue } from '../queries';
+import { useCatalogue, useVersionPair } from '../queries';
 import { Dock } from './Dock';
 import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
@@ -14,6 +16,7 @@ import { Palette } from './Palette';
 import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { StepList } from './StepList';
+import { Strip } from './Strip';
 import { useFlowEditor } from './useFlowEditor';
 import { useValidation } from './useValidation';
 import './FlowEditable.css';
@@ -33,36 +36,59 @@ interface Props {
   /** The bar: identity at the start, publishing at the end. */
   readonly barStart: ReactNode;
   readonly barEnd?: ReactNode;
-  /** What the Changes view shows over the canvas (Task 8 replaces it). */
-  readonly changes?: ReactNode;
+  /** The Changes view: the version to compare with, the version list for its select, and what sits at the foot of the list. */
+  readonly changes?: undefined | { readonly from: string; readonly versions: readonly FlowVersionInfo[]; readonly onFrom: (version: string) => void; readonly foot: ReactNode };
+  /** The Versions view, in place of the stage. The editor stays mounted behind it. */
+  readonly versions?: ReactNode;
 }
+const noSelection: CanvasSelection = { kind: null, id: null };
 
 const isTextEntry = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 /** One version: the bar, the canvas (or the step list) with floating tools, a closable dock, live region. The canvas only gets callbacks. */
-export function FlowEditable({ flow, version, barStart, barEnd, ...rest }: Props) {
+export function FlowEditable({ flow, version, barStart, barEnd, versions, ...rest }: Props) {
   // The bar is the same element while the version loads, fails or changes: the Editor portals its editing controls into the slot.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
     <PanelErrorBoundary what="the flow editor">
       <div className="flows-editable">
         <EditorBar start={barStart} end={barEnd}><span ref={setSlot} className="flows-bar-slot" /></EditorBar>
-        <VersionData flow={flow} version={version}>
-          {(data) => <Editor key={`${data.name}:${data.version}`} flow={flow} version={data.version} graph={data.graph} layout={data.layout} sha={data.sha256} slot={slot} {...rest} />}
-        </VersionData>
+        {/* The Editor stays mounted behind the Versions view, so edits and undo survive. */}
+        <div className="flows-editable-data" hidden={rest.view === 'versions'}>
+          <VersionData flow={flow} version={version}>
+            {(data) => <Editor key={`${data.name}:${data.version}`} flow={flow} version={data.version} graph={data.graph} layout={data.layout} sha={data.sha256} slot={slot} {...rest} />}
+          </VersionData>
+        </div>
+        {rest.view === 'versions' && versions}
       </div>
     </PanelErrorBoundary>
   );
 }
 
-function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onReload, readOnlyReason, view, changes, slot }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd'> & { readonly version: string; readonly sha: string; readonly slot: HTMLElement | null }) {
+function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onReload, readOnlyReason, view, changes, slot }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions'> & { readonly version: string; readonly sha: string; readonly slot: HTMLElement | null }) {
   const catalogue = useCatalogue().data;
   const editor = useFlowEditor({ graph, layout, key: sha }, catalogue);
   const { state, dirty, undo, redo } = editor;
   const t = messages.editor.toolbar;
   const sv = messages.editor.save;
   const readOnly = readOnlyReason !== undefined;
+  // The Changes view shows the saved version through the diff: nothing in it edits.
+  const inChanges = view === 'changes' && changes !== undefined;
+  const locked = readOnly || inChanges;
+  const pair = useVersionPair(flow, changes?.from ?? '', version, inChanges);
+  const diffed = useMemo(() => {
+    const [a, b] = [pair.from.data, pair.to.data];
+    if (!a || !b) return undefined;
+    const { marks, merged } = diffMarks(a.graph, b.graph);
+    // A removed step sits where it was saved, else where layoutFlow puts it.
+    const gone: NonNullable<FlowLayout> = {};
+    for (const n of merged.nodes) if (marks.nodes[n.id] === 'removed' && a.layout?.[n.id]) gone[n.id] = a.layout[n.id] ?? { x: 0, y: 0 };
+    return { marks, merged, layout: { ...gone, ...(b.layout ?? {}) } };
+  }, [pair.from.data, pair.to.data]);
+  const [picked, setPicked] = useState<CanvasSelection>(noSelection);
+  const [changesClosed, setChangesClosed] = useState(false);
+  if (!inChanges && changesClosed) setChangesClosed(false);
   const check = useValidation(state.graph, !readOnly);
   const placed = placeIssues(state.graph, check.issues, check.current);
   const errors = blockingCount(check.issues);
@@ -109,7 +135,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   // Once a finished check finds nothing, the list is done: a later problem must not open the dock unasked.
   if (problemsOpen && check.current && issues.length === 0) setProblemsOpen(false);
   const warnings = issues.filter((i) => i.severity === 'warning').length;
-  const dockOpen = (selection.kind !== null && dismissed !== selection) || problemsShown;
+  const dockOpen = !inChanges && ((selection.kind !== null && dismissed !== selection) || problemsShown);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
   const narrow = () => window.innerWidth < 1440;
   const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
@@ -146,7 +172,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   }, [dirty]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (readOnly || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
+      if (locked || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
       const key = event.key.toLowerCase();
       if (key === 'z' && !event.shiftKey) undo();
       else if ((key === 'z' && event.shiftKey) || key === 'y') redo();
@@ -155,10 +181,10 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [undo, redo, readOnly]);
+  }, [undo, redo, locked]);
 
   useEffect(() => {
-    if (readOnly) return undefined;
+    if (locked) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTextEntry(event.target)) return;
       event.preventDefault();
@@ -167,13 +193,13 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [readOnly, selection]);
+  }, [locked, selection]);
 
   const { setStart } = editor;
   const makeStart = useCallback(() => { if (selection.kind === 'node' && selection.id !== null) setStart(selection.id); }, [selection, setStart]);
   const tools = (
     <>
-      {!readOnly && <Button ref={addButton} icon="plus" aria-expanded={flyout} onClick={togglePalette}>{messages.editor.palette.button}</Button>}
+      {!locked && <Button ref={addButton} icon="plus" aria-expanded={flyout} onClick={togglePalette}>{messages.editor.palette.button}</Button>}
       <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
     </>
   );
@@ -203,11 +229,10 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
       <div
         ref={stage}
         className="flows-stage flows-editor-stage"
-        hidden={view === 'versions'}
         onKeyDown={(event) => { if (event.key === 'Escape' && dockOpen && !event.defaultPrevented && !isTextEntry(event.target)) closeDock(); }}
       >
         <div className="flows-stage-main" ref={main} tabIndex={-1}>
-          {asList ? (
+          {asList && !inChanges ? (
             <>
               <div className="flows-stage-list">
                 <StepList graph={state.graph} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} issues={readOnly ? undefined : placed.byId} />
@@ -217,13 +242,16 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
           ) : (
             <div className="flows-stage-canvas">
               <FlowCanvas
-                graph={state.graph}
-                layout={state.layout}
+                // Entering and leaving Changes starts from a fresh fit.
+                key={inChanges ? 'changes' : 'editor'}
+                graph={inChanges && diffed ? diffed.merged : state.graph}
+                layout={inChanges && diffed ? diffed.layout : state.layout}
                 catalogue={catalogue}
-                readOnly={readOnly}
-                {...(readOnly ? {} : { issues: placed.byId })}
-                selection={state.selection}
-                onSelect={select}
+                readOnly={locked}
+                {...(locked ? {} : { issues: placed.byId })}
+                {...(inChanges && diffed ? { diff: diffed.marks } : {})}
+                selection={inChanges ? picked : state.selection}
+                onSelect={inChanges ? setPicked : select}
                 onMoveNode={readOnly ? undefined : editor.move}
                 onMoveEnd={readOnly ? undefined : editor.moveEnd}
                 onConnect={readOnly ? undefined : connectFrom}
@@ -232,14 +260,15 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
                 onDuplicate={readOnly ? undefined : editor.duplicate}
                 onMakeStart={readOnly ? undefined : makeStart}
                 // Read only, Tidy changes only this view: nothing can be saved.
-                onTidy={() => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}
+                onTidy={inChanges ? undefined : () => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}
                 showReturns={showReturns}
                 onToggleReturns={() => { setShowReturns((on) => !on); }}
-                tools={tools}
+                tools={inChanges ? undefined : tools}
               />
             </div>
           )}
           <div className="flows-stage-float">
+            {inChanges && dirty && <Strip tone="warning" icon="alert">{messages.diff.unsaved}</Strip>}
             {problem && (
               <Banner tone="danger" title={problem.title} action={problem.kind === 'stale' ? <Button size="sm" loading={reloading} onClick={reload}>{sv.reload}</Button> : undefined}>
                 {problem.body}
@@ -247,9 +276,13 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
               </Banner>
             )}
           </div>
-          {!readOnly && <Palette open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
-          {view === 'changes' && changes !== undefined && <div className="flows-stage-changes">{changes}</div>}
+          {!locked && <Palette open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
         </div>
+        {inChanges && !changesClosed && (
+          <Dock label={messages.diff.dockLabel} onClose={() => { setChangesClosed(true); }}>
+            <ChangeList flow={flow} from={changes.from} to={version} versions={changes.versions} onFrom={changes.onFrom} onPick={(id) => { setPicked({ kind: 'node', id }); }} foot={changes.foot} />
+          </Dock>
+        )}
         {dockOpen && (
           <Dock label={messages.editor.dock.label} onClose={closeDock}>
             {problemsShown && <Problems issues={issues} graph={state.graph} onJump={select} />}

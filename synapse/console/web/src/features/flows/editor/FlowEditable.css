@@ -1,3 +1,5 @@
 .flows-editable { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .flows-editable-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .flows-bar-slot { display: contents; }
+.flows-editable-data { display: contents; }
+.flows-editable-data[hidden] { display: none; }

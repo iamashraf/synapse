@@ -117,12 +117,42 @@ describe('publish, reject and compare', () => {
     expect(screen.queryByRole('button', { name: /Reject/ })).toBeNull();
   });
 
-  it('compares two versions read only', async () => {
+  it('shows what publishing changes: the steps, each phone number and how to undo', async () => {
+    await open('admin', '/flows/lost_card_line?version=v005');
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v5' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publish lost_card_line v5?' });
+    expect(await within(dialog).findByText('What is in v5')).toBeTruthy();
+    expect(await within(dialog).findByText('1 step added (order_confirm), 1 changed (lost_card).')).toBeTruthy();
+    const phones = within(dialog).getByRole('table', { name: 'Phone numbers' });
+    expect(within(phones).getAllByRole('row')).toHaveLength(1);
+    expect(within(phones).getByText('stays on v4')).toBeTruthy();
+    expect(within(phones).getByText('Lost card line')).toBeTruthy();
+    expect(within(phones).getByText('test only')).toBeTruthy();
+    expect(within(dialog).getByText('No caller gets v5 yet. A phone number keeps its version until you move it on the Phone numbers page.')).toBeTruthy();
+    expect(within(dialog).getByText('To undo: open Versions, then Roll back to v4.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Publish v5' })).toBeTruthy();
+  });
+
+  it('says so when the server does not list phone numbers', async () => {
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (!/\/api\/flows(\?|$)/.test(req.url)) return res;
+      const body = (await res.json()) as { items: Record<string, unknown>[] };
+      return new Response(JSON.stringify({ ...body, items: body.items.map(({ bindings: _drop, ...rest }) => rest) }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    await open('admin', '/flows/lost_card_line?version=v005');
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v5' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publish lost_card_line v5?' });
+    expect(within(dialog).getByText('This server does not list phone numbers here. Check the Phone numbers page before publishing.')).toBeTruthy();
+    expect(within(dialog).queryByRole('table')).toBeNull();
+  });
+
+  it('compares two versions read only, on the canvas, with the list in the dock', async () => {
     await open('supervisor', '/flows/card-lost?version=v003');
     await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Compare with' }), 'v002');
-    const panel = await screen.findByRole('region', { name: 'Changes from v2 to v3' });
-    expect(within(panel).getByText('Changed steps')).toBeTruthy();
-    expect(within(panel).getByText(/Hi, this is the cards line/)).toBeTruthy();
+    const dock = await screen.findByRole('region', { name: 'Changes' });
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
+    expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v002');
+    expect(await within(dock).findByText(/Hi, this is the cards line/)).toBeTruthy();
   });
 });

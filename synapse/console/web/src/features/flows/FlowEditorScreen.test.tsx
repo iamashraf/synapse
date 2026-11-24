@@ -7,6 +7,11 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 
 const canvas = () => screen.findByRole('group', { name: 'Flow canvas' });
+const rowOf = (version: string) => {
+  const found = screen.getAllByRole('row').find((r) => within(r).queryByText(version) !== null);
+  if (!found) throw new Error(`no row for ${version}`);
+  return found;
+};
 const versionSelect = () => screen.findByRole('combobox', { name: 'Flow version' });
 
 describe('flow page', () => {
@@ -118,3 +123,107 @@ describe('flow canvas states', () => {
   });
 });
 
+
+describe('Changes view', () => {
+  const openChanges = async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/lost_card_line?version=v005');
+    await canvas();
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    return screen.findByRole('region', { name: 'Changes' });
+  };
+
+  it('shows the diff on the canvas and the list in the dock', async () => {
+    const dock = await openChanges();
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v4 to v5' })).toBeTruthy();
+    expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v004');
+    expect(await within(dock).findByText(/1 step added, 1 changed, 6 connections added, description changed/)).toBeTruthy();
+    expect(within(dock).getByText('The description changed.')).toBeTruthy();
+    const added = within(dock).getByRole('button', { name: /^Added order_confirm Confirm/ });
+    expect(within(added).getByText('Added')).toBeTruthy();
+    const changed = within(dock).getByRole('button', { name: /^Changed lost_card Tools/ });
+    expect(within(changed).getByText('Changed')).toBeTruthy();
+    // The new tool is a chip, not JSON text.
+    expect(within(changed).getByText('order_replacement_card')).toBeTruthy();
+    expect(within(changed).queryByText(/\[/)).toBeNull();
+    expect(window.location.search).toBe('?version=v005&view=changes&compare=v004');
+  });
+
+  it('marks the canvas, is read only and selects a step from its card', async () => {
+    const dock = await openChanges();
+    await within(dock).findByText(/1 step added/);
+    expect(screen.getByRole('button', { name: 'order_confirm, Confirm, added' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
+    await userEvent.click(within(dock).getByRole('button', { name: /^Changed lost_card Tools/ }));
+    expect(screen.getByRole('button', { name: 'lost_card, AI, changed' }).getAttribute('aria-pressed')).toBe('true');
+    // Publish and Reject sit at the foot of the list.
+    const foot = within(dock).getByRole('group', { name: 'Review actions' });
+    expect(within(foot).getByRole('button', { name: 'Publish v5' })).toBeTruthy();
+    expect(within(foot).getByRole('button', { name: 'Reject…' })).toBeTruthy();
+  });
+
+  it('follows ?compare= and changes it from the select', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/flows/card-lost?version=v003&view=changes&compare=v001');
+    const dock = await screen.findByRole('region', { name: 'Changes' });
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+    await userEvent.selectOptions(within(dock).getByRole('combobox', { name: 'Compare with' }), 'v002');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
+    expect(window.location.search).toBe('?version=v003&view=changes&compare=v002');
+  });
+
+  it('says unsaved edits are not shown, and keeps them for the Editor', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/lost_card_line?version=v005');
+    await canvas();
+    const before = within(screen.getByRole('group', { name: 'Flow canvas' })).getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End|Say)/ }).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    expect(await screen.findByText('Unsaved edits are not shown here. Save draft to include them.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    expect(screen.queryByText('Unsaved edits are not shown here. Save draft to include them.')).toBeNull();
+    expect(within(await canvas()).getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End|Say)/ })).toHaveLength(before + 1);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);
+  });
+});
+
+describe('Versions view', () => {
+  it('shows the table instead of the canvas', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/lost_card_line?version=v005');
+    await canvas();
+    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    expect(await screen.findByRole('table', { name: 'Versions of lost_card_line' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Flow canvas' })).toBeNull();
+  });
+
+  it('asks before Open or Review discards unsaved edits', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/lost_card_line?version=v005');
+    await canvas();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    await screen.findByRole('table', { name: 'Versions of lost_card_line' });
+    const row = rowOf('v4');
+    await userEvent.click(within(row).getByRole('button', { name: 'Open' }));
+    const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(window.location.search).toBe('?version=v005&view=versions');
+    await userEvent.click(within(row).getByRole('button', { name: 'Open' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Discard edits' }));
+    await waitFor(() => { expect(window.location.search).toBe('?version=v004'); });
+    expect(await canvas()).toBeTruthy();
+  });
+
+  it('opens a draft in Changes from Review', async () => {
+    setFixtureUser('admin');
+    renderApp('/flows/lost_card_line?version=v004&view=versions');
+    await screen.findByRole('table', { name: 'Versions of lost_card_line' });
+    const row = rowOf('v5');
+    await userEvent.click(within(row).getByRole('button', { name: 'Review' }));
+    expect(await screen.findByRole('heading', { name: 'Changes from v4 to v5' })).toBeTruthy();
+    expect(window.location.search).toBe('?version=v005&view=changes&compare=v004');
+  });
+});

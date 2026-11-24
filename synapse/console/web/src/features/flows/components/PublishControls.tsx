@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type FlowVersionInfo, type PublishResult } from '@/api';
+import { apiQuery, endpoints, request, type FlowSummary, type FlowVersionInfo, type PublishResult } from '@/api';
 import { Can } from '@/auth';
-import { Banner, Button, ConfirmDialog, Dialog, DialogBody, DialogFooter, Field, IdText, Input, Icon, UntrustedText, formatVersion, refusalLabel } from '@/ui';
+import { Banner, Button, Dialog, DialogBody, DialogFooter, Field, IdText, Input, Icon, UntrustedText, formatVersion, refusalLabel } from '@/ui';
 import { messages } from '../messages';
+import { PublishImpact } from './PublishImpact';
 import { publishProblem, type PublishProblem } from './publishProblem';
 
 const m = messages.publish;
@@ -26,13 +27,15 @@ function Problem({ problem, title }: { readonly problem: PublishProblem; readonl
 
 interface Props {
   readonly flow: string;
+  /** The flow, for the publish dialog's impact: its versions and phone numbers. */
+  readonly summary: FlowSummary;
   readonly info: FlowVersionInfo;
   /** Unsaved edits: publishing uses the saved version, so it waits. */
   readonly dirty: boolean;
 }
 
 /** Publish and Reject for one Draft version. Hidden unless the role may publish. */
-export function PublishControls({ flow, info, dirty }: Props) {
+export function PublishControls({ flow, summary, info, dirty }: Props) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<'publish' | 'reject' | null>(null);
   const [problem, setProblem] = useState<PublishProblem | null>(null);
@@ -63,16 +66,17 @@ export function PublishControls({ flow, info, dirty }: Props) {
           <Button variant="danger" onClick={() => { open('reject'); }}>{messages.reject.button}</Button>
         </Can>
       )}
-      <ConfirmDialog
-        open={dialog === 'publish'}
-        title={m.title(flow, version)}
-        consequence={m.consequence(flow, version)}
-        confirmLabel={m.confirm(version)}
-        busy={publish.isPending}
-        problem={problem && dialog === 'publish' ? <Problem problem={problem} /> : undefined}
-        onConfirm={() => { publish.mutate(); }}
-        onCancel={close}
-      />
+      <Dialog open={dialog === 'publish'} onClose={close} title={m.title(flow, version)}>
+        <DialogBody>
+          <p>{m.consequence(flow, version)}</p>
+          <PublishImpact flow={summary} info={info} />
+          {problem && dialog === 'publish' && <Problem problem={problem} />}
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={close}>{messages.reject.cancel}</Button>
+          <Button variant="primary" loading={publish.isPending} onClick={() => { publish.mutate(); }}>{m.confirm(version)}</Button>
+        </DialogFooter>
+      </Dialog>
       <Dialog open={dialog === 'reject'} onClose={close} title={messages.reject.title(flow, version)} tone="danger">
         <DialogBody>
           <p>{messages.reject.consequence(flow, version)}</p>

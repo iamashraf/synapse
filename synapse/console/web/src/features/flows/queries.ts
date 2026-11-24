@@ -12,3 +12,9 @@ export function useFlows(scenario?: Scenario) {
 export function useCatalogue() {
   return useQuery(apiQuery(endpoints.catalogue));
 }
+
+/** Two versions of one flow, for a comparison. Both reads are shared with the editor's own, so no extra request when one is open. */
+export function useVersionPair(flow: string, from: string, to: string, enabled = true) {
+  const read = (version: string) => ({ ...apiQuery(endpoints.flowVersion, { params: { name: flow, version } }), enabled: enabled && version !== '' });
+  return { from: useQuery(read(from)), to: useQuery(read(to)) };
+}

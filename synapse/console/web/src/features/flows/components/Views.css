@@ -1,0 +1,47 @@
+/* The Changes list (in the dock), the Versions view and the publish impact. Tokens only. */
+.flows-changes { display: flex; flex-direction: column; gap: var(--s-3); flex: 1; min-height: 0; }
+.flows-dock-body .flows-changes h3 { margin: 0; font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); color: var(--text); }
+.flows-changes > p, .flows-changes .hint { margin: 0; }
+.flows-change {
+  display: flex; flex-direction: column; gap: var(--s-1); width: 100%; box-sizing: border-box; padding: var(--s-2) var(--s-3); text-align: left;
+  background: var(--bg-surface); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--r-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+button.flows-change:hover { background: var(--bg-hover); border-color: var(--line-strong); }
+button.flows-change:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.flows-change.is-plain { cursor: default; }
+.flows-change b { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.flows-change > span { color: var(--text-2); overflow-wrap: anywhere; }
+.flows-change-field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); }
+.flows-change-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.flows-change-chips .pill { white-space: normal; flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.flows-change-chips .pill .mono { font-size: var(--fs-2xs); overflow-wrap: anywhere; }
+.flows-change-tag {
+  display: inline-flex; align-items: center; gap: var(--s-1); height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
+  border: var(--bw) solid var(--line-strong); font-size: var(--fs-2xs); font-weight: var(--fw-semibold);
+}
+.flows-change-tag .ic { width: var(--icon-sm); height: var(--icon-sm); }
+.flows-change-tag.is-added { border-color: var(--verified-bd); background: var(--verified-bg); color: var(--verified); }
+.flows-change-tag.is-changed { border-color: var(--warning-bd); background: var(--warning-bg); color: var(--warning); }
+.flows-change-tag.is-removed { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }
+.flows-changes-foot:empty { display: none; }
+/* The dock body pads its bottom: the foot reaches over that padding so no card shows below it. */
+.flows-changes-foot { margin-top: auto; position: sticky; bottom: calc(-1 * var(--s-3)); margin-bottom: calc(-1 * var(--s-3)); padding-bottom: var(--s-3); display: flex; gap: var(--s-2); justify-content: flex-end; padding: var(--s-2) 0; background: var(--bg-surface); border-top: var(--bw) solid var(--line); }
+
+/* Versions: the table replaces the stage. */
+.flows-versions { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-4); background: var(--bg-app); display: flex; flex-direction: column; gap: var(--s-3); }
+.flows-versions > * { max-width: 72rem; }
+.flows-versions-head { display: flex; align-items: center; gap: var(--s-2); }
+.flows-versions-head h2 { margin: 0; font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); }
+.flows-versions p { margin: 0; }
+.flows-versions-phones { display: flex; flex-direction: column; gap: var(--s-1); }
+.flows-versions-actions { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.flows-versions .is-open td:first-child { box-shadow: inset var(--spine) 0 0 var(--accent); }
+
+/* Publish impact: the dialog body. */
+.flows-impact { display: flex; flex-direction: column; gap: var(--s-3); }
+.flows-impact section { display: flex; flex-direction: column; gap: var(--s-2); }
+.flows-impact h3 { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
+.flows-impact p, .flows-impact ul { margin: 0; }
+.flows-impact table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.flows-impact td { padding: var(--s-1) var(--s-2); border-top: var(--bw) solid var(--line); }
+.flows-impact td:last-child { text-align: right; }

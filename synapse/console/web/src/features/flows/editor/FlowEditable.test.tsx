@@ -387,10 +387,12 @@ describe('flow editing', () => {
     const before = nodes().length;
     await addSay();
     await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
-    expect(document.querySelector('.flows-stage')?.hasAttribute('hidden')).toBe(true);
+    expect(document.querySelector('.flows-editable-data')?.hasAttribute('hidden')).toBe(true);
+    expect(screen.queryByRole('group', { name: 'Flow canvas' })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Versions of card-lost' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v003&view=versions');
     await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
-    expect(document.querySelector('.flows-stage')?.hasAttribute('hidden')).toBe(false);
+    expect(document.querySelector('.flows-editable-data')?.hasAttribute('hidden')).toBe(false);
     expect(nodes()).toHaveLength(before + 1);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);
   });

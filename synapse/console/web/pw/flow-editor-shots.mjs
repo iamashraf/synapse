@@ -19,7 +19,7 @@ const OUT = process.env.SHOTS_OUT ?? mkdtempSync(join(tmpdir(), 'flow-editor-sho
 
 const pickLostCard = (page) => page.locator('.flows-canvas-node', { hasText: /^lost_card/ }).first().click();
 /**
- * name -> { path, prepare(page), before(page) (just before the shot), mockup, canvas, themes, zoom }; later tasks add screens. `canvas` defaults to true,
+ * name -> { path, prepare(page), before(page) (just before the shot), after(page) (just after it), mockup, canvas, themes, zoom }; later tasks add screens. `canvas` defaults to true,
  * `themes` to light and dark. `zoom` is the readout the fitted canvas must show: { min } or { exact }.
  */
 const screens = {
@@ -54,6 +54,28 @@ const screens = {
     },
     mockup: 'problems',
     zoom: { min: 95 },
+  },
+  // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
+  diff: {
+    path: '/flows/lost_card_line?version=v005&view=changes',
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
+    mockup: 'diff',
+    zoom: { min: 95 },
+  },
+  versions: {
+    path: '/flows/lost_card_line?version=v005&view=versions',
+    // The screen keeps its view when only the query changes, so the view is chosen from the switch.
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Versions' }).click(); await page.getByRole('table', { name: 'Versions of lost_card_line' }).waitFor(); },
+    mockup: 'versions',
+    canvas: false,
+  },
+  publish: {
+    path: '/flows/lost_card_line?version=v005',
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Editor' }).click(); },
+    before: async (page) => { await page.getByRole('button', { name: 'Publish v5' }).click(); await page.getByText('To undo: open Versions, then Roll back to v4.').waitFor(); },
+    after: async (page) => { await page.keyboard.press('Escape'); },
+    mockup: 'publish',
+    canvas: false,
   },
   floor: { path: '/flows/main_line?version=v005', prepare: async () => {}, mockup: 'editor', zoom: { exact: 75 }, minimap: true },
 };
@@ -166,6 +188,7 @@ for (const name of wanted) {
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
     await screen.before?.(page);
     await page.screenshot({ path: join(OUT, `app-${name}-${theme}.png`) });
+    await screen.after?.(page);
   }
   await page.getByRole('button', { name: 'Switch to light theme' }).click(); // back to light for the next screen
   const shot = await context.newPage();

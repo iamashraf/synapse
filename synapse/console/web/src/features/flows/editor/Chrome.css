@@ -27,7 +27,6 @@
 .flows-stage-float { position: absolute; top: calc(var(--s-3) + var(--s-7)); left: var(--s-3); z-index: var(--z-top); width: min(var(--dialog-w), calc(100% - 2 * var(--s-3))); display: flex; flex-direction: column; gap: var(--s-2); }
 .flows-stage-float:empty { display: none; }
 .flows-strip { border-radius: var(--r-3); box-shadow: var(--shadow-float); background: var(--bg-surface); }
-.flows-stage-changes { position: absolute; inset: 0; z-index: var(--z-top); overflow-y: auto; padding: var(--s-4); background: var(--bg-app); display: flex; flex-direction: column; gap: var(--s-3); }
 
 .flows-dock { flex: none; position: relative; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--bg-surface); border-left: var(--bw) solid var(--line); }
 .flows-dock-sep { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--s-1)); width: var(--s-2); z-index: 1; cursor: col-resize; }

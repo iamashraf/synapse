@@ -20,7 +20,12 @@ function problemWith(rows: readonly Row[], field: StepField): string | null {
   return checkOptions(toRecord(rows), field);
 }
 
+/** An invalid draft left behind when another step is selected, kept until the user comes back (or it becomes valid). The baseline says which saved value it was written against. */
+const kept = new Map<string, { readonly baseline: string; readonly rows: readonly Row[] }>();
+
 interface Props {
+  /** Names the field for the kept draft: the step id and the field. */
+  readonly draftKey: string;
   readonly value: Readonly<Record<string, readonly string[]>>;
   readonly field: StepField;
   readonly disabled: boolean;
@@ -30,12 +35,20 @@ interface Props {
 }
 
 /** Options as rows: a label and the phrases that pick it. Edits stay a draft until the whole set is valid, then it is written. */
-export function OptionsField({ value, field, disabled, reasonId, onChange }: Props) {
+export function OptionsField({ draftKey, value, field, disabled, reasonId, onChange }: Props) {
   const id = useId();
-  const [rows, setRows] = useState<readonly Row[]>(() => fromValue(value));
+  const draft = kept.get(draftKey);
+  const resumed = draft?.baseline === JSON.stringify(value);
+  const [rows, setRows] = useState<readonly Row[]>(() => (resumed ? draft.rows : fromValue(value)));
   const [seen, setSeen] = useState(JSON.stringify(value));
-  const [dirty, setDirty] = useState(false);
-  const [error, setError] = useState<string>();
+  const [dirty, setDirty] = useState(resumed);
+  const [error, setError] = useState<string | undefined>(() => (resumed ? problemWith(draft.rows, field) ?? undefined : undefined));
+  const latest = useRef({ rows, dirty, baseline: JSON.stringify(value) });
+  useEffect(() => { latest.current = { rows, dirty, baseline: seen }; });
+  useEffect(() => {
+    kept.delete(draftKey);
+    return () => { const l = latest.current; if (l.dirty) kept.set(draftKey, { baseline: l.baseline, rows: l.rows }); };
+  }, [draftKey]);
   const focusRow = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   // A change that did not come from here (an undo) replaces the rows.

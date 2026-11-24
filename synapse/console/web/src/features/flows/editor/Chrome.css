@@ -53,6 +53,6 @@
 .flows-search-list .flows-flyout-item.is-current { background: var(--bg-hover); }
 .flows-strip-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 
-input[aria-disabled="true"], textarea[aria-disabled="true"], select[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+input[aria-disabled="true"], textarea[aria-disabled="true"], select[aria-disabled="true"] { background: var(--bg-hover); border-color: var(--line); cursor: not-allowed; } /* text keeps full strength: contrast */
 
 @media (max-width: 900px) { .flows-canvas .flows-canvas-minimap { display: none; } }

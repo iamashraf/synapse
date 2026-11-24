@@ -99,7 +99,7 @@ describe('what a save sends', () => {
     const newest = fixtureLatest('card-lost');
     expect(newest?.version).toBe('v004');
     await userEvent.click(await screen.findByRole('button', { name: 'Save mine as v5 and compare' }));
-    await waitFor(() => { expect(bodies.length).toBeGreaterThan(1); });
+    await waitFor(() => { expect(bodies.length).toBeGreaterThan(2); });
     expect((bodies.at(-1) as { base: unknown }).base).toEqual({ version: 'v004', sha256: newest?.sha256 });
   });
 });

@@ -74,7 +74,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const catalogue = useCatalogue().data;
   const userId = useMe().id;
   // Positions this user placed here beat the server's, step by step.
-  const [start] = useState(() => loadLayout(userId, flow, version, new Set(graph.nodes.map((n) => n.id))) ?? layout);
+  const [start] = useState(() => { const saved = loadLayout(userId, flow, version, new Set(graph.nodes.map((n) => n.id))); return saved ? { ...layout, ...saved } : layout; });
   const editor = useFlowEditor({ graph, layout: start, key: sha }, catalogue);
   const { state, dirty, undo, redo } = editor;
   const t = messages.editor.toolbar;
@@ -82,7 +82,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const readOnly = readOnlyReason !== undefined;
   // The Changes view shows the saved version through the diff: nothing in it edits.
   const inChanges = view === 'changes' && changes !== undefined;
-  const locked = readOnly || inChanges;
+  const inVersions = view === 'versions';
+  const locked = readOnly || inChanges || inVersions;
   const shown = changes?.to ?? version;
   const pair = useVersionPair(flow, changes?.from ?? '', shown, inChanges);
   const diffed = useMemo(() => {
@@ -92,8 +93,10 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
     // A removed step sits where it was saved, else where layoutFlow puts it.
     const gone: NonNullable<FlowLayout> = {};
     for (const n of merged.nodes) if (marks.nodes[n.id] === 'removed' && a.layout?.[n.id]) gone[n.id] = a.layout[n.id] ?? { x: 0, y: 0 };
-    return { marks, merged, layout: { ...gone, ...(b.layout ?? {}) } };
-  }, [pair.from.data, pair.to.data]);
+    // The user's own positions for the version shown come last.
+    const mine = shown === version ? state.layout : loadLayout(userId, flow, shown, new Set(merged.nodes.map((n) => n.id)));
+    return { marks, merged, layout: { ...gone, ...(b.layout ?? {}), ...mine } };
+  }, [pair.from.data, pair.to.data, shown, version, state.layout, userId, flow]);
   const [picked, setPicked] = useState<CanvasSelection>(noSelection);
   const [changesClosed, setChangesClosed] = useState(false);
   if (!inChanges && changesClosed) setChangesClosed(false);
@@ -194,7 +197,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   }, [dirty]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (locked || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
+      // Read only keeps undo for positions: content edits are not possible there, so the stack holds Tidy and drags only.
+      if (inChanges || inVersions || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
       const key = event.key.toLowerCase();
       if (key === 'z' && !event.shiftKey) undo();
       else if ((key === 'z' && event.shiftKey) || key === 'y') redo();
@@ -203,17 +207,18 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [undo, redo, locked]);
+  }, [undo, redo, inChanges, inVersions]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (inVersions || event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       event.preventDefault();
-      setSearching(true);
+      // Not on top of Publish, Reject or the leave confirm.
+      if (document.querySelector('dialog[open]') === null) setSearching(true);
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, []);
+  }, [inVersions]);
 
   useEffect(() => {
     if (locked) return undefined;
@@ -242,10 +247,11 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
   const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : '';
   const search = <IconButton icon="search" label={messages.editor.search.button} onClick={() => { setSearching(true); }} />;
-  const middle = readOnly ? null : (
+  const middle = (
     <>
       <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undo} />
       <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redo} />
+      {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
       <span aria-live="polite">
@@ -254,11 +260,12 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
           : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       </span>
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: inChanges || conflict !== null || (errors > 0 && check.current && dirty) ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
+      </>)}
     </>
   );
   return (
     <div className="flows-editable-body">
-      {slot !== null && createPortal(<>{search}{middle}</>, slot)}
+      {slot !== null && !inVersions && createPortal(<>{search}{middle}</>, slot)}
       <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
       <div
         ref={stage}
@@ -289,7 +296,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                 onMoveNode={readOnly ? undefined : editor.move}
                 onMoveEnd={readOnly ? undefined : editor.moveEnd}
                 onConnect={readOnly ? undefined : connectFrom}
-                onAddFirst={readOnly ? undefined : openFlyout}
+                onAddFirst={locked ? undefined : openFlyout}
                 onDelete={readOnly ? undefined : remove}
                 onDuplicate={readOnly ? undefined : editor.duplicate}
                 onMakeStart={readOnly ? undefined : makeStart}

@@ -269,6 +269,19 @@ describe('Inspector typed editors', () => {
     expect(p.getByRole('textbox', { name: 'Option 1 label' }).getAttribute('aria-invalid')).toBeNull();
   });
 
+  it('keeps an invalid options draft when another step is selected and back', async () => {
+    render(<Harness graph={optionsGraph({ yes: ['yes'], no: ['no'] })} start={{ kind: 'node', id: 'ask' }} />);
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Add option' }));
+    await userEvent.tab();
+    const tree = within(screen.getByRole('tree'));
+    const other = tree.getAllByRole('treeitem').find((i) => !i.textContent.startsWith('ask,'));
+    await userEvent.click(other ?? document.body);
+    await userEvent.click(tree.getByText(/^ask,/));
+    const p = within(panel());
+    expect(p.getByRole('textbox', { name: 'Option 3 label' })).toBeTruthy();
+    expect(p.getByRole('alert').textContent).toBe('Give every option a label.');
+  });
+
   it('keeps row state when a middle row is removed', async () => {
     render(<Harness graph={optionsGraph({ a: ['1'], b: ['2'], c: ['3'] })} start={{ kind: 'node', id: 'ask' }} />);
     const p = within(panel());
@@ -311,6 +324,13 @@ describe('Inspector header and tabs', () => {
     await userEvent.click(tabs.getByRole('button', { name: 'Connections' }));
     expect(p.getByRole('group', { name: 'yes to freeze' })).toBeTruthy();
     expect(p.queryByRole('combobox', { name: 'Line' })).toBeNull();
+  });
+
+  it('deletes the step, not the edge, when an edge is the selection', async () => {
+    render(<Harness graph={lostCardV5} start={{ kind: 'edge', id: 'freeze_confirm:no:lost_card' }} />);
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));
+    await userEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Delete step' }));
+    expect(graphOut().nodes.some((n) => n.id === 'freeze_confirm')).toBe(false);
   });
 
   it('makes another step the start from the menu, and disables the start step actions with a reason', async () => {

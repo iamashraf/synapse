@@ -83,7 +83,8 @@ export default function FlowEditorScreen() {
   const shown = newer ?? version;
   const from = compareFor(shown, newer === null ? compare : compare || version);
   const allowed = can('flows.draft', flow);
-  const editable = isLatest && allowed;
+  // Edits in hand keep Save even when a list refetch shows a newer version: the save then answers with the conflict.
+  const editable = allowed && (isLatest || dirty);
   const open = (next: string) => {
     leave(() => {
       setChosen(next);
@@ -114,7 +115,7 @@ export default function FlowEditorScreen() {
     navigate(addressOf(path, next, to, compareWith ?? compareFor(next, '')), { replace: true });
   };
   // A save was refused: show what the newest version changed, keeping the edits (the editor stays mounted).
-  const compareNewest = (newest: string) => { setNewer(newest); setCompare(version); setView('changes'); };
+  const compareNewest = (newest: string) => { setNewer(newest); setCompare(version); setView('changes'); navigate(addressOf(path, version, 'changes', version), { replace: true }); };
   const switchView = (next: EditorView) => { setNewer(null); setView(next); navigate(addressOf(path, version, next, from), { replace: true }); };
   const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
 

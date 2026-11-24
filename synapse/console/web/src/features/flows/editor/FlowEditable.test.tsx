@@ -30,7 +30,8 @@ describe('flow editing', () => {
 
   it('shows no palette or toolbar to a supervisor, and says why', async () => {
     await open('supervisor');
-    expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
     expect(screen.getAllByText('View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
   });
@@ -62,7 +63,8 @@ describe('flow editing', () => {
 
   it('is read only on an older version', async () => {
     await open('admin', '/flows/card-lost?version=v001');
-    expect(screen.queryByRole('button', { name: 'Undo, Ctrl+Z' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
     expect(screen.getAllByText('Edit by opening the latest version').length).toBeGreaterThan(0);
     expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
   });

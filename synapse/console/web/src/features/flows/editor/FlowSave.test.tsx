@@ -95,6 +95,7 @@ describe('validate and save draft', () => {
     await staleSave();
     await userEvent.click(screen.getByRole('button', { name: 'See what changed in v4' }));
     expect(await screen.findByText(/Changes? from v3 to v4|v3.*v4/)).toBeTruthy();
+    expect(window.location.search).toBe('?version=v003&view=changes&compare=v003');
     await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^say-?\d*, Say$/ })).toBeTruthy();

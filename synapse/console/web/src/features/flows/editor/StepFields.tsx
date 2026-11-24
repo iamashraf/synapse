@@ -43,13 +43,14 @@ export function StepFields({ node, fields, catalogue, disabled, reasonId, onPatc
   return (
     <>
       {fields.map((field) => (
-        <FieldRow key={`${node.id}:${field.name}`} field={field} value={node[field.name]} agent={typeof node['agent'] === 'string' ? node['agent'] : undefined} catalogue={catalogue} disabled={disabled} reasonId={reasonId} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
+        <FieldRow key={`${node.id}:${field.name}`} draftKey={`${node.id}:${field.name}`} field={field} value={node[field.name]} agent={typeof node['agent'] === 'string' ? node['agent'] : undefined} catalogue={catalogue} disabled={disabled} reasonId={reasonId} onPatch={(value) => { onPatch({ [field.name]: value }); }} />
       ))}
     </>
   );
 }
 
 interface RowProps {
+  readonly draftKey: string;
   readonly field: StepField;
   readonly value: JsonValue | undefined;
   readonly agent: string | undefined;
@@ -65,7 +66,7 @@ export const lockProps = (c: { readonly 'aria-describedby'?: string | undefined 
   'aria-describedby': [c['aria-describedby'], disabled ? reasonId : undefined].filter(Boolean).join(' ') || undefined,
 });
 
-function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch }: RowProps) {
+function FieldRow({ draftKey, field, value, agent, catalogue, disabled, reasonId, onPatch }: RowProps) {
   const control = controlFor(field, value);
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [draft, setDraft] = useState<string | null>(null);
@@ -86,7 +87,7 @@ function FieldRow({ field, value, agent, catalogue, disabled, reasonId, onPatch 
     return <Group name={field.name}><ChipsField label={fieldLabel(field.name)} value={asStrings(value) ?? []} disabled={disabled} describedBy={disabled ? reasonId : undefined} onChange={onPatch} /></Group>;
   }
   if (control === 'options') {
-    return <Group name={field.name}><OptionsField value={asOptions(value) ?? {}} field={field} disabled={disabled} reasonId={reasonId} onChange={onPatch} /></Group>;
+    return <Group name={field.name}><OptionsField draftKey={draftKey} value={asOptions(value) ?? {}} field={field} disabled={disabled} reasonId={reasonId} onChange={onPatch} /></Group>;
   }
   if (control === 'json') {
     return (

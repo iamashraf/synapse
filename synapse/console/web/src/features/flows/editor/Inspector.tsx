@@ -120,7 +120,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
           <Icon name={kindOf(n.type).icon} />
           <div><h3 className="flows-inspector-title">{n.id}</h3><p className="flows-inspector-sub">{stepTypeLabel(n.type)}{isStart ? ` (${m.isStart})` : ''}</p></div>
           {mine && <Validity issues={mine} />}
-          <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { edit?.remove(); }} />
+          <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>
         {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}
         <Segmented label={m.panel} value={shown} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }]} />

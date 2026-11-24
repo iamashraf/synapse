@@ -72,5 +72,7 @@ describe('listChange and impactSummary', () => {
     expect(impactSummary(diffGraphs(lostCardV4, lostCardV5))).toBe('1 step added (order_confirm), 1 changed (lost_card).');
     expect(impactSummary(diffGraphs(lostCardV5, lostCardV4))).toBe('1 step changed (lost_card), 1 removed (order_confirm).');
     expect(impactSummary(diffGraphs(lostCardV4, lostCardV4))).toBe('No steps were added, changed or removed.');
+    const rewired = { ...lostCardV4, edges: lostCardV4.edges.slice(1) };
+    expect(impactSummary(diffGraphs(lostCardV4, rewired))).toBe('No steps changed. 1 connection removed.');
   });
 });

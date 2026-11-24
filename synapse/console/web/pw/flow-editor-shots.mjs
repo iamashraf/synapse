@@ -61,6 +61,7 @@ const screens = {
     prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
     mockup: 'diff',
     zoom: { min: 95 },
+    effective: true,
   },
   versions: {
     path: '/flows/lost_card_line?version=v005&view=versions',
@@ -132,12 +133,43 @@ async function canvasChecks(page, name, theme, screen) {
     check(r.outside.length === 0, `${name} ${theme}: everything inside the canvas${r.outside.length ? `: ${r.outside.join('; ')}` : ''}`);
   }
   if (screen.zoom?.exact !== undefined) check(zoom === screen.zoom.exact, `${name} ${theme}: zoom ${r.zoom} (need ${screen.zoom.exact}%)`);
+  if (screen.effective) await effectiveChecks(page, name, theme);
   check(r.minimap === Boolean(screen.minimap), `${name} ${theme}: overview map ${r.minimap ? 'shown' : 'hidden'}`);
   check(r.nearest >= 4, `${name} ${theme}: dashed attachment lines keep ${r.nearest} px from every outcome line (need 4)`);
   const c = r.contrast;
   for (const k of ['node', 'chip', 'stub', 'fallback']) if (c[k] !== null) check(c[k] >= 3, `${name} ${theme}: ${k} border contrast ${c[k]} (need 3)`);
   for (const k of ['chipText', 'summary']) if (c[k] !== null) check(c[k] >= 4.5, `${name} ${theme}: ${k} contrast ${c[k]} (need 4.5)`);
   if (theme === 'light') console.log(`     chips (rendered px vs 7 x chars + 16): ${r.chips.map((x) => `${x.text}${x.say ? ' +say' : ''} ${x.w}/${x.est}`).join(', ')}`);
+}
+
+/** Text and borders as drawn: the colour blended over its background by its own and every ancestor's opacity. Text needs 4.5, a card or chip border 3. */
+async function effectiveChecks(page, name, theme) {
+  const r = await page.evaluate(() => {
+    const rgba = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); const v = m ? m[1].split(',').map((x) => parseFloat(x)) : [0, 0, 0, 0]; return [v[0], v[1], v[2], v[3] ?? 1]; };
+    const over = (f, b) => [0, 1, 2].map((i) => f[i] * f[3] + b[i] * (1 - f[3]));
+    const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const opacity = (el) => { let o = 1; for (let e = el; e; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
+    // The first ancestor (or the element) with a painted background, as the canvas sees it through the element's own opacity.
+    const back = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] > 0) return over(c, canvasBg); } return canvasBg; };
+    const canvasBg = rgba(getComputedStyle(document.querySelector('.flows-canvas')).backgroundColor).slice(0, 3);
+    const text = [];
+    for (const el of document.querySelectorAll('.flows-canvas-title, .flows-canvas-sub, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach-label, .flows-canvas-diff, .flows-canvas-attach-diff')) {
+      const c = rgba(getComputedStyle(el).color);
+      const bg = back(el);
+      const o = opacity(el);
+      text.push({ what: `${el.className.split(' ')[0]}:${el.textContent.slice(0, 18)}`, ratio: ratio(over([c[0], c[1], c[2], c[3] * o], bg), bg) });
+    }
+    const borders = [];
+    for (const el of document.querySelectorAll('.flows-canvas-node')) {
+      const c = rgba(getComputedStyle(el).borderTopColor);
+      borders.push({ what: `card:${el.getAttribute('aria-label')}`, ratio: ratio(over([c[0], c[1], c[2], c[3] * opacity(el)], canvasBg), canvasBg) });
+    }
+    const worst = (list) => list.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+    return { text: worst(text), textCount: text.length, border: worst(borders) };
+  });
+  check(r.text.ratio >= 4.5, `${name} ${theme}: effective text contrast, lowest of ${r.textCount}: ${Math.round(r.text.ratio * 100) / 100} (${r.text.what}; need 4.5)`);
+  check(r.border.ratio >= 3, `${name} ${theme}: effective card border contrast, lowest: ${Math.round(r.border.ratio * 100) / 100} (${r.border.what}; need 3)`);
 }
 
 const wanted = process.argv.slice(2);

@@ -116,7 +116,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     }
   };
   const reload = () => { setReloading(true); void onReload().finally(() => { setReloading(false); }); };
-  const saveReason = !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
+  const saveReason = inChanges ? messages.diff.editingOff : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
   const [asList, setAsList] = useState(false);
   const [showReturns, setShowReturns] = useState(false);
   const [dismissed, setDismissed] = useState<object | null>(null);
@@ -211,8 +211,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : '';
   const middle = readOnly ? null : (
     <>
-      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={!editor.canUndo} onClick={undo} />
-      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={!editor.canRedo} onClick={redo} />
+      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undo} />
+      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redo} />
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
       <span aria-live="polite">
@@ -220,7 +220,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
           ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
           : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       </span>
-      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: errors > 0 && check.current && dirty ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
+      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: inChanges || (errors > 0 && check.current && dirty) ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
     </>
   );
   return (
@@ -263,7 +263,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
                 onTidy={inChanges ? undefined : () => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}
                 showReturns={showReturns}
                 onToggleReturns={() => { setShowReturns((on) => !on); }}
-                tools={inChanges ? undefined : tools}
+                tools={inChanges ? (changesClosed ? <Button icon="list" onClick={() => { setChangesClosed(false); }}>{messages.diff.show}</Button> : undefined) : tools}
               />
             </div>
           )}

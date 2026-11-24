@@ -73,11 +73,10 @@ export default function FlowEditorScreen() {
 
   const latest = newestFirst(flow.versions)[0]?.version;
   const isLatest = latest === version;
-  // What Changes compares `shown` with: the asked-for version if it exists, else the published one, else the one just before.
+  // What Changes compares `shown` with is always older than it: the asked-for version if it is, else the one just before. None when there is no older version.
   const compareFor = (shown: string, asked: string) => {
-    const older = newestFirst(flow.versions).filter((v) => v.version !== shown);
-    const before = older.find((v) => v.version.localeCompare(shown, 'en', { numeric: true }) < 0)?.version ?? '';
-    return [asked, flow.active ?? '', before, older[0]?.version ?? ''].find((v) => v !== '' && older.some((o) => o.version === v)) ?? '';
+    const older = newestFirst(flow.versions).filter((v) => v.version.localeCompare(shown, 'en', { numeric: true }) < 0);
+    return older.find((v) => v.version === asked)?.version ?? older[0]?.version ?? '';
   };
   const from = compareFor(version, compare);
   const allowed = can('flows.draft', flow);
@@ -162,7 +161,7 @@ export default function FlowEditorScreen() {
   const versionsView = <VersionsView flow={flow} version={version} dirty={dirty} onOpen={(next) => { show(next, 'editor'); }} onReview={(next) => { show(next, 'changes'); }} />;
   return (
     <div className="flows-editor">
-      <FlowEditable flow={name} version={version} view={view} barStart={start} barEnd={end} changes={view === 'changes' && from !== '' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onReload={reload} readOnlyReason={editable ? undefined : reason} />
+      <FlowEditable flow={name} version={version} view={view} barStart={start} barEnd={end} changes={view === 'changes' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onReload={reload} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

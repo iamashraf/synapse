@@ -59,7 +59,7 @@ export const messages = {
     button: (version: string) => `Publish ${version}`,
     unsaved: 'Save or discard your edits first. Publishing uses the saved version.',
     title: (name: string, version: string) => `Publish ${name} ${version}?`,
-    consequence: (name: string, version: string) => `${name} ${version} becomes the published version of ${name} and the current published version is retired. The gate checks run first. Phone numbers keep their versions until you change them.`,
+    consequence: (name: string, version: string) => `${name} ${version} becomes the published version of ${name} and the current published version is retired. The gate checks run first.`,
     confirm: (version: string) => `Publish ${version}`,
     impact: {
       contents: (version: string) => `What is in ${version}`,
@@ -126,9 +126,13 @@ export const messages = {
       // The first part names the unit ("1 step added"); the others do not ("1 changed").
       part: (n: number, word: string, ids: string, first: boolean) => `${String(n)} ${first ? (n === 1 ? 'step ' : 'steps ') : ''}${word} (${ids})`,
       none: 'No steps were added, changed or removed.',
+      noSteps: 'No steps changed.',
     },
     tag: { added: 'Added', changed: 'Changed', removed: 'Removed' },
-    noOlder: 'This is the only version, so there is nothing to compare with.',
+    noOlder: 'There is no older version to compare with.',
+    titleOnly: (version: string) => `Changes in ${version}`,
+    show: 'Show changes',
+    editingOff: 'Editing is off while you compare. Go back to the Editor.',
     count: {
       added: (n: number) => `${String(n)} ${n === 1 ? 'step' : 'steps'} added`,
       changed: (n: number) => `${String(n)} changed`,

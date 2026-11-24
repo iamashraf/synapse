@@ -137,8 +137,11 @@
 
 /* Changes view: marks come with text and an icon; colour only repeats them. Unchanged things recede. */
 .flows-canvas-node.is-removed { border: var(--bw-2) dashed var(--danger); background: var(--danger-bg); }
-.flows-canvas-node.is-same, .flows-canvas-edge-label.is-same, .flows-canvas-stub.is-same, .flows-canvas-attach.is-same { opacity: 0.55; }
 .flows-canvas-edge.is-same.react-flow__edge-path, .flows-canvas-return.is-same.react-flow__edge-path { opacity: 0.55; }
+/* Unchanged things recede through their fills and lines. Text keeps full strength so it stays readable. */
+.flows-canvas-node.is-same { background: var(--bg-app); }
+.flows-canvas-node.is-same .flows-canvas-icon { background: var(--bg-sunken); color: var(--text-2); }
+.flows-canvas-attach.is-same { background: var(--bg-app); color: var(--text-2); }
 .flows-canvas-diff, .flows-canvas-attach-diff {
   position: absolute; display: inline-flex; align-items: center; gap: var(--s-1); height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
   border: var(--bw) solid var(--line-strong); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); white-space: nowrap;
@@ -147,7 +150,6 @@
 .flows-canvas-diff .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .flows-canvas-attach-diff { top: calc(-1 * var(--s-1)); left: calc(-1 * var(--s-1)); height: var(--icon); padding: 0 var(--s-1); }
 .flows-canvas-edge-label.is-removed { border-style: dashed; text-decoration: line-through; }
-.flows-canvas-attach.is-removed { border-style: dashed; }
 
 .flows-canvas-node.is-added { border-color: var(--verified); }
 .flows-canvas-node.is-added:not(.is-removed) { border-width: var(--bw-2); border-style: solid; }
@@ -169,10 +171,8 @@
 .flows-canvas-edge-label.is-changed .ic, .flows-canvas-stub.is-changed .ic, .flows-canvas-stub.is-changed b { color: var(--warning); }
 .flows-canvas-edge.is-changed.react-flow__edge-path, .flows-canvas-return.is-changed.react-flow__edge-path { stroke: var(--warning); stroke-width: var(--bw-2); }
 
-.flows-canvas-node.is-removed { border-color: var(--danger); }
-.flows-canvas-node.is-removed:not(.is-removed) { border-width: var(--bw-2); border-style: solid; }
 .is-removed > .flows-canvas-diff { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }
-.flows-canvas-attach.is-removed { border: var(--bw-2) solid var(--danger); color: var(--danger); background: var(--danger-bg); }
+.flows-canvas-attach.is-removed { border: var(--bw-2) dashed var(--danger); color: var(--danger); background: var(--danger-bg); }
 .flows-canvas-attach.is-removed .flows-canvas-attach-diff { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }
 .flows-canvas-attach.is-removed .flows-canvas-attach-label { color: var(--danger); font-weight: var(--fw-semibold); }
 .flows-canvas-edge-label.is-removed, .flows-canvas-stub.is-removed { border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger); }

@@ -105,5 +105,9 @@ export function impactSummary(d: GraphDiff): string {
   const found = [['added', d.added], ['changed', d.changed], ['removed', d.removed]] as const;
   // The first part names the unit: "1 step added", then "1 changed".
   const parts = found.filter(([, list]) => list.length > 0).map(([word, list], i) => m.part(list.length, word, ids(list), i === 0));
-  return parts.length === 0 ? m.none : `${parts.join(', ')}.`;
+  if (parts.length > 0) return `${parts.join(', ')}.`;
+  // Nothing in the steps: say what else changed, if anything.
+  const c = messages.diff.count;
+  const rest = [d.edgesAdded.length > 0 && c.edgesAdded(d.edgesAdded.length), d.edgesRemoved.length > 0 && c.edgesRemoved(d.edgesRemoved.length), d.start !== null && c.start, d.description && c.description].filter((p): p is string => p !== false);
+  return rest.length === 0 ? m.none : `${m.noSteps} ${rest.join(', ')}.`;
 }

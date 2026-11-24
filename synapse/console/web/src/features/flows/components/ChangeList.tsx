@@ -67,7 +67,7 @@ interface ChangeListProps {
 export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: ChangeListProps) {
   const pair = useVersionPair(flow, from, to);
   const catalogue = useCatalogue().data;
-  const others = newestFirst(versions).filter((v) => v.version !== to);
+  const others = newestFirst(versions).filter((v) => v.version.localeCompare(to, 'en', { numeric: true }) < 0);
   const toolLabel = (name: string) => catalogue?.tools.find((t) => t.name === name)?.label ?? name;
   const stateChanging = (name: string) => catalogue?.tools.find((t) => t.name === name)?.stateChanging ?? false;
   const step = (n: FlowNode, tag: Tag) => (
@@ -81,7 +81,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
     </Card>
   ));
   const body = () => {
-    if (versions.length < 2) return <p className="hint">{m.noOlder}</p>;
+    if (from === '') return <p className="hint">{m.noOlder}</p>;
     if (pair.from.data === undefined || pair.to.data === undefined) {
       const error = pair.from.error ?? pair.to.error;
       if (pair.from.isError || pair.to.isError) {
@@ -137,7 +137,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
   };
   return (
     <div className="flows-changes">
-      <h3>{m.title(formatVersion(from), formatVersion(to))}</h3>
+      <h3>{from === '' ? m.titleOnly(formatVersion(to)) : m.title(formatVersion(from), formatVersion(to))}</h3>
       {others.length > 0 && (
         <Field label={m.compare}>
           {(control) => (

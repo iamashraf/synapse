@@ -188,6 +188,51 @@ describe('Changes view', () => {
   });
 });
 
+describe('Changes view: which versions', () => {
+  const dockFor = async (path: string, user: 'admin' | 'supervisor' = 'supervisor') => {
+    setFixtureUser(user);
+    renderApp(path);
+    return screen.findByRole('region', { name: 'Changes' });
+  };
+
+  it('with one version only, says there is nothing to compare and stays read only', async () => {
+    const dock = await dockFor('/flows/branch-hours?version=v001&view=changes');
+    expect(await within(dock).findByText('There is no older version to compare with.')).toBeTruthy();
+    expect(within(dock).getByRole('heading', { name: 'Changes in v1' })).toBeTruthy();
+    expect(within(dock).queryByRole('combobox', { name: 'Compare with' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tidy L' })).toBeNull();
+  });
+
+  it('never compares with a newer version: ?compare= pointing at one is ignored', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v002&view=changes&compare=v003');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v2' })).toBeTruthy();
+    const options = within(dock).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['v1']);
+  });
+
+  it('opens the oldest version with nothing older to compare with', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v001&view=changes&compare=v003');
+    expect(await within(dock).findByText('There is no older version to compare with.')).toBeTruthy();
+  });
+
+  it('compares a published version with the one before it, not with a newer draft', async () => {
+    const dock = await dockFor('/flows/lost_card_line?version=v005&view=changes');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v4 to v5' })).toBeTruthy();
+  });
+
+  it('can be closed and shown again, and turns Save draft and Undo off', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v003&view=changes', 'admin');
+    await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' });
+    expect(screen.getByRole('button', { name: 'Save draft' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
+    await userEvent.click(within(dock).getByRole('button', { name: 'Close panel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show changes' }));
+    expect(await screen.findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show changes' })).toBeNull();
+  });
+});
+
 describe('Versions view', () => {
   it('shows the table instead of the canvas', async () => {
     setFixtureUser('admin');

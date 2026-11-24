@@ -311,6 +311,11 @@ describe('FlowCanvas diff marks', () => {
     expect(document.querySelector('.flows-canvas-attach.is-removed')).not.toBeNull();
   });
 
+  it('does not count a removed tool in the step summary', () => {
+    change(lostCardV5, lostCardV4);
+    expect(within(screen.getByRole('button', { name: 'lost_card, AI, changed' })).getByText('Lost card · 3 tools')).toBeTruthy();
+  });
+
   it('shows no marks without a diff', () => {
     render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly selection={none} onSelect={vi.fn()} />);
     expect(document.querySelector('.is-same, .is-added, .flows-canvas-diff')).toBeNull();

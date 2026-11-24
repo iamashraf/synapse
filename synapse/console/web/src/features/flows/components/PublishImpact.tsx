@@ -16,7 +16,9 @@ export function PublishImpact({ flow, info }: { readonly flow: FlowSummary; read
   const lines = useQuery({ ...apiQuery(endpoints.lines), enabled: can('lines.read') }).data;
   // Compared with the published version, else the one just before this.
   const older = newestFirst(flow.versions).filter((v) => v.version.localeCompare(info.version, 'en', { numeric: true }) < 0);
-  const base = flow.active !== null && flow.active !== info.version ? flow.active : older[0]?.version;
+  const base = flow.active !== null && older.some((v) => v.version === flow.active) ? flow.active : older[0]?.version;
+  // Roll back is not offered for a rejected version, so the undo line names the newest older one that has it.
+  const undoTo = older.find((v) => v.version === base && v.state !== 'rejected')?.version ?? older.find((v) => v.state !== 'rejected')?.version;
   const pair = useVersionPair(flow.name, base ?? '', info.version, base !== undefined);
   const version = formatVersion(info.version);
   const label = (id: string) => lines?.items.find((l) => l.id === id)?.label ?? id;
@@ -57,7 +59,7 @@ export function PublishImpact({ flow, info }: { readonly flow: FlowSummary; read
           </>
         )}
       </section>
-      {base !== undefined && <p className="hint">{m.undo(formatVersion(base))}</p>}
+      {undoTo !== undefined && <p className="hint">{m.undo(formatVersion(undoTo))}</p>}
     </div>
   );
 }

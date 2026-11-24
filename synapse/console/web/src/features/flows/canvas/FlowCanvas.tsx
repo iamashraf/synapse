@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
@@ -378,6 +378,12 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
     const tabStop = [selection.kind === 'node' ? selection.id : null, current, graph.start].find(known) ?? model.nodes[0]?.id;
     const marks = pathMarks(model.edges, path);
     const picked = selection.kind === 'node' ? selection.id : null;
+    // A tool the Changes view shows only as removed is not one of the step's tools now (unless the step itself is removed).
+    const summaryFor = (id: string, summary: string) => {
+      const node = graph.nodes.find((x) => x.id === id);
+      if (!diff || !node || diff.nodes[id] === 'removed' || !Array.isArray(node['tools'])) return summary;
+      return summaryOf({ ...node, tools: node['tools'].filter((t) => diff.attachments[`${id}:tool:${String(t)}`] !== 'removed') }, catalogue);
+    };
     const hoveredTo = scene.stubs.find((s) => s.bundle.id === hovered)?.bundle.to;
     const above = new Map<string, number>();
     for (const s of scene.stubs) if (s.above) above.set(s.bundle.from, (above.get(s.bundle.from) ?? 0) + 1);
@@ -404,7 +410,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           selected: isPicked,
           data: {
             diff: diff ? mark(diff.nodes[n.id]) : null,
-            label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type),
+            label: n.label, type: n.type, summary: summaryFor(n.id, n.summary), ...kindOf(n.type),
             start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: n.id === hoveredTo,
             issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
             tools: isPicked && !readOnly ? { lift: 6 + STUB_SLOT * (above.get(n.id) ?? 0), onDuplicate, onDelete, onMakeStart } : null,
@@ -436,7 +442,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         }),
       ],
     };
-  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart, diff]);
+  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart, diff, graph.nodes, catalogue]);
 
   const startAt = model.nodes.find((n) => n.id === graph.start) ?? model.nodes[0];
   const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;

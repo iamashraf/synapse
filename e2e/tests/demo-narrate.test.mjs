@@ -38,6 +38,7 @@ test('say logs the cue, shows the caption and waits the clip', async () => {
   await n.say('a');
   assert.equal(n.log.marker, 1000);
   assert.equal(n.log.cues.length, 1);
+  assert.equal(n.log.cues[0].caption, 'Cap', 'the cue logs its caption');
   assert.deepEqual(caps, ['Cap']);
   assert.ok(waits[0] > 2000 && waits[0] <= 2400);
   await assert.rejects(() => n.say('nope'), /no narration line/);

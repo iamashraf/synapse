@@ -116,7 +116,7 @@ export function narrator(target, lines, opts = {}) {
       if (live && !(id in durations)) throw new Error(`no duration for "${id}" in durations.json (re-run scripts/demo_narration.sh)`);
       await pending;
       const start = Date.now();
-      log.cues.push({ id, start, ...(seat && { seat }) });
+      log.cues.push({ id, start, ...(seat && { seat }), ...(line.caption && { caption: line.caption }) }); // caption: for the stale-caption check in scripts/check_demo_gaps.mjs
       if (opts.captions !== false) await caption(page, line.caption ?? '', opts.captionPos); // no caption: clears the previous one
       const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start, opts.tailMs));
       const done = () => p;

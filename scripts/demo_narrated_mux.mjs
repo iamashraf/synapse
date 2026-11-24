@@ -2,6 +2,8 @@
 // recording (sync by the black marker, see e2e/demo/mux.mjs) into one small MP4: fps 10, crf 30, Opus 16k.
 // Usage: node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR/narration] [--dry-run]
 // Two seats: node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=video.webm[,call.webm] --seat supervisor=video.webm [--fade 0.5] [--dry-run]
+// Muting (call audio only, before the narrator is mixed in): --mute A-B (seconds on the call recording's clock, 0 = its sync marker; repeatable) and
+//   --mute-tag TAG (the caller lines with that tag in call-audio.json, e.g. id). Each range gets 0.3 s of padding. Same ranges as scripts/demo_mux.sh.
 //   Each seat is muxed with its own cues and marker (cues.json: markers { seat: ms }, a seat on every cue), then the seats are played in the
 //   order of their markers with a cross-fade (1280x720 stays full size). It writes DIR/chapters.txt (m:ss title, from cues.json chapters).
 // DIR is the case dir ($DEMO_OUT/<id>): it holds cues.json (written by the spec) and narration/<line id>.wav + durations.json (scripts/demo_narration.sh).
@@ -9,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseCueLog, cueSeconds, seatsOf, seatMarker } from '../e2e/demo/narrate.mjs';
-import { normalizeRanges, main as mux } from '../e2e/demo/mux.mjs';
+import { normalizeRanges, parseRange, rangesFromMeta, muteFilter, main as mux } from '../e2e/demo/mux.mjs';
 
 export const DUCK = 0.5; // call audio at half volume (-6 dB) under the narrator
 const rate = 48000;
@@ -29,12 +31,12 @@ export function layout(cues, durations, wavs, pad = 0.2) {
   return { clips, duck: normalizeRanges(clips.map((c) => [c.ms / 1000, c.end]), pad) };
 }
 
-// ffmpeg filter_complex: clips delayed to their cue (mono, 48 kHz), the call audio (if any) turned down inside `duck`, all summed
-export function mixFilter(clips, duck, hasCall) {
+// ffmpeg filter_complex: clips delayed to their cue (mono, 48 kHz), the call audio (if any) silenced inside `mutes` and turned down inside `duck`, all summed
+export function mixFilter(clips, duck, hasCall, mutes = []) {
   const parts = [], labels = [];
   if (hasCall) {
     const vol = duck.map(([a, b]) => `volume=${DUCK}:enable='between(t,${+a.toFixed(3)},${+b.toFixed(3)})'`);
-    parts.push(`[0:a]aresample=${rate},aformat=channel_layouts=mono${vol.length ? ',' + vol.join(',') : ''}[call]`);
+    parts.push(`[0:a]aresample=${rate},aformat=channel_layouts=mono${mutes.length ? ',' + muteFilter(mutes) : ''}${vol.length ? ',' + vol.join(',') : ''}[call]`);
     labels.push('[call]');
   }
   clips.forEach((c, i) => {
@@ -46,8 +48,8 @@ export function mixFilter(clips, duck, hasCall) {
   return parts.join(';');
 }
 
-export const mixArgs = ({ clips, duck, call, out }) => ['-y', '-hide_banner', ...(call ? ['-i', call] : []), ...clips.flatMap((c) => ['-i', c.file]),
-  '-filter_complex', mixFilter(clips, duck, !!call), '-map', '[out]', '-c:a', 'pcm_s16le', out];
+export const mixArgs = ({ clips, duck, call, out, mutes = [] }) => ['-y', '-hide_banner', ...(call ? ['-i', call] : []), ...clips.flatMap((c) => ['-i', c.file]),
+  '-filter_complex', mixFilter(clips, duck, !!call, mutes), '-map', '[out]', '-c:a', 'pcm_s16le', out];
 
 export const MARKER_S = 0.6; // the mux trims the sync marker off the start of each seat
 
@@ -79,14 +81,18 @@ export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)
 export const chapterText = (chapters) => chapters.map((c) => `${fmtTime(c.at)} ${c.title}`).join('\n') + (chapters.length ? '\n' : '');
 
 // one video + its cues -> one narrated mp4 (the whole single-video path)
-function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec }) {
+function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec, mute = [], muteTag }) {
   const cues = cueSeconds(log, seat);
   const meta = call?.replace(/\.[^./]+$/, '.json');
-  if (meta && existsSync(meta)) checkMarker(seatMarker(log, seat), JSON.parse(readFileSync(meta, 'utf8')).t0);
+  const m = meta && existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : null;
+  if (m) checkMarker(seatMarker(log, seat), m.t0);
   else if (call) console.error(`warning: no ${meta}, the marker cross-check is skipped`);
+  if (muteTag && call && !m) throw new Error(`--mute-tag needs ${meta}`);
+  const mutes = call ? normalizeRanges([...mute, ...(muteTag ? rangesFromMeta(m, muteTag) : [])]) : [];
+  if (mutes.length) console.log(`muted on the call audio (s): ${mutes.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(' ')}`);
   const { clips, duck } = layout(cues, JSON.parse(readFileSync(`${wavs}/durations.json`, 'utf8')), wavs);
   const mixed = `${dir}/narration-mix${seat ? '-' + seat : ''}.wav`;
-  const args = mixArgs({ clips, duck, call, out: mixed });
+  const args = mixArgs({ clips, duck, call, out: mixed, mutes });
   if (dry) console.log(['ffmpeg', ...args].join(' '));
   else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg mix failed');
   mux([video, mixed, out, '--crf', '30', '--abr', '16k', '--fps', '10', ...(dry ? ['--offset', '0', '--dry-run'] : [])], { run: exec }); // a dry run has no video to detect the marker in
@@ -103,17 +109,19 @@ export function run(argv, { exec = spawnSync } = {}) {
     else if (a === '--wavs') o.wavs = argv[++i];
     else if (a === '--seat') seatArgs.push(argv[++i]);
     else if (a === '--fade') o.fade = Number(argv[++i]);
+    else if (a === '--mute') (o.mute ??= []).push(parseRange(argv[++i]));
+    else if (a === '--mute-tag') o.muteTag = argv[++i];
     else if (a === '--dry-run') o.dry = true;
     else pos.push(a);
   }
   if (pos.length !== (seatArgs.length ? 2 : 3)) throw new Error('usage: demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]\n   or: demo_narrated_mux.mjs DIR out.mp4 --seat name=video.webm[,call.webm]... [--fade S]');
   const dir = pos[0], wavs = o.wavs ?? `${dir}/narration`;
   const log = parseCueLog(readFileSync(o.cues ?? `${dir}/cues.json`, 'utf8'));
-  if (!seatArgs.length) return renderOne({ dir, video: pos[1], out: pos[2], call: o.call, log, wavs, dry: o.dry, exec });
+  if (!seatArgs.length) return renderOne({ dir, video: pos[1], out: pos[2], call: o.call, log, wavs, dry: o.dry, exec, mute: o.mute, muteTag: o.muteTag });
   const out = pos[1], fade = o.fade ?? 0.5, files = new Map(seatArgs.map((s) => { const [name, rest = ''] = s.split('='), [video, call] = rest.split(','); return [name, { video, call }]; }));
   const seats = seatsOf(log);
   if (!seats.length || seats.length !== files.size || seats.some((s) => !files.get(s)?.video)) throw new Error(`--seat must name every seat in the cue log, in any order: ${seats.join(', ') || '(the log has no markers)'}`);
-  const parts = seats.map((seat) => { const part = `${dir}/seat-${seat}.mp4`; renderOne({ dir, ...files.get(seat), out: part, log, seat, wavs, dry: o.dry, exec }); return part; });
+  const parts = seats.map((seat) => { const part = `${dir}/seat-${seat}.mp4`; renderOne({ dir, ...files.get(seat), out: part, log, seat, wavs, dry: o.dry, exec, mute: o.mute, muteTag: o.muteTag }); return part; });
   const durs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
   const vdurs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec, 'stream=duration', ['-select_streams', 'v'])));
   const args = joinArgs({ parts, durs, vdurs: o.dry ? [] : vdurs, fade, out });

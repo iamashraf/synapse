@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fails when the quiet between two narration lines of one seat is under MIN seconds (default 0.5), or under 1.0 s between two cold-open lines
-// (the lines before the seat's first chapter card). Also reports every narration-free stretch over 3 s, not counting a 2 s chapter card.
+// (the lines before the seat's first chapter card). Also reports every narration-free stretch over 3 s, not counting a 2 s chapter card,
+// and every caption left on screen over 10 s (a caption stays until the next cue of its seat, or a chapter card clears it).
 // Usage: node scripts/check_demo_gaps.mjs <case dir> [min seconds]   (reads cues.json and narration/durations.json)
 import { readFileSync } from 'node:fs';
 
@@ -30,6 +31,18 @@ export function silences(log, durations) {
   }));
 }
 
+export const CAPTION_MAX = 10;
+// seconds each logged caption stays on screen: from its cue to the next cue or chapter card of the same seat (the last one: none, the end card holds it)
+export function captionSpans(log) {
+  const bySeat = {};
+  for (const c of log.cues) (bySeat[c.seat ?? ''] ??= []).push(c);
+  return Object.entries(bySeat).flatMap(([seat, cs]) => cs.slice(0, -1).flatMap((a, i) => {
+    if (!a.caption) return [];
+    const card = (log.chapters ?? []).filter((c) => (c.seat ?? '') === seat && c.start > a.start).map((c) => c.start);
+    return [{ id: a.id, caption: a.caption, on: (Math.min(cs[i + 1].start, ...card) - a.start) / 1000 }];
+  }));
+}
+
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const dir = process.argv[2], min = Number(process.argv[3] ?? 0.5);
   if (!dir) { console.error('usage: check_demo_gaps.mjs <case dir> [min seconds]'); process.exit(2); }
@@ -40,7 +53,9 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   for (const x of badCold) console.error(`cold-open gap ${x.gap.toFixed(2)} s < ${COLD_MIN} s: ${x.from} -> ${x.to}`);
   const long = silences(log, durations).filter((x) => x.free > FREE_MAX);
   for (const x of long) console.log(`narration-free ${x.free.toFixed(1)} s (> ${FREE_MAX} s): ${x.from} -> ${x.to}`);
+  const stale = captionSpans(log).filter((x) => x.on > CAPTION_MAX);
+  for (const x of stale) console.log(`caption on screen ${x.on.toFixed(1)} s (> ${CAPTION_MAX} s): ${x.id} "${x.caption}"`);
   const coldGaps = g.filter((x) => cold.has(x.from) && cold.has(x.to)).map((x) => x.gap);
-  console.log(`${g.length} gaps, smallest ${Math.min(...g.map((x) => x.gap)).toFixed(2)} s; cold-open smallest ${coldGaps.length ? Math.min(...coldGaps).toFixed(2) : 'n/a'} s; ${long.length} stretches over ${FREE_MAX} s: ${bad.length || badCold.length ? 'FAIL' : 'ok'}`);
+  console.log(`${g.length} gaps, smallest ${Math.min(...g.map((x) => x.gap)).toFixed(2)} s; cold-open smallest ${coldGaps.length ? Math.min(...coldGaps).toFixed(2) : 'n/a'} s; ${long.length} stretches over ${FREE_MAX} s; ${stale.length} captions over ${CAPTION_MAX} s: ${bad.length || badCold.length ? 'FAIL' : 'ok'}`);
   process.exit(bad.length || badCold.length ? 1 : 0);
 }

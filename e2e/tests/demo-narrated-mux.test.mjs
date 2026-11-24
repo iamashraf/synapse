@@ -30,6 +30,14 @@ test('mixFilter: adelay per clip, call audio ducked in the ranges, one amix', ()
   assert.doesNotMatch(g, /volume/);
 });
 
+test('mixFilter mutes the call audio (not the narrator) before ducking it', () => {
+  const { clips, duck } = layout(cues, dur, '/w');
+  const f = mixFilter(clips, duck, true, [[10, 12.5]]);
+  assert.match(f, /\[0:a\][^;]*volume=0:enable='between\(t,10,12\.5\)'[^;]*volume=0\.5[^;]*\[call\]/);
+  assert.doesNotMatch(f.split(';').slice(1).join(';'), /volume=0:/);
+  assert.match(mixArgs({ clips, duck, call: 'c.webm', out: 'o.wav', mutes: [[1, 2]] }).join(' '), /volume=0:enable='between\(t,1,2\)'/);
+});
+
 test('mixArgs inputs: call first, then the clips', () => {
   const { clips, duck } = layout(cues, dur, '/w');
   const a = mixArgs({ clips, duck, call: 'c.webm', out: 'o.wav' });

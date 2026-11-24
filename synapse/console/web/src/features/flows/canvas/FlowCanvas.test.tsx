@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
-import { lostCardV5 } from '@/api/fixtures/lostCardLine';
+import { lostCardV4, lostCardV5 } from '@/api/fixtures/lostCardLine';
+import { diffMarks } from '../diff';
 import { FlowCanvas, type CanvasSelection } from './index';
 
 const v = (name: string, version: string) => {
@@ -267,5 +268,51 @@ describe('FlowCanvas', () => {
       await userEvent.keyboard('{Escape}');
       expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Flow canvas' }));
     });
+  });
+});
+
+describe('FlowCanvas diff marks', () => {
+  const change = (from: typeof lostCardV4, to: typeof lostCardV5) => {
+    const { marks, merged } = diffMarks(from, to);
+    render(<FlowCanvas graph={merged} layout={null} catalogue={fixtureCatalogue} readOnly selection={none} onSelect={vi.fn()} diff={marks} />);
+  };
+
+  it('tags an added step and a changed step, and dims the others', () => {
+    change(lostCardV4, lostCardV5);
+    const added = screen.getByRole('button', { name: 'order_confirm, Confirm, added' });
+    expect(added.classList.contains('is-added')).toBe(true);
+    expect(within(added).getByText('Added')).toBeTruthy();
+    const changed = screen.getByRole('button', { name: 'lost_card, AI, changed' });
+    expect(changed.classList.contains('is-changed')).toBe(true);
+    expect(within(changed).getByText('Changed')).toBeTruthy();
+    const same = screen.getByRole('button', { name: 'front, AI' });
+    expect(same.classList.contains('is-same')).toBe(true);
+    expect(within(same).queryByText(/Added|Changed|Removed/)).toBeNull();
+  });
+
+  it('marks the new tool circle and the new connections', () => {
+    change(lostCardV4, lostCardV5);
+    const tool = screen.getByText('Order replacement card').closest('.flows-canvas-attach');
+    expect(tool?.classList.contains('is-added')).toBe(true);
+    expect(within(tool as HTMLElement).getByText('Added')).toBeTruthy();
+    const stub = [...document.querySelectorAll('.flows-canvas-stub')].find((el) => el.getAttribute('title')?.includes('yes'));
+    expect(stub?.className).toMatch(/is-added/);
+    expect(stub?.textContent).toContain('Added');
+    const chips = [...document.querySelectorAll('.flows-canvas-edge-label')];
+    expect(chips.find((el) => el.textContent.startsWith('confirm_order_'))?.className).toMatch(/is-added/);
+    expect(chips.find((el) => el.textContent.startsWith('timeout · max_turns'))?.className).toMatch(/is-same/);
+  });
+
+  it('draws a removed step as a ghost with a Removed tag', () => {
+    change(lostCardV5, lostCardV4);
+    const ghost = screen.getByRole('button', { name: 'order_confirm, Confirm, removed' });
+    expect(ghost.classList.contains('is-removed')).toBe(true);
+    expect(within(ghost).getByText('Removed')).toBeTruthy();
+    expect(document.querySelector('.flows-canvas-attach.is-removed')).not.toBeNull();
+  });
+
+  it('shows no marks without a diff', () => {
+    render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly selection={none} onSelect={vi.fn()} />);
+    expect(document.querySelector('.is-same, .is-added, .flows-canvas-diff')).toBeNull();
   });
 });

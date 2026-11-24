@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, toViewModel, type Direction, type PathStep } from './model';
+import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
@@ -50,7 +50,12 @@ export interface FlowCanvasProps {
   readonly onAddFirst?: (() => void) | undefined;
   /** Floating tools, top left, before Tidy and Return paths. */
   readonly tools?: ReactNode;
+  /** The Changes view: what was added, changed or removed. The graph is the merged one; marked things get a tag, the rest dims. */
+  readonly diff?: DiffMarks | undefined;
 }
+
+/** A mark, or 'same' for something the diff leaves alone. */
+type Diffed = DiffMark | 'same';
 
 interface StepTools {
   readonly lift: number;
@@ -74,8 +79,9 @@ interface NodeData extends Record<string, unknown> {
   editable: boolean;
   /** The one node in the Tab order; arrow keys move between the others. */
   tabStop: boolean;
+  diff: Diffed | null;
   /** Relative to the node. */
-  attachments: readonly PlacedAttachment[];
+  attachments: readonly (PlacedAttachment & { readonly diff: Diffed | null })[];
   tools: StepTools | null;
   select: () => void;
 }
@@ -88,6 +94,7 @@ interface RouteData extends Record<string, unknown> {
   /** Leaves the selected step. */
   lit: boolean;
   editable: boolean;
+  diff: Diffed | null;
   select: () => void;
 }
 
@@ -100,6 +107,7 @@ interface ReturnData extends Record<string, unknown> {
   lit: boolean;
   curve: boolean;
   editable: boolean;
+  diff: Diffed | null;
   select: () => void;
   hover: (on: boolean) => void;
 }
@@ -111,6 +119,20 @@ const onEnter = (act: () => void) => (event: KeyboardEvent) => {
   act();
 };
 const names = (events: readonly string[]) => events.join(', ');
+const diffClass = (diff: Diffed | null) => diff && `is-${diff}`;
+const diffWord = { added: messages.canvas.diff.added, changed: messages.canvas.diff.changed, removed: messages.canvas.diff.removed } as const;
+const diffIcon = { added: 'plus', changed: 'sliders', removed: 'minus' } as const;
+/** Text and an icon say what changed, so colour is never the only cue. */
+const DiffTag = ({ diff, className }: { readonly diff: Diffed | null; readonly className: string }) => (diff === null || diff === 'same' ? null : <span className={className}><Icon name={diffIcon[diff]} size="sm" />{diffWord[diff]}</span>);
+const mark = (found: DiffMark | undefined): Diffed => found ?? 'same';
+/** One diff state for a bundle: all its connections added or removed, or a mix. */
+const bundleDiff = (ids: readonly string[], diff: DiffMarks | undefined): Diffed | null => {
+  if (!diff) return null;
+  const marks = ids.map((id) => diff.edges[id]);
+  if (marks.every((m) => m === 'added')) return 'added';
+  if (marks.every((m) => m === 'removed')) return 'removed';
+  return marks.some((m) => m !== undefined) ? 'changed' : 'same';
+};
 
 /** Dashed tethers from the card bottom to each circle, in node coordinates. Ports stay left of the last circle, so a tether keeps inside the band routing leaves clear. */
 function tethers(list: readonly PlacedAttachment[]): string[] {
@@ -129,10 +151,10 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
   return (
     <div className="flows-canvas-step">
       <div
-        className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
+        className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, diffClass(data.diff), selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
         tabIndex={data.tabStop ? 0 : -1}
         role="button"
-        aria-label={t.nodeLabel(data.label, stepTypeLabel(data.type))}
+        aria-label={data.diff && data.diff !== 'same' ? t.diff.label(t.nodeLabel(data.label, stepTypeLabel(data.type)), diffWord[data.diff]) : t.nodeLabel(data.label, stepTypeLabel(data.type))}
         aria-pressed={selected}
         aria-current={data.current ? 'step' : undefined}
         title={data.label}
@@ -140,6 +162,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       >
         {(['l', 'r', 't', 'b'] as const).map((id) => <Handle key={id} id={id} type={id === 'l' ? 'target' : 'source'} position={sides[id]} isConnectable={data.editable} />)}
         {data.start && <span className="flows-canvas-start">{t.start}</span>}
+        <DiffTag diff={data.diff} className="flows-canvas-diff" />
         <span className="flows-canvas-icon"><Icon name={data.icon} /></span>
         <span className="flows-canvas-text">
           <span className="flows-canvas-title">{data.label}</span>
@@ -167,11 +190,12 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </svg>
       )}
       {data.attachments.map((a) => (
-        <span key={a.id} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing')} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
+        <span key={a.id} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
           <Icon name={a.kind === 'prompt' ? 'file' : a.kind === 'more' ? 'plus' : 'sliders'} size="sm" />
           {a.stateChanging && <span className="flows-canvas-attach-mark"><Icon name="alert" size="sm" /></span>}
           <span className="flows-canvas-attach-label" title={a.label}>{a.label}</span>
           {a.stateChanging && <span className="sr">{t.attachment.changesState}</span>}
+          {a.diff && a.diff !== 'same' && <span className="flows-canvas-attach-diff"><Icon name={diffIcon[a.diff]} size="sm" /><span className="sr">{diffWord[a.diff]}</span></span>}
         </span>
       ))}
     </div>
@@ -196,10 +220,10 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
   const on = data.taken || data.selected || data.lit;
   return (
     <>
-      <BaseEdge path={route.path} {...(markerEnd === undefined ? {} : { markerEnd })} className={cx('flows-canvas-edge', route.bundle.fallback && 'is-fallback', data.taken && 'is-path', (data.selected || data.lit) && 'is-selected')} interactionWidth={12} />
+      <BaseEdge path={route.path} {...(markerEnd === undefined ? {} : { markerEnd })} className={cx('flows-canvas-edge', route.bundle.fallback && 'is-fallback', diffClass(data.diff), data.taken && 'is-path', (data.selected || data.lit) && 'is-selected')} interactionWidth={12} />
       <EdgeLabelRenderer>
         <span
-          className={cx('flows-canvas-edge-label nodrag nopan', data.taken && 'is-path', data.selected && 'is-selected', on && 'is-on')}
+          className={cx('flows-canvas-edge-label nodrag nopan', diffClass(data.diff), data.taken && 'is-path', data.selected && 'is-selected', on && 'is-on')}
           style={{ transform: centre(route.chip) }}
           title={route.chipText === names(route.bundle.events) ? undefined : names(route.bundle.events)}
           onClick={data.select}
@@ -214,8 +238,10 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
               }
             : {})}
         >
+          {data.diff && data.diff !== 'same' && <Icon name={diffIcon[data.diff]} size="sm" />}
           {route.chipText}
           {route.says && <Icon name="message" size="sm" />}
+          {data.diff && data.diff !== 'same' && <span className="sr">{diffWord[data.diff]}</span>}
         </span>
       </EdgeLabelRenderer>
     </>
@@ -229,10 +255,10 @@ function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
   const events = stub.text.slice(stub.bundle.to.length + 1);
   return (
     <>
-      {data.curve && <BaseEdge path={stub.curve} className={cx('flows-canvas-return', data.taken && 'is-path')} interactionWidth={0} />}
+      {data.curve && <BaseEdge path={stub.curve} className={cx('flows-canvas-return', diffClass(data.diff), data.taken && 'is-path')} interactionWidth={0} />}
       <EdgeLabelRenderer>
         <span
-          className={cx('flows-canvas-stub nodrag nopan', stub.above && 'is-above', (data.lit || data.selected) && 'is-on', data.taken && 'is-path')}
+          className={cx('flows-canvas-stub nodrag nopan', diffClass(data.diff), stub.above && 'is-above', (data.lit || data.selected) && 'is-on', data.taken && 'is-path')}
           style={{ transform: `translate(${String(stub.box.x)}px, ${String(stub.box.y)}px)`, maxWidth: Math.max(0, stub.box.w) }}
           title={stub.text}
           onClick={data.select}
@@ -244,6 +270,7 @@ function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
         >
           <Icon name="undo" size="sm" />
           <b>{stub.bundle.to}</b> {events}
+          {data.diff && data.diff !== 'same' && <><Icon name={diffIcon[data.diff]} size="sm" /><span className="sr">{diffWord[data.diff]}</span></>}
         </span>
       </EdgeLabelRenderer>
     </>
@@ -327,14 +354,14 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
 }
 
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools, diff }: FlowCanvasProps) {
   const root = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [fits, setFits] = useState(0);
   const isFitted = useRef(true);
   const moveFrom = useRef<{ readonly x: number; readonly y: number; readonly zoom: number } | null>(null);
   const fitted = useMemo(() => ({ get: () => isFitted.current, set: (on: boolean) => { isFitted.current = on; } }), []);
-  // A read-only canvas gets a new graph only when another version is shown: fit that. An edited graph never refits.
+  // A read-only canvas gets a new graph only when another version is shown (or another comparison): fit that. An edited graph never refits.
   const [shown, setShown] = useState(graph);
   if (readOnly && shown !== graph) {
     setShown(graph);
@@ -359,7 +386,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
     const pick = (id: string | undefined) => () => { if (id !== undefined) onSelect({ kind: 'edge', id }); };
     return {
       nodes: model.nodes.map<Node<NodeData>>((n) => {
-        const attachments = scene.attachments.filter((a) => a.step === n.id).map((a) => ({ ...a, cx: a.cx - n.x, cy: a.cy - n.y }));
+        const attachments = scene.attachments.filter((a) => a.step === n.id).map((a) => ({ ...a, cx: a.cx - n.x, cy: a.cy - n.y, diff: diff ? mark(diff.attachments[a.id]) : null }));
         const isPicked = picked === n.id;
         // C1c: an AI step's node box takes its attachment row; the box itself lets clicks through, the card and circles do not.
         const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : NODE_H;
@@ -376,6 +403,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           focusable: false,
           selected: isPicked,
           data: {
+            diff: diff ? mark(diff.nodes[n.id]) : null,
             label: n.label, type: n.type, summary: n.summary, ...kindOf(n.type),
             start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: n.id === hoveredTo,
             issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
@@ -391,7 +419,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           return {
             id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'route', focusable: false,
             markerEnd: { type: 'arrowclosed' as const, width: 14, height: 14, color: on || picked === bundle.from || edgeSelected(bundle.edgeIds) ? 'var(--accent)' : 'var(--text-3)' },
-            data: { route, name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly, select: pick(bundle.edgeIds[0]) },
+            data: { route, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.edgeLabel(names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.from, editable: !readOnly, select: pick(bundle.edgeIds[0]) },
           };
         }),
         ...scene.stubs.map<Edge<ReturnData>>((stub) => {
@@ -400,7 +428,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           return {
             id: bundle.id, source: bundle.from, target: bundle.to, sourceHandle: 'r', targetHandle: 'l', type: 'return', focusable: false,
             data: {
-              stub, name: messages.canvas.returnLabel(bundle.to, names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.to,
+              stub, diff: bundleDiff(bundle.edgeIds, diff), name: messages.canvas.returnLabel(bundle.to, names(bundle.events)), taken: on, selected: edgeSelected(bundle.edgeIds), lit: picked === bundle.to,
               curve: showReturns || on || hovered === bundle.id, editable: !readOnly, select: pick(bundle.edgeIds[0]),
               hover: (h: boolean) => { setHovered((was) => (h ? bundle.id : was === bundle.id ? null : was)); },
             },
@@ -408,7 +436,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         }),
       ],
     };
-  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart]);
+  }, [model, scene, graph.start, readOnly, selection, onSelect, issues, current, path, hovered, showReturns, onDuplicate, onDelete, onMakeStart, diff]);
 
   const startAt = model.nodes.find((n) => n.id === graph.start) ?? model.nodes[0];
   const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;

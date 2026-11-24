@@ -1,4 +1,6 @@
 import type { FlowGraph, FlowNode, JsonValue } from '@/api';
+import { attachmentsOf, edgeIds, type DiffMarks } from './canvas';
+import { messages } from './messages';
 
 type Edge = FlowGraph['edges'][number];
 
@@ -45,3 +47,63 @@ export function diffGraphs(a: FlowGraph, b: FlowGraph): GraphDiff {
 
 export const isSame = (d: GraphDiff): boolean =>
   d.start === null && !d.description && [d.added, d.removed, d.changed, d.edgesAdded, d.edgesRemoved].every((l) => l.length === 0);
+
+const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((t): t is string => typeof t === 'string') : []);
+
+/**
+ * `diffGraphs` as marks for the canvas, and the graph to draw them on: `b` plus the steps and connections only `a` has.
+ * A changed step also keeps the tools only `a` had, so a removed tool still shows as a circle.
+ */
+export function diffMarks(a: FlowGraph, b: FlowGraph): { readonly marks: DiffMarks; readonly merged: FlowGraph } {
+  const d = diffGraphs(a, b);
+  const before = new Map(a.nodes.map((n) => [n.id, n]));
+  const nodes = b.nodes.map((n) => {
+    const gone = names(before.get(n.id)?.['tools']).filter((t) => !names(n['tools']).includes(t));
+    return gone.length > 0 ? { ...n, tools: [...names(n['tools']), ...gone] } : n;
+  });
+  const merged: FlowGraph = { ...b, nodes: [...nodes, ...d.removed], edges: [...b.edges, ...d.edgesRemoved] };
+  const added = new Set(d.edgesAdded.map(edgeKey));
+  const edges: Record<string, 'added' | 'removed'> = {};
+  const ids = edgeIds(merged);
+  merged.edges.forEach((e, i) => {
+    const id = ids[i];
+    if (id === null || id === undefined) return;
+    if (i >= b.edges.length) edges[id] = 'removed';
+    else if (added.has(edgeKey(e))) edges[id] = 'added';
+  });
+  const had = new Set(Object.values(attachmentsOf(a, undefined)).flat().map((x) => x.id));
+  const has = new Set(Object.values(attachmentsOf(b, undefined)).flat().map((x) => x.id));
+  const attachments: Record<string, 'added' | 'removed'> = {};
+  for (const id of has) if (!had.has(id)) attachments[id] = 'added';
+  for (const id of had) if (!has.has(id)) attachments[id] = 'removed';
+  const stepNodes: Record<string, 'added' | 'changed' | 'removed'> = {};
+  for (const c of d.changed) stepNodes[c.id] = 'changed';
+  for (const n of d.added) stepNodes[n.id] = 'added';
+  for (const n of d.removed) stepNodes[n.id] = 'removed';
+  return { marks: { nodes: stepNodes, edges, attachments }, merged };
+}
+
+/** What a list field gained and lost, when both values are JSON arrays of strings; otherwise null (show it as text). */
+export function listChange(from: string, to: string): { readonly added: readonly string[]; readonly removed: readonly string[]; readonly kept: readonly string[] } | null {
+  const parse = (text: string): string[] | null => {
+    try {
+      const value: unknown = JSON.parse(text);
+      return Array.isArray(value) && value.every((t) => typeof t === 'string') ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const [x, y] = [parse(from), parse(to)];
+  if (x === null || y === null) return null;
+  return { added: y.filter((t) => !x.includes(t)), removed: x.filter((t) => !y.includes(t)), kept: y.filter((t) => x.includes(t)) };
+}
+
+/** One line for the publish dialog: how many steps were added, changed and removed, with their ids. */
+export function impactSummary(d: GraphDiff): string {
+  const m = messages.diff.impact;
+  const ids = (list: readonly { readonly id: string }[]) => list.map((n) => n.id).join(', ');
+  const found = [['added', d.added], ['changed', d.changed], ['removed', d.removed]] as const;
+  // The first part names the unit: "1 step added", then "1 changed".
+  const parts = found.filter(([, list]) => list.length > 0).map(([word, list], i) => m.part(list.length, word, ids(list), i === 0));
+  return parts.length === 0 ? m.none : `${parts.join(', ')}.`;
+}

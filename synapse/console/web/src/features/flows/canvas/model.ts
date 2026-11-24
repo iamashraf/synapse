@@ -39,6 +39,14 @@ export interface ViewModel {
   readonly edges: readonly ViewEdge[];
 }
 
+export type DiffMark = 'added' | 'changed' | 'removed';
+/** What the Changes view marks on the canvas: steps, connections (by edgeIds of the merged graph) and attachments (by Attachment.id). */
+export interface DiffMarks {
+  readonly nodes: Readonly<Record<string, DiffMark>>;
+  readonly edges: Readonly<Record<string, 'added' | 'removed'>>;
+  readonly attachments: Readonly<Record<string, 'added' | 'removed'>>;
+}
+
 export type Positions = Readonly<Record<string, { readonly x: number; readonly y: number }>>;
 
 /** Positions from layoutFlow, without a catalogue. */

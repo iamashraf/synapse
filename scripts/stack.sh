@@ -295,6 +295,7 @@ ensure_demo_pepper() {
     (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
   fi
   chmod 600 "$f"
+  mkdir -p -m 700 "$ROOT/.secrets/demo/voiceprint"  # compose.demo.yaml mounts the folder; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
 }
 
 # call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it
@@ -729,6 +730,7 @@ recreate() {
     fi ;;
   esac
   placeholders_for_missing
+  ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
   export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
   set -- $list

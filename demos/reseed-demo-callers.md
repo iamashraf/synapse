@@ -17,7 +17,7 @@ The demo callers C2001 to C2003 start each take with an unfrozen card and no rep
 
 ## Steps
 
-The script `scripts/demo_reseed.sh` runs steps 1 to 5 (it prints counts only). `APP_IMAGE` defaults to `localhost/synapse-app:latest`. Run it from `<repo>`:
+The script `scripts/demo_reseed.sh` runs steps 1 to 5 (it prints counts only). When the demo voiceprint store exists, it also re-grants voice consent (see [Voice enrolment](#voice-enrolment)). `APP_IMAGE` defaults to `localhost/synapse-app:latest`. Run it from `<repo>`:
 
 ```sh
 DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh
@@ -50,3 +50,33 @@ If the reseed fails, stop. It is one transaction, so the bank is unchanged. Rest
 - Never `exec` into an existing container. The machine is shared.
 - Never stop, restart, remove or prune anything that already exists. Never remove a volume.
 - Do not print or log credentials, PINs, birth dates, one-time codes or tokens.
+
+## Voice enrolment
+
+Ana Demo (C2001) can pass the voice check on the demo stack. Only C2001 is enrolled, from a synthetic Kokoro voice (`am_michael`). Never enrol a real person's recording.
+
+| Piece | Where |
+|---|---|
+| Sealed template store and its key | `<repo>/.secrets/demo/voiceprint/` (folder 0700, files 0600, git-ignored) |
+| Call-state settings | `deploy/compose.demo.yaml`: `VOICEPRINT_SEED`, `VOICEPRINT_KEY_FILE`, the folder mounted read-only |
+| In-call enrolment | stays off: `SYNAPSE_VOICE_ENROL` is not set |
+
+Make it once:
+
+```sh
+PKI_DIR=<repo>/.pki/live/agent-client scripts/demo_caller_wavs.sh results/demo-out/wav-voice
+PKI_DIR=<repo>/.pki/live/agent-client VOICE=am_adam scripts/demo_caller_wavs.sh results/demo-out/wav-voice-stranger
+scripts/demo_voice_enrol.sh enrol results/demo-out/wav-voice
+scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wav-voice-stranger
+```
+
+- `enrol` refuses if a key or store exists. A new key would orphan the store call-state loaded. Move the folder aside to start over.
+- `check` must print four `pass` lines: the same voice matches and the stranger does not, plain and after an Opus round trip. Measured on 2026-11-24: same voice +0.165 and +0.137 over the 0.5 threshold, stranger -0.451 and -0.469.
+- Call-state reads the store at start only. Recreate it with `STACK_DEMO=1` after the first enrolment. Its log must not show `voiceprint seed refused`.
+
+What to know:
+
+- `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001 on the demo stack, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
+- There is no anti-spoofing. A replay or a voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not real-world accuracy.
+- The mount is read-only, so an in-call forget of the voiceprint fails for the demo template.
+- A reseed clears voice consent. Step 3 of `demo_reseed.sh` grants it again (call_id `seed`), as call-state does at start, so no restart is needed.

@@ -5,6 +5,7 @@
 # The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
 # DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam); it needs no persona.
+# The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
 set -eu
 OUT="${1:?usage: $0 OUT_DIR}"
@@ -22,7 +23,7 @@ if x: x.load_cert_chain("/tls/tls.crt","/tls/tls.key")
 b=json.dumps({"model":"kokoro","input":sys.stdin.read(),"voice":sys.argv[2],"response_format":"wav"}).encode()
 sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json"}),timeout=60,context=x).read())'
 speak() { # name, text on stdin
-  podman run --rm -i ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
+  podman run --rm -i --timeout 120 ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
     --entrypoint python "$IMAGE" -c "$PY" "$URL" "$VOICE" > "$OUT/$1.raw"
   ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
   echo "wrote $1.wav"
@@ -46,4 +47,8 @@ printf '%s' "Please order a replacement." | speak replace
 printf '%s' "Yes." | speak yes
 printf '%s' "Thanks, that is all." | speak bye
 printf '%s' "C, 9, 9, 9, 9" | speak wrong-id # j2: a made-up ID that never matches (voice ID is tried three times before the keypad)
-printf '%s' "$ID" | sed 's/./&, /g; s/, $//' | speak id # "C, 2, 0, 0, 1": spoken one character at a time
+printf '%s' "$ID" | sed 's/./&, /g; s/, $//' | speak id # "C, 2, 0, 0, 1": spoken one character at a time; holds the demo ID, mute it in the published audio (scripts/demo_mux.sh ranges)
+# voice enrolment clips for scripts/demo_voice_enrol.sh: three distinct lines, each over 3 s of speech after trim (verify.py ENROL_MIN_SECONDS)
+printf '%s' "My name is Ana and I have banked here for many years, mostly with my debit card." | speak enrol-1
+printf '%s' "This morning I went to the market and I think I left my wallet at the bakery counter." | speak enrol-2
+printf '%s' "I would like to keep my account safe, so please help me sort this out today." | speak enrol-3

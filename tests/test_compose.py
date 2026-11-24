@@ -495,7 +495,20 @@ def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_print
     assert (r.stdout, r.stderr) == ("", "") and len(text) == 64 and f.stat().st_mode & 0o777 == 0o600
     run("1")  # a second run keeps the value
     assert f.read_text().strip() == text
-    assert "ensure_demo_pepper" in stack_fn("up")
+    assert (tmp_path / ".secrets/demo/voiceprint").stat().st_mode & 0o777 == 0o700  # the folder compose mounts, empty = nobody enrolled
+    assert "ensure_demo_pepper" in stack_fn("up") and "ensure_demo_pepper" in stack_fn("recreate")
+
+
+DEMO_VOICEPRINT_MOUNT = "../.secrets/demo/voiceprint:/run/demo/voiceprint:ro"
+
+
+def test_demo_voiceprint_seed_is_a_read_only_folder_on_callstate_only_and_enrolment_stays_off():
+    demo = demo_doc()["services"]
+    env = demo["callstate"]["environment"]
+    assert (env["VOICEPRINT_SEED"], env["VOICEPRINT_KEY_FILE"]) == ("/run/demo/voiceprint/voiceprints.sealed", "/run/demo/voiceprint/key")
+    assert [n for n, d in demo.items() if "voiceprint/" in str(d)] == ["callstate"]
+    assert not [n for n, d in demo.items() if "SYNAPSE_VOICE_ENROL" in d.get("environment", {})]  # offline enrolment only: no in-call offer, no /voice/enrol
+    assert "VOICEPRINT_SEED" not in (ROOT / "deploy" / "compose.yaml").read_text()
 
 
 def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
@@ -503,7 +516,8 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     agent = demo_doc()["services"]["agent"]
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
-    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT])  # nothing else: no console db, no audit volume
+    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT,
+                                            DEMO_VOICEPRINT_MOUNT])  # nothing else: no console db, no audit volume
     assert all(str(v).endswith(":ro") for v in cs["volumes"])
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 

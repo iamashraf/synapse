@@ -52,9 +52,10 @@ export const mixArgs = ({ clips, duck, call, out }) => ['-y', '-hide_banner', ..
 export const MARKER_S = 0.6; // the mux trims the sync marker off the start of each seat
 
 // seats joined with a cross-fade (each seat's audio is padded with silence to its part's length, or a shorter audio would pull the next seat's voice ahead of its picture): [{ dur }] seconds -> ffmpeg args (fps 10, crf 30, Opus 16k like the single path)
-export function joinArgs({ parts, durs, fade = 0.5, out }) {
+// vdurs (optional): each part's video stream length; a video shorter than its audio (mpdecimate drops a static tail) is held on its last frame, or xfade would start the next seat after the video ended
+export function joinArgs({ parts, durs, vdurs = [], fade = 0.5, out }) {
   const v = [], a = [];
-  parts.forEach((_, i) => { v.push(`[${i}:v]fps=10,format=yuv420p,setpts=PTS-STARTPTS[v${i}]`); a.push(`[${i}:a]aresample=${rate},aformat=channel_layouts=mono,apad=whole_dur=${durs[i]}[a${i}]`); });
+  parts.forEach((_, i) => { const hold = Math.max(0, durs[i] - (vdurs[i] ?? durs[i])); v.push(`[${i}:v]fps=10,format=yuv420p,setpts=PTS-STARTPTS${hold > 0 ? `,tpad=stop_mode=clone:stop_duration=${+(hold + 0.2).toFixed(2)}` : ''}[v${i}]`); a.push(`[${i}:a]aresample=${rate},aformat=channel_layouts=mono,apad=whole_dur=${durs[i]}[a${i}]`); });
   let vl = 'v0', al = 'a0', sum = 0;
   for (let k = 1; k < parts.length; k++) {
     sum += durs[k - 1];
@@ -91,7 +92,7 @@ function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec }) {
   mux([video, mixed, out, '--crf', '30', '--abr', '16k', '--fps', '10', ...(dry ? ['--offset', '0', '--dry-run'] : [])], { run: exec }); // a dry run has no video to detect the marker in
 }
 
-const probeSeconds = (file, exec) => Number(exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout);
+const probeSeconds = (file, exec, entry = 'format=duration', stream = []) => Number(exec('ffprobe', ['-v', 'error', ...stream, '-show_entries', entry, '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout);
 
 export function run(argv, { exec = spawnSync } = {}) {
   const pos = [], seatArgs = [], o = {};
@@ -114,7 +115,8 @@ export function run(argv, { exec = spawnSync } = {}) {
   if (!seats.length || seats.length !== files.size || seats.some((s) => !files.get(s)?.video)) throw new Error(`--seat must name every seat in the cue log, in any order: ${seats.join(', ') || '(the log has no markers)'}`);
   const parts = seats.map((seat) => { const part = `${dir}/seat-${seat}.mp4`; renderOne({ dir, ...files.get(seat), out: part, log, seat, wavs, dry: o.dry, exec }); return part; });
   const durs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
-  const args = joinArgs({ parts, durs, fade, out });
+  const vdurs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec, 'stream=duration', ['-select_streams', 'v'])));
+  const args = joinArgs({ parts, durs, vdurs: o.dry ? [] : vdurs, fade, out });
   if (o.dry) console.log(['ffmpeg', ...args].join(' '));
   else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join failed');
   const text = chapterText(chapterTimes(log, durs, fade));

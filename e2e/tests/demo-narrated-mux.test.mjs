@@ -92,6 +92,10 @@ test('joinArgs cross-fades the seats; chapter times follow the joined timeline',
   const a = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [30, 20], fade: 0.5, out: 'o.mp4' }).join(' ');
   assert.match(a, /xfade=transition=fade:duration=0.5:offset=29.5/);
   assert.match(a, /acrossfade=d=0.5/);
+  assert.doesNotMatch(a, /tpad/);
+  const held = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [30, 20], vdurs: [28.5, 20], fade: 0.5, out: 'o.mp4' }).join(' '); // a video 1.5 s shorter than its audio is held on its last frame
+  assert.match(held, /\[0:v\]fps=10,format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1.7\[v0\]/);
+  assert.doesNotMatch(held, /\[1:v\][^;]*tpad/);
   const t = chapterTimes(two, [30, 20], 0.5);
   assert.deepEqual(t.map((c) => [c.title, +c.at.toFixed(2)]), [['Ask', 0.4], ['Check', 30.9]]); // 1 s - 0.6 marker; 29.5 + 2 - 0.6
   assert.equal(chapterText([{ title: 'A', at: 65.2 }]), '1:05 A\n');

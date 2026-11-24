@@ -45,4 +45,5 @@ printf '%s' "Yes, freeze it." | speak yes-freeze
 printf '%s' "Please order a replacement." | speak replace
 printf '%s' "Yes." | speak yes
 printf '%s' "Thanks, that is all." | speak bye
+printf '%s' "C, 9, 9, 9, 9" | speak wrong-id # j2: a made-up ID that never matches (voice ID is tried three times before the keypad)
 printf '%s' "$ID" | sed 's/./&, /g; s/, $//' | speak id # "C, 2, 0, 0, 1": spoken one character at a time

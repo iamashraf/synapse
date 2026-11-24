@@ -123,7 +123,7 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
     await s.goto(`${CONSOLE}/wall`); // open before the call starts: the wall lists an ended call only if it was open while the call was live
     await mark(s);
     await page.goto(CALLER);
-    await page.addStyleTag({ content: '.pill{zoom:1.2}' }); // the status pill is 12 px at zoom 1: about 14 px, readable in the video
+    await page.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.pill{zoom:1.2}'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }); // the status pill is 12 px at zoom 1: about 14 px in the video. A constructed sheet: the page's CSP blocks a <style> tag
     await mark(page);
     await page.bringToFront();
     await nc.marker();
@@ -178,6 +178,14 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await said(/confirmed it is you/i, m2, 'the voice match recognised the customer (no keypad)');
       expect(squash(await page.locator('body').innerText()), 'the caller page does not show the spoken ID').not.toContain(squash(persona.id));
       await expect(page.getByRole('group', { name: 'Enter your PIN on this keypad' }), 'no keypad on a voice match').toBeHidden();
+      // the assistant goes on by itself about 6 s after the match (the hand-off line, maybe a question about the card): all of it is waited out before the narrator speaks
+      const lastMatch = await page.evaluate(() => window.__mix.lastLoud);
+      await page.waitForFunction((t) => window.__mix.lastLoud > t + 300, lastMatch, { timeout: 20000, polling: 150 }).catch(() => console.log('no follow-up after the voice match'));
+      const asked = await expect.poll(async () => /\?\s*$/.test(agentText(await transcript(), m2).trim()), { message: 'the assistant asks about the card', timeout: 12000, intervals: [1500] }).toBe(true).then(() => true, () => false); // the probe saw no question within 12 s: the specialist waits for the caller
+      await page.waitForFunction(() => window.__mix.quietMs() >= 2500, null, { polling: 250, timeout: 60000 });
+      readBack = /freeze[\s\S]*\?/i.test(agentText(await transcript(), m2));
+      const handedOff = ((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).path ?? []).some((x) => x.event === 'handoff_lost_card');
+      console.log(`after the voice match: asked ${asked}, read-back already ${readBack}, handed off ${handedOff}`);
       await call.say('voice-ok');
       // a voice call has no chat stream: the page polls its own tier every 3 s. A voice match is voice_verified: the page shows "Partly verified"
       const status = page.getByRole('status', { name: 'Verification status' });
@@ -185,11 +193,7 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await kase.shot(page, '02-verified');
       await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await call.point('verified', status, { hold: 3000 });
-      // the assistant goes on by itself (hand-off, a question about the card): the narrator waits for the question, then for quiet
-      const asked = await expect.poll(async () => /\?\s*$/.test(agentText(await transcript(), m2).trim()), { message: 'the assistant asks about the card', timeout: 30000, intervals: [1500] }).toBe(true).then(() => true, () => false);
-      await page.waitForFunction(() => window.__mix.quietMs() >= 2500, null, { polling: 250, timeout: 60000 });
-      readBack = /freeze[\s\S]*\?/i.test(agentText(await transcript(), m2));
-      console.log(`after the voice match: asked ${asked}, read-back already ${readBack}`);
+      if (handedOff) await call.say('handoff');
       if (asked && !readBack) await call.say('ask-card');
     });
 

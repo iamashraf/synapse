@@ -1,5 +1,7 @@
 # j2: Lost card by phone
 
+> Status: re-record pending. The video and this page describe the earlier keypad take. The spec and `narration.json` are already the voice-auth version: the caller says the real customer ID in the enrolled synthetic voice, the voice match replaces the keypad, and the spoken ID and the card digits are muted in the published audio.
+
 A customer phones the help page about a lost debit card. The assistant tries to know them by voice, falls back to a keypad for the PIN, freezes the card after a read-back, and a supervisor checks the record. About 5 minutes (5:03), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
 
 [Watch the video](j2-lost-card-call-demo.mp4) (`j2-lost-card-call-demo.mp4`).

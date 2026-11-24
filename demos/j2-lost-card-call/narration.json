@@ -71,7 +71,7 @@
   },
   {
     "id": "voice-ok",
-    "text": "The assistant says: We have confirmed it is you. The voice matched.",
+    "text": "The assistant said: We have confirmed it is you. The voice matched.",
     "caption": "Voice match"
   },
   {
@@ -80,8 +80,13 @@
     "caption": "Status: Partly verified"
   },
   {
+    "id": "handoff",
+    "text": "Then the assistant passed the call to its lost-card specialist.",
+    "caption": "Hand-off to the lost-card specialist"
+  },
+  {
     "id": "ask-card",
-    "text": "The call moves on to the lost-card steps. The assistant asks about the card.",
+    "text": "The specialist asked about the card.",
     "caption": "It asks about the card"
   },
   {

@@ -126,13 +126,6 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
   const t = messages.canvas;
   return (
     <div className="flows-canvas-step">
-      {data.tools && (
-        <div className="flows-canvas-steptools nodrag nopan" role="toolbar" aria-label={t.stepTools} style={{ top: -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
-          {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
-          {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
-          {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
-        </div>
-      )}
       <div
         className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
         tabIndex={data.tabStop ? 0 : -1}
@@ -158,6 +151,14 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         )}
         {data.current && <span className="flows-canvas-now">{t.now}</span>}
       </div>
+      {/* After the card, so forward Tab reaches the card first; CSS keeps it above the card. */}
+      {data.tools && (
+        <div className="flows-canvas-steptools nodrag nopan" role="toolbar" aria-label={t.stepTools} style={{ top: -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
+          {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
+          {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
+          {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
+        </div>
+      )}
       {data.attachments.length > 0 && (
         <svg className="flows-canvas-tethers" aria-hidden="true" focusable="false">
           {tethers(data.attachments).map((d, i) => <path key={data.attachments[i]?.id} d={d} />)}
@@ -184,7 +185,6 @@ const handles = [
   { id: 'b', type: 'source' as const, position: Position.Bottom, x: NODE_W / 2, y: NODE_H, width: 1, height: 1 },
 ];
 
-const textEntry = (target: EventTarget) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 const centre = (box: Box) => `translate(-50%, -50%) translate(${String(box.x + box.w / 2)}px, ${String(box.y + box.h / 2)}px)`;
 
 /** One drawn bundle: our own path from the layout model, and its chip. */
@@ -259,7 +259,7 @@ const MINIMAP = { w: 132, h: 64, margin: 12 } as const;
 interface ViewProps {
   readonly bounds: Box;
   readonly start: { readonly x: number; readonly y: number } | undefined;
-  readonly selected: { readonly x: number; readonly y: number } | undefined;
+  readonly selected: { readonly id: string; readonly x: number; readonly y: number } | undefined;
   /** Bumped to ask for a fit (Tidy, the 0 key, a new read-only graph). */
   readonly fits: number;
   /** False once the user pans or zooms; a resize then only keeps the selection in view. */
@@ -304,10 +304,11 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
     else latest.current.keep();
   }, [width, height, sized, fitted]);
   // A newly selected step (an added or duplicated one may land off screen) is panned into view, and above the overview map once it shows.
-  const selectedKey = selected ? `${String(selected.x)},${String(selected.y)}` : '';
+  // Keyed on the id, so dragging the selected step never pans the view.
+  const selectedId = selected?.id;
   useEffect(() => {
-    if (sized && selectedKey !== '') latest.current.keep();
-  }, [selectedKey, sized, over]);
+    if (sized && selectedId !== undefined) latest.current.keep();
+  }, [selectedId, sized, over]);
   const moved = (act: () => Promise<boolean>) => () => { fitted.set(false); void act(); };
   const t = messages.canvas;
   return (
@@ -420,7 +421,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
       tabIndex={-1}
       aria-label={t.label}
       onKeyDown={(event) => {
-        if (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node') && !textEntry(event.target)) {
+        if (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node')) {
           if (event.key === 'Escape') { root.current?.focus(); return; }
           const direction = arrows[event.key];
           const from = event.target.closest('.react-flow__node')?.getAttribute('data-id');
@@ -431,8 +432,8 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
             return;
           }
         }
-        // Shortcuts belong to the canvas and its cards only, never to the tools, toolbars or chips inside it.
-        const own = event.target === root.current || (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node'));
+        // Shortcuts belong to the canvas, its cards, chips and stubs (a clicked chip or stub keeps focus), never to the tools or toolbars inside it.
+        const own = event.target === root.current || (event.target instanceof HTMLElement && event.target.closest('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub') !== null);
         if (!own || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === '0') { event.preventDefault(); setFits((n) => n + 1); return; }
         if ((event.key === 'l' || event.key === 'L') && tidy) { event.preventDefault(); tidy(); return; }

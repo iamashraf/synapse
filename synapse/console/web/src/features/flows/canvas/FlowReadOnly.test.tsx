@@ -22,7 +22,7 @@ describe('FlowReadOnly', () => {
     );
     const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
     const current = await within(canvas).findByRole('button', { current: 'step' });
-    expect(current.getAttribute('aria-label')).toBe('Shall I block it now?, Confirm');
+    expect(current.getAttribute('aria-label')).toBe('confirm_block, Confirm');
     expect(canvas.querySelectorAll('.flows-canvas-edge-label.is-path')).toHaveLength(3);
   });
 

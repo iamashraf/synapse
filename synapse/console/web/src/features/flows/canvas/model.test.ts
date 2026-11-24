@@ -18,21 +18,21 @@ const graph = (start: string, nodes: string[], edges: [string, string, string][]
 });
 
 describe('toViewModel', () => {
-  it('converts card-lost with its saved layout and catalogue-derived labels', () => {
+  it('converts card-lost with its saved layout, step ids as labels and catalogue-derived summaries', () => {
     const v = version('card-lost', 'v002');
     const model = toViewModel(v.graph, v.layout, fixtureCatalogue);
     expect(model.nodes).toHaveLength(8);
     expect(model.edges).toHaveLength(10);
     const greet = model.nodes.find((x) => x.id === 'greet');
-    expect(greet).toMatchObject({ label: 'Hello, you have reached the…', subtitle: 'Say', x: 0, y: 0 });
+    expect(greet).toMatchObject({ label: 'greet', summary: 'Hello, you have reached the…', subtitle: 'Say', x: 0, y: 0 });
     expect(model.nodes.find((x) => x.id === 'handoff')).toMatchObject({ x: 1600, y: 110 });
     expect(model.edges[2]).toEqual({ id: 'ask_card:failed:handoff', from: 'ask_card', to: 'handoff', event: 'failed', line: 'sorry-again' });
   });
 
-  it('uses the id when there is no catalogue or the type has no text field', () => {
+  it('labels every step by its id, with or without a catalogue', () => {
     const v = version('card-lost', 'v002');
     expect(toViewModel(v.graph, v.layout).nodes.every((x) => x.label === x.id)).toBe(true);
-    expect(toViewModel(v.graph, v.layout, fixtureCatalogue).nodes.find((x) => x.id === 'finish')?.label).toBe('finish');
+    expect(toViewModel(v.graph, v.layout, fixtureCatalogue).nodes.every((x) => x.label === x.id)).toBe(true);
   });
 
   it('suffixes parallel edges so ids stay unique', () => {

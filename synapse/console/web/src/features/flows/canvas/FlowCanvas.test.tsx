@@ -61,7 +61,7 @@ describe('FlowCanvas', () => {
     });
     const current = screen.getAllByRole('button', { current: 'step' });
     expect(current).toHaveLength(1);
-    expect(current[0]?.getAttribute('aria-label')).toBe('Which card did you lose?, Collect');
+    expect(current[0]?.getAttribute('aria-label')).toBe('ask_card, Collect');
     expect(document.querySelectorAll('.flows-canvas-node.is-path')).toHaveLength(2);
     expect(document.querySelectorAll('.flows-canvas-edge-label.is-path')).toHaveLength(1);
     expect(document.querySelectorAll('.flows-canvas-edge.is-path')).toHaveLength(1);
@@ -106,8 +106,7 @@ describe('FlowCanvas', () => {
       v5();
       expect(screen.getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End)$/ })).toHaveLength(7);
       expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).getByText('Lost card · 4 tools')).toBeTruthy();
-      // front's first text field is its entry line, so that is its name (the naming rule is unchanged).
-      expect(within(screen.getByRole('button', { name: 'GREETING, AI' })).getByText('Start')).toBeTruthy();
+      expect(within(screen.getByRole('button', { name: 'front, AI' })).getByText('Start')).toBeTruthy();
       expect(within(screen.getByRole('button', { name: 'lost_card, AI' })).queryByText('Start')).toBeNull();
     });
 
@@ -191,6 +190,31 @@ describe('FlowCanvas', () => {
       expect(actions.onDelete).toHaveBeenCalledOnce();
     });
 
+    it('deletes a selected connection with Delete or Backspace from its focused chip or stub', async () => {
+      const onDelete = vi.fn();
+      v5({ selection: { kind: 'edge', id: 'lost_card:confirm_request_freeze:freeze_confirm' }, onDelete });
+      const chip = screen.getByRole('button', { name: 'Connection: confirm_request_freeze' });
+      await userEvent.click(chip);
+      expect(document.activeElement).toBe(chip);
+      await userEvent.keyboard('{Delete}');
+      expect(onDelete).toHaveBeenCalledOnce();
+      cleanup();
+      const onStubDelete = vi.fn();
+      v5({ selection: { kind: 'edge', id: 'freeze:ok:lost_card' }, onDelete: onStubDelete });
+      const stub = screen.getByRole('button', { name: /^Goes back to lost_card: ok/ });
+      await userEvent.click(stub);
+      expect(document.activeElement).toBe(stub);
+      await userEvent.keyboard('{Backspace}');
+      expect(onStubDelete).toHaveBeenCalledOnce();
+    });
+
+    it('puts the step toolbar after the card in Tab order', () => {
+      v5({ selection: { kind: 'node', id: 'lost_card' }, onDuplicate: vi.fn() });
+      const card = screen.getByRole('button', { name: 'lost_card, AI' });
+      const toolbar = screen.getByRole('toolbar', { name: 'Step tools' });
+      expect(card.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
     it('says when a flow has no steps', () => {
       render(<FlowCanvas graph={{ ...lostCardV5, nodes: [], edges: [] }} layout={null} readOnly={false} selection={none} onSelect={vi.fn()} />);
       expect(screen.getByText('This flow has no steps yet')).toBeTruthy();
@@ -204,7 +228,7 @@ describe('FlowCanvas', () => {
 
     it('has one Tab stop, the start step by default', () => {
       show();
-      expect(stops()).toEqual(['Hello, you have reached the…, Say']);
+      expect(stops()).toEqual(['greet, Say']);
     });
 
     it('makes the current step the stop', () => {
@@ -219,22 +243,22 @@ describe('FlowCanvas', () => {
 
     it('moves focus along edges with Right and Left', async () => {
       show();
-      node('Hello, you have reached the…, Say').focus();
+      node('greet, Say').focus();
       await userEvent.keyboard('{ArrowRight}');
-      expect(document.activeElement).toBe(node('Which card did you lose?, Collect'));
+      expect(document.activeElement).toBe(node('ask_card, Collect'));
       await userEvent.keyboard('{ArrowLeft}');
-      expect(document.activeElement).toBe(node('Hello, you have reached the…, Say'));
+      expect(document.activeElement).toBe(node('greet, Say'));
       await userEvent.keyboard('{ArrowLeft}');
-      expect(document.activeElement).toBe(node('Hello, you have reached the…, Say'));
+      expect(document.activeElement).toBe(node('greet, Say'));
     });
 
     it('moves focus between steps of the same layer with Down and Up', async () => {
       show();
-      node('Your card is blocked., Say').focus();
+      node('blocked, Say').focus();
       await userEvent.keyboard('{ArrowDown}');
-      expect(document.activeElement).toBe(node('Caller could not be helped., Hand to a person'));
+      expect(document.activeElement).toBe(node('handoff, Hand to a person'));
       await userEvent.keyboard('{ArrowUp}');
-      expect(document.activeElement).toBe(node('Your card is blocked., Say'));
+      expect(document.activeElement).toBe(node('blocked, Say'));
     });
 
     it('returns focus to the canvas group on Escape', async () => {

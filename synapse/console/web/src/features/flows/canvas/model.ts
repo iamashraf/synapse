@@ -16,7 +16,7 @@ const MAX_TEXT = 28;
 export interface ViewNode {
   readonly id: string;
   readonly type: string;
-  /** The first text field of the step if the catalogue lists one, else the step id. */
+  /** The step id: the card title, as on the chips and stubs. */
   readonly label: string;
   /** The step type name. */
   readonly subtitle: string;
@@ -88,7 +88,7 @@ export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Ca
   return {
     nodes: graph.nodes.map((node) => {
       const at = saved[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 };
-      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: stepTypeLabel(node.type), summary: summaryOf(node, catalogue), x: at.x, y: at.y };
+      return { id: node.id, type: node.type, label: node.id, subtitle: stepTypeLabel(node.type), summary: summaryOf(node, catalogue), x: at.x, y: at.y };
     }),
     edges,
   };

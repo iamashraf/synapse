@@ -71,7 +71,7 @@
   },
   {
     "id": "voice-ok",
-    "text": "The assistant said: We have confirmed it is you. The voice matched.",
+    "text": "Earlier, the assistant said: We have confirmed it is you. The voice matched.",
     "caption": "Voice match"
   },
   {
@@ -98,6 +98,11 @@
     "id": "wait-2",
     "text": "The assistant works out its reply again.",
     "caption": "The assistant is working"
+  },
+  {
+    "id": "readback-early",
+    "text": "It passed the call on, then read the freeze back.",
+    "caption": "Read-back first, digits muted"
   },
   {
     "id": "readback",

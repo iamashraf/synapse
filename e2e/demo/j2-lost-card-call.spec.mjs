@@ -158,7 +158,6 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await call.point('live', onCall, { hold: 600 });
     });
 
-    let readBack = false; // the assistant may read the freeze back on its own right after the voice match; then the caller only answers it
     await test.step('2 prove who you are', async () => {
       await chapterCard(page, nc, { num: 2, title: 'Prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       await call.say('say-lost');
@@ -178,28 +177,36 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await said(/confirmed it is you/i, m2, 'the voice match recognised the customer (no keypad)');
       expect(squash(await page.locator('body').innerText()), 'the caller page does not show the spoken ID').not.toContain(squash(persona.id));
       await expect(page.getByRole('group', { name: 'Enter your PIN on this keypad' }), 'no keypad on a voice match').toBeHidden();
-      // the assistant goes on by itself about 6 s after the match (the hand-off line, maybe a question about the card): all of it is waited out before the narrator speaks
-      const lastMatch = await page.evaluate(() => window.__mix.lastLoud);
-      await page.waitForFunction((t) => window.__mix.lastLoud > t + 300, lastMatch, { timeout: 20000, polling: 150 }).catch(() => console.log('no follow-up after the voice match'));
-      const asked = await expect.poll(async () => /\?\s*$/.test(agentText(await transcript(), m2).trim()), { message: 'the assistant asks about the card', timeout: 12000, intervals: [1500] }).toBe(true).then(() => true, () => false); // the probe saw no question within 12 s: the specialist waits for the caller
-      await page.waitForFunction(() => window.__mix.quietMs() >= 2500, null, { polling: 250, timeout: 60000 });
-      readBack = /freeze[\s\S]*\?/i.test(agentText(await transcript(), m2));
-      const handedOff = ((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).path ?? []).some((x) => x.event === 'handoff_lost_card');
-      console.log(`after the voice match: asked ${asked}, read-back already ${readBack}, handed off ${handedOff}`);
-      await call.say('voice-ok');
-      // a voice call has no chat stream: the page polls its own tier every 3 s. A voice match is voice_verified: the page shows "Partly verified"
-      const status = page.getByRole('status', { name: 'Verification status' });
-      await expect(status.locator('.pill', { hasText: 'Partly verified' }), 'the caller page shows the voice match').toBeVisible({ timeout: 30000 });
-      await kase.shot(page, '02-verified');
-      await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await call.point('verified', status, { hold: 3000 });
-      if (handedOff) await call.say('handoff');
-      if (asked && !readBack) await call.say('ask-card');
     });
 
     await test.step('3 freeze the card', async () => {
+      // the card is silent, so it can run while the assistant goes on by itself (about 6 s after the match: the hand-off, often the freeze read-back too)
+      const m2b = (await transcript()).length - 1;
+      const lastMatch = await page.evaluate(() => window.__mix.lastLoud); // before the card: the follow-up may start under it
       await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' }, { ms: 2400 });
-      if (!readBack) {
+      await page.waitForFunction((t) => window.__mix.lastLoud > t + 300, lastMatch, { timeout: 20000, polling: 150 }).catch(() => console.log('no follow-up after the voice match'));
+      const asked = await expect.poll(async () => /\?\s*$/.test(agentText(await transcript(), m2b).trim()), { message: 'the assistant asks about the card', timeout: 12000, intervals: [1000] }).toBe(true).then(() => true, () => false); // the probe saw no question within 12 s: the specialist waits for the caller
+      await page.waitForFunction(() => window.__mix.quietMs() >= 1500, null, { polling: 150, timeout: 60000 });
+      const readBack = /freeze[\s\S]*\?/i.test(agentText(await transcript(), m2b));
+      const handedOff = ((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).path ?? []).some((x) => x.event === 'handoff_lost_card');
+      console.log(`after the voice match: asked ${asked}, read-back already ${readBack}, handed off ${handedOff}`);
+      const status = page.getByRole('status', { name: 'Verification status' });
+      const pillBeat = async () => { // a voice match is voice_verified: the page (it polls its own tier every 3 s) shows "Partly verified"
+        await expect(status.locator('.pill', { hasText: 'Partly verified' }), 'the caller page shows the voice match').toBeVisible({ timeout: 30000 });
+        await kase.shot(page, '02-verified');
+        await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await call.point('verified', status, { hold: 3000 });
+      };
+      let m4;
+      if (readBack) { // the confirmation lapses 20 s after the read-back (synapse/workers/confirm.py WAIT_SECONDS): two short lines, then the answer, about 10 s
+        await call.say('readback-early');
+        m4 = (await transcript()).length;
+        await call.say('yes-1');
+      } else {
+        await call.say('voice-ok');
+        await pillBeat();
+        if (handedOff) await call.say('handoff');
+        if (asked) await call.say('ask-card');
         await call.say('ask-freeze');
         const m3 = (await transcript()).length;
         const end3 = await speak('freeze');
@@ -208,19 +215,22 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
         await listen(end3, 'freeze');
         await w3.done();
         await said(/freeze[\s\S]*\?/i, m3, 'the read-back of the freeze'); // the assistant asks before it acts
+        await call.say('readback');
+        m4 = (await transcript()).length;
+        await call.say('yes-1');
       }
-      await call.say('readback');
-      const m4 = (await transcript()).length;
-      await call.say('yes-1');
       const end4 = await speak('yes-freeze');
       await pause(page, 1100);
       const w4 = await nc.say('wait-3', { wait: false });
       await listen(end4, 'yes');
       await w4.done();
-      const done = await said(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, m4, 'the freeze outcome');
-      expect(done, 'the freeze is confirmed').toMatch(/\b(is|been|now) frozen/i);
-      expect(done, 'the confirmation did not time out').not.toMatch(/haven't/i);
+      await said(/\bfrozen\b|sorry|can't tell|haven't/i, m4, 'the freeze outcome');
+      // the outcome is read from the call's path (the confirm step's own event), not from the assistant's wording: "nothing had been frozen" also says frozen
+      const freezePath = async () => ((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).path ?? []).map((x) => `${x.step}:${x.event}`);
+      await expect.poll(freezePath, { message: 'the confirm step took the yes and the freeze ran', timeout: 30000, intervals: [1500] }).toContain('freeze:yes');
+      await page.waitForFunction(() => window.__mix.quietMs() >= 1500, null, { polling: 250, timeout: 60000 });
       await call.say('done-1');
+      if (readBack) { await call.say('voice-ok'); await pillBeat(); }
       await pause(page, 500);
     });
 

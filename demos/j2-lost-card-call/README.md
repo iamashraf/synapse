@@ -1,73 +1,84 @@
 # j2: Lost card by phone
 
-> Status: re-record pending. The video and this page describe the earlier keypad take. The spec and `narration.json` are already the voice-auth version: the caller says the real customer ID in the enrolled synthetic voice, the voice match replaces the keypad, and the spoken ID and the card digits are muted in the published audio.
-
-A customer phones the help page about a lost debit card. The assistant tries to know them by voice, falls back to a keypad for the PIN, freezes the card after a read-back, and a supervisor checks the record. About 5 minutes (5:03), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
+A customer phones the help page about a lost debit card. The assistant recognises them by voice, reads the freeze back, freezes the card on a yes, and a supervisor checks the record. About 3.5 minutes (3:27), narrated, two screens (the customer's, then the supervisor's). It is the same story as the previous demo (Lost card in chat), on a voice call.
 
 [Watch the video](j2-lost-card-call-demo.mp4) (`j2-lost-card-call-demo.mp4`).
 
 ## Who it is for
 
 - Buyers and operations leads: a voice call that ends with a changed account and a record of it.
-- Risk reviewers: the PIN goes on a keypad and never through the assistant, the card is frozen only after a read-back and a yes.
+- Risk reviewers: the card is frozen only after a read-back and a yes, and the record says how the caller was verified (voice_verified).
 
 ## What it shows
 
 | Chapter | Seat | Proof on screen and in the audio |
 |---|---|---|
-| Start the call | Customer | The customer picks the line "Lost or stolen card" and presses Call us. The page says "On a call" and the assistant's greeting is heard |
-| Prove who you are | Customer | The assistant asks for the customer ID by voice. The customer says a made-up number three times, so the voice check fails. The assistant opens a keypad (the page says the keys go straight to the bank). Private fields show dots. The status changes from "Not yet verified" to "We have confirmed it is you" |
-| Freeze the card | Customer | The customer asks for the freeze, the assistant reads it back and asks, the customer says yes, the assistant says the card is frozen (all heard, not on screen) |
-| Supervisor view | Supervisor | Live wall filtered to Ended (Type "Call", verified tier), the call page (Verification: strong_verified, the Path card, the transcript with both sides and the card number withheld) and Account actions: "Freeze read back", "Caller confirmed the freeze" and "Card frozen", each "Done" |
+| Start the call | Customer | The customer picks "Lost or stolen card" and presses Call us. The page says "On a call" and the greeting is heard |
+| Prove who you are | Customer | The assistant asks for the customer ID by voice. The customer says it (muted in the video). The same audio is matched to the voice enrolled for this customer, and the assistant says "We have confirmed it is you". No keypad opens |
+| Freeze the card | Customer | The assistant hands the call to the lost-card specialist, which reads the freeze back and asks. The customer says yes and the assistant says the card is frozen (heard, digits muted). The status reads "Partly verified" |
+| Supervisor view | Supervisor | Live wall filtered to Ended, the call page (Verification: voice_verified, the Path with handoff_lost_card, freeze_confirm and freeze yes, the transcript from its first turn with the card number withheld) and Account actions: "Freeze read back", "Caller confirmed the freeze" and "Card frozen", each "Done" |
 
 ## What it does not show
 
-- A freeze asked for before verification being refused. The video says a later demo covers it.
-- Ordering a replacement card by phone. The previous demo (Lost card in chat) shows the order. This one stops after the freeze to stay short.
-- The LLM cost of the call. The cost panel was empty when the supervisor opened the page right after the call ended ("Cost is written when the call ends"), so it is not shown.
-- The console audit log entry for the freeze. The record shown is the call page (Account actions), not the audit log.
-- A real bank. The bank behind the demo is a sample service, and it has no unfreeze.
-- A caller whose voice is recognised. This take gives a made-up number, so the voice check fails and falls back to the keypad.
+- A stranger refused, or a voice that does not match (then the assistant falls back to the keypad PIN). A later demo covers the refusal.
+- A recorded or cloned voice. There is no check for one: a recording of the enrolled voice would pass.
+- Real-world voice accuracy. The caller's voice is synthetic (Kokoro `am_michael`), and the same synthetic voice was enrolled beforehand (`scripts/demo_voice_enrol.sh`). This proves the pipeline, not accuracy on real phone lines.
+- Ordering a replacement card. The previous demo (Lost card in chat) shows it.
+- The LLM cost of the call and the console audit log entry. The record shown is the call page.
+- A real bank. The bank is a sample service with no unfreeze.
+
+## Product observation
+
+After the voice match the customer page says "Partly verified: Your voice matches. For changes to your account we also need your date of birth." The assistant then freezes the card without a date of birth. This demo stack sets `SYNAPSE_VOICE_AS_STRONG=1`, which lets a voice match stand in for the PIN on the freeze. The narration says so. The page text does not know about the setting.
 
 ## Chapters
 
-Times are the first full frame of each chapter card in the final video (found by scanning the 5 fps frames, rounded up to the next whole second), not the values in `chapters.txt`. The opening (cold open, title, the risk, the status) runs from 0:00 to 0:30, and ends on the chapter 1 card.
+Times are from `chapters.txt` written by the mux (seat start plus card time, about 1 s early against the first full frame).
 
 | Time | Chapter |
 |---|---|
-| 0:31 | Start the call |
-| 0:51 | Prove who you are |
-| 3:11 | Freeze the card |
-| 4:01 | Supervisor view |
+| 0:32 | Start the call |
+| 0:53 | Prove who you are |
+| 1:28 | Freeze the card |
+| 2:22 | Supervisor view |
 
 ## Voices
 
 - Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json).
-- Customer: a synthetic voice (Kokoro `am_michael`) played into the call as the microphone. The lines are in `scripts/demo_caller_wavs.sh`.
+- Customer: a synthetic voice (Kokoro `am_michael`) played into the call as the microphone, through the real call path. Lines are in `scripts/demo_caller_wavs.sh`.
 - Assistant: the product's own text-to-speech.
-- The narrator speaks only while the call is quiet. The spec waits until the assistant has been silent for 1.5 s before every line and waits out the assistant's one reminder prompt ("Are you still there?"). Checked on the raw call recording: no narrator line overlaps any call audio, and the narrator starts at its cue with silence before it.
+- The narrator speaks only while the call is quiet: every line waits until the assistant has been silent for 1.5 s.
 
-## Demo data
+## Demo data and muted audio
 
-Synapse Bank, the customer ("Ana Demo") and the account are fictional. A "Demo data" tag is on screen for the whole video (bottom-left corner). The customer ID, last 4 digits of the card and PIN are demo values. They are typed into private fields (dots on screen) and are never spoken: the number the customer says to the voice check is made up (C, 9, 9, 9, 9) and matches nobody. The call id, its short form and the trace ids on the supervisor screen are cut to dots plus their last 4 characters from the first frame they enter the page. The product's own masking is untouched: the transcript shows "[number withheld]" for the card number. The call panel lists the browser's virtual test devices; the video relabels them "Test microphone" and "Test speaker" (the page text is edited, the audio is real).
+Synapse Bank, the customer ("Ana Demo") and the account are fictional. A "Demo data" tag is on screen for the whole video. Three stretches of the call audio are muted in the published video:
+
+| Audio clock (s) | What is muted |
+|---|---|
+| 83.1 to 85.6 | The customer saying the demo customer ID |
+| 99.0 to 101.4 | The assistant saying the card's last 4 digits in the read-back |
+| 115.4 to 117.8 | The same digits in "is now frozen" |
+
+The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text (whisper-small) word times on the call recording. Checked on the final MP4: speech-to-text of its whole audio hears neither the ID, the last 4 digits nor the PIN, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
 
 ## Timing notes
 
-Nothing is trimmed. The assistant takes 3 to 11 s to answer after the customer speaks and the call page shows nothing meanwhile, so each of those waits is a stretch with no narration (a short line covers the first seconds of the longest ones). The longest are about 10 s after the freeze request and about 6 s after "Done". About 14 s of typing (Customer ID, last 4 digits, PIN) have no narration while it is visibly in progress. The keypad opens with the assistant's message and a reminder follows 4 to 7 s later, so about 6 s after that message have no narration. The assistant's replies are louder than the customer and the narrator; the levels were left as recorded.
+Nothing is trimmed. The longest stretch without narration is about 19 s from the customer saying the ID to the read-back. It holds the muted ID, the voice match reply, the chapter card, the hand-off line and the read-back, all heard. The caption "Customer ID: muted in this video" stays up for about 12 s of it. Other waits on the assistant are 3 to 8 s. The caller answers the read-back within about 8 s: the confirmation lapses after 20 s of silence (`synapse/workers/confirm.py`), so the narrator keeps that stretch short.
 
 ## Reproduce
 
-Needs the live stack and the demo build of the customer page. The run changes live state: the card ends up frozen. Reseed first, then make the narrator clips and the customer WAVs, then record from `e2e/` (about 5 minutes of real time). The take spends model calls (one voice call, about 7 model requests).
+Needs the live stack with the demo voiceprint seed (C2001 enrolled, see [../reseed-demo-callers.md](../reseed-demo-callers.md)). The run changes live state: the card ends up frozen. Reseed and clear the callers' memory first, then make the narrator clips, then record from `e2e/` (about 4 minutes). The take spends model calls.
 
 ```sh
-export DEMO_OUT=$HOME/synapse-run/demo-out
-DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$DEMO_OUT scripts/demo_reseed.sh   # see ../reseed-demo-callers.md
+export DEMO_OUT=$PWD/results/demo-out D=$PWD/results/demo-out/j2-lost-card-call
+DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$HOME/synapse-run/demo-out scripts/demo_reseed.sh   # then step 6: clear memory on the Privacy page
 scripts/demo_narration.sh j2-lost-card-call
-PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_caller_wavs.sh $DEMO_OUT/wav-j2   # then delete id.wav: this demo never speaks the ID
+# caller WAVs in the enrolled voice: $DEMO_OUT/wav-voice (scripts/demo_caller_wavs.sh, enrolled by scripts/demo_voice_enrol.sh)
 cd e2e && DEMO_CONFIRM=1 perl -e 'alarm 1200; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j2-lost-card-call.spec.mjs
-cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j2-lost-card-call
-node scripts/demo_narrated_mux.mjs $DEMO_OUT/j2-lost-card-call demos/j2-lost-card-call/j2-lost-card-call-demo.mp4 \
-  --seat caller=$DEMO_OUT/j2-lost-card-call/caller.webm,$DEMO_OUT/j2-lost-card-call/call-audio.webm --seat supervisor=$DEMO_OUT/j2-lost-card-call/supervisor.webm
+cd .. && node scripts/check_demo_gaps.mjs $D
+# find where the assistant says the card digits (speech-to-text word times on $D/call-audio.webm), then one --mute per spot
+node scripts/demo_narrated_mux.mjs $D demos/j2-lost-card-call/j2-lost-card-call-demo.mp4 \
+  --seat caller=$D/caller.webm,$D/call-audio.webm --seat supervisor=$D/supervisor.webm --mute-tag id --mute A-B --mute C-D
 ```
 
-The spec asserts each proof moment: the customer page shows "We have confirmed it is you", the assistant asks for the ID by voice and then points to the keypad, the read-back of the freeze comes before the customer's answer and the "frozen" reply (checked by speaker and position in the live transcript, not by the customer's words), the call page shows Verification strong_verified, the transcript hides the customer ID and PIN, and Account actions lists the request, confirm and freeze rows as "Done". It reads the persona from the seeded callers file and prints no secret.
+The spec asserts each proof moment: the voice match ("We have confirmed it is you", no keypad), the caller page never shows the spoken ID, "Partly verified" on the caller page, the read-back before the caller's yes, the call's path records `freeze: yes` (read from the path, not the assistant's wording), Verification voice_verified on the call page and the wall, the transcript holds no customer ID, PIN or last 4 digits, and the three Account actions rows are "Done". It reads the persona from the seeded callers file and prints no secret.

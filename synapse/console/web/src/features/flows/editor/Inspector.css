@@ -23,8 +23,9 @@
 .flows-tools + .flows-tools { margin-top: var(--s-2); }
 .flows-tools-title { padding: var(--s-1) var(--s-2); font-size: var(--fs-2xs); color: var(--text-2); border-bottom: var(--bw) solid var(--line); }
 .flows-tool { display: flex; align-items: center; gap: var(--s-2); min-height: var(--row-h-compact); padding: 0 var(--s-2); border-bottom: var(--bw) solid var(--line); font-size: var(--fs-sm); }
+.flows-inspector .flows-tool .in[type="checkbox"] { min-height: 0; align-self: center; }
 .flows-tool:last-child { border-bottom: 0; }
-.flows-tool .pill { margin-left: auto; }
+.flows-tool .pill { margin-left: auto; height: var(--s-4); font-size: var(--fs-2xs); }
 .flows-option { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); border: var(--bw) solid var(--line); border-radius: var(--r-1); }
 .flows-option-head { display: flex; gap: var(--s-1); align-items: center; }
 .flows-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }

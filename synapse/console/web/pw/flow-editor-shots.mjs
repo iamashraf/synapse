@@ -32,6 +32,7 @@ const screens = {
     mockup: 'editor',
     zoom: { min: 95 },
   },
+  settings: { path: '/flows/lost_card_line?version=v005', prepare: pickLostCard, mockup: 'editor', zoom: { min: 95 } },
   floor: { path: '/flows/main_line?version=v005', prepare: async () => {}, mockup: 'editor', zoom: { exact: 75 }, minimap: true },
 };
 

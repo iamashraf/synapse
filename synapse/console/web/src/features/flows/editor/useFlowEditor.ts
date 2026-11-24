@@ -11,7 +11,6 @@ interface Source {
 /** The reducer with typed action creators. The catalogue only supplies step types and fixed events. */
 export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) {
   const [state, dispatch] = useReducer(reduce, source, (s) => initEditor(s.graph, s.layout, s.key));
-  const { graph } = state;
   return {
     state,
     dirty: isDirty(state),
@@ -24,13 +23,7 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
       },
       [catalogue],
     ),
-    connect: useCallback(
-      (from: string, to: string, event?: string) => {
-        const type = graph.nodes.find((n) => n.id === from)?.type;
-        dispatch({ type: 'connect', from, to, fixedEvents: catalogue?.stepTypes.find((t) => t.type === type)?.events.fixed ?? [], ...(event === undefined ? {} : { event }) });
-      },
-      [catalogue, graph],
-    ),
+    connect: useCallback((from: string, to: string, event: string) => { dispatch({ type: 'connect', from, to, event }); }, []),
     remove: useCallback(() => { dispatch({ type: 'deleteSelection' }); }, []),
     move: useCallback((id: string, position: Position) => { dispatch({ type: 'moveNode', id, position }); }, []),
     moveEnd: useCallback(() => { dispatch({ type: 'commitMove' }); }, []),

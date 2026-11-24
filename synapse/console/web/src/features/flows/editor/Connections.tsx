@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Catalogue, FlowGraph } from '@/api';
+import { Button, Field, Input, Select } from '@/ui';
+import { edgeIds, type CanvasIssue } from '../canvas';
+import { messages } from '../messages';
+import { EdgeControls } from './EdgeControls';
+import type { InspectorEdit } from './Inspector';
+
+const m = messages.editor.inspector;
+const CUSTOM = '\u0000custom';
+const noEvents = { fixed: [], prefixes: [] } as const;
+
+interface Props {
+  readonly node: FlowGraph['nodes'][number];
+  readonly graph: FlowGraph;
+  readonly catalogue: Catalogue;
+  readonly edit: InspectorEdit | undefined;
+  /** Absent when read only: no Add connection. */
+  readonly connect: ((from: string, to: string, event: string) => void) | undefined;
+  readonly reason: string | undefined;
+  readonly issues: Readonly<Record<string, readonly CanvasIssue[]>> | undefined;
+  /** An edge id whose row takes focus. */
+  readonly focusEdge: string | undefined;
+  /** The step a canvas drag ended on: opens the form with it as the target. */
+  readonly pendingTarget: string | undefined;
+}
+
+/** The outgoing edges of one step as rows, the steps that lead here, and the form that adds an edge. The caller always names the event. */
+export function Connections({ node, graph, catalogue, edit, connect, reason, issues, focusEdge, pendingTarget }: Props) {
+  const keys = edgeIds(graph);
+  const events = catalogue.stepTypes.find((t) => t.type === node.type)?.events ?? noEvents;
+  const outgoing = graph.edges.flatMap((e, i) => { const id = keys[i]; return e.from === node.id && id !== null && id !== undefined ? [{ e, id }] : []; });
+  const incoming = graph.edges.filter((e) => e.to === node.id);
+  const steps = graph.nodes.map((n) => n.id);
+  const [adding, setAdding] = useState(pendingTarget !== undefined);
+  // The editor hands the dragged target over once and then forgets it: keep it here for the form.
+  const [target, setTarget] = useState(pendingTarget);
+  const add = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const [seen, setSeen] = useState(pendingTarget);
+  if (pendingTarget !== seen) {
+    setSeen(pendingTarget);
+    if (pendingTarget !== undefined) { setTarget(pendingTarget); setAdding(true); }
+  }
+  // A deleted row's button is gone: park focus on Add connection so it never falls to the page body.
+  useEffect(() => { if (refocus.current) { refocus.current = false; add.current?.focus(); } });
+
+  return (
+    <div className="flows-connections">
+      {outgoing.length === 0 && <p className="hint">{m.noOutgoing}</p>}
+      {outgoing.map(({ e, id }, index) => (
+        <EdgeControls
+          key={index}
+          edge={e}
+          events={events}
+          taken={new Set(graph.edges.filter((o) => o !== e && o.from === e.from).map((o) => o.event))}
+          catalogue={catalogue}
+          steps={steps}
+          reason={reason}
+          issues={issues?.[id]}
+          focus={focusEdge === id}
+          onPatch={(patch) => { edit?.updateEdge(id, patch); }}
+          onDelete={() => { refocus.current = true; edit?.removeEdge(id, node.id); }}
+        />
+      ))}
+      {connect && (adding
+        ? (
+          <ConnectForm
+            key={target ?? ''}
+            graph={graph}
+            from={node.id}
+            events={events}
+            initialTo={target}
+            onAdd={(to, event) => { connect(node.id, to, event); setAdding(false); }}
+            onCancel={() => { setAdding(false); refocus.current = true; }}
+          />
+        )
+        : <Button ref={add} size="sm" icon="plus" onClick={() => { setTarget(undefined); setAdding(true); }}>{m.addConnection}</Button>)}
+      <div role="group" aria-label={m.comesFrom}>
+        <h5>{m.comesFrom}</h5>
+        {incoming.length === 0 ? <p className="hint">{m.noIncoming}</p> : <ul className="flows-inspector-in">{incoming.map((e) => <li key={`${e.from}:${e.event}`} className="mono">{m.lineIn(e.event, e.from)}</li>)}</ul>}
+      </div>
+    </div>
+  );
+}
+
+interface FormProps {
+  readonly graph: FlowGraph;
+  readonly from: string;
+  readonly events: { readonly fixed: readonly string[]; readonly prefixes: readonly string[] };
+  readonly initialTo: string | undefined;
+  readonly onAdd: (to: string, event: string) => void;
+  readonly onCancel: () => void;
+}
+
+function ConnectForm({ graph, from, events, initialTo, onAdd, onCancel }: FormProps) {
+  const taken = new Set(graph.edges.filter((e) => e.from === from).map((e) => e.event));
+  const free = events.fixed.filter((e) => !taken.has(e));
+  const [to, setTo] = useState(initialTo ?? graph.nodes.find((n) => n.id !== from)?.id ?? from);
+  const [event, setEvent] = useState(free[0] ?? (events.prefixes.length > 0 ? CUSTOM : ''));
+  const [other, setOther] = useState('');
+  const [error, setError] = useState<string>();
+  const first = useRef<HTMLSelectElement>(null);
+  const eventSelect = useRef<HTMLSelectElement>(null);
+  // From a canvas drag the target is known: the next thing to choose is the event. Otherwise start at the target.
+  useEffect(() => { (initialTo === undefined ? first : eventSelect).current?.focus(); }, [initialTo]);
+  const custom = event === CUSTOM;
+  const chosen = custom ? other : event;
+  const submit = () => {
+    const problem = chosen === '' ? m.noFree : custom && !events.prefixes.some((p) => chosen.startsWith(p) && chosen.length > p.length) ? m.eventPrefixError(events.prefixes) : taken.has(chosen) ? m.eventTaken : undefined;
+    setError(problem);
+    if (problem === undefined) onAdd(to, chosen);
+  };
+  return (
+    <form className="flows-conn-form" aria-label={m.connectTitle} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <Field label={m.target}>{(c) => <Select {...c} ref={first} value={to} onChange={(e) => { setTo(e.target.value); }}>{graph.nodes.map((n) => <option key={n.id} value={n.id}>{n.id}</option>)}</Select>}</Field>
+      <Field label={m.event} {...(!custom && error !== undefined ? { error } : {})}>
+        {(c) => (
+          <Select {...c} ref={eventSelect} value={event} onChange={(e) => { setEvent(e.target.value); setError(undefined); }}>
+            {free.map((v) => <option key={v} value={v}>{v}</option>)}
+            {events.prefixes.length > 0 && <option value={CUSTOM}>{m.eventCustom}</option>}
+          </Select>
+        )}
+      </Field>
+      {custom && (
+        <Field label={m.eventCustom} hint={m.eventPrefix(events.prefixes)} {...(error !== undefined ? { error } : {})}>
+          {(c) => <Input {...c} value={other} onChange={(e) => { setOther(e.target.value); setError(undefined); }} />}
+        </Field>
+      )}
+      <div className="flows-conn-actions">
+        <Button type="submit" size="sm" variant="primary" {...(chosen === '' ? { disabledReason: m.noFree } : {})}>{m.addConnection}</Button>
+        <Button size="sm" variant="quiet" onClick={onCancel}>{m.cancel}</Button>
+      </div>
+    </form>
+  );
+}

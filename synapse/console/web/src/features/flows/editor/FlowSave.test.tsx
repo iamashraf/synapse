@@ -14,7 +14,7 @@ const open = async (path = '/flows/card-lost?version=v003') => {
 const saveButton = () => screen.getByRole('button', { name: 'Save draft' });
 const addStep = async (label: string) => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: `Add step: ${label}` }));
+  await userEvent.click(await screen.findByRole('button', { name: `Add step: ${label}` }));
 };
 const addSay = () => addStep('Say');
 /** Answers the given routes with a scenario; the rest as normal. */
@@ -24,7 +24,7 @@ describe('validate and save draft', () => {
   it('checks the loaded flow, then says there are no errors, and explains why Save is off', async () => {
     await open();
     expect(await screen.findByText('Checking…')).toBeTruthy();
-    expect(await screen.findByText('No errors')).toBeTruthy();
+    expect(await screen.findByText('No problems')).toBeTruthy();
     expect(saveButton().getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('No changes to save.')).toBeTruthy();
   });
@@ -43,7 +43,7 @@ describe('validate and save draft', () => {
     await open();
     await addSay();
     await userEvent.click(screen.getByRole('button', { name: 'List' }));
-    await screen.findByText('No errors');
+    await screen.findByText('No problems');
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     expect(screen.getAllByText(/1 issue/).length).toBeGreaterThan(0);
   });
@@ -127,6 +127,6 @@ describe('validate and save draft', () => {
     await screen.findByRole('group', { name: 'Flow canvas' });
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
-    expect(screen.queryByText('No errors')).toBeNull();
+    expect(screen.queryByText('No problems')).toBeNull();
   });
 });

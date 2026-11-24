@@ -2,15 +2,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request } from '@/api';
-import { Banner, Button, IconButton, IdText, PanelErrorBoundary, Pill, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, IconButton, IdText, PanelErrorBoundary, Pill, useToast } from '@/ui';
 import { FlowCanvas, layoutFlow, VersionData } from '../canvas';
 import { messages } from '../messages';
 import { useCatalogue } from '../queries';
-import { AddStep } from './AddStep';
 import { Dock } from './Dock';
 import { EditorBar, type EditorView } from './EditorBar';
-import { Inspector } from './Inspector';
+import { Inspector, type InspectorTab } from './Inspector';
 import { blockingCount, placeIssues } from './issues';
+import { Palette } from './Palette';
+import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { StepList } from './StepList';
 import { useFlowEditor } from './useFlowEditor';
@@ -93,20 +94,45 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const [asList, setAsList] = useState(false);
   const [showReturns, setShowReturns] = useState(false);
   const [dismissed, setDismissed] = useState<object | null>(null);
+  const [tab, setTab] = useState<InspectorTab>('parameters');
+  const [flyout, setFlyout] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  /** A canvas drag ended on `to`: the form on Connections takes it as the target, once. */
+  const [pending, setPending] = useState<{ readonly from: string; readonly to: string } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
-  // The dock is open while something is selected. Escape or Close panel dismisses it for that selection; any new selection (click, list row, added step) opens it again.
+  const addButton = useRef<HTMLButtonElement>(null);
+  // The dock is open while something is selected, or while the problems list is shown. Escape or Close panel dismisses it for that selection; any new selection (click, list row, added step) opens it again.
   const { selection } = state;
-  const dockOpen = selection.kind !== null && dismissed !== selection;
+  const issues = !readOnly && check.current ? check.issues : [];
+  const problemsShown = problemsOpen && issues.length > 0;
+  const dockOpen = (selection.kind !== null && dismissed !== selection) || problemsShown;
+  // Below this width a dock and the flyout together would cover the canvas: one at a time.
+  const narrow = () => window.innerWidth < 1440;
+  const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
+  const openFlyout = () => {
+    if (narrow()) { setDismissed(selection); setProblemsOpen(false); }
+    setFlyout(true);
+  };
+  const togglePalette = () => { if (flyout) closeFlyout(); else openFlyout(); };
   const closeDock = () => {
     setDismissed(selection);
+    setProblemsOpen(false);
     const node = selection.kind === 'node' && selection.id !== null ? stage.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(selection.id)}"] .flows-canvas-node`) : null;
     (node ?? stage.current?.querySelector<HTMLElement>('.flows-canvas') ?? main.current)?.focus();
   };
   // The deleted step's button is gone: park focus on the stage so it never falls to the page body.
-  const { remove: removeSelection, select } = editor;
+  const { remove: removeSelection, select: selectInEditor } = editor;
+  // A selection by the user ends the flyout: it is a transient picker.
+  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => { setFlyout(false); selectInEditor(next); }, [selectInEditor]);
   const remove = useCallback(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }, [removeSelection]);
 
+  // The drag's target is handed to Connections once, in the render that follows.
+  useEffect(() => {
+    if (pending === null) return undefined;
+    const timer = window.setTimeout(() => { setPending(null); }, 0);
+    return () => { window.clearTimeout(timer); };
+  }, [pending]);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => { onDirtyChange(false); }, [onDirtyChange]);
   useEffect(() => {
@@ -128,28 +154,46 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
     return () => { window.removeEventListener('keydown', onKey); };
   }, [undo, redo, readOnly]);
 
+  useEffect(() => {
+    if (readOnly) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTextEntry(event.target)) return;
+      event.preventDefault();
+      if (narrow()) { setDismissed(selection); setProblemsOpen(false); }
+      setFlyout(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, [readOnly, selection]);
+
   const { setStart } = editor;
   const makeStart = useCallback(() => { if (selection.kind === 'node' && selection.id !== null) setStart(selection.id); }, [selection, setStart]);
   const tools = (
     <>
-      {!readOnly && <AddStep onAdd={(type) => { editor.addStep(type); }} />}
+      {!readOnly && <Button ref={addButton} icon="plus" aria-expanded={flyout} onClick={togglePalette}>{messages.editor.palette.button}</Button>}
       <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
     </>
   );
-  const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove };
+  const removeEdge = (id: string, from: string) => { selectInEditor({ kind: 'edge', id }); removeSelection(); selectInEditor({ kind: 'node', id: from }); };
+  const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge };
+  const addFromFlyout = (type: string) => { editor.addStep(type); closeFlyout(); };
+  const connectFrom = (from: string, to: string) => { select({ kind: 'node', id: from }); setTab('connections'); setPending({ from, to }); };
   // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
-  const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : check.current && errors === 0 ? sv.checked : '';
+  const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : '';
   const middle = readOnly ? null : (
     <>
       <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={!editor.canUndo} onClick={undo} />
       <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={!editor.canRedo} onClick={redo} />
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
-      <span className={checkText === sv.checked || !dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
-      {check.current && errors > 0 && <Pill tone="danger">{sv.problems(errors)}</Pill>}
+      <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
+      <span aria-live="polite">
+        {check.current && (errors > 0
+          ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone="danger">{messages.editor.problems.pill(errors)}</Pill></button>
+          : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
+      </span>
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: errors > 0 && check.current && dirty ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
     </>
   );
-  const unplaced = !readOnly && check.current ? placed.unplaced : [];
   return (
     <div className="flows-editable-body">
       {slot !== null && middle !== null && createPortal(middle, slot)}
@@ -163,7 +207,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
           {asList ? (
             <>
               <div className="flows-stage-list">
-                <StepList graph={state.graph} catalogue={catalogue} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} onConnect={readOnly ? undefined : editor.connect} issues={readOnly ? undefined : placed.byId} />
+                <StepList graph={state.graph} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} issues={readOnly ? undefined : placed.byId} />
               </div>
               <div className="flows-stage-tools" role="group" aria-label={messages.editor.tools.label}>{tools}</div>
             </>
@@ -179,7 +223,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
                 onSelect={select}
                 onMoveNode={readOnly ? undefined : editor.move}
                 onMoveEnd={readOnly ? undefined : editor.moveEnd}
-                onConnect={readOnly ? undefined : editor.connect}
+                onConnect={readOnly ? undefined : connectFrom}
+                onAddFirst={readOnly ? undefined : openFlyout}
                 onDelete={readOnly ? undefined : remove}
                 onDuplicate={readOnly ? undefined : editor.duplicate}
                 onMakeStart={readOnly ? undefined : makeStart}
@@ -199,18 +244,27 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
               </Banner>
             )}
           </div>
+          {!readOnly && <Palette open={flyout} onClose={closeFlyout} onAdd={addFromFlyout} />}
           {view === 'changes' && changes !== undefined && <div className="flows-stage-changes">{changes}</div>}
         </div>
         {dockOpen && (
           <Dock label={messages.editor.dock.label} onClose={closeDock}>
-            <Inspector graph={state.graph} catalogue={catalogue} selection={state.selection} select={select} edit={edit} reason={readOnlyReason} issues={readOnly ? undefined : placed.byId} />
-            {unplaced.length > 0 && (
-              <>
-                <h3>{messages.editor.dock.problems}</h3>
-                <ul className="flows-unplaced" aria-label={sv.unplacedLabel}>
-                  {unplaced.map((i, n) => <li key={`${i.code}:${String(n)}`}>{messages.editor.inspector.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}
-                </ul>
-              </>
+            {problemsShown && <Problems issues={issues} graph={state.graph} onJump={select} />}
+            {selection.kind !== null && dismissed !== selection && (
+              <Inspector
+                graph={state.graph}
+                catalogue={catalogue}
+                selection={state.selection}
+                select={select}
+                edit={edit}
+                reason={readOnlyReason}
+                issues={readOnly ? undefined : placed.byId}
+                tab={tab}
+                onTab={setTab}
+                focusEdge={selection.kind === 'edge' ? (selection.id ?? undefined) : undefined}
+                connect={readOnly ? undefined : (from, to, event) => { editor.connect(from, to, event); }}
+                pendingTarget={pending !== null && selection.kind === 'node' && selection.id === pending.from ? pending.to : undefined}
+              />
             )}
           </Dock>
         )}

@@ -46,6 +46,8 @@ export interface FlowCanvasProps {
   /** The step toolbar of the selected step. */
   readonly onDuplicate?: (() => void) | undefined;
   readonly onMakeStart?: (() => void) | undefined;
+  /** The empty-flow card's button: add the first step. Absent when read only. */
+  readonly onAddFirst?: (() => void) | undefined;
   /** Floating tools, top left, before Tidy and Return paths. */
   readonly tools?: ReactNode;
 }
@@ -325,7 +327,7 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
 }
 
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, tools }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools }: FlowCanvasProps) {
   const root = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [fits, setFits] = useState(0);
@@ -488,6 +490,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
       {model.nodes.length === 0 && (
         <div className="flows-canvas-empty">
           <p>{t.empty}</p>
+          {onAddFirst && <Button variant="primary" icon="plus" onClick={onAddFirst}>{t.addFirst}</Button>}
         </div>
       )}
     </div>

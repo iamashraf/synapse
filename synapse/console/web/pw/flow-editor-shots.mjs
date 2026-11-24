@@ -33,6 +33,27 @@ const screens = {
     zoom: { min: 95 },
   },
   settings: { path: '/flows/lost_card_line?version=v005', prepare: pickLostCard, mockup: 'editor', zoom: { min: 95 } },
+  connections: {
+    path: '/flows/lost_card_line?version=v005',
+    prepare: async (page) => { await page.locator('.flows-canvas-node', { hasText: /^freeze_confirm/ }).first().click(); await page.getByRole('group', { name: 'Step panel' }).getByRole('button', { name: 'Connections' }).click(); },
+    mockup: 'settings',
+    zoom: { min: 95 },
+  },
+  palette: { path: '/flows/lost_card_line?version=v005', prepare: (page) => page.getByRole('button', { name: 'Add step' }).click(), mockup: 'palette', zoom: { min: 95 } },
+  problems: {
+    path: '/flows/lost_card_line?version=v005',
+    prepare: async (page) => {
+      await page.locator('.flows-canvas-node', { hasText: /^freeze(?!_)/ }).first().click();
+      await page.getByRole('group', { name: 'Step panel' }).getByRole('button', { name: 'Parameters' }).click(); // the tab outlives a selection
+      await page.getByRole('textbox', { name: 'Action' }).fill('');
+      await page.keyboard.press('Tab');
+      const pill = page.getByRole('button', { name: /^\d+ problems?$/ });
+      await pill.waitFor();
+      await pill.click();
+    },
+    mockup: 'problems',
+    zoom: { min: 95 },
+  },
   floor: { path: '/flows/main_line?version=v005', prepare: async () => {}, mockup: 'editor', zoom: { exact: 75 }, minimap: true },
 };
 

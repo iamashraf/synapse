@@ -14,7 +14,7 @@ const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-
 };
 const addSay = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add step: Say' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
 };
 const steps = () => userEvent.click(screen.getByRole('button', { name: 'List' }));
 const status = () => screen.getByRole('status', { hidden: true });
@@ -172,7 +172,7 @@ describe('flow editing', () => {
     await steps();
     expect(within(screen.getByRole('tree', { name: 'Steps' })).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, Say');
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('done to ask_card'));
-    expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
+    expect(within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('group', { name: 'done to ask_card' })).toBeTruthy();
   });
 
   it('edits a step field from the settings and shows it as unsaved', async () => {
@@ -197,31 +197,122 @@ describe('flow editing', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
-  it('opens the Add step menu by keyboard, adds with Enter, and returns focus to the button', async () => {
+  const flyout = () => screen.getByRole('complementary', { name: 'Add a step' });
+
+  it('opens the Add a step flyout with groups and seven items, over the canvas', async () => {
     await open();
-    const button = await screen.findByRole('button', { name: 'Add step' });
-    button.focus();
-    await userEvent.keyboard('{Enter}');
-    const items = await screen.findAllByRole('menuitem');
-    await waitFor(() => { expect(document.activeElement).toBe(items[0]); });
-    await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(items[1]);
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(button);
-    await userEvent.keyboard('{Enter}{Enter}');
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(button);
-    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    const f = within(flyout());
+    await waitFor(() => { expect(f.getAllByRole('button', { name: /^Add step: / })).toHaveLength(7); });
+    expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish']);
+    expect(f.getByRole('button', { name: 'Add step: AI' }).textContent).toContain('An agent talks and uses tools');
+    expect(f.getByText('Click a step or press Enter to add it.')).toBeTruthy();
+    expect(document.activeElement).toBe(f.getByRole('searchbox', { name: 'Search steps' }));
   });
 
-  it('has one Tab stop on the canvas: edge labels are clickable but not tab stops', async () => {
+  it('filters the flyout by search, adds with Enter and closes, and Escape returns focus to Add step', async () => {
+    await open();
+    const button = screen.getByRole('button', { name: 'Add step' });
+    await userEvent.click(button);
+    await userEvent.keyboard('conf');
+    await waitFor(() => { expect(within(flyout()).getAllByRole('button', { name: /^Add step: / })).toHaveLength(1); });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    expect(nodes().some((n) => n.getAttribute('aria-label') === 'confirm-1, Confirm')).toBe(true);
+    expect(document.activeElement).toBe(button);
+    await userEvent.click(button);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('opens the flyout with N unless focus is in a text field', async () => {
+    await open();
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: 'n' });
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    input.remove();
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(flyout()).toBeTruthy();
+  });
+
+  it('closes the dock when the flyout opens on a narrow window', async () => {
+    await open();
+    fireEvent.click(nodes()[0] ?? document.body);
+    expect(document.querySelector('.flows-dock')).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    expect(document.querySelector('.flows-dock')).toBeNull();
+    expect(flyout().closest('.flows-stage-main')).not.toBeNull();
+  });
+
+  it('has no Add step or N shortcut in a read-only view', async () => {
+    await open('admin', '/flows/card-lost?version=v001');
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+  });
+
+  it('has one Tab stop on the canvas: edge labels are clickable but not tab stops, and a chip opens Connections on its row', async () => {
     await open();
     const labels = screen.getAllByRole('button', { name: /^Connection: / });
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.every((l) => l.tabIndex === -1)).toBe(true);
     fireEvent.click(labels[0] ?? document.body);
-    expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
+    const panel = screen.getByRole('complementary', { name: 'Step settings' });
+    expect(within(panel).getByRole('group', { name: 'Step panel' }).querySelector('[aria-pressed="true"]')?.textContent).toBe('Connections');
+    await waitFor(() => { expect(document.activeElement?.getAttribute('role')).toBe('group'); });
+    expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
+  describe('problems', () => {
+    const issues = [
+      { code: 'unreachable_step', severity: 'error', step: 'greet', message: 'Step greet has no way out.' },
+      { code: 'no_end', severity: 'error', message: 'The flow has no way to end the call.' },
+    ];
+    const withIssues = () => {
+      setTransport((request) => (request.url.includes('/flows/validate') ? Promise.resolve(new Response(JSON.stringify({ ok: false, issues, coverage: { edges: 1, covered: 1 } }), { status: 200 })) : fixtureTransport(request)));
+    };
+
+    it('lists problems from the pill with no step selected, jumps to a step, and gives a step-less issue no button', async () => {
+      withIssues();
+      await open();
+      const pill = await screen.findByRole('button', { name: '2 problems' });
+      expect(document.querySelector('.flows-dock')).toBeNull();
+      await userEvent.click(pill);
+      const list = within(screen.getByRole('list', { name: 'Problems' }));
+      expect(list.getAllByRole('listitem')).toHaveLength(2);
+      expect(list.getAllByRole('button')).toHaveLength(1);
+      expect(list.getByText('The flow has no way to end the call.')).toBeTruthy();
+      expect(screen.queryByRole('complementary', { name: 'Step settings' })).toBeNull();
+      await userEvent.click(list.getByRole('button', { name: 'Go to greet' }));
+      expect(within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('heading', { name: 'greet' })).toBeTruthy();
+      expect(screen.getByRole('list', { name: 'Problems' })).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+      expect(document.querySelector('.flows-dock')).toBeNull();
+    });
+
+    it('says No problems with a pill that is not a button when the check finds none', async () => {
+      await open();
+      expect(await screen.findByText('No problems')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /problem/ })).toBeNull();
+    });
+  });
+
+  it('shows Add first step on an empty flow, and it opens the flyout', async () => {
+    setTransport((request) => {
+      if (request.url.includes('/versions/v003')) {
+        return fixtureTransport(request).then(async (r) => {
+          const body = await r.json() as { graph: { nodes: unknown[]; edges: unknown[] } };
+          body.graph.nodes = []; body.graph.edges = [];
+          return new Response(JSON.stringify(body), { status: 200 });
+        });
+      }
+      return fixtureTransport(request);
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add first step' }));
+    expect(flyout()).toBeTruthy();
   });
 
   it('keeps the dock closed with nothing selected, opens it on a step, and closes it with Escape or Close panel, returning focus to the step', async () => {

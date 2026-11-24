@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { Catalogue, FlowGraph } from '@/api';
-import { Button, Field, Icon, Select, stepTypeLabel } from '@/ui';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
+import type { FlowGraph } from '@/api';
+import { Icon, stepTypeLabel } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import type { Selection } from './state';
@@ -10,12 +10,10 @@ const m = messages.editor.list;
 
 interface Props {
   readonly graph: FlowGraph;
-  readonly catalogue: Catalogue | undefined;
   readonly selection: Selection;
   readonly onSelect: (selection: Selection) => void;
-  /** Absent when read only: no Delete key, no Connect form. */
+  /** Absent when read only: no Delete key. */
   readonly onDelete?: (() => void) | undefined;
-  readonly onConnect?: ((from: string, to: string, event: string) => void) | undefined;
   readonly issues?: Readonly<Record<string, readonly CanvasIssue[]>> | undefined;
 }
 
@@ -37,12 +35,11 @@ function rowsOf(graph: FlowGraph): Row[] {
 }
 
 /** The keyboard and screen-reader twin of the canvas. Selection is the editor's, shared with the canvas. */
-export function StepList({ graph, catalogue, selection, onSelect, onDelete, onConnect, issues }: Props) {
+export function StepList({ graph, selection, onSelect, onDelete, issues }: Props) {
   const rows = rowsOf(graph);
   const keys = edgeIds(graph);
   const refs = useRef(new Map<string, HTMLElement>());
   const refocus = useRef<number | null>(null);
-  const [connecting, setConnecting] = useState(false);
   const idOf = (r: Row) => `${r.selection.kind}:${r.selection.id}`;
   const current = rows.findIndex((r) => r.selection.kind === selection.kind && r.selection.id === selection.id);
   const tabStop = Math.max(current, 0);
@@ -78,7 +75,6 @@ export function StepList({ graph, catalogue, selection, onSelect, onDelete, onCo
     }
     return m.step(row.selection.id, stepTypeLabel(graph.nodes.find((n) => n.id === row.selection.id)?.type ?? ''));
   };
-  const selected = selection.kind === 'node' ? graph.nodes.find((n) => n.id === selection.id) : undefined;
 
   return (
     <div className="flows-list">
@@ -107,32 +103,6 @@ export function StepList({ graph, catalogue, selection, onSelect, onDelete, onCo
           );
         })}
       </ul>
-      {onConnect && selected && catalogue && (
-        connecting
-          ? <ConnectForm key={selected.id} graph={graph} from={selected.id} catalogue={catalogue} onAdd={(to, event) => { onConnect(selected.id, to, event); setConnecting(false); }} onCancel={() => { setConnecting(false); }} />
-          : <Button size="sm" icon="plus" onClick={() => { setConnecting(true); }}>{m.connect}</Button>
-      )}
     </div>
-  );
-}
-
-interface FormProps { readonly graph: FlowGraph; readonly from: string; readonly catalogue: Catalogue; readonly onAdd: (to: string, event: string) => void; readonly onCancel: () => void }
-
-function ConnectForm({ graph, from, catalogue, onAdd, onCancel }: FormProps) {
-  const type = graph.nodes.find((n) => n.id === from)?.type;
-  const taken = new Set(graph.edges.filter((e) => e.from === from).map((e) => e.event));
-  const free = (catalogue.stepTypes.find((t) => t.type === type)?.events.fixed ?? []).filter((e) => !taken.has(e));
-  const [to, setTo] = useState(graph.nodes.find((n) => n.id !== from)?.id ?? '');
-  const [event, setEvent] = useState(free[0] ?? '');
-  const ready = to !== '' && event !== '';
-  return (
-    <form className="flows-list-form" aria-label={m.connectTitle} onSubmit={(e) => { e.preventDefault(); if (ready) onAdd(to, event); }}>
-      <Field label={m.target}>{(c) => <Select {...c} value={to} onChange={(e) => { setTo(e.target.value); }}>{graph.nodes.map((n) => <option key={n.id} value={n.id}>{n.id}</option>)}</Select>}</Field>
-      <Field label={m.event} {...(free.length === 0 ? { error: m.noFree } : {})}>
-        {(c) => <Select {...c} value={event} onChange={(e) => { setEvent(e.target.value); }}>{free.map((v) => <option key={v} value={v}>{v}</option>)}</Select>}
-      </Field>
-      <Button type="submit" size="sm" variant="primary" {...(ready ? {} : { disabledReason: m.noFree })}>{m.add}</Button>
-      <Button size="sm" variant="quiet" onClick={onCancel}>{m.cancel}</Button>
-    </form>
   );
 }

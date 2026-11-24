@@ -107,7 +107,7 @@ describe('publish, reject and compare', () => {
   it('waits for unsaved edits before publishing', async () => {
     await open('admin', '/flows/card-lost?version=v003');
     await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Add step: Say' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
     expect(screen.getByRole('button', { name: 'Publish v3' }).getAttribute('aria-disabled')).toBe('true');
   });
 

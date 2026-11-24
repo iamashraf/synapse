@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Catalogue, FlowEdge } from '@/api';
-import { Button, Field, Input, Select, UntrustedText } from '@/ui';
+import { Button, Field, Input, Pill, Select, UntrustedText } from '@/ui';
+import type { CanvasIssue } from '../canvas';
 import { messages } from '../messages';
+import { eventLabel } from './labels';
 import type { EdgePatch } from './state';
 
 const m = messages.editor.inspector;
@@ -13,21 +15,29 @@ interface Props {
   /** Events the other edges of this source already use. */
   readonly taken: ReadonlySet<string>;
   readonly catalogue: Catalogue;
+  /** Ids of every step the edge may go to. */
+  readonly steps: readonly string[];
   /** Why every control is disabled; undefined when editing is allowed. */
   readonly reason: string | undefined;
+  /** Issues of this edge (an issue with an event lands here). */
+  readonly issues: readonly CanvasIssue[] | undefined;
+  /** Take focus once, when the row appears (an edge was selected). */
+  readonly focus: boolean;
   readonly onPatch: (patch: EdgePatch) => void;
   readonly onDelete: () => void;
 }
 
-/** Event, line and delete for one edge. The event is a catalogue event, or a prefix plus a suffix when the catalogue lists prefixes. */
-export function EdgeControls({ edge, events, taken, catalogue, reason, onPatch, onDelete }: Props) {
+/** One outgoing edge as a compact row: the event, where it goes, what the caller hears, delete. The event is a catalogue event, or a prefix plus a suffix when the catalogue lists prefixes. */
+export function EdgeControls({ edge, events, taken, catalogue, steps, reason, issues, focus, onPatch, onDelete }: Props) {
   const { fixed, prefixes } = events;
   const disabled = reason !== undefined;
-  const [custom, setCustom] = useState(prefixes.length > 0 && !fixed.includes(edge.event));
+  const root = useRef<HTMLDivElement>(null);
+  const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const line = catalogue.lines.find((l) => l.id === edge.line);
-  const offList = !fixed.includes(edge.event) && !custom;
+  const offList = !fixed.includes(edge.event);
+  useEffect(() => { if (focus) root.current?.focus(); }, [focus]);
 
   const commit = () => {
     if (draft === null) return;
@@ -35,39 +45,50 @@ export function EdgeControls({ edge, events, taken, catalogue, reason, onPatch, 
     setError(problem);
     if (problem !== undefined) return;
     setDraft(null);
+    setCustom(false);
     if (draft !== edge.event) onPatch({ event: draft });
   };
 
   return (
-    <>
-      <Field label={m.event}>
-        {(c) => (
-          <Select
-            {...c}
-            disabled={disabled}
-            value={custom ? CUSTOM : edge.event}
-            onChange={(event) => {
-              if (event.target.value === CUSTOM) { setCustom(true); setDraft(fixed.includes(edge.event) ? '' : edge.event); return; }
-              setCustom(false); setError(undefined); setDraft(null);
-              onPatch({ event: event.target.value });
-            }}
-          >
-            {offList && <option value={edge.event}>{edge.event}</option>}
-            {fixed.map((e) => <option key={e} value={e} disabled={e !== edge.event && taken.has(e)}>{e}</option>)}
-            {prefixes.length > 0 && <option value={CUSTOM}>{m.eventCustom}</option>}
-          </Select>
-        )}
-      </Field>
+    <div ref={root} role="group" aria-label={m.edgeLine(edge.event, edge.to)} tabIndex={-1} className={`flows-conn${issues?.some((i) => i.severity === 'error') ? ' is-error' : ''}`}>
+      <div className="flows-conn-top">
+        <Select
+          aria-label={m.event}
+          disabled={disabled}
+          value={custom ? CUSTOM : edge.event}
+          onChange={(event) => {
+            if (event.target.value === CUSTOM) { setCustom(true); setDraft(offList ? edge.event : ''); return; }
+            setCustom(false); setError(undefined); setDraft(null);
+            onPatch({ event: event.target.value });
+          }}
+        >
+          {offList && <option value={edge.event}>{eventLabel(edge.event, catalogue)}</option>}
+          {fixed.map((e) => <option key={e} value={e} disabled={e !== edge.event && taken.has(e)}>{eventLabel(e, catalogue)}</option>)}
+          {prefixes.length > 0 && <option value={CUSTOM}>{m.eventCustom}</option>}
+        </Select>
+        {eventLabel(edge.event, catalogue) !== edge.event && <span className="flows-key mono" aria-hidden="true">{edge.event}</span>}
+        <Button variant="danger" size="sm" icon="trash" aria-label={m.deleteEdge(edge.event, edge.to)} {...(reason === undefined ? {} : { disabledReason: reason, reasonAs: 'tooltip' as const })} onClick={onDelete}>
+          {m.delete}
+        </Button>
+      </div>
       {custom && (
         <Field label={m.eventCustom} hint={m.eventPrefix(prefixes)} {...(error === undefined ? {} : { error })}>
           {(c) => <Input {...c} disabled={disabled} value={draft ?? edge.event} onChange={(event) => { setDraft(event.target.value); setError(undefined); }} onBlur={commit} />}
         </Field>
       )}
-      <Field label={m.line}>
+      <Field label={m.goesTo}>
+        {(c) => (
+          <Select {...c} disabled={disabled} value={edge.to} onChange={(event) => { onPatch({ to: event.target.value }); }}>
+            {!steps.includes(edge.to) && <option value={edge.to}>{edge.to}</option>}
+            {steps.map((id) => <option key={id} value={id}>{id}</option>)}
+          </Select>
+        )}
+      </Field>
+      <Field label={m.says}>
         {(c) => (
           <>
             <Select {...c} disabled={disabled} value={edge.line ?? ''} onChange={(event) => { onPatch({ line: event.target.value === '' ? null : event.target.value }); }}>
-              <option value="">{m.noLine}</option>
+              <option value="">{m.saysNothing}</option>
               {edge.line !== undefined && line === undefined && <option value={edge.line}>{m.lineGone(edge.line)}</option>}
               {catalogue.lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </Select>
@@ -75,9 +96,11 @@ export function EdgeControls({ edge, events, taken, catalogue, reason, onPatch, 
           </>
         )}
       </Field>
-      <Button variant="danger" size="sm" icon="trash" aria-label={m.deleteEdge(edge.event, edge.to)} {...(reason === undefined ? {} : { disabledReason: reason })} onClick={onDelete}>
-        {m.delete}
-      </Button>
-    </>
+      {issues && issues.length > 0 && (
+        <ul className="flows-conn-issues">
+          {issues.map((i) => <li key={i.message}><Pill tone={i.severity === 'error' ? 'danger' : 'warning'}>{messages.editor.problems.severity[i.severity]}</Pill> <UntrustedText text={i.message} /></li>)}
+        </ul>
+      )}
+    </div>
   );
 }

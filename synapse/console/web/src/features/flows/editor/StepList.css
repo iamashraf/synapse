@@ -7,4 +7,3 @@
 .flows-list-row:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-list-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .flows-list-tag { margin-left: auto; font-size: var(--fs-xs); color: var(--text-2); }
-.flows-list-form { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-1); }

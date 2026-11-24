@@ -34,7 +34,7 @@ export type Action =
   | { readonly type: 'reset'; readonly graph: FlowGraph; readonly layout: FlowLayout; readonly key: string }
   | { readonly type: 'select'; readonly selection: Selection }
   | { readonly type: 'addStep'; readonly stepType: StepType | undefined; readonly typeName: string; readonly position?: Position }
-  | { readonly type: 'connect'; readonly from: string; readonly to: string; readonly fixedEvents: readonly string[]; readonly event?: string }
+  | { readonly type: 'connect'; readonly from: string; readonly to: string; readonly event: string }
   | { readonly type: 'deleteSelection' }
   | { readonly type: 'moveNode'; readonly id: string; readonly position: Position }
   | { readonly type: 'commitMove' }
@@ -148,10 +148,9 @@ export function reduce(state: EditorState, action: Action): EditorState {
     case 'connect': {
       const source = graph.nodes.find((n) => n.id === action.from);
       if (!source || !graph.nodes.some((n) => n.id === action.to)) return state;
-      const taken = new Set(graph.edges.filter((e) => e.from === action.from).map((e) => e.event));
-      const event = action.event ?? action.fixedEvents.find((e) => !taken.has(e));
-      if (event !== undefined && action.event !== undefined && taken.has(event)) return refuse(state, messages.editor.notice.eventTaken(event));
-      if (event === undefined) return refuse(state, messages.editor.notice.noFreeEvent);
+      // The caller names the outcome: nothing here picks one.
+      const { event } = action;
+      if (graph.edges.some((e) => e.from === action.from && e.event === event)) return refuse(state, messages.editor.notice.eventTaken(event));
       const next = { ...graph, edges: [...graph.edges, { from: action.from, event, to: action.to }] };
       return commit(state, { graph: next, selection: withEdgeSelection(next, next.edges.length - 1) }, messages.editor.notice.edgeAdded(action.from, action.to));
     }

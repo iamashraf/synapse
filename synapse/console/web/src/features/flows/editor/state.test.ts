@@ -8,7 +8,6 @@ import { initEditor, isDirty, nextSlot, reduce, same, type Action, type EditorSt
 const found = fixtureFlowVersion('card-lost', 'v002');
 if (!found) throw new Error('no fixture');
 const type = (name: string) => fixtureCatalogue.stepTypes.find((t) => t.type === name);
-const fixed = (name: string) => type(name)?.events.fixed ?? [];
 const fresh = () => initEditor(found.graph, found.layout, found.sha256);
 const run = (state: EditorState, ...actions: Action[]) => actions.reduce(reduce, state);
 const add = (name: string, position?: { x: number; y: number }): Action => ({ type: 'addStep', stepType: type(name), typeName: name, ...(position ? { position } : {}) });
@@ -40,17 +39,17 @@ describe('editor state', () => {
     expect(nextSlot({}, null)).toEqual({ x: 0, y: 0 });
   });
 
-  it('connects with the first unused fixed event, then refuses when none is free', () => {
+  it('connects with the event it is given, and refuses one the step already uses', () => {
     let s = run(fresh(), add('say'), add('end'));
-    s = run(s, { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    s = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
     expect(s.graph.edges.at(-1)).toEqual({ from: 'say-1', event: 'done', to: 'end-1' });
     expect(s.notice).toBe('Edge added: say-1 to end-1');
-    const again = run(s, { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    const again = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
     expect(again.graph).toBe(s.graph);
-    expect(again.notice).toBe('No free event: every event of this step already has an edge.');
+    expect(again.notice).toBe('This step already has an edge for done.');
     expect(again.past).toBe(s.past);
-    const fromEnd = run(s, { type: 'connect', from: 'end-1', to: 'say-1', fixedEvents: fixed('end') });
-    expect(fromEnd.graph).toBe(s.graph);
+    const other = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'timeout' });
+    expect(other.graph.edges).toHaveLength(s.graph.edges.length + 1);
   });
 
   it('deletes a step with its edges, and an edge alone', () => {
@@ -127,12 +126,12 @@ describe('editor state', () => {
     expect(s.graph.start).toBe('ask_card');
   });
 
-  it('clears an optional field with null, and connects with an explicit event unless it is taken', () => {
+  it('clears an optional field with null, and refuses a taken event', () => {
     let s = run(fresh(), { type: 'updateNode', id: 'greet', patch: { text: null } });
     expect(s.graph.nodes.find((n) => n.id === 'greet')).toEqual({ id: 'greet', type: 'say' });
-    s = run(fresh(), { type: 'connect', from: 'confirm_block', to: 'finish', fixedEvents: fixed('confirm'), event: 'unclear' });
+    s = run(fresh(), { type: 'connect', from: 'confirm_block', to: 'finish', event: 'unclear' });
     expect(s.graph.edges.at(-1)).toEqual({ from: 'confirm_block', event: 'unclear', to: 'finish' });
-    const refused = run(s, { type: 'connect', from: 'confirm_block', to: 'blocked', fixedEvents: fixed('confirm'), event: 'unclear' });
+    const refused = run(s, { type: 'connect', from: 'confirm_block', to: 'blocked', event: 'unclear' });
     expect(refused.graph.edges).toHaveLength(s.graph.edges.length);
     expect(refused.notice).toMatch(/already has an edge/);
   });
@@ -174,7 +173,7 @@ describe('editor state', () => {
   });
 
   it('produces a graph the contract parser accepts', () => {
-    const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
     expect(parseFlowGraph(JSON.parse(JSON.stringify(s.graph)))).toEqual(s.graph);
   });
 });

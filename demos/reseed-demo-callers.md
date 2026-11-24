@@ -79,4 +79,4 @@ What to know:
 - `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001 on the demo stack, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
 - There is no anti-spoofing. A replay or a voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not real-world accuracy.
 - The mount is read-only, so an in-call forget of the voiceprint fails for the demo template.
-- A reseed clears voice consent. Step 3 of `demo_reseed.sh` grants it again (call_id `seed`), as call-state does at start, so no restart is needed.
+- A reseed clears voice consent. Step 4 of `demo_reseed.sh` grants it again (call_id `seed`), as call-state does at start, so no restart is needed. If that step fails it prints a warning and the reseed still stands: recreate call-state with `STACK_DEMO=1` to grant consent.

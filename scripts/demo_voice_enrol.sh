@@ -43,7 +43,7 @@ for i in range(1,ENROL_CLIPS+1):
     assert len(trim_silence(x))>=ENROL_MIN_SECONDS*16000, f'enrol-{i}.wav is under {ENROL_MIN_SECONDS} s after trim'
     v=E.embed_utterance(x,16000); assert v is not None, f'enrol-{i}.wav gave no embedding'; vecs.append(v)
 VoicePrints(path='/vp/voiceprints.sealed',key=read_key_file('/vp/key')).enrol(sys.argv[1],vecs)
-print(f'enrolled {sys.argv[1]} from {len(vecs)} clips')" "$CID" || { rm -f "$VP/key"; exit 1; }  # no store without its key, no key without a store
+print(f'enrolled {sys.argv[1]} from {len(vecs)} clips')" "$CID" || { rm -f "$VP/key" "$VP/voiceprints.sealed"; exit 1; }  # no store without its key, no key without a store: a rerun starts clean
   chmod 600 "$VP/key" "$VP/voiceprints.sealed"
   ;;
 check)

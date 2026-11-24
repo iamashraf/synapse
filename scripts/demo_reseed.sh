@@ -30,24 +30,25 @@ run oneshot -e SYNAPSE_DEMO_SEED=1 -e DOB_PEPPER_FILE=/run/demo/dob_pepper -v "$
   -v "$PEPPER":/run/demo/dob_pepper:ro -v "$T":/out "$IMG" \
   python -m synapse.callstate seed-callers --db /state/state.db --out /out/seed.env --reset >/dev/null
 
-echo "3/5 voice consent"
+echo "3/5 write seed file"
+cp "$T/seed.env" "$SEED.tmp"; chmod 600 "$SEED.tmp"; mv "$SEED.tmp" "$SEED"
+
+echo "4/5 voice consent"
 # the reseed cleared voice_consent; call-state grants it (call_id "seed") only at start, so mirror that here for the enrolled
 # demo callers (scripts/demo_voice_enrol.sh). call-state reads consent per request, so no restart is needed. No store: nothing to do.
 VP="$SECRETS/voiceprint"
 if [ -f "$VP/voiceprints.sealed" ]; then
   run consent -v "$VOL":/state -v "$VP":/run/demo/voiceprint:ro "$IMG" python -c "
 import sqlite3,time;from pathlib import Path;from synapse.callstate.voiceprints import VoicePrints
-vp=VoicePrints.load(Path('/run/demo/voiceprint/voiceprints.sealed'),'/run/demo/voiceprint/key');c=sqlite3.connect('/state/state.db');n=0
+vp=VoicePrints.load(Path('/run/demo/voiceprint/voiceprints.sealed'),'/run/demo/voiceprint/key');c=sqlite3.connect('/state/state.db',timeout=30);n=0
 for i in ('C2001','C2002','C2003'):
     if vp.has(i) and not c.execute('SELECT 1 FROM voice_consent WHERE customer_id=?',(i,)).fetchone():
         c.execute('INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)',(i,'seed',time.time()));n+=1
-c.commit();print('consent rows granted',n)"
+c.commit();print('consent rows granted',n)" \
+    || echo "WARNING: consent grant failed (the reseed and seed file are done): recreate callstate with STACK_DEMO=1 to grant it" >&2
 else
   echo "no voiceprint store: skipped"
 fi
-
-echo "4/5 write seed file"
-cp "$T/seed.env" "$SEED.tmp"; chmod 600 "$SEED.tmp"; mv "$SEED.tmp" "$SEED"
 
 echo "5/5 verify (counts only)"
 run verify -v "$VOL":/state:ro "$IMG" python -c "

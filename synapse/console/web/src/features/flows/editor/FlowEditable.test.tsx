@@ -226,6 +226,18 @@ describe('flow editing', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('closes the flyout when focus tabs out of it and when something else is clicked', async () => {
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    await waitFor(() => { expect(within(flyout()).getAllByRole('button', { name: /^Add step: / })).toHaveLength(7); });
+    within(flyout()).getByRole('button', { name: 'Add step: End' }).focus();
+    await userEvent.tab();
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Tidy/ }));
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
+  });
+
   it('opens the flyout with N unless focus is in a text field', async () => {
     await open();
     const input = document.createElement('input');
@@ -290,6 +302,30 @@ describe('flow editing', () => {
       expect(screen.getByRole('list', { name: 'Problems' })).toBeTruthy();
       await userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
       expect(document.querySelector('.flows-dock')).toBeNull();
+    });
+
+    it('turns the pill into a warnings button when there are only warnings, and lists the step-less one', async () => {
+      const warn = [{ code: 'w', severity: 'warning', message: 'The flow is long.' }];
+      setTransport((request) => (request.url.includes('/flows/validate') ? Promise.resolve(new Response(JSON.stringify({ ok: true, issues: warn, coverage: { edges: 1, covered: 1 } }), { status: 200 })) : fixtureTransport(request)));
+      await open();
+      await userEvent.click(await screen.findByRole('button', { name: '1 warning' }));
+      expect(within(screen.getByRole('list', { name: 'Problems' })).getByText('The flow is long.')).toBeTruthy();
+      expect(screen.queryByText('No problems')).toBeNull();
+    });
+
+    it('does not reopen the list unasked when a later error appears after the problems cleared', async () => {
+      withIssues();
+      await open();
+      await userEvent.click(await screen.findByRole('button', { name: '2 problems' }));
+      expect(screen.getByRole('list', { name: 'Problems' })).toBeTruthy();
+      setTransport((request) => (request.url.includes('/flows/validate') ? Promise.resolve(new Response(JSON.stringify({ ok: true, issues: [], coverage: { edges: 1, covered: 1 } }), { status: 200 })) : fixtureTransport(request)));
+      await addSay();
+      await screen.findByText('No problems');
+      expect(screen.queryByRole('list', { name: 'Problems' })).toBeNull();
+      withIssues();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo, Ctrl+Z' }));
+      await screen.findByRole('button', { name: '2 problems' });
+      expect(screen.queryByRole('list', { name: 'Problems' })).toBeNull();
     });
 
     it('says No problems with a pill that is not a button when the check finds none', async () => {

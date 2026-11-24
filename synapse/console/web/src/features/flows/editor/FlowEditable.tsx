@@ -106,6 +106,9 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   const { selection } = state;
   const issues = !readOnly && check.current ? check.issues : [];
   const problemsShown = problemsOpen && issues.length > 0;
+  // Once a finished check finds nothing, the list is done: a later problem must not open the dock unasked.
+  if (problemsOpen && check.current && issues.length === 0) setProblemsOpen(false);
+  const warnings = issues.filter((i) => i.severity === 'warning').length;
   const dockOpen = (selection.kind !== null && dismissed !== selection) || problemsShown;
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
   const narrow = () => window.innerWidth < 1440;
@@ -124,7 +127,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
   // The deleted step's button is gone: park focus on the stage so it never falls to the page body.
   const { remove: removeSelection, select: selectInEditor } = editor;
   // A selection by the user ends the flyout: it is a transient picker.
-  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => { setFlyout(false); selectInEditor(next); }, [selectInEditor]);
+  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => { setFlyout(false); selectInEditor(next); }, [selectInEditor, setFlyout]);
   const remove = useCallback(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }, [removeSelection]);
 
   // The drag's target is handed to Connections once, in the render that follows.
@@ -187,8 +190,8 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
       <span aria-live="polite">
-        {check.current && (errors > 0
-          ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone="danger">{messages.editor.problems.pill(errors)}</Pill></button>
+        {check.current && (errors > 0 || warnings > 0
+          ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
           : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       </span>
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: errors > 0 && check.current && dirty ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
@@ -244,7 +247,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onR
               </Banner>
             )}
           </div>
-          {!readOnly && <Palette open={flyout} onClose={closeFlyout} onAdd={addFromFlyout} />}
+          {!readOnly && <Palette open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
           {view === 'changes' && changes !== undefined && <div className="flows-stage-changes">{changes}</div>}
         </div>
         {dockOpen && (

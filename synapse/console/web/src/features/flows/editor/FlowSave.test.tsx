@@ -43,7 +43,7 @@ describe('validate and save draft', () => {
     await open();
     await addSay();
     await userEvent.click(screen.getByRole('button', { name: 'List' }));
-    await screen.findByText('No problems');
+    await screen.findByRole('button', { name: '1 warning' });
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     expect(screen.getAllByText(/1 issue/).length).toBeGreaterThan(0);
   });

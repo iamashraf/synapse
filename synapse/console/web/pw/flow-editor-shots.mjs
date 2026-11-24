@@ -19,7 +19,7 @@ const OUT = process.env.SHOTS_OUT ?? mkdtempSync(join(tmpdir(), 'flow-editor-sho
 
 const pickLostCard = (page) => page.locator('.flows-canvas-node', { hasText: /^lost_card/ }).first().click();
 /**
- * name -> { path, prepare(page), mockup, canvas, themes, zoom }; later tasks add screens. `canvas` defaults to true,
+ * name -> { path, prepare(page), before(page) (just before the shot), mockup, canvas, themes, zoom }; later tasks add screens. `canvas` defaults to true,
  * `themes` to light and dark. `zoom` is the readout the fitted canvas must show: { min } or { exact }.
  */
 const screens = {
@@ -39,7 +39,8 @@ const screens = {
     mockup: 'settings',
     zoom: { min: 95 },
   },
-  palette: { path: '/flows/lost_card_line?version=v005', prepare: (page) => page.getByRole('button', { name: 'Add step' }).click(), mockup: 'palette', zoom: { min: 95 } },
+  // The density clicks in the checks are outside clicks and close the flyout, so it opens again just before the shot.
+  palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => { await page.getByRole('button', { name: 'Add step' }).click(); await page.getByRole('button', { name: 'Add step: End' }).waitFor(); }, mockup: 'palette', zoom: { min: 95 } },
   problems: {
     path: '/flows/lost_card_line?version=v005',
     prepare: async (page) => {
@@ -163,6 +164,7 @@ for (const name of wanted) {
     }
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
+    await screen.before?.(page);
     await page.screenshot({ path: join(OUT, `app-${name}-${theme}.png`) });
   }
   await page.getByRole('button', { name: 'Switch to light theme' }).click(); // back to light for the next screen

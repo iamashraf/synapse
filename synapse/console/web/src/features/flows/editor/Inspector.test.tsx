@@ -420,10 +420,40 @@ describe('Inspector connections', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     const form = screen.getByRole('form', { name: 'Connect this step' });
     expect(document.activeElement).toBe(within(form).getByRole('combobox', { name: 'Target step' }));
-    expect(within(within(form).getByRole('combobox', { name: 'Event' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['timeout', 'Other event']);
+    expect(within(within(form).getByRole('combobox', { name: 'Event' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Timed out', 'Other event']);
     await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Target step' }), 'bye');
     await userEvent.click(within(form).getByRole('button', { name: 'Add connection' }));
     expect(connect).toHaveBeenCalledWith('greet', 'bye', 'timeout');
+  });
+
+  it('shows the friendly event with its raw key beside it, and gives each blocked add its own reason', async () => {
+    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const form = within(screen.getByRole('form', { name: 'Connect this step' }));
+    expect(form.getByText('timeout', { selector: '.flows-key' }).getAttribute('aria-hidden')).toBe('true');
+    await userEvent.selectOptions(form.getByRole('combobox', { name: 'Event' }), 'Other event');
+    expect(form.getByRole('button', { name: 'Add connection' }).getAttribute('aria-disabled')).toBe('true');
+    expect(form.getByText('Type the event first.')).toBeTruthy();
+  });
+
+  it('says every event is used when a step with no prefixes has none left', async () => {
+    const g: FlowGraph = { ...sayGraph(), nodes: [{ id: 'greet', type: 'say', line: 'HELLO', timeout_s: 20 }, { id: 'bye', type: 'end', outcome: 'resolved' }], edges: [] };
+    const cat: Catalogue = { ...real, stepTypes: real.stepTypes.map((t) => (t.type === 'say' ? { ...t, events: { fixed: [], prefixes: [] } } : t)) };
+    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    render(<Inspector graph={g} catalogue={cat} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    expect(screen.getByText('Every event of this step already has an edge.')).toBeTruthy();
+    expect(screen.queryByText(/Choose Other event/)).toBeNull();
+  });
+
+  it('does not carry a deleted row draft into the row that takes its place', async () => {
+    render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
+    const p = await open();
+    await userEvent.selectOptions(within(p.getByRole('group', { name: 'ok to bye' })).getByRole('combobox', { name: 'Event' }), 'Other event');
+    expect(p.getByRole('textbox', { name: 'Other event' })).toBeTruthy();
+    await userEvent.click(p.getByRole('button', { name: 'Delete edge ok to bye' }));
+    expect(within(panel()).queryByRole('textbox', { name: 'Other event' })).toBeNull();
   });
 
   it('opens the form on the dragged target with focus on Event', () => {

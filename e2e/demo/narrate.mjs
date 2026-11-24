@@ -91,6 +91,7 @@ export async function marker(page) {
 //   opts.tailMs         quiet after each line (default TAIL_MS); 600 keeps a bare line >= 0.5 s from the next cue (scripts/check_demo_gaps.mjs)
 //   opts.gap            quiet after each show/point beat (default GAP_MS); 0 with tailMs 1100 gives about 1.5 s between lines
 //   opts.captionPos     { top } or { bottom } px: where the caption band sits (default bottom 12)
+//   n.clearCaption()    clear the caption before the next line (logged in log.clears for scripts/check_demo_gaps.mjs)
 //   n.write()           write cues.json to the case dir (call it in `finally`)
 export function narrator(target, lines, opts = {}) {
   const page = opts.page ?? target, dir = opts.dir ?? target.dir;
@@ -123,6 +124,11 @@ export function narrator(target, lines, opts = {}) {
       if (!wait) return { id, start, done };
       await p;
       return { id, start };
+    },
+    // clears the caption now (the line it named is over) and logs it, so the stale-caption check counts the caption only while it was up
+    async clearCaption() {
+      (log.clears ??= []).push({ start: Date.now(), ...(seat && { seat }) });
+      if (opts.captions !== false) await caption(page, '', opts.captionPos);
     },
     write: () => writeCueLog(dir, log),
     // one beat: the line starts, the spotlight and cursor glide to the target, the action runs, the result is held, then the line ends

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fails when the quiet between two narration lines of one seat is under MIN seconds (default 0.5), or under 1.0 s between two cold-open lines
 // (the lines before the seat's first chapter card). Also reports every narration-free stretch over 3 s, not counting a 2 s chapter card,
-// and every caption left on screen over 10 s (a caption stays until the next cue of its seat, or a chapter card clears it).
+// and every caption left on screen over 10 s (a caption stays until the next cue of its seat, a chapter card or a logged clear).
 // Usage: node scripts/check_demo_gaps.mjs <case dir> [min seconds]   (reads cues.json and narration/durations.json)
 import { readFileSync } from 'node:fs';
 
@@ -32,14 +32,14 @@ export function silences(log, durations) {
 }
 
 export const CAPTION_MAX = 10;
-// seconds each logged caption stays on screen: from its cue to the next cue or chapter card of the same seat (the last one: none, the end card holds it)
+// seconds each logged caption stays on screen: from its cue to the next cue, chapter card or logged clear (n.clearCaption) of the same seat (the last one: none, the end card holds it)
 export function captionSpans(log) {
   const bySeat = {};
   for (const c of log.cues) (bySeat[c.seat ?? ''] ??= []).push(c);
   return Object.entries(bySeat).flatMap(([seat, cs]) => cs.slice(0, -1).flatMap((a, i) => {
     if (!a.caption) return [];
-    const card = (log.chapters ?? []).filter((c) => (c.seat ?? '') === seat && c.start > a.start).map((c) => c.start);
-    return [{ id: a.id, caption: a.caption, on: (Math.min(cs[i + 1].start, ...card) - a.start) / 1000 }];
+    const ends = [...(log.chapters ?? []), ...(log.clears ?? [])].filter((c) => (c.seat ?? '') === seat && c.start > a.start).map((c) => c.start);
+    return [{ id: a.id, caption: a.caption, on: (Math.min(cs[i + 1].start, ...ends) - a.start) / 1000 }];
   }));
 }
 

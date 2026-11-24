@@ -19,3 +19,8 @@ test('captionSpans: a caption lasts until the next cue or chapter card of its se
     chapters: [{ title: 'Two', start: 20000, seat: 'x' }] };
   assert.deepEqual(captionSpans(log), [{ id: 'a', caption: 'A', on: 12 }, { id: 'b', caption: 'B', on: 8 }]);
 });
+
+test('captionSpans: a logged clear ends the caption early', () => {
+  const log = { cues: [{ id: 'a', start: 0, seat: 'x', caption: 'A' }, { id: 'b', start: 15000, seat: 'x' }], clears: [{ start: 4000, seat: 'x' }, { start: 2000, seat: 'y' }] };
+  assert.deepEqual(captionSpans(log), [{ id: 'a', caption: 'A', on: 4 }]);
+});

@@ -42,6 +42,9 @@ test('say logs the cue, shows the caption and waits the clip', async () => {
   assert.deepEqual(caps, ['Cap']);
   assert.ok(waits[0] > 2000 && waits[0] <= 2400);
   await assert.rejects(() => n.say('nope'), /no narration line/);
+  await n.clearCaption();
+  assert.equal(n.log.clears.length, 1, 'a clear is logged');
+  assert.deepEqual(caps, ['Cap', ''], 'and the caption is emptied');
 });
 
 // the real layout: scripts/demo_narration.sh writes <case dir>/narration/durations.json

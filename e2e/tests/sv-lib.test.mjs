@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { guardOk, newIds, begin } from '../demo/sv-lib.mjs';
 import { loadLines, lineSeconds } from '../demo/narrate.mjs';
 
-const IDS = ['j1-lost-card-chat'];
+const IDS = ['j1-lost-card-chat', 'j3-person-takes-over'];
 const CALLER_SPECS = [];
 
 test('guard: DEMO_CONFIRM, or a local fixture run for console-only specs', () => {

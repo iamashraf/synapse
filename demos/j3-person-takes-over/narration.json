@@ -1,0 +1,177 @@
+[
+  {
+    "id": "cold-1",
+    "text": "A customer asked for a person. A staff member took the chat, replied and wrapped it up.",
+    "caption": "A person took over the chat"
+  },
+  {
+    "id": "cold-2",
+    "text": "This is that staff member's screen: the agent desk.",
+    "caption": "The agent desk"
+  },
+  {
+    "id": "title",
+    "text": "This is A person takes over. The bank and its customers are made up.",
+    "caption": "Demo data"
+  },
+  {
+    "id": "problem",
+    "text": "Sometimes a customer wants a person, not the assistant. Then the assistant offers them to staff.",
+    "caption": "When a customer wants a person"
+  },
+  {
+    "id": "seat",
+    "text": "Only the desk is shown. The customers' own screens are not.",
+    "caption": "Only the desk is shown"
+  },
+  {
+    "id": "offline",
+    "text": "The desk starts Offline. It says: Set your status to Ready to be offered calls and chats.",
+    "caption": "Status: Offline"
+  },
+  {
+    "id": "ready",
+    "text": "To start, the staff member presses Ready.",
+    "caption": "Press Ready"
+  },
+  {
+    "id": "empty",
+    "text": "Now the desk says No one is waiting for you.",
+    "caption": "No one is waiting for you"
+  },
+  {
+    "id": "wait-offer",
+    "text": "Next, the desk waits for an offer. It can take a few seconds.",
+    "caption": "Waiting for an offer"
+  },
+  {
+    "id": "wait-more",
+    "text": "Still waiting. New offers show up here.",
+    "caption": "Offers show up here"
+  },
+  {
+    "id": "offer-why",
+    "text": "Here's a chat offer. Its summary says the caller asked for a person.",
+    "caption": "Summary: the caller asked for a person"
+  },
+  {
+    "id": "decline",
+    "text": "This first one, the staff member turns down with Decline.",
+    "caption": "Decline"
+  },
+  {
+    "id": "declined",
+    "text": "The offer leaves the desk. The status stays Ready.",
+    "caption": "Still Ready"
+  },
+  {
+    "id": "wait-next",
+    "text": "The desk waits for the next offer.",
+    "caption": "Waiting for the next offer"
+  },
+  {
+    "id": "offer-badge",
+    "text": "Another chat offer. This badge says not verified. Nothing on it says who they are.",
+    "caption": "Badge: not verified"
+  },
+  {
+    "id": "accept-chat",
+    "text": "This time the staff member presses Accept.",
+    "caption": "Accept"
+  },
+  {
+    "id": "chat-transcript",
+    "text": "The transcript shows the chat so far. Sensitive values are hidden.",
+    "caption": "The chat so far"
+  },
+  {
+    "id": "reply",
+    "text": "The staff member types a reply to the customer.",
+    "caption": "Type a reply"
+  },
+  {
+    "id": "send",
+    "text": "Then Send. The desk says Sent.",
+    "caption": "Sent."
+  },
+  {
+    "id": "end-chat",
+    "text": "To finish, the staff member presses End call. Chats use the same button.",
+    "caption": "End call"
+  },
+  {
+    "id": "wrapup",
+    "text": "The wrap-up asks How did it end. Here, Resolved.",
+    "caption": "How did it end: Resolved"
+  },
+  {
+    "id": "save",
+    "text": "Then Save wrap-up.",
+    "caption": "Save wrap-up"
+  },
+  {
+    "id": "ready-again",
+    "text": "The desk is back to No one is waiting for you. The status is Ready again.",
+    "caption": "Ready again"
+  },
+  {
+    "id": "wait-call",
+    "text": "Offers can also be phone calls. The desk waits for one.",
+    "caption": "Waiting for a call"
+  },
+  {
+    "id": "call-offer",
+    "text": "This is a voice call offer. Same summary, same badge.",
+    "caption": "Voice call offer"
+  },
+  {
+    "id": "accept-call",
+    "text": "The staff member presses Accept.",
+    "caption": "Accept"
+  },
+  {
+    "id": "join",
+    "text": "Then Join audio, straight away.",
+    "caption": "Join audio"
+  },
+  {
+    "id": "on-call",
+    "text": "The desk says You are on the call.",
+    "caption": "You are on the call."
+  },
+  {
+    "id": "greet",
+    "text": "The staff member speaks first. Both voices are synthetic.",
+    "caption": "Synthetic voices"
+  },
+  {
+    "id": "caller-says",
+    "text": "The caller says it's about a charge on the account.",
+    "caption": "The caller explains"
+  },
+  {
+    "id": "end-call",
+    "text": "When they are done, the staff member presses End call.",
+    "caption": "End call"
+  },
+  {
+    "id": "wrap-call",
+    "text": "Same wrap-up as before: Resolved, then Save wrap-up.",
+    "caption": "Wrap-up: Resolved"
+  },
+  {
+    "id": "offline-end",
+    "text": "At the end of the shift, the staff member presses Offline.",
+    "caption": "Offline"
+  },
+  {
+    "id": "limits",
+    "text": "The customers' screens, Away and the supervisor's view are not shown. The end card lists more.",
+    "caption": "What this does not show"
+  },
+  {
+    "id": "next",
+    "text": "To try it, sign in to the console as an agent and open Desk.",
+    "caption": "Try it: Desk in the console"
+  }
+]

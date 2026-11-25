@@ -69,7 +69,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert len(fixed_audio.fixed_keys()) == 113  # 60 on integration-3; the verification, forget, voice-forget and enrolment lines bring it to 105; the six constant escalation lines (escalation-waiting-r, nine sentences) make 114; FILTER_APOLOGY reuses MODEL_TROUBLE (one sentence fewer, twice), so 112; the transferred line adds one new sentence (its second is the queued line's), so 113; a new line must update this count
+    assert len(fixed_audio.fixed_keys()) == 114  # 60 on integration-3; the verification, forget, voice-forget and enrolment lines bring it to 105; the six constant escalation lines (escalation-waiting-r, nine sentences) make 114; FILTER_APOLOGY reuses MODEL_TROUBLE (one sentence fewer, twice), so 112; the transferred line adds one new sentence (its second is the queued line's), so 113; ENTRY_ASK (spoken by the knowledge worker, one sentence) was missing from the set, so 114; a new line must update this count
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())

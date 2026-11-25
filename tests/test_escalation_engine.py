@@ -913,7 +913,7 @@ def test_transferring_person_is_never_offered_it_back(env):
 
 @pytest.mark.parametrize("case,code", [
     ("not_owner", "conflict"), ("no_row", "conflict"), ("unknown_queue", "bad_target"), ("same_queue", "bad_target"),
-    ("closed_queue", "target_unavailable"), ("nobody_else", "target_unavailable")])
+    ("closed_queue", "target_unavailable"), ("nobody_else", "target_unavailable"), ("other_left", "target_unavailable")])
 def test_a_refused_transfer_changes_nothing(env, case, code):
     eid = live_with_spec(env)
     user, target = "ann", "spec"
@@ -929,6 +929,8 @@ def test_a_refused_transfer_changes_nothing(env, case, code):
         add_queue(env, dataclasses.replace(SPEC, hours={"mon": [["09:00", "10:00"]]}))  # T0 is a Monday 13:46 UTC
     elif case == "nobody_else":
         env.sign_in("bob", "offline")
+    elif case == "other_left":
+        env.eng.leaving("bob")  # bob's page closed: the tick would never offer him the call
     before, published = dump(env), env.sink.calls.count("publish")
     with pytest.raises(EscalationRefused) as ex:
         env.eng.transfer(user, eid, target)
@@ -977,13 +979,31 @@ def test_after_a_restart_the_transferred_call_has_exactly_one_open_row(env):
     assert [(e.eid, e.state, e.qid) for e in env.store.all_open()] == [(m.eid, "queued", "spec")]
 
 
-def test_a_repeated_transfer_is_a_conflict_with_no_further_effect(env):
+def test_a_retried_transfer_answers_the_same_new_row_with_no_further_effect(env):
+    eid = live_with_spec(env)
+    m = env.eng.transfer("ann", eid, "spec")
+    before = dump(env)
+    again = env.eng.transfer("ann", eid, "spec")  # the first answer was lost on the way back
+    assert (again.eid, again.state, again.row) == (m.eid, "queued", "R20")
+    assert dump(env) == before  # no write, no second audit row, no hook
+
+
+def test_a_second_transfer_to_another_queue_is_a_conflict(env):
     eid = live_with_spec(env)
     env.eng.transfer("ann", eid, "spec")
     before = dump(env)
     with pytest.raises(EscalationRefused) as ex:
-        env.eng.transfer("ann", eid, "spec")
+        env.eng.transfer("ann", eid, "general")
     assert ex.value.code == "conflict" and dump(env) == before
+
+
+def test_a_retry_after_the_new_row_ended_is_a_conflict(env):
+    eid = live_with_spec(env)
+    env.eng.transfer("ann", eid, "spec")
+    env.eng.call_ended(CALL)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer("ann", eid, "spec")
+    assert ex.value.code == "conflict"
 
 
 def test_two_transfers_at_once_make_exactly_one_new_row(env):
@@ -992,17 +1012,67 @@ def test_two_transfers_at_once_make_exactly_one_new_row(env):
 
     def go():
         barrier.wait()
-        try:
-            got.append(env.eng.transfer("ann", eid, "spec").state)
-        except EscalationRefused as e:
-            got.append(e.code)
+        got.append(env.eng.transfer("ann", eid, "spec").eid)
     ts = [threading.Thread(target=go) for _ in range(2)]
     for t in ts:
         t.start()
     for t in ts:
         t.join()
-    assert sorted(got) == ["conflict", "queued"]
-    assert len(env.store.all_open()) == 1
+    assert len(got) == 2 and got[0] == got[1]
+    assert [e.eid for e in env.store.all_open()] == got[:1]
+    assert [a.reason for a in env.audit].count("escalation transferred") == 1
+
+
+def test_the_transfer_spans_name_the_transfer_event(env, monkeypatch):
+    from synapse.escalation import engine
+    seen = []
+    monkeypatch.setattr(engine, "emit_span", lambda name, attrs, call_id: seen.append((name, attrs)))
+    eid = live_with_spec(env)
+    seen.clear()
+    env.eng.transfer("ann", eid, "spec")
+    assert [(a["synapse.esc.event"], a["synapse.esc.state"]) for n, a in seen if n == "escalation.move"] == [
+        ("Transfer", "closed"), ("Transfer", "queued")]
+
+
+def take_live(env, user, call):
+    env.t += 1
+    env.trigger(call)
+    env.eng.tick()
+    eid = env.row(call).eid
+    assert env.store.get(eid).offered_to == user
+    env.eng.accept(user, eid)
+    env.eng.track_seen(call)
+    return eid
+
+
+def test_a_takeover_wrap_up_never_rewrites_the_previous_call(env):
+    env.sign_in("sue", "not_ready", "break")
+    first = to_live(env, "ann")
+    env.eng.hand_back(CALL)
+    env.eng.wrapup_saved("ann", "callback_needed")
+    second = take_live(env, "ann", CALL2)
+    env.t += 1
+    env.eng.take_over(CALL2, "sue")
+    env.eng.wrapup_saved("ann", "resolved")  # her wrap-up began with no final row of her own
+    assert env.store.get(first).outcome == "callback_needed"
+    assert (env.store.get(second).owner, env.store.get(second).outcome) == ("sue", None)
+    assert env.store.presence("ann").state == "ready"
+
+
+def test_after_a_transfer_a_takeover_wrap_up_saves_and_says_transferred_only_for_the_transfer(env):
+    old = live_with_spec(env, bob="not_ready")
+    env.sign_in("sue", "not_ready", "break")
+    env.eng.transfer("ann", old, "spec")
+    env.t += 1
+    env.eng.wrapup_saved("ann", "transferred")
+    take_live(env, "ann", CALL2)
+    env.t += 1
+    env.eng.take_over(CALL2, "sue")
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.wrapup_saved("ann", "transferred")  # this wrap-up is not a transfer's
+    assert ex.value.code == "invalid_disposition"
+    env.eng.wrapup_saved("ann", "resolved")
+    assert env.store.presence("ann").state == "ready" and env.store.get(old).outcome == "transferred"
 
 
 def test_the_call_ending_after_a_transfer_closes_the_new_row_and_keeps_the_old_one(env):

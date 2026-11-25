@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .model import Escalation, Presence
-from .presence import signed_in
+from .presence import reachable
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ def rank(esc: Escalation, agents: Sequence[Presence], open_calls: Mapping[str, i
     rows = []
     for a in agents:
         skilled = set(need) <= set(a.skills)
-        if a.state != "ready" or not signed_in(a, now) or a.user in esc.declined_by or not (skilled or waited):
+        if a.state != "ready" or not reachable(a, now) or a.user in esc.declined_by or not (skilled or waited):
             continue
         opens = open_calls.get(a.user, 0)
         idle = a.last_idle_at or 0.0

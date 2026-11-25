@@ -326,6 +326,10 @@ class EscalationEngine:
         def f(op):
             now = self.clock()
             e = self.store.get(eid)
+            if e is not None and e.owner == user and e.state == "closed" and e.outcome == "transferred":
+                n = self.store.open_escalation_of(e.call_id)  # a retry after a lost answer: the same new row, nothing written
+                if n is not None and n.trigger == "transfer" and n.qid == qid and n.queued_at == e.ended_at:
+                    return Moved(n.eid, n.state, "R20", n.priority, (), mode_of(n.state))
             if e is None or e.owner != user or e.state != "live":
                 raise EscalationRefused("conflict")
             queues = {q.qid: q for q in self.store.queues()}
@@ -333,7 +337,7 @@ class EscalationEngine:
             if q is None or qid == e.qid:
                 raise EscalationRefused("bad_target")
             open_now = is_open(parse_hours(q.hours), q.tz, now)
-            if not open_now or not any(p.user != user and pres.signed_in(p, now) for p in self.store.all_presence()):
+            if not open_now or not any(p.user != user and pres.reachable(p, now) for p in self.store.all_presence()):
                 raise EscalationRefused("target_unavailable")
             if self.store.transfers_of(e.call_id) >= _MAX_TRANSFERS:
                 raise EscalationRefused("transfer_limit")
@@ -341,13 +345,14 @@ class EscalationEngine:
             fb = self.store.setting("skill_fallback_s")
             snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
             old = queues.get(e.qid)
+            # queued_at is now, not the first queueing: an old time would pass the skill fallback at once and offer the
+            # call to anyone in the target queue. Priority, not wait time, is the lever if a transfer must jump the queue.
             new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
                              trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
                              owner=None, accepted_at=None, connect_deadline=None, live_at=None, ended_at=None, outcome=None,
                              declined_by=(user,), attachment={**(e.attachment or {}), "transferred_from": old.name if old else e.qid},
                              snapshot=snap, max_wait_at=None, last_directive_at=None, media_lost_since=None)
-            m = self._commit(op, new, machine.Trigger("transfer", e.reason, e.priority),
-                             machine.open_transfer(machine.StepCtx(now, True, open_now, snap)), now)
+            m = self._commit(op, new, machine.Transfer(user, qid), machine.open_transfer(machine.StepCtx(now, True, open_now, snap)), now)
             op.post.append(lambda: self._emit(e.call_id, "escalation transferred"))
             return m
         return self._do(f)
@@ -447,10 +452,15 @@ class EscalationEngine:
     def wrapup_saved(self, user, disposition: str | None = None) -> None:
         def f(op):
             p = self._wrapping(user)
-            if disposition is not None and (e := self.store.last_final_owned_by(user)):
-                if (e.outcome == "transferred") != (disposition == "transferred"):  # only a real transfer says transferred
+            e = self.store.last_final_owned_by(user)
+            # only the row whose end began this wrap-up: after a takeover the user owns no final row of this call, and
+            # their previous call's disposition must stay as saved
+            e = e if e is not None and e.ended_at is not None and e.ended_at >= p.since else None
+            if disposition is not None:
+                if (e is not None and e.outcome == "transferred") != (disposition == "transferred"):  # only a real transfer says transferred
                     raise EscalationRefused("invalid_disposition")
-                self.store.put(replace(e, outcome=disposition))
+                if e is not None:
+                    self.store.put(replace(e, outcome=disposition))
             self._ready(op, p)
         self._do(f)
 
@@ -518,7 +528,7 @@ class EscalationEngine:
         fb = self.store.setting("skill_fallback_s")
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
         queues = {q.qid: q for q in self.store.queues()}
-        agents = [a for a in self.store.all_presence() if a.left_at is None]  # a marked user's page has gone: no offer until one beats
+        agents = self.store.all_presence()  # the router offers to reachable users only: a marked user's page has gone, no offer until one beats
         fb = 60 if fb is None else fb
         if not mode:
             for eid, user in pick_offers(queued, agents, queues, now, fallback_s=fb):

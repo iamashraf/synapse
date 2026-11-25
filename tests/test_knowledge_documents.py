@@ -3,7 +3,9 @@ import asyncio
 import base64
 import io
 import json
+import os
 import re
+import stat
 import zipfile
 from pathlib import Path
 
@@ -47,10 +49,12 @@ def build(tmp_path, write_token=TOKEN, fail_rebuild=False):
     write(bank, "bank-doc", "public", "# Bank doc\nThe monthly fee is five pounds.")
     store = DocStore(bank, drafts, approved, withdrawn)
 
-    ready, broken = [], []   # append to broken to fail the next rebuilds after setup
+    ready, broken = [], []   # append to broken to fail the next rebuilds after setup (a callable entry runs first)
 
     def rebuild():
         if (fail_rebuild and ready) or broken:
+            for f in broken:
+                f() if callable(f) else None
             raise RuntimeError("boom")
         return Index.build(load_corpus(bank, count_words, max_tokens=1000, extra=approved), FakeEmbedder())
 
@@ -665,3 +669,92 @@ def test_a_leftover_draft_does_not_hide_the_approved_file_from_withdraw(env):
     (env.drafts / "spare.md").rename(env.drafts / "wire-fees.md")
     assert withdraw(env).status_code == 200
     assert not cited(env) and (env.withdrawn / "wire-fees.md").exists()
+
+
+# ---- withdraw: fix round 1 ----------------------------------------------------------------------------------------
+
+def test_a_rebuild_and_rollback_double_fault_never_cites_it(env, caplog):
+    """The rebuild fails and the move back fails (approved/ read-only): the file stays withdrawn and the live index drops it at once."""
+    approved_doc(env)
+    env.broken.append(lambda: env.approved.chmod(0o500))
+    try:
+        with caplog.at_level("INFO", logger="synapse.knowledge"):
+            r = withdraw(env)
+    finally:
+        env.approved.chmod(0o700)
+        env.broken.clear()
+    assert r.status_code == 503 and r.json() == {"detail": "rollback failed"}
+    assert not cited(env)
+    assert cited(env, "monthly fee five pounds", "bank-doc")   # the rest of the index is untouched
+    g = env("GET", "/documents/wire-fees").json()
+    assert g["status"] == "withdrawn" and g["withdrawn_by"] == "admin.one"
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert errors == ["document withdraw rollback failed id=wire-fees"]
+
+
+def test_index_without_drops_one_document_and_keeps_the_rest():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        write(root, "aa-doc", "public", "# Aa\nThe zebra surcharge is nine pounds.")
+        write(root, "bb-doc", "public", "# Bb\nThe giraffe surcharge is eight pounds.")
+        full = Index.build(load_corpus(root, count_words), FakeEmbedder())
+    cut = full.without("aa-doc")
+    assert len(full) == 2 and len(cut) == 1
+    for hits in (cut.keyword("zebra surcharge", "verified"), cut.vector("zebra surcharge", "verified"), cut.fused("zebra surcharge", "verified")):
+        assert [p.doc_id for p, _ in hits] == ["bb-doc"]
+    assert "aa-doc" in [p.doc_id for p, _ in full.keyword("zebra surcharge", "verified")]   # the old index is not changed
+
+
+def _durability_trace(env, monkeypatch):
+    seen, real_fsync, real_replace = [], os.fsync, os.replace
+    names = {env.withdrawn.stat().st_ino: "withdrawn/", env.approved.stat().st_ino: "approved/", env.drafts.stat().st_ino: "drafts/"}
+
+    def fsync(fd):
+        st = os.fstat(fd)
+        seen.append(f"fsync {names.get(st.st_ino, '?') if stat.S_ISDIR(st.st_mode) else 'file'}")
+        real_fsync(fd)
+
+    def replace(src, dst):
+        seen.append(f"replace {Path(dst).name}")
+        real_replace(src, dst)
+    monkeypatch.setattr(docstore.os, "fsync", fsync)
+    monkeypatch.setattr(docstore.os, "replace", replace)
+    return seen
+
+
+def test_withdraw_and_approve_sync_the_file_then_the_folders_before_the_rebuild(env, monkeypatch):
+    env.up()
+    env.withdrawn.mkdir(parents=True)
+    env.approved.mkdir(parents=True)
+    seen = _durability_trace(env, monkeypatch)
+    env.store.approve("wire-fees", "admin.one", lambda: seen.append("rebuild"))
+    assert seen == ["fsync file", "replace wire-fees.md", "fsync approved/", "rebuild"]
+    seen.clear()
+    env.store.withdraw("wire-fees", "admin.one", lambda: seen.append("rebuild"))
+    assert seen == ["fsync file", "replace wire-fees.withdrawn.json", "replace wire-fees.md", "fsync withdrawn/", "fsync approved/", "rebuild"]
+
+
+def test_withdraw_ids_are_never_paths_even_when_they_reach_a_real_file(env):
+    """approved/../../bank/bank-doc.md and the others below all resolve to real files: only the id check stops them."""
+    approved_doc(env)
+    env.up(name="spare.md")
+    for doc_id in ("../../bank/bank-doc", "../drafts/spare", "../approved/wire-fees", "./wire-fees"):
+        assert (env.approved / f"{doc_id}.md").is_file(), doc_id
+        with pytest.raises(docstore.DocRefused) as x:
+            env.store.withdraw(doc_id, "admin.one", lambda: None)
+        assert x.value.reason == "not found", doc_id
+    assert (env.bank / "bank-doc.md").is_file() and (env.drafts / "spare.md").is_file() and (env.approved / "wire-fees.md").is_file()
+    assert not env.withdrawn.exists()
+
+
+def test_a_withdraw_that_succeeded_answers_even_if_the_file_cannot_be_read_back(env, monkeypatch, caplog):
+    approved_doc(env)
+    monkeypatch.setattr(docstore, "_meta", lambda path: (_ for _ in ()).throw(OSError("gone")))
+    with caplog.at_level("INFO", logger="synapse.knowledge"):
+        r = withdraw(env)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["id"] == "wire-fees" and d["status"] == "withdrawn" and d["withdrawn_by"] == "admin.one" and STAMP.fullmatch(d["withdrawn_at"])
+    assert not cited(env)
+    assert any(r.levelname == "ERROR" and r.getMessage() == "document withdrawn but not readable id=wire-fees" for r in caplog.records)

@@ -454,7 +454,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         index = rebuild()   # one reference swap: a search in flight keeps the old index
 
     def refused(e: DocRefused) -> JSONResponse:
-        code = 404 if e.reason == "not found" else 503 if e.reason == "write failed" else 422
+        code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
     @app.get("/documents")
@@ -490,10 +490,15 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
 
     @app.post("/documents/{doc_id}/withdraw")
     def withdraw_document(doc_id: str, body: WithdrawBody):
+        nonlocal index
         try:
             out = docstore.withdraw(doc_id, body.withdrawn_by, reindex)
         except DocRefused as e:
-            log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            if e.reason == "rollback failed":   # the file is withdrawn but the rebuild failed: stop citing it now, not at restart
+                index = index.without(doc_id)
+                log.error("document withdraw rollback failed id=%s", doc_id)   # the store matched the id to a file name: not free text
+            else:
+                log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document withdrawn id=%s by=%s", out["id"], body.withdrawn_by)
         return out

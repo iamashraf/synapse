@@ -11,6 +11,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -32,6 +33,27 @@ MAX_DOCS = 500   # drafts + approved + withdrawn: a full store refuses the next 
 PENDING = "draft"   # the approved_by of a draft; the loader never sees a draft
 SIDECAR = ".withdrawn.json"
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+log = logging.getLogger("synapse.knowledge")
+
+
+def _write_synced(path: Path, text: str, mode: int) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _sync_dirs(*dirs: Path) -> None:
+    """A rename is durable only once its folder is synced."""
+    for d in dirs:
+        fd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 class DocRefused(ValueError):
@@ -154,10 +176,11 @@ class DocStore:
             self.approved.mkdir(parents=True, exist_ok=True, mode=0o700)
             dest, tmp = self.approved / f"{doc_id}.md", self.approved / f".{doc_id}.approve"
             try:
-                tmp.write_text(text, encoding="utf-8")
+                _write_synced(tmp, text, 0o666)   # write_text's mode: the umask decides, as before
                 passages._parse(tmp)
                 os.replace(tmp, dest)
                 try:
+                    _sync_dirs(self.approved)
                     rebuild()
                 except BaseException:
                     dest.unlink(missing_ok=True)
@@ -176,7 +199,9 @@ class DocStore:
         """Move an approved upload into the withdrawn folder as `by` and rebuild the index; if the rebuild fails it stays approved.
 
         Order: the sidecar, then the move (the commit point: one rename in the volume), then the rebuild. A crash before the move
-        leaves a sidecar that recover() drops; a crash after it leaves a withdrawn document the startup index never loads."""
+        leaves a sidecar that recover() drops; a crash after it leaves a withdrawn document the startup index never loads.
+        If the rebuild fails and the move back fails too, the file stays withdrawn and the answer is `rollback failed`: the caller
+        must then drop the document from its live index."""
         if not isinstance(by, str) or not passages._APPROVER.fullmatch(by):
             raise DocRefused("invalid document")
         with self._lock:
@@ -194,24 +219,34 @@ class DocStore:
             at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             try:
                 self.withdrawn.mkdir(parents=True, exist_ok=True, mode=0o700)
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(json.dumps({"withdrawn_by": by, "withdrawn_at": at}))
+                _write_synced(tmp, json.dumps({"withdrawn_by": by, "withdrawn_at": at}), 0o600)
                 os.replace(tmp, side)
                 os.replace(src, dest)
                 try:
+                    _sync_dirs(self.withdrawn, self.approved)
                     rebuild()
                 except BaseException:
-                    os.replace(dest, src)   # if this fails too the sidecar stays: the file is withdrawn and a restart drops it
+                    try:
+                        os.replace(dest, src)
+                    except OSError:   # the file stays withdrawn with its sidecar; a restart never loads it
+                        raise DocRefused("rollback failed") from None
                     side.unlink(missing_ok=True)
+                    _sync_dirs(self.withdrawn, self.approved)
                     raise
+            except DocRefused:
+                raise
             except Exception:
                 if not dest.exists():
                     side.unlink(missing_ok=True)
                 raise DocRefused("write failed") from None
             finally:
                 tmp.unlink(missing_ok=True)
-            return {**_meta(dest), "status": "withdrawn", "builtin": False, "withdrawn_by": by, "withdrawn_at": at}
+            try:
+                m = _meta(dest)
+            except (ValueError, OSError, UnicodeDecodeError):   # withdrawn and out of the index already: answer with what is known
+                log.error("document withdrawn but not readable id=%s", doc_id)
+                m = {"id": doc_id}
+            return {**m, "status": "withdrawn", "builtin": False, "withdrawn_by": by, "withdrawn_at": at}
 
     def reject(self, doc_id: str) -> None:
         with self._lock:

@@ -758,3 +758,76 @@ def test_a_withdraw_that_succeeded_answers_even_if_the_file_cannot_be_read_back(
     assert d["id"] == "wire-fees" and d["status"] == "withdrawn" and d["withdrawn_by"] == "admin.one" and STAMP.fullmatch(d["withdrawn_at"])
     assert not cited(env)
     assert any(r.levelname == "ERROR" and r.getMessage() == "document withdrawn but not readable id=wire-fees" for r in caplog.records)
+
+
+# ---- withdraw: fix round 2 ----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["flat", "ivf", "hnsw"])
+def test_index_without_the_middle_document_keeps_each_passage_its_own_vector(tmp_path, kind):
+    from synapse.knowledge.index import AnnParams
+    for doc_id, body in (("aa-doc", "# Aa\nZebra stripes cost nine pounds."), ("bb-doc", "# Bb\nGiraffe necks cost eight pounds."),
+                         ("cc-doc", "# Cc\nPenguin flippers cost seven pounds.")):
+        write(tmp_path, doc_id, "public", body)
+    full = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder(), kind, AnnParams(nlist=3, nprobe=3))
+    cut = full.without("bb-doc")
+    assert [p.doc_id for p in cut._passages] == ["aa-doc", "cc-doc"]
+    rows = {p.passage_id: full._matrix[i] for i, p in enumerate(full._passages)}
+    for i, p in enumerate(cut._passages):
+        assert (cut._matrix[i] == rows[p.passage_id]).all(), p.passage_id
+        top = cut.vector(f"{p.heading_path}\n{p.text}", "verified", n=2)
+        assert top[0][0].passage_id == p.passage_id and top[0][1] == pytest.approx(1.0, abs=1e-5)
+
+
+def test_a_failed_sidecar_cleanup_after_a_good_move_back_is_still_write_failed(env, monkeypatch, caplog):
+    approved_doc(env)
+    env.broken.append(1)
+    real = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name.endswith(docstore.SIDECAR):
+            raise PermissionError("no")
+        return real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with caplog.at_level("INFO", logger="synapse.knowledge"):
+        r = withdraw(env)
+    monkeypatch.setattr(Path, "unlink", real)
+    env.broken.clear()
+    assert r.status_code == 503 and r.json() == {"detail": "write failed"}
+    assert (env.approved / "wire-fees.md").exists() and env("GET", "/documents/wire-fees").json()["status"] == "approved"
+    assert cited(env)
+    assert "document withdraw sidecar left id=wire-fees" in [x.getMessage() for x in caplog.records if x.levelname == "ERROR"]
+
+
+def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(env, monkeypatch):
+    """Withdraw's rollback fails and it drops the document from the live index; meanwhile an approve installs a fresh index.
+    The drop must apply to the index the approve installed, never to the one it replaced."""
+    import threading
+    approved_doc(env)
+    assert env.up(name="zebra-fees.md", content="# Zebra fees\n\nThe zebra surcharge is nine pounds exactly.\n").status_code == 200
+    env.broken.append(lambda: env.broken.clear())   # only the withdraw's rebuild fails
+    real_replace = os.replace
+
+    def replace(src, dst):
+        if Path(dst) == env.approved / "wire-fees.md" and Path(src).parent == env.withdrawn:
+            raise PermissionError("no")   # the move back fails
+        return real_replace(src, dst)
+    monkeypatch.setattr(docstore.os, "replace", replace)
+    in_without, approved = threading.Event(), threading.Event()
+    real_without = Index.without
+
+    def without(self, doc_id):
+        in_without.set()
+        approved.wait(timeout=1.0)   # bounded: with the lock the approve cannot finish until this swap is done
+        return real_without(self, doc_id)
+    monkeypatch.setattr(Index, "without", without)
+    out = {}
+    w = threading.Thread(target=lambda: out.setdefault("w", withdraw(env)))
+    w.start()
+    assert in_without.wait(timeout=5)
+    a = threading.Thread(target=lambda: (out.setdefault("a", env("POST", "/documents/zebra-fees/approve", json_body={"approved_by": "admin.one"})), approved.set()))
+    a.start()
+    w.join(10)
+    a.join(10)
+    assert out["w"].json() == {"detail": "rollback failed"} and out["a"].status_code == 200
+    assert not cited(env)
+    assert cited(env, "zebra surcharge nine pounds", "zebra-fees")

@@ -56,6 +56,14 @@ def _sync_dirs(*dirs: Path) -> None:
             os.close(fd)
 
 
+def _drop_sidecar(side: Path, doc_id: str) -> None:
+    """Rollback cleanup that never raises: a sidecar left beside an approved file is ignored, and recover() drops it at startup."""
+    try:
+        side.unlink(missing_ok=True)
+    except OSError:
+        log.error("document withdraw sidecar left id=%s", doc_id)
+
+
 class DocRefused(ValueError):
     """.reason is a fixed string; the route answers with it and nothing else."""
     def __init__(self, reason: str):
@@ -230,14 +238,14 @@ class DocStore:
                         os.replace(dest, src)
                     except OSError:   # the file stays withdrawn with its sidecar; a restart never loads it
                         raise DocRefused("rollback failed") from None
-                    side.unlink(missing_ok=True)
+                    _drop_sidecar(side, doc_id)
                     _sync_dirs(self.withdrawn, self.approved)
                     raise
             except DocRefused:
                 raise
             except Exception:
                 if not dest.exists():
-                    side.unlink(missing_ok=True)
+                    _drop_sidecar(side, doc_id)
                 raise DocRefused("write failed") from None
             finally:
                 tmp.unlink(missing_ok=True)

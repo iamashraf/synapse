@@ -113,7 +113,7 @@ describe('ActiveCall transfer button', () => {
     showChat({ canTransfer: true });
     const button = screen.getByRole('button', { name: 'Transfer' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('The call is still connecting.')).toBeTruthy();
+    expect(screen.getByText('Checking that the call is live.')).toBeTruthy();
   });
   it('opens the dialog once the call is live, and puts focus back on the button when it closes', async () => {
     const user = userEvent.setup();

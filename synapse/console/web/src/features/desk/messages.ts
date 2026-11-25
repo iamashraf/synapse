@@ -146,7 +146,7 @@ export const messages = {
     available: 'Open',
     loading: 'Loading the queues',
     loadFailed: { title: 'The queues could not be loaded.', body: 'You still have the customer.' },
-    connecting: 'The call is still connecting.',
+    connecting: 'Checking that the call is live.',
     notLive: 'The call has ended.',
     failed: {
       title: 'The call was not transferred.',

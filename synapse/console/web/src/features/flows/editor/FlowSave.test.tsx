@@ -104,7 +104,7 @@ describe('validate and save draft', () => {
 
   it('"Save mine" sends base = { version, sha256 } of the newest version and nothing else (no author, no time)', async () => {
     const bodies: { base?: Record<string, unknown> }[] = [];
-    setTransport((req) => { if (req.method === 'POST' && /\/drafts$/.test(req.url)) bodies.push(JSON.parse(String(req.body)) as { base?: Record<string, unknown> }); return fixtureTransport(req); });
+    setTransport((req) => { if (req.method === 'POST' && req.url.endsWith("/drafts")) bodies.push(JSON.parse(String(req.body)) as { base?: Record<string, unknown> }); return fixtureTransport(req); });
     await staleSave();
     const { fixtureLatest } = await import('@/api/fixtures/data');
     const newest = fixtureLatest('card-lost');

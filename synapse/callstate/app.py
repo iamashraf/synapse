@@ -1886,7 +1886,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     agent = call["record"].active
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag")  # a repeat on an open escalation adds none (engine R18)
+                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id))  # a repeat on an open escalation adds none (engine R18)
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
                         call["guard_escalated"] = True
                         audit(call, "guard_flag", "allowed", "guard escalation requested")
@@ -2286,6 +2286,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
+    def escalation_kind(call_id) -> str:
+        """"chat" for a pure chat call, else "voice" (chat+voice has a room once its voice leg is up), as the manual escalate route does."""
+        return "chat" if calls.get(call_id, {}).get("channel") == "chat" else "voice"
+
     @contextmanager
     def escalate_after(call_id):
         """Yields a list of (agent, trigger, reason[, attachment]) to raise once the handler's change and audit row are done, refusal or not.
@@ -2297,7 +2301,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (eng := getattr(app.state, "escalation", None)) is not None:
                 for agent, trig, why, *attach in fire:
                     try:
-                        eng.trigger(call_id, agent, trig, why, **({"attachment": attach[0]} if attach else {}))
+                        eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}))
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 

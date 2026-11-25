@@ -14,6 +14,13 @@ describe('OfferCard', () => {
     expect(screen.getByText('<b>fraud</b>')).toBeTruthy();
     expect(document.querySelector('img')).toBeNull();
   });
+  it('names the channel: Chat for a chat offer, Voice call for a voice one', () => {
+    const { rerender } = render(<OfferCard offer={offer} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Chat')).toBeTruthy();
+    expect(screen.queryByText('Voice call')).toBeNull();
+    rerender(<OfferCard offer={{ ...offer, kind: 'voice' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Voice call')).toBeTruthy();
+  });
   it('shows the caller tier as a badge, verified or not', () => {
     const { rerender } = render(<OfferCard offer={{ ...offer, verification: 'not verified' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByText('not verified')).toBeTruthy();

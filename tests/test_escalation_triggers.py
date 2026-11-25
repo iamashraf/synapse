@@ -108,6 +108,38 @@ def test_staff_alone_learn_the_class_and_never_the_typed_id(tmp_path, monkeypatc
     assert "9999" not in json.dumps(got)
 
 
+def _chat_call(w, channel="chat"):
+    call = w.c.post("/calls", json={"channel": "chat"}).json()
+    call = {**call, "worker_token": w.app.state.calls[call["call_id"]]["worker_token"]}
+    w.app.state.calls[call["call_id"]]["channel"] = channel  # chat+voice is made by the voice-leg route, which needs LiveKit
+    w.c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
+    return call
+
+
+@pytest.mark.parametrize("channel,kind", [("chat", "chat"), ("chat+voice", "voice")])
+def test_a_keypad_escalation_has_the_kind_of_its_call_and_accept_follows_it(tmp_path, monkeypatch, channel, kind):
+    """chat+voice is voice, as the manual escalate route treats it: a room exists once the voice leg is up."""
+    w = _world(tmp_path, monkeypatch, "k" + channel[-1])
+    w.ready()
+    call = _chat_call(w, channel)
+    for _ in range(3):
+        _miss(w, call, "C9999")
+    e = open_esc(w, call)
+    assert e.kind == kind
+    w.app.state.escalation.tick()
+    r = w.c.post(f"/staff/escalations/{e.eid}/accept", headers=w.h())
+    assert r.status_code == 200 and r.json()["kind"] == kind
+    assert (r.json()["token"] is None) == (kind == "chat")  # no LiveKit token for a chat caller
+
+
+def test_a_keypad_escalation_on_a_voice_call_is_voice(tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch, "kv")
+    call = new(w)
+    for _ in range(3):
+        _miss(w, call, "C9999")
+    assert open_esc(w, call).kind == "voice"
+
+
 @pytest.mark.parametrize("cid,primer", [("C9999", 0), ("C1001", 3)])
 def test_a_restart_keeps_the_miss_count_and_the_third_miss_escalates(tmp_path, monkeypatch, cid, primer):
     """A real app on the same state file: the count survives, for an invented id and for a locked one."""

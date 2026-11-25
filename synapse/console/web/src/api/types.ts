@@ -60,6 +60,7 @@ export const PERMISSIONS = [
   'desk.handle',
   'desk.transfer',
   'flows.read',
+  'sim.run',
   'flows.draft',
   'flows.publish',
   'lines.read',

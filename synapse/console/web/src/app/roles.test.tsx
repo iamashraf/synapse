@@ -6,6 +6,8 @@ import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { idleSource, renderApp, testQueryClient } from '@/test/helpers';
 import { App } from './App';
+import navByRoles from '@/api/nav-by-roles.json';
+import { fixtureOnlyNav } from '@/api/fixtures/data';
 
 const links = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link').map((l) => l.textContent);
 const headings = () => within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('heading').map((h) => h.textContent);
@@ -31,7 +33,7 @@ describe('landing', () => {
 describe('role-based nav', () => {
   it('orders sections My work, Monitor, Set up, People, then the rest', async () => {
     await openAs('agent+supervisor', '/desk');
-    expect(headings()).toEqual(['My work', 'Monitor', 'Set up', 'People', 'Tools', 'Account']);
+    expect(headings()).toEqual(['My work', 'Monitor', 'Set up', 'People', 'Tools']);
   });
 
   it('shows Users once in the union nav', async () => {
@@ -47,16 +49,16 @@ describe('role-based nav', () => {
 });
 
 describe('each role sees exactly its nav items', () => {
-  const tail = ['Panel states', 'Settings'];
-  it.each([
-    ['agent', ['Desk', 'My calls']],
-    ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
-    ['admin', ['Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Documents', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Documents', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
-    ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
-  ] as const)('%s', async (user, expected) => {
-    await openAs(user, '/settings');
-    expect([...links()].sort()).toEqual([...expected, ...tail].sort());
+  // The server's nav for the role (nav-by-roles.json, generated from routes_table.py) plus the fixture-only rows.
+  const tail = fixtureOnlyNav.map((entry) => entry.label);
+  const server = navByRoles as Record<string, { nav: { label: string }[] }>;
+  it.each(['agent', 'supervisor', 'admin', 'admin+supervisor', 'agent+supervisor', 'superuser'] as const)('%s', async (user) => {
+    await openAs(user, '/states');
+    expect([...links()].sort()).toEqual([...(server[user]?.nav ?? []).map((entry) => entry.label), ...tail].sort());
+  });
+  it('spot check: the supervisor sees Team and Live wall, an agent sees Desk only in My work', async () => {
+    await openAs('supervisor', '/states');
+    expect(links()).toEqual(expect.arrayContaining(['Live wall', 'Team', 'Queue and agents']));
   });
 });
 

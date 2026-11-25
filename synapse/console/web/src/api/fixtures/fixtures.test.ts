@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { request } from '../client';
 import { endpoints } from '../endpoints';
-import { setFixtureUser } from './control';
-import { fixtureUsers } from './data';
+import { fixtureUserKeys, setFixtureUser } from './control';
+import { fixtureOnlyNav, fixtureUsers } from './data';
+import navByRoles from '../nav-by-roles.json';
 
 describe('fixture API', () => {
   it('serves three users that pass the same shape check as the real API', async () => {
@@ -14,15 +15,18 @@ describe('fixture API', () => {
   });
 
   it('gives each role only its own permissions and navigation', async () => {
-    setFixtureUser('agent');
-    const agent = await request(endpoints.me);
-    expect(agent.permissions).toEqual(['calls.read', 'desk.handle', 'desk.transfer']);
-    setFixtureUser('supervisor');
-    expect((await request(endpoints.me)).permissions).toEqual(['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock']);
+    // The fixture serves the server's per-role permissions and nav (nav-by-roles.json), plus the fixture-only Panel states row.
+    for (const key of fixtureUserKeys) {
+      setFixtureUser(key);
+      const me = await request(endpoints.me);
+      const server = (navByRoles as Record<string, { permissions: string[]; nav: { id: string; path: string }[] }>)[key];
+      expect(me.permissions, key).toEqual(server?.permissions);
+      expect(me.nav.map((entry) => entry.path), key).toEqual([...(server?.nav ?? []).map((entry) => entry.path), ...fixtureOnlyNav.map((entry) => entry.path)]);
+    }
     setFixtureUser('admin');
     const admin = await request(endpoints.me);
     // Admins hold no calls.* permission (contract v1.6b).
-    expect(admin.permissions).toEqual(['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve', 'document.withdraw']);
+    expect(admin.permissions.filter((p) => p.startsWith('calls.'))).toEqual([]);
     expect(admin.role).toBe('admin');
     expect(admin.nav.map((entry) => entry.path)).toContain('/flows');
   });

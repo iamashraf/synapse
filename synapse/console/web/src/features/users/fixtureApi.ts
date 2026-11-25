@@ -177,9 +177,8 @@ export function withUsersFixtures(base: Transport): Transport {
     if (path === '/api/me') {
       const res = await base(req);
       if (!res.ok) return res;
-      const me = (await res.json()) as { permissions: string[]; nav: { id: string; path: string }[] };
+      const me = (await res.json()) as { permissions: string[] };
       me.permissions = [...new Set([...me.permissions, ...v.permissions])];
-      me.nav = me.nav.map((e) => (e.id === 'users' ? { ...e, path: '/users' } : e));
       return json(200, me);
     }
     if (!path.startsWith('/api/users') && !path.startsWith('/api/teams')) return base(req);

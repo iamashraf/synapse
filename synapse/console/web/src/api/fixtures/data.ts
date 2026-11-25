@@ -10,6 +10,7 @@ import type {
 import type { FixtureUserKey } from './control';
 import { lostCardV4, lostCardV5 } from './lostCardLine';
 import { mainLineV5 } from './realFlows';
+import navByRoles from '../nav-by-roles.json';
 import type { RetrievalBody } from '../types';
 
 /** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
@@ -17,64 +18,31 @@ export const FIXTURE_DATA_MARKER = 'synapse-fixture-data-v1';
 
 const FIXTURE_CSRF = `fixture-csrf-token:${FIXTURE_DATA_MARKER}`;
 
-const nav = (id: string, label: string, group: string, path: string, icon: string): NavEntry => ({ id, label, group, path, icon });
-const settingsNav = nav('settings', 'Settings', 'Account', '/settings', 'sliders');
-const statesNav = nav('states', 'Panel states', 'Tools', '/states', 'layers');
-
-// Entries follow the personas mockup: sections My work, Monitor, Set up, People.
-const deskNav = nav('desk', 'Desk', 'My work', '/desk', 'headset');
-const myCallsNav = nav('history', 'My calls', 'My work', '/desk/calls', 'history');
-const wallNav = nav('wall', 'Live wall', 'Monitor', '/wall', 'activity');
-const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
-const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
-const overviewNav = nav('overview', 'Overview', 'Set up', '/overview', 'layers');
-const flowsNav = nav('flows', 'Flows', 'Set up', '/flows', 'branch');
-const builderNav = nav('builder', 'Builder chat', 'Set up', '/builder', 'sparkle');
-const auditNav = nav('audit', 'Audit log', 'Monitor', '/audit', 'list');
-const costNav = nav('cost', 'LLM cost', 'Monitor', '/cost', 'overview');
-const agentsNav = nav('agents', 'Specialist agents', 'Set up', '/agents', 'layers');
-const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
-const qualityNav = nav('quality', 'Quality', 'Monitor', '/quality', 'quote');
-const answersNav = nav('answers', 'Answers', 'Monitor', '/knowledge/answers', 'quote');
-const documentsNav = nav('documents', 'Documents', 'Set up', '/knowledge/documents', 'list');
-const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
-const linesNav = nav('lines', 'Phone numbers', 'Set up', '/lines', 'phone');
-const simulatorNav = nav('simulator', 'Simulator', 'Set up', '/simulator', 'phone');
-const peopleNav = nav('users', 'Users', 'People', '/users', 'users');
-const privacyNav = nav('privacy', 'Privacy', 'People', '/admin/privacy', 'list');
-const teamNav = nav('users', 'Users', 'People', '/team', 'users');
-const customersNav = nav('customers', 'Customer locks', 'People', '/customers/locks', 'lock');
-
-/** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
-const agentPermissions = ['calls.read', 'desk.handle', 'desk.transfer'];
-const supervisorPermissions = ['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve', 'document.withdraw'];
-
-const supervisorNav = [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav];
-const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav];
-const tail = [statesNav, settingsNav];
-const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
+// The fixture nav and permissions are the server's: nav-by-roles.json is generated from routes_table.py
+// (python -m synapse.console nav-fixture) and checked for staleness, so fixture and server cannot drift.
+// The one fixture-only row is Panel states, a dev page that exists only in fixture builds.
+interface ServerRole { readonly permissions: readonly string[]; readonly nav: readonly NavEntry[] }
+const serverRoles = navByRoles as Readonly<Record<FixtureUserKey, ServerRole>>;
+export const fixtureOnlyNav: readonly NavEntry[] = [{ id: 'states', label: 'Panel states', group: 'Tools', path: '/states', icon: 'layers' }];
+const person = (key: FixtureUserKey, id: string, name: string, roles: readonly Role[]): Me => ({
   id,
   name,
   role: roles.includes('superuser') ? 'superuser' : roles.includes('admin') ? 'admin' : roles.includes('supervisor') ? 'supervisor' : 'agent',
   roles,
   home: null,
-  permissions: [...new Set(permissions)],
-  nav: [...entries, ...tail],
+  permissions: [...serverRoles[key].permissions],
+  nav: [...serverRoles[key].nav, ...fixtureOnlyNav],
   csrf: FIXTURE_CSRF,
   liveUpdates: true,
 });
 
 export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
-  agent: person('u-agent-1', 'Ava Agent', ['agent'], agentPermissions, [deskNav, myCallsNav]),
-  supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav, customersNav]),
-  admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
-  'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
-    [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav, peopleNav, customersNav]),
-  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle', 'desk.transfer'],
-    [deskNav, myCallsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav, customersNav]),
-  superuser: person('u-su-1', 'Sam Superuser', ['superuser'], ['flows.read', 'lines.read', 'users.read', 'users.manage', 'audit.read', 'erasure.run'],
-    [auditNav, overviewNav, agentsNav, flowsNav, linesNav, simulatorNav, privacyNav, peopleNav]),
+  agent: person('agent', 'u-agent-1', 'Ava Agent', ['agent']),
+  supervisor: person('supervisor', 'u-sup-1', 'Sol Supervisor', ['supervisor']),
+  admin: person('admin', 'u-admin-1', 'Ari Admin', ['admin']),
+  'admin+supervisor': person('admin+supervisor', 'u-both-1', 'Noor Haddad', ['admin', 'supervisor']),
+  'agent+supervisor': person('agent+supervisor', 'u-both-2', 'Dev Patel', ['agent', 'supervisor']),
+  superuser: person('superuser', 'u-su-1', 'Sam Superuser', ['superuser']),
 };
 
 /** Tests use a fixed "now" so they stay stable. The fixture dev server uses load time, so wall timers read minutes, not days. Wall calls started up to 20 minutes before it. */

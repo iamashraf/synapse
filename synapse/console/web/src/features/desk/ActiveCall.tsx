@@ -152,7 +152,7 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, ca
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
-      {canTransfer && <TransferDialog open={transferring} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
+      {canTransfer && <TransferDialog open={transferring} ended={ended} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} onJoined={setAudioOn} />}
       {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
       <Panel title={m.call.transcriptTitle}>

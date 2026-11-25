@@ -12,6 +12,8 @@ interface TransferDialogProps {
   /** The escalation this agent holds. */
   readonly eid: string;
   readonly onClose: () => void;
+  /** The call has ended, as the desk knows it: a refused queue read then says so. */
+  readonly ended?: boolean;
   /** The call moved. `name` is the queue's name, or null when the server did not say. */
   readonly onTransferred: (name: string | null) => void;
 }
@@ -30,7 +32,7 @@ function problemOf(error: unknown): Problem {
  * Picks one of the other queues and moves the call there. The request, its answer and the hand-off to the desk live here, above the
  * dialog's own content, so the desk hears the answer even if the dialog is gone. The dialog cannot be closed while the request runs.
  */
-export function TransferDialog({ open, eid, onClose, onTransferred }: TransferDialogProps) {
+export function TransferDialog({ open, eid, ended = false, onClose, onTransferred }: TransferDialogProps) {
   const sending = useRef(false); // synchronous: a second click in the same tick must not send a second request
   const move = useTransfer(eid, onTransferred, () => { sending.current = false; });
   const problem = move.isError ? problemOf(move.error) : undefined;
@@ -43,7 +45,7 @@ export function TransferDialog({ open, eid, onClose, onTransferred }: TransferDi
     const timer = setTimeout(reset, LIMIT_MS);
     return () => { clearTimeout(timer); };
   }, [kind, reset]);
-  useEffect(() => { if (open && kind === 'failed') reset(); }, [open, kind, reset]);
+  useEffect(() => { if (!open && kind === 'failed') reset(); }, [open, kind, reset]); // a refusal is cleared when the dialog closes, never while it is showing
 
   /** Where the call really is, after an answer that was lost: if it moved, the desk goes to wrap-up. */
   const reconcile = () => {
@@ -65,13 +67,14 @@ export function TransferDialog({ open, eid, onClose, onTransferred }: TransferDi
 
   return (
     <Dialog open={open} onClose={close} title={m.transfer.title}>
-      <TransferForm eid={eid} problem={problem} lockedQid={lockedQid} pending={move.isPending} onSubmit={submit} onClose={close} />
+      <TransferForm eid={eid} ended={ended} problem={problem} lockedQid={lockedQid} pending={move.isPending} onSubmit={submit} onClose={close} />
     </Dialog>
   );
 }
 
 interface FormProps {
   readonly eid: string;
+  readonly ended: boolean;
   readonly problem: Problem | undefined;
   readonly lockedQid: string | undefined;
   readonly pending: boolean;
@@ -79,7 +82,7 @@ interface FormProps {
   readonly onClose: () => void;
 }
 
-function TransferForm({ eid, problem, lockedQid, pending, onSubmit, onClose }: FormProps) {
+function TransferForm({ eid, ended, problem, lockedQid, pending, onSubmit, onClose }: FormProps) {
   const targets = useTransferTargets(eid);
   const [picked, setPicked] = useState<string | undefined>(lockedQid);
   const first = useRef<HTMLInputElement | null>(null);
@@ -100,7 +103,7 @@ function TransferForm({ eid, problem, lockedQid, pending, onSubmit, onClose }: F
     list = <SkeletonRows label={m.transfer.loading} rows={3} columns={[30, 20]} />;
   } else if (targets.isError) {
     const early = isApiError(targets.error) && targets.error.status === 409; // the call is not (or no longer) live for this agent
-    const text = early ? m.transfer.notConnected : m.transfer.loadFailed;
+    const text = early ? (ended ? m.transfer.ended : m.transfer.notConnected) : m.transfer.loadFailed;
     list = <ErrorState title={text.title} onRetry={() => { void targets.refetch(); }}>{text.body}</ErrorState>;
   } else if (queues.length === 0) {
     list = <p className="sm">{m.transfer.empty}</p>;

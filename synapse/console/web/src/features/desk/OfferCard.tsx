@@ -31,7 +31,7 @@ export function OfferCard({ offer, now, busy, onAccept, onDecline }: OfferCardPr
             <dt>{m.offer.reason}</dt>
             <dd><UntrustedText text={offer.reason} /></dd>
             <dt>{m.offer.trigger}</dt>
-            <dd>{offer.trigger === 'transfer' ? <>{m.offer.triggerTransfer} <span className="mono xs muted">{offer.trigger}</span></> : <UntrustedText text={offer.trigger} />}</dd>
+            <dd>{offer.trigger === 'transfer' ? <span title={offer.trigger}>{m.offer.triggerTransfer}</span> : <UntrustedText text={offer.trigger} />}</dd>
             <dt>{m.offer.summary}</dt>
             <dd><UntrustedText text={offer.summary} /></dd>
           </dl>

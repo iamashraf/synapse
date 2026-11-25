@@ -160,6 +160,7 @@ export const messages = {
       } as Readonly<Record<string, string>>,
     },
     notConnected: { title: 'This call is not connected yet.', body: 'Try again in a moment. You still have the customer.' },
+    ended: { title: 'The call has ended.', body: 'There is nothing to transfer. Go to wrap-up.' },
     working: 'Transferring. Wait for the answer.',
     waitReason: 'Wait for the answer.',
     locked: 'The result is not known, so the queue stays the same. Try again sends the call to that queue.',

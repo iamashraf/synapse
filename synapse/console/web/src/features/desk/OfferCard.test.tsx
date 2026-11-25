@@ -57,7 +57,7 @@ describe('OfferCard', () => {
   });
   it('writes the transfer trigger in words, with the raw key beside it', () => {
     render(<OfferCard offer={{ ...offer, trigger: 'transfer', transferredFrom: 'General' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
-    expect(screen.getByText('Transferred')).toBeTruthy();
-    expect(screen.getByText('transfer')).toBeTruthy();
+    expect(screen.getByText('Transferred', { selector: 'dd *, dd' }).getAttribute('title')).toBe('transfer');
+    expect(screen.queryByText('transfer')).toBeNull();
   });
 });

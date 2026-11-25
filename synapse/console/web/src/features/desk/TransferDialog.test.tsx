@@ -46,6 +46,11 @@ const held = () => {
     ? new Promise<Response>((resolve) => { release = () => { void fixtureTransport(request).then(resolve); }; }) : fixtureTransport(request));
   return { transport, release: () => { release(); } };
 };
+/** A banner that only flashed would pass a findBy: wait, then look again. */
+const stays = async (role: 'alert', text: string) => {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await waitFor(() => { expect(screen.getByRole(role).textContent).toContain(text); });
+};
 const queue = (name: string) => screen.findByRole('radio', { name: new RegExp(`^${name}`) });
 
 describe('TransferDialog', () => {
@@ -141,6 +146,21 @@ describe('TransferDialog', () => {
     expect(alert.textContent).toContain(body);
     expect(onTransferred).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-busy')).not.toBe('true');
+    await stays('alert', body); // still there a second later, not just on the render that showed it
+    expect(screen.getByRole('alert').textContent).toContain('The call was not transferred.');
+  });
+
+  it('a refusal banner goes when the dialog is closed and opened again, not before', async () => {
+    setFixtureTransferFailure('conflict');
+    const user = userEvent.setup();
+    const { set } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('alert');
+    set(false);
+    set(true);
+    await queue('Cards');
+    await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull(); });
   });
 
   it('blocks Transfer for a minute with its reason after a rate limit', async () => {
@@ -150,6 +170,7 @@ describe('TransferDialog', () => {
     await user.click(await queue('Cards'));
     await user.click(screen.getByRole('button', { name: 'Transfer' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Too many transfers.');
+    await stays('alert', 'Too many transfers.');
     const confirm = screen.getByRole('button', { name: 'Transfer' });
     expect(confirm.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Wait a minute, then try again.')).toBeTruthy();
@@ -162,6 +183,7 @@ describe('TransferDialog', () => {
     await user.click(await queue('Cards'));
     await user.click(screen.getByRole('button', { name: 'Transfer' }));
     expect((await screen.findByRole('alert')).textContent).toContain('The result is not known.');
+    await stays('alert', 'The result is not known.');
     setFixtureTransferFailure(undefined);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
@@ -288,5 +310,12 @@ describe('TransferDialog', () => {
     const why = (await screen.findByText('Closed now')).closest('.pill');
     expect(why?.className).toContain('unverified');
     expect(document.querySelector('.tq-opt .pill.locked, .tq-opt .pill.verified')).toBeNull();
+  });
+
+  it('says the call has ended, not that it is not connected, when the call is over', async () => {
+    setTransport((request) => (request.url.endsWith('/transfer-targets') ? Promise.resolve(json(409, { error: { code: 'conflict', message: 'x', ref: 'e-1' } })) : fixtureTransport(request)));
+    renderWithProviders(<TransferDialog open ended eid={EID} onClose={() => undefined} onTransferred={() => undefined} />);
+    expect(await screen.findByText('The call has ended.')).toBeTruthy();
+    expect(screen.queryByText('This call is not connected yet.')).toBeNull();
   });
 });

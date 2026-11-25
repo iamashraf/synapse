@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from synapse.specialists import FRONT_DOOR, TIERS
 
 MAX_ITEMS, MAX_KEY, MAX_VALUE = 20, 40, 200
+SUMMARY_MAX = 800  # about the summariser's 200 output tokens; the service cuts to it after masking (ADR 0083)
 
 
 class CallMemory(BaseModel):
@@ -20,7 +21,7 @@ class CallMemory(BaseModel):
     tier: Literal[*TIERS] = "unverified"
     active: str = Field(FRONT_DOOR, max_length=40)
     hops: int = Field(0, ge=0)
-    summary: str = Field("", max_length=4000)  # the slot piece 5 fills
+    summary: str = Field("", max_length=SUMMARY_MAX)  # the worker's summariser text, masked and cut by the service (ADR 0083)
 
     @field_validator("facts")
     @classmethod

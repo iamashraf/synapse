@@ -36,6 +36,7 @@ from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
+from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
 
@@ -272,6 +273,7 @@ async def entrypoint(ctx: JobContext):
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
+    summary = None  # the rolling record summary, set with the session
     background: set[asyncio.Task] = set()
 
     async def bounded(what: str, budget: float, start) -> None:
@@ -337,6 +339,8 @@ async def entrypoint(ctx: JobContext):
         return
 
     def report(sid):
+        if client.caller_sid is not None and summary is not None:  # a new participant: call-state clears the summary, so does this worker
+            summary.restart()
         client.caller_sid = sid  # set before the report, so later requests carry it even when the report fails
         task = asyncio.create_task(report_caller_joined(client, sid))
         background.add(task)
@@ -380,11 +384,13 @@ async def entrypoint(ctx: JobContext):
     consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     directive_after = 0  # the newest directive a worker took; the pump starts after it (a failed read starts at 0)
     before = None  # a task: what the call said before the line dropped
+    prior = ""  # the record's summary: a resumed or redispatched worker summarises on from it
     if meta.resume:
         try:
             record = await fetch_record(client)
             client.seed_seq(record)
             directive_after = int(record.get("directive_after") or 0)
+            prior = record.get("summary") or ""
             first = resumed_agent(record, **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
@@ -400,6 +406,7 @@ async def entrypoint(ctx: JobContext):
             client.seed_seq(rec)
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             directive_after = int(rec.get("directive_after") or 0)
+            prior = rec.get("summary") or ""
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)(**kw)
@@ -414,6 +421,7 @@ async def entrypoint(ctx: JobContext):
     background.add(poster)
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
+    summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
@@ -482,6 +490,7 @@ async def entrypoint(ctx: JobContext):
             c = asyncio.create_task(checkpointer.maybe())
             background.add(c)
             c.add_done_callback(background.discard)
+            summary.turn()  # one exchange done; it starts a background request only once a window of turns has passed
         if item.type == "message" and deps.engine is not None and item.role == "assistant":
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "message" and item.role == "user" and deps.expecting and _running():  # the keypad may have verified the caller

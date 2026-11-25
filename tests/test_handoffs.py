@@ -668,3 +668,24 @@ def test_shutdown_flushes_the_last_answer_record_before_the_trace_flush(monkeypa
         await run_shutdown(ctx)
     asyncio.run(go())
     assert ctx.events.index("answer_flush") < ctx.events.index("flush_job")
+
+
+def test_a_record_read_refused_for_a_stale_sid_does_not_fail_the_handoff(tmp_path):
+    """Another participant took the call between the handoff request and the record read: call-state refuses the read
+    (the same answer for any account) and the worker's fallback is the tier only. The hand-back goes on with an empty,
+    unverified note instead of failing on the missing fields."""
+    h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door")])
+    plain, once = h.deps.client.request_handoff, [1]
+
+    async def then_a_new_participant(to):
+        r = await plain(to)
+        if once.pop() if once else 0:  # call-state heard of a new participant first; this worker has not yet
+            h.app.state.calls[h.call_id]["caller_sid"] = "PA_other"
+        return r
+    h.deps.client.request_handoff = then_a_new_participant
+    h.run("back")
+    assert TRANSFER_DID_NOT_HAPPEN not in h.assistant_texts()
+    agree(h, "front_door")
+    note = next(i for i in h.session.current_agent.chat_ctx.items if i.type == "message" and i.role == "system"
+                and "Handoff note" in i.text_content).text_content
+    assert "Verification tier: unverified" in note and "Known facts: none" in note and "Summary so far: none yet" in note

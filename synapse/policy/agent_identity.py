@@ -27,7 +27,7 @@ PRE_SESSION = frozenset({"call.read_state", "call.read_record", "call.flow_read"
 # posts that follow set_agent). Verification, forget and enrol routes are NOT here: only the active agent runs them.
 PENDING_OK = frozenset({"call.read_state", "call.read_record", "call.flow_read", "call.flow_graph_read", "call.flow_event",
                         "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write",
-                        "call.chat_read", "call.chat_ack"})
+                        "call.summary_write", "call.chat_read", "call.chat_ack"})
 REDACTED = "call.chat_read"  # returns the caller's typed secret text: another agent than the active one gets the placeholder only
 
 

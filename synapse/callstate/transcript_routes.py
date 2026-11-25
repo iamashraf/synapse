@@ -5,8 +5,11 @@ from typing import Literal
 from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.callmemory import SUMMARY_MAX
+from synapse.guard import screen
+
 from .ctx import Ctx
-from .transcript import add_line, mark_truncated, update_line
+from .transcript import add_line, mark_truncated, mask, update_line
 
 
 class Source(BaseModel):
@@ -40,6 +43,11 @@ class UpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=2000)
     final: bool
+
+
+class SummaryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(max_length=4000)  # model output: masked, screened, then cut to SUMMARY_MAX
 
 
 class SpeakingBody(BaseModel):
@@ -77,6 +85,7 @@ class Window:
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
     updates, finals, speaking = Window(5, 1.0), Window(20, 1.0), Window(10, 1.0)  # all per call: a rotating seq is no new key
+    summaries = Window(2, 1.0)  # the worker writes one about every three exchanges
     busy = HTTPException(429, "too many requests", headers={"Retry-After": "1"})
 
     @r.post("/calls/{call_id}/transcript", status_code=204)
@@ -157,6 +166,25 @@ def router(ctx: Ctx) -> APIRouter:
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
                                    "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
+        return Response(status_code=204)
+
+    @r.put("/calls/{call_id}/summary", status_code=204)
+    def summary(call_id: str, body: SummaryBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.summary_write")):  # the gate checks the worker token
+        """The worker's summary of the call so far, for the next handoff note (ADR 0083). Model output: masked before it is
+        stored, refused when the guard flags it, and the answer never depends on the account. No audit row and no event."""
+        if not summaries.admit(call_id, ctx.clock()):
+            raise busy
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if call.get("summary_off"):  # the caller's data was forgotten on this call: a late write must not land
+                raise HTTPException(409, "summary off")
+            text = mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
+            if not text.strip() or screen(text).flagged:  # a blank one would erase the summary it replaces
+                raise HTTPException(422, "summary refused")
+            call["record"].summary = text[:SUMMARY_MAX]  # cut after masking: a half number cannot leak
         return Response(status_code=204)
 
     return r

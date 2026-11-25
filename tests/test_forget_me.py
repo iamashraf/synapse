@@ -694,3 +694,86 @@ def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tm
         os.close(fd)
     assert VoicePrints.load(path, key).has("C1001")
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}  # the retry finishes
+
+
+def test_forget_clears_the_call_summary_and_fences_later_writes(env_strong):
+    """A summary the worker was writing when the caller asked to be forgotten must not land after the forget (ADR 0083)."""
+    e = env_strong
+    put = lambda: e.c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["summary"]
+    assert forget(e).json() == {"done": True}
+    assert record(e)["summary"] == ""
+    assert put().status_code == 409 and record(e)["summary"] == ""
+
+
+def reopen(e, tmp_path, mem):
+    """The same state file in a new call-state: a restart."""
+    from test_voice_callstate import NoDispatch
+    from synapse.callstate.app import create_app
+    app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), voiceprints=VoicePrints({}),
+                     state_db=str(tmp_path / "a.db"), memory_delete=mem)
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def test_the_forget_fence_on_the_summary_survives_a_call_state_restart(env_strong, tmp_path, mem):
+    e = env_strong
+    assert forget(e).json() == {"done": True}
+    c = reopen(e, tmp_path, mem)
+    assert c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth).status_code == 409
+    assert c.get(f"/calls/{e.id}/record", headers=e.auth).json()["summary"] == ""
+
+
+def test_a_staff_forget_clears_the_summary_of_a_live_call_and_fences_later_writes(env_strong, tmp_path, mem):
+    e = env_strong
+    put = lambda c=e.c: c.put(f"/calls/{e.id}/summary", json={"text": "The caller lost a card in Paris."}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["summary"]
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert record(e)["summary"] == ""
+    assert put().status_code == 409 and record(e)["summary"] == ""
+    assert put(reopen(e, tmp_path, mem)).status_code == 409  # durable
+
+
+def test_a_staff_forget_answers_and_audits_the_same_with_or_without_a_live_call(tmp_path, mem):
+    """No oracle: whether the customer is on a call now changes neither the answer nor the audit row."""
+    rows = []
+    for name, live in (("x", True), ("y", False)):
+        assert save(mem.c, "a", SAVED).status_code == 200  # something to forget each time
+        e = make_env(tmp_path, memory_delete=mem, name=name)
+        if live:
+            assert keypad(e).status_code == 200
+        n = len(audit(e))
+        assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+        rows.append([{k: v for k, v in r.items() if k not in ("at", "ts", "time", "seq", "prev", "hash")} for r in audit(e)[n:]])
+    assert rows[0] == rows[1]
+
+
+@pytest.mark.parametrize("path", ["/staff/customers/C1001/locks", "/staff/customers/C1001/voice", "/staff/voice/summary"])
+def test_a_staff_read_during_another_route_s_write_never_errors(tmp_path, mem, sealed, path):
+    """The staff reads share call-state's SQLite connection with every write: each must take the call lock, as the
+    erasure's customer read does, or a write on the connection at the same moment raises InterfaceError."""
+    import threading
+    e = seeded_env(tmp_path, mem)
+    want = console(e).get(path, headers=STAFF).json()
+    app, stop, errors = e.app, threading.Event(), []
+
+    def write():  # what any mutating route does: a transaction on the shared connection under the call lock
+        while not stop.is_set():
+            with app.state.lock, app.state.store.tx():
+                app.state.bank.execute("UPDATE customers SET failures=failures WHERE id='C1001'")
+
+    def read():
+        c = console(e)
+        for _ in range(150):
+            try:
+                if (r := c.get(path, headers=STAFF)).status_code != 200 or r.json() != want:
+                    errors.append(r.status_code)
+            except Exception as x:  # noqa: BLE001
+                errors.append(type(x).__name__)
+    w = threading.Thread(target=write)
+    w.start()
+    rs = [threading.Thread(target=read) for _ in range(4)]
+    [t.start() for t in rs]
+    [t.join() for t in rs]
+    stop.set()
+    w.join()
+    assert errors == []

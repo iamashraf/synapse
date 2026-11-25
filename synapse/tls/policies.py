@@ -46,6 +46,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/transcript/{seq}/cut": AGENTS,
     "PATCH /calls/{call_id}/transcript/{seq}": AGENTS,
     "POST /calls/{call_id}/speaking": AGENTS,
+    "PUT /calls/{call_id}/summary": AGENTS,
     "GET /calls/{call_id}/chat/inbound": AGENTS,
     "POST /calls/{call_id}/chat/inbound/ack": AGENTS,
     "POST /calls/{call_id}/voice-leg": {"browser"},

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
+from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
@@ -526,7 +527,8 @@ class SynapseAgent(Agent):
                     return lines.verify_unavailable()
                 line = lines.refusal_line(r["refused"])
             else:
-                record = await client.get_record()
+                # a read refused for a stale sid answers the tier only (the same for any account): the rest is an empty note
+                record = {**CallMemory().model_dump(), **await client.get_record()}
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
                     engine = getattr(context.userdata, "engine", None)

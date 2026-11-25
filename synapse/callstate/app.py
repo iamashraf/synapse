@@ -1233,6 +1233,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call["caller_sid"] = sid
         call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
         call["record"].tier = "unverified"
+        call["record"].summary = ""  # the first participant's conversation is not handed to the next agent as theirs
 
     def check_caller(call, sid, read=False, chat_ok=False):
         """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
@@ -1732,6 +1733,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rec = call["record"]
             call["state"], call["customer_id"], rec.tier = "unverified", None, "unverified"
             call["pending"], rec.pending, call["handles"] = None, [], {}  # voice_attempts is kept
+            rec.summary = ""
         return {"state": "unverified"}
 
     @app.post("/calls/{call_id}/voice/enrol")
@@ -1816,6 +1818,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def forget_customer(cid):
         """Memory first, then the voiceprint (the caller's way back in): a failure leaves everything after it in place.
         Every step is idempotent, so a retry repeats only what remains. Returns the answer and the audit reason."""
+        with lock:  # first, and kept on a partial: a summary in flight on a live call of this customer must not land after it (ADR 0083)
+            for live in [c["id"] for c in calls.values() if c["customer_id"] == cid and c["state"] != "ended"]:
+                with mutate(live) as c:
+                    c["record"].summary, c["summary_off"] = "", True  # stored: a restart keeps the fence
         deleted = None
         for _ in range(2):  # one retry
             try:
@@ -1854,7 +1860,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def staff_typed(cid):
         """The row subject for an id staff typed: its tail (C**34) when a customer has it, else no id and the class unknown."""
-        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone():
+        with lock:  # the shared connection: another route's write on it at the same moment raises InterfaceError
+            known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone()
+        if known:
             return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
         return {"id": None, "customer_id": None}, "unknown"
 
@@ -1911,20 +1919,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def staff_voice_status(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
         """The admin console's view of a customer's voice opt-in: two booleans, never a template."""
         staff_check(x_staff_token)
-        return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
+        with lock:  # the shared connection, as staff_typed: a write on it at the same moment raises InterfaceError
+            return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
 
     @app.get("/staff/customers/{customer_id}/locks")
     def staff_customer_locks(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
         """The console's lock view for an id staff typed: two booleans. An unknown id reads as not locked, so it tells nothing."""
         staff_check(x_staff_token)
-        return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
+        with lock:  # the shared connection, as staff_typed
+            return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
 
     @app.get("/staff/voice/summary")
     def staff_voice_summary(x_staff_token: str = Header("")):
         """Aggregate counts for the admin console; no customer id, no per-customer row."""
         staff_check(x_staff_token)
         n = lambda st: bank.execute("SELECT COUNT(*) FROM voice_optout WHERE status=?", (st,)).fetchone()[0]  # noqa: E731
-        return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
+        with lock:  # the shared connection, as staff_typed
+            return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
@@ -2372,6 +2383,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
+            c["record"].summary = ""  # nothing reads it after the end: the stored row never keeps it (ADR 0083)
             c.pop("chat_expect", None)
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call

@@ -38,4 +38,8 @@ class Ctx:
     voice_status: Callable[[str], str] | None = None  # customer id -> enrolled | not_enrolled | opted_out; None without SYNAPSE_VOICE_ENROL
     call_actions: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (actions.read_actions); None: staff route answers 503
     call_owner: Callable[[str], str | None] | None = None  # call id -> the staff user who took it (internal; the console never forwards it)
+    # (call id, directive seq) -> None | "open" | "taken" for a person_say of that call; and the call-state side of a person line's
+    # delivery: (call id, seq) -> True once. Both None without ESCALATION_HUMANS.
+    directive_state: Callable[[str, int], str | None] | None = None
+    take_directive: Callable[[str, int], bool] | None = None
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

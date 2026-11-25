@@ -193,6 +193,8 @@ def test_events_pass_through_resume_and_stream_cap(env):
     r = env.c.get("/customer/events", headers={"Last-Event-ID": "41"})
     assert r.status_code == 200 and r.text.startswith("id: 1") and r.headers["content-type"].startswith("text/event-stream")
     assert env.seen[-1][2]["last-event-id"] == "41" and env.seen[-1][2]["x-keypad-token"] == KEYPAD
+    env.c.get("/customer/events", headers={"Last-Event-ID": "0"})
+    assert env.seen[-1][2]["last-event-id"] == "0"  # seq 0 is a real line: resuming after it must say so
     env.c.get("/customer/events", headers={"Last-Event-ID": "4; drop"})
     assert "last-event-id" not in env.seen[-1][2]
     next(iter(env.app.state.sessions.by_id.values())).streams = 2

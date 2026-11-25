@@ -490,10 +490,14 @@ class EscalationEngine:
             name = p.display_name if p else ""
             return [d.as_json(name if d.key == "person_say" else "") for d in self.store.directives_after(call_id, after)]
 
-    def directives_taken(self, call_id, upto) -> None:
-        """The worker's poll names what it has already taken (after=upto): kept, so a restarted worker starts there."""
-        with self.lock, self.store.tx():
-            self.store.take_directives(call_id, upto)
+    def directive_state(self, call_id, seq):
+        with self.lock:
+            return self.store.directive_state(call_id, seq)
+
+    def take_person_directive(self, call_id, seq) -> bool:
+        """Call-state's transcript route calls this in the same transaction that stores the person's line."""
+        with self.lock:
+            return self.store.take_person_directive(call_id, seq)
 
     def directive_cursor(self, call_id) -> int:
         with self.lock:

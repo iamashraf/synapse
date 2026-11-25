@@ -138,6 +138,8 @@ def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
     for _ in range(2):  # opening again is a no-op
         s = EscalationStore(conn_at(p))
         assert [(d.seq, d.key, d.text) for d in s.directives_after("c1", 0)] == [(1, "queued", None)]
+        assert s.conn.execute("SELECT taken FROM directives").fetchall() == [(1,)]  # a row from before the column was handled by the old protocol
+        assert [r[1] for r in s.conn.execute("PRAGMA table_info(directives)")].count("taken") == 1
     assert s.add_directive("c1", "e1", "person_say", 2.0, "hello") == 2
     assert s.directives_after("c1", 1)[0].text == "hello"
 
@@ -149,3 +151,38 @@ def test_purge_directive_text_blanks_old_text_keeps_the_row():
     s.add_directive("c1", "e1", "queued", 10.0)
     assert s.purge_directive_text(50.0) == 1
     assert [(d.seq, d.text) for d in s.directives_after("c1", 0)] == [(1, None), (2, "new"), (3, None)]
+
+
+def _person(s, text="hi", call="c1"):
+    return s.add_directive(call, "e1", "person_say", 1.0, text)
+
+
+def test_take_person_directive_is_once_and_only_for_that_calls_person_say():
+    s = EscalationStore(conn_at(":memory:"))
+    q, a = s.add_directive("c1", "e1", "queued", 1.0), _person(s)
+    assert s.directive_state("c1", a) == "open" and s.directive_state("c1", q) is None and s.directive_state("c2", a) is None
+    assert s.take_person_directive("c1", a) is True and s.take_person_directive("c1", a) is False
+    assert s.directive_state("c1", a) == "taken" and s.take_person_directive("c1", q) is False
+
+
+def test_directive_cursor_is_before_the_oldest_person_turn_not_yet_taken_else_before_the_newest():
+    s = EscalationStore(conn_at(":memory:"))
+    assert s.directive_cursor("c1") == 0
+    q, a, b = s.add_directive("c1", "e1", "queued", 1.0), _person(s, "a"), _person(s, "b")
+    assert s.directive_cursor("c1") == a - 1
+    s.take_person_directive("c1", a)
+    assert s.directive_cursor("c1") == b - 1
+    s.take_person_directive("c1", b)
+    assert s.directive_cursor("c1") == b - 1  # the newest is replayed: a repeat is a no-op for a person turn, one line for a status
+    s.purge_directive_text(10.0)
+    c = _person(s, "c")
+    s.purge_directive_text(10.0)  # its text is gone: nothing can be delivered, so it holds no cursor back
+    assert s.directive_cursor("c1") == c - 1 and s.take_person_directive("c1", c) is True
+
+
+def test_purge_directives_never_lets_a_seq_be_reused():
+    s = EscalationStore(conn_at(":memory:"))
+    _person(s)
+    last = _person(s)
+    s.purge_directives(1000.0)
+    assert s.add_directive("c1", "e1", "queued", 2000.0) == last + 1

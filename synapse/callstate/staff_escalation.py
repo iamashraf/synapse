@@ -595,12 +595,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             return relay(call_id, body.identity, body.event)
 
     @w.get("/calls/{call_id}/directives")
-    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False),
+    async def directives(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False),
                    mode: str | None = Query(None, pattern="^(active|waiting|passive)$"), authorization: str = Header(""),
                    _gate=ctx.gate("escalation.read")):
         ctx.worker_call(call_id, authorization)
-        if after:
-            await asyncio.to_thread(eng.directives_taken, call_id, after)
         end = time.monotonic() + wait
         while True:  # polls the store without holding the lock between reads
             out = await asyncio.to_thread(eng.directive_json, call_id, after)

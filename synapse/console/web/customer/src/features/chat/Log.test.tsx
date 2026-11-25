@@ -15,7 +15,7 @@ describe('a person line in the chat log', () => {
     render(<Log state={withPerson('Sam')} />);
     expect(screen.getByText('Sam, a person')).toBeTruthy();
   });
-  it('shows a person frame from the stream, seq 0 included, as "A person"', () => {
+  it('shows a person frame from the stream as "A person"', () => {
     const [event] = mapFrame('message', JSON.stringify({ seq: 0, role: 'person', text: 'hello there', ts: 'x' }));
     expect(event).toMatchObject({ type: 'message', id: 's0', from: 'agent' });
     render(<Log state={reduce(reduce(initial, { type: 'started', ref: 'ab12cd34', channel: 'chat' }), event as never)} />);

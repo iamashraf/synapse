@@ -44,9 +44,13 @@ def is_cancel(text: str) -> bool:
 class DirectivePump:
     def __init__(self, client, say: Callable[[str], Awaitable[None]], on_mode: Callable[[str], None], *,
                  wait: float = 20.0, fail_safe: float = 60.0, clock=time.monotonic, backoff: float = 1.0,
-                 dead_end: Callable[[], Awaitable[bool]] | None = None, person: Callable[[str], None] | None = None):
+                 dead_end: Callable[[], Awaitable[bool]] | None = None,
+                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False):
         self.client, self.say, self.on_mode = client, say, on_mode
-        self.person = person  # a person's typed chat reply: posted as a person line, never spoken
+        # a person's typed chat reply: person(seq, text) delivers it as a person line (never spoken) and answers True once it is
+        # settled; False keeps the directive and the pump asks for it again
+        self.person = person
+        self.catch_up = catch_up  # a restarted worker: of the status lines waiting at the start only the newest is said
         self.dead_end = dead_end  # no person is coming: True when it ended the call itself, in place of the directive's line
         self.wait, self.fail_safe, self.clock, self.backoff = wait, fail_safe, clock, backoff
         self.after = 0
@@ -69,28 +73,41 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
-            for d in (answer.get("directives") or []) if isinstance(answer, dict) else []:
+            retry, held = False, None
+            got = (answer.get("directives") or []) if isinstance(answer, dict) else []
+            for d in got:
                 try:
                     if d["seq"] <= self.after:
                         continue
-                    self.after = d["seq"]
                     if d["key"] == "person_say":
-                        if self.person is not None and isinstance(d.get("text"), str) and d["text"]:
-                            self.person(d["text"])
+                        if self.person is not None and isinstance(d.get("text"), str) and d["text"] and not await self.person(d["seq"], d["text"]):
+                            retry = True  # not delivered: later directives wait, so the order holds
+                            break
+                        self.after = d["seq"]
                         continue
+                    self.after = d["seq"]
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
-                    if line:
+                    if line and self.catch_up:
+                        held = line
+                    elif line:
                         await self.say(line)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # a malformed directive is skipped; the pump keeps going (type only, never its text)
+                    self.after = max(self.after, d["seq"]) if isinstance(d, dict) and isinstance(d.get("seq"), int) else self.after
                     self.malformed += 1
                     log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
+            if held:
+                await self.say(held)
+            if got and not retry:
+                self.catch_up = False  # the backlog is done; later lines are said as they come
             if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
+            if retry:
+                await asyncio.sleep(self.backoff)
 
     async def _failed(self, e: Exception) -> None:
         now = self.clock()

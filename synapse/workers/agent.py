@@ -508,13 +508,8 @@ async def entrypoint(ctx: JobContext):
         def on_mode(mode: str) -> None:
             set_mode(deps, mode)
         staff = StaffOnCall()
-        def person_line(text: str) -> None:  # a person's typed reply: a transcript line for the chat, never spoken or sent to the model
-            try:
-                transcript.put_nowait(("person", text[:TRANSCRIPT_CHARS], "chat", None))
-            except asyncio.QueueFull:
-                log.warning("call %s: person line dropped, the queue is full", call_id)
-        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, person=person_line,
-                                  dead_end=lambda: end_call_no_colleague(deps, session))
+        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
+                                  person=lambda seq, text: client.person_line(seq, text), catch_up=directive_after > 0)
         deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown

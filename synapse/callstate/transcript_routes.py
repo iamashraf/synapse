@@ -33,6 +33,7 @@ class LineBody(BaseModel):
     final: bool = True
     channel: Literal["voice", "chat"] | None = None  # the turn's own channel, for chat+voice calls; absent: the call's
     grounding: Grounding | None = None  # an agent line's retrieval evidence; masked like the text
+    directive: int | None = Field(None, ge=0, le=2**62)  # a person line: the person_say directive it delivers, taken in the same step
 
 
 class UpdateBody(BaseModel):
@@ -87,12 +88,21 @@ def router(ctx: Ctx) -> APIRouter:
                 ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
+            if body.directive is not None:
+                if body.who != "person" or ctx.directive_state is None or (st := ctx.directive_state(call_id, body.directive)) is None:
+                    raise HTTPException(422, "no such person turn")
+                if st == "taken":
+                    return Response(status_code=204)  # a repeat of a delivered turn (a lost answer, a restarted worker): nothing to add
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
                             grounding=body.grounding.model_dump() if body.grounding else None)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
                 line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
+            if body.directive is not None:
+                if line is None:  # its seq was already used: the turn is not stored, so it stays open for the retry
+                    raise HTTPException(503, "seq repeat")
+                ctx.take_directive(call_id, body.directive)  # the same transaction as the line: stored and taken, or neither
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
 
     @r.post("/calls/{call_id}/transcript/{seq}/cut", status_code=204)

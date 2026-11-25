@@ -68,6 +68,7 @@ class EscalationStore:
                 self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
             if "taken" not in have:  # a database from before the worker's cursor
                 self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
+                self.conn.execute("UPDATE directives SET taken = 1")  # rows from before were handled by the old protocol: never replayed
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
@@ -238,19 +239,32 @@ class EscalationStore:
             (call_id, seq))]
 
     @_guard
-    def take_directives(self, call_id: str, upto: int) -> None:
-        """The worker polled with after=upto: it has taken every directive up to there."""
-        if self.conn.execute("SELECT 1 FROM directives WHERE call_id = ? AND seq <= ? AND taken = 0", (call_id, upto)).fetchone():
-            self.conn.execute("UPDATE directives SET taken = 1 WHERE call_id = ? AND seq <= ? AND taken = 0", (call_id, upto))
+    def directive_state(self, call_id: str, seq: int) -> str | None:
+        """'open' or 'taken' for a person_say of this call; None for anything else."""
+        r = self.conn.execute("SELECT taken FROM directives WHERE call_id = ? AND seq = ? AND key = 'person_say'", (call_id, seq)).fetchone()
+        return None if r is None else "taken" if r[0] else "open"
+
+    @_guard
+    def take_person_directive(self, call_id: str, seq: int) -> bool:
+        """The person turn is in the transcript. True once; False when it was already taken or is no person turn of this call."""
+        return self.conn.execute("UPDATE directives SET taken = 1 WHERE call_id = ? AND seq = ? AND key = 'person_say' AND taken = 0",
+                                 (call_id, seq)).rowcount == 1
 
     @_guard
     def directive_cursor(self, call_id: str) -> int:
-        """The newest directive a worker has taken; a new worker polls after it."""
-        return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM directives WHERE call_id = ? AND taken = 1", (call_id,)).fetchone()[0]
+        """Where a new worker polls from: before the oldest person turn not yet in the transcript (one whose text is gone cannot
+        be delivered), else before the newest directive, so the newest status line is said once more and nothing older."""
+        r = self.conn.execute("SELECT MIN(seq) FROM directives WHERE call_id = ? AND key = 'person_say' AND taken = 0 AND text IS NOT NULL",
+                              (call_id,)).fetchone()[0]
+        if r is None:
+            r = self.conn.execute("SELECT MAX(seq) FROM directives WHERE call_id = ?", (call_id,)).fetchone()[0]
+        return max(0, (r or 0) - 1)
 
     @_guard
     def purge_directives(self, older_than: float) -> None:
-        self.conn.execute("DELETE FROM directives WHERE ts < ?", (older_than,))
+        # the newest row of each call stays: add_directive numbers from it, and a seq must never be reused
+        self.conn.execute("DELETE FROM directives WHERE ts < ? AND seq < (SELECT MAX(d.seq) FROM directives d WHERE d.call_id = directives.call_id)",
+                          (older_than,))
 
     @_guard
     def purge_directive_text(self, older_than: float) -> int:

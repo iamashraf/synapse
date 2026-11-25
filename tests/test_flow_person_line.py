@@ -218,7 +218,7 @@ def test_entrypoint_starts_the_pump_after_the_directives_call_state_says_were_ta
 
     class Spy(DirectivePump):
         async def run(self):
-            started_after.append(self.after)
+            started_after.append((self.after, self.catch_up, self.person is not None))
 
     monkeypatch.setattr(agent, "DirectivePump", Spy)
     ctx = fake_job_ctx(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "resume": resume},
@@ -228,7 +228,7 @@ def test_entrypoint_starts_the_pump_after_the_directives_call_state_says_were_ta
         await agent.entrypoint(ctx)
         await asyncio.sleep(0.05)
     asyncio.run(go())
-    assert started_after == [7]
+    assert started_after == [(7, True, True)]  # the cursor and the backlog rule are set before the pump task runs
 
 
 # ---- ESCALATION_HUMANS is on only in the demo overlay ----

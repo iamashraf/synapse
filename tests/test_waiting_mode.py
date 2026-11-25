@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
+from synapse.workers.escalation_lines import DEAD_ENDS
 from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
 
 
@@ -258,22 +259,29 @@ async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
     assert client.modes[:3] == ["active", "passive", "active"] and modes[:2] == ["passive", "active"]
 
 
-# a person's typed chat reply is routed to the person sink, never spoken
+# a person's typed chat reply is delivered through the person sink, never spoken
 
-def person(seq, text="hello there"):
-    return {"mode": "waiting", "directives": [{"seq": seq, "key": "person_say", "display_name": "Ann", **({"text": text} if text is not ... else {})}]}
+def person(seq, text="hello there", key="person_say"):
+    return {"mode": "waiting", "directives": [{"seq": seq, "key": key, "display_name": "Ann", **({"text": text} if text is not ... else {})}]}
+
+
+def sink(got, results=None):
+    async def deliver(seq, text):
+        got.append((seq, text))
+        return results.pop(0) if results else True
+    return deliver
 
 
 async def test_person_say_goes_to_the_person_sink_not_say():
     got = []
-    pump, _, spoken, _ = await run_pump([person(1)], person=got.append)
-    assert got == ["hello there"] and spoken == [] and pump.after == 1 and pump.malformed == 0
+    pump, _, spoken, _ = await run_pump([person(1)], person=sink(got))
+    assert got == [(1, "hello there")] and spoken == [] and pump.after == 1 and pump.malformed == 0
 
 
 @pytest.mark.parametrize("text", [..., None, "", 7])
 async def test_person_say_without_text_is_skipped(text):
     got = []
-    pump, _, spoken, _ = await run_pump([person(1, text)], person=got.append)
+    pump, _, spoken, _ = await run_pump([person(1, text)], person=sink(got))
     assert got == [] and spoken == [] and pump.after == 1 and pump.malformed == 0
 
 
@@ -290,5 +298,47 @@ async def test_person_say_never_counts_as_a_dead_end(monkeypatch):
         pytest.fail("a person turn is not a dead end")
 
     got = []
-    await run_pump([person(1)], person=got.append, dead_end=dead_end)
-    assert got == ["hello there"]
+    await run_pump([person(1)], person=sink(got), dead_end=dead_end)
+    assert got == [(1, "hello there")]
+
+
+async def test_an_undelivered_person_turn_is_asked_for_again_and_holds_back_later_directives():
+    got = []
+    two = {"mode": "waiting", "directives": [person(1)["directives"][0], {"seq": 2, "key": "queued"}]}
+    pump, client, spoken, _ = await run_pump([two, two], person=sink(got, [False, True]), backoff=0)
+    assert got == [(1, "hello there"), (1, "hello there")] and client.afters[:3] == [0, 0, 2]
+    assert len(spoken) == 1 and pump.after == 2  # the status line waited for the person turn, and was said once
+
+
+async def test_a_raising_person_sink_skips_that_turn_like_any_malformed_directive():
+    async def boom(seq, text):
+        raise RuntimeError("x")
+
+    pump, _, spoken, _ = await run_pump([person(1)], person=boom)
+    assert pump.after == 1 and pump.malformed == 1 and spoken == []
+
+
+async def test_a_restarted_worker_says_only_the_newest_status_line_of_the_backlog_and_still_acts_on_a_dead_end():
+    backlog = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, {"seq": 5, "key": "reassure"}, {"seq": 6, "key": "queued"}]}
+    later = {"mode": "waiting", "directives": [{"seq": 7, "key": "reassure"}]}
+    pump, _, spoken, _ = await run_pump([backlog, later], catch_up=True)
+    assert len(spoken) == 2  # the newest of the backlog, then the later line
+    ended = []
+
+    async def dead_end():
+        ended.append(1)
+        return True
+
+    dead = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, {"seq": 5, "key": sorted(DEAD_ENDS)[0]}]}
+    _, _, spoken2, _ = await run_pump([dead], catch_up=True, dead_end=dead_end)
+    assert ended == [1] and len(spoken2) == 1  # the dead end acted; the one status line before it is the newest left to say
+
+
+async def test_a_fresh_worker_says_every_line_in_order():
+    _, _, spoken, _ = await run_pump([ans("waiting", 1, 2)])
+    assert len(spoken) == 2
+
+
+async def test_catch_up_ends_with_the_first_answer_that_has_directives():
+    _, _, spoken, _ = await run_pump([ans("waiting"), ans("waiting", 1, 2), ans("waiting", 3, 4)], catch_up=True)
+    assert len(spoken) == 3  # newest of the backlog, then each later line

@@ -1,13 +1,20 @@
 """The worker's in-call summary: a background writer of call-state's record summary (ADR 0083)."""
 import asyncio
+import functools
 from types import SimpleNamespace
 
 import pytest
 from livekit.agents import llm
 
 import synapse.workers.common as common
-from synapse.workers.common import RollingSummary
-from synapse.workers.handoff import HANDOFF_TURNS, handoff_context
+from synapse.workers.handoff import HANDOFF_TURNS, RollingSummary, handoff_context
+
+
+def sync(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        asyncio.run(fn(*a, **kw))
+    return wrapper
 
 
 class FakeSdk:
@@ -54,7 +61,7 @@ async def settle(r):
         await r._task
 
 
-@pytest.mark.asyncio
+@sync
 async def test_no_model_request_while_the_handoff_carries_every_turn(monkeypatch):
     sdk = FakeSdk()
     r, _ = rolling(monkeypatch, sdk, HANDOFF_TURNS)
@@ -63,7 +70,7 @@ async def test_no_model_request_while_the_handoff_carries_every_turn(monkeypatch
     assert sdk.prompts == []
 
 
-@pytest.mark.asyncio
+@sync
 async def test_one_request_per_handoff_window_of_new_turns(monkeypatch):
     sdk, client = FakeSdk(), Client()
     r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client)
@@ -78,7 +85,7 @@ async def test_one_request_per_handoff_window_of_new_turns(monkeypatch):
     assert len(sdk.prompts) == 2
 
 
-@pytest.mark.asyncio
+@sync
 async def test_single_flight(monkeypatch):
     gate = asyncio.Event()
     sdk = FakeSdk(gate=gate)
@@ -92,7 +99,7 @@ async def test_single_flight(monkeypatch):
     assert len(sdk.prompts) == 1
 
 
-@pytest.mark.asyncio
+@sync
 async def test_input_and_output_are_masked(monkeypatch):
     sdk, client = FakeSdk(reply="Card 4111 1111 1111 1111 ends 1111, PIN 4821."), Client()
     r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client)
@@ -102,7 +109,7 @@ async def test_input_and_output_are_masked(monkeypatch):
     assert all(d not in client.saved[0] for d in ("4821", "4111", "1111"))
 
 
-@pytest.mark.asyncio
+@sync
 async def test_only_spoken_lines_go_to_the_model(monkeypatch):
     sdk = FakeSdk()
     r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1)
@@ -111,7 +118,7 @@ async def test_only_spoken_lines_go_to_the_model(monkeypatch):
     assert "zebra" not in sdk.prompts[0]
 
 
-@pytest.mark.asyncio
+@sync
 @pytest.mark.parametrize("sdk_fails,save_fails", [(True, False), (False, True)])
 async def test_a_failure_leaves_the_summary_empty_and_the_handoff_working(monkeypatch, sdk_fails, save_fails):
     client = Client(fail=save_fails)
@@ -122,7 +129,7 @@ async def test_a_failure_leaves_the_summary_empty_and_the_handoff_working(monkey
     assert "Summary so far: none yet" in handoff_context(llm.ChatContext.empty(), rec, "r").items[-1].text_content
 
 
-@pytest.mark.asyncio
+@sync
 async def test_a_refused_role_makes_no_request(monkeypatch):
     sdk = FakeSdk()
     r, _ = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1)
@@ -131,7 +138,7 @@ async def test_a_refused_role_makes_no_request(monkeypatch):
     assert sdk.prompts == []
 
 
-@pytest.mark.asyncio
+@sync
 async def test_nothing_after_a_forget(monkeypatch):
     sdk, client = FakeSdk(), Client()
     r, _ = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client, forgotten=True)
@@ -139,7 +146,7 @@ async def test_nothing_after_a_forget(monkeypatch):
     assert sdk.prompts == [] and client.saved == []
 
 
-@pytest.mark.asyncio
+@sync
 async def test_a_forget_during_the_request_drops_the_write(monkeypatch):
     gate = asyncio.Event()
     sdk, client = FakeSdk(gate=gate), Client()

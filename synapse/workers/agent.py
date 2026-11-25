@@ -36,6 +36,7 @@ from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
+from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
 
@@ -414,6 +415,7 @@ async def entrypoint(ctx: JobContext):
     background.add(poster)
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
+    summary = RollingSummary(session, client, evidence.ledger, background)  # the handoff note's summary (ADR 0083)
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
@@ -482,6 +484,7 @@ async def entrypoint(ctx: JobContext):
             c = asyncio.create_task(checkpointer.maybe())
             background.add(c)
             c.add_done_callback(background.discard)
+            summary.turn()  # one exchange done; it starts a background request only once a window of turns has passed
         if item.type == "message" and deps.engine is not None and item.role == "assistant":
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "message" and item.role == "user" and deps.expecting and _running():  # the keypad may have verified the caller

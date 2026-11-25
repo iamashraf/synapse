@@ -476,6 +476,10 @@ class CallStateClient:
                 raise
             return await self._read("record", {"tier": "unverified"})  # call-state dropped the verification on this request: the record now says so
 
+    async def save_summary(self, text):  # the call so far, for the next handoff note; call-state masks, screens and cuts it
+        r = await self._http.put(f"/calls/{self.call_id}/summary", json={"text": text[:4000]}, headers=self._sid())
+        r.raise_for_status()
+
     async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
@@ -750,36 +754,45 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     except Exception:
         return  # caller never verified, or the memory service is down
     try:
-        require_ok(session, "summariser")  # the start-up check refused this role: no model request
-        sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
-        # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
-        with tracer.start_as_current_span("summarise", attributes={
-                "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-                "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
-                "synapse.provider": sdk.resolved.entry_name},
-                record_exception=False, set_status_on_exception=False) as span:
-            try:
-                r = await sdk.messages.create(
-                    # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                    max_tokens=200, thinking={"type": "disabled"},
-                    messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
-                               "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
-            except Exception as e:  # the type only: an exception text can quote the caller
-                span.set_status(Status(StatusCode.ERROR, type(e).__name__))
-                raise
-            # no prompt or summary text on the span: usage only
-            if usage := getattr(r, "usage", None):  # tracing must never cost the summary
-                if ledger is not None:
-                    ledger.record_sdk("summariser", usage, sdk.resolved.model)
-                span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
-                                     "gen_ai.usage.output_tokens": usage.output_tokens})
-        text = next((b.text for b in r.content if b.type == "text"), None)
+        text = await summarise(session, transcript, memory.call_id, ledger)
         if text is None:
-            log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
             return
-        await memory.save("summary", mask_display(text))
+        await memory.save("summary", text)
     except Exception as e:  # the transcript is already saved; log the type only, never content
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
+
+
+async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None) -> str | None:
+    """Two sentences over a masked transcript from the summariser role, masked again; None when the reply has no text.
+    Raises on any failure: the caller decides what a missing summary means."""
+    require_ok(session, "summariser")  # the start-up check refused this role: no model request
+    sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
+    # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
+    with tracer.start_as_current_span("summarise", attributes={
+            "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
+            "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
+            "synapse.provider": sdk.resolved.entry_name},
+            record_exception=False, set_status_on_exception=False) as span:
+        try:
+            r = await sdk.messages.create(
+                # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
+                max_tokens=200, thinking={"type": "disabled"},
+                messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
+                           "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+        except Exception as e:  # the type only: an exception text can quote the caller
+            span.set_status(Status(StatusCode.ERROR, type(e).__name__))
+            raise
+        # no prompt or summary text on the span: usage only
+        if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+            if ledger is not None:
+                ledger.record_sdk("summariser", usage, sdk.resolved.model)
+            span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
+                                 "gen_ai.usage.output_tokens": usage.output_tokens})
+    text = next((b.text for b in r.content if b.type == "text"), None)
+    if text is None:
+        log.warning("summary not saved for call %s: reply had no text block", call_id)
+        return None
+    return mask_display(text)
 
 
 def safe_tool_result(text: str, source: str = "tool_result") -> str:

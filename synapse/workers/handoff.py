@@ -4,13 +4,18 @@ Pattern sources: livekit/agents `examples/hotel_receptionist/context.py:1-18` (A
 words without the tool mechanics) and hudasaleh `livekit_advanced_agent.py:56-68` (MIT: a short state note instead of
 the full history). Only the ideas are used; no line is copied.
 """
+import asyncio
+import logging
+
 from livekit.agents import llm
 
 from synapse import specialists
+from synapse.guard import mask_display
 from synapse.workers import lines
-from synapse.workers.common import safe_tool_result
+from synapse.workers.common import safe_tool_result, summarise
 
 HANDOFF_TURNS = 6  # spoken messages carried across; starting value, Task 7 measures it
+log = logging.getLogger(__name__)
 
 
 def handoff_reason(src: str, dst: str) -> str:
@@ -58,3 +63,39 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
     ]))
     note.extra["tier"] = record["tier"]  # what this context was last told: the next caller turn compares with it
     return out
+
+
+class RollingSummary:
+    """Keeps call-state's record summary current while the call runs, so a handoff or resume note covers the turns it does
+    not carry word for word (ADR 0083). One model request per HANDOFF_TURNS new spoken lines, one at a time, in the
+    background: never on the reply or handoff path, never raises. A failure leaves the last summary (or none) in place."""
+
+    def __init__(self, session, client, ledger=None, background: set | None = None):
+        self._session, self._client, self._ledger = session, client, ledger
+        self._background = background if background is not None else set()
+        self._done, self._task = 0, None  # spoken lines the last request covered; the request in flight
+
+    def _forgotten(self) -> bool:
+        return bool(getattr(getattr(self._session, "userdata", None), "forgotten", False))
+
+    def turn(self) -> None:
+        """Call after each spoken line is added. Synchronous: two lines added at once cannot start two requests."""
+        if self._forgotten() or (self._task is not None and not self._task.done()):
+            return
+        spoken = [f"{m.role}: {m.text_content}" for m in self._session.history.messages()
+                  if m.role in ("user", "assistant") and m.text_content]  # never a system note: no summary of a summary
+        if len(spoken) <= HANDOFF_TURNS or len(spoken) - self._done < HANDOFF_TURNS:
+            return  # the carried turns still cover everything since the last summary
+        self._done = len(spoken)
+        # keypad factors and card numbers out before the model sees them; shortcut: the newest 20000 characters only, a running summary as input if calls outgrow it
+        self._task = asyncio.create_task(self._write(mask_display("\n".join(spoken))[-20000:]))
+        self._background.add(self._task)
+        self._task.add_done_callback(self._background.discard)
+
+    async def _write(self, transcript: str) -> None:
+        try:
+            text = await summarise(self._session, transcript, self._client.call_id, self._ledger)
+            if text and not self._forgotten():  # a forget during the request: nothing more of this call is written
+                await self._client.save_summary(text)
+        except Exception as e:  # the type only, never content
+            log.warning("call %s: summary not updated: %s", self._client.call_id, type(e).__name__)

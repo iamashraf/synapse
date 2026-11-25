@@ -225,6 +225,7 @@ class DocStore:
             src, dest = self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md"
             side, tmp = self.withdrawn / f"{doc_id}{SIDECAR}", self.withdrawn / f".{doc_id}.withdrawn.tmp"
             at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rolled_back = False
             try:
                 self.withdrawn.mkdir(parents=True, exist_ok=True, mode=0o700)
                 _write_synced(tmp, json.dumps({"withdrawn_by": by, "withdrawn_at": at}), 0o600)
@@ -238,13 +239,14 @@ class DocStore:
                         os.replace(dest, src)
                     except OSError:   # the file stays withdrawn with its sidecar; a restart never loads it
                         raise DocRefused("rollback failed") from None
+                    rolled_back = True
                     _drop_sidecar(side, doc_id)
                     _sync_dirs(self.withdrawn, self.approved)
                     raise
             except DocRefused:
                 raise
             except Exception:
-                if not dest.exists():
+                if not dest.exists() and not rolled_back:   # a failure before the move; the rollback has done its own cleanup
                     _drop_sidecar(side, doc_id)
                 raise DocRefused("write failed") from None
             finally:

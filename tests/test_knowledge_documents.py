@@ -795,13 +795,39 @@ def test_a_failed_sidecar_cleanup_after_a_good_move_back_is_still_write_failed(e
     assert r.status_code == 503 and r.json() == {"detail": "write failed"}
     assert (env.approved / "wire-fees.md").exists() and env("GET", "/documents/wire-fees").json()["status"] == "approved"
     assert cited(env)
-    assert "document withdraw sidecar left id=wire-fees" in [x.getMessage() for x in caplog.records if x.levelname == "ERROR"]
+    assert [x.getMessage() for x in caplog.records if x.levelname == "ERROR"] == ["document withdraw sidecar left id=wire-fees"]   # once
 
 
-def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(env, monkeypatch):
+def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(tmp_path, monkeypatch):
     """Withdraw's rollback fails and it drops the document from the live index; meanwhile an approve installs a fresh index.
     The drop must apply to the index the approve installed, never to the one it replaced."""
     import threading
+    reached, real_lock = threading.Event(), threading.Lock
+
+    class Probe:
+        """A lock that signals `reached` when a caller has to wait for it: the approve is blocked behind the withdraw's swap."""
+        def __init__(self):
+            self._lock = real_lock()
+
+        def acquire(self, blocking=True, timeout=-1):
+            if self._lock.acquire(blocking=False):
+                return True
+            reached.set()
+            return self._lock.acquire(blocking, timeout)
+
+        def release(self):
+            self._lock.release()
+
+        def locked(self):
+            return self._lock.locked()
+
+        __enter__ = acquire
+
+        def __exit__(self, *exc):
+            self.release()
+    with monkeypatch.context() as m:   # only the locks the app and store make in build()
+        m.setattr(threading, "Lock", Probe)
+        env = build(tmp_path)
     approved_doc(env)
     assert env.up(name="zebra-fees.md", content="# Zebra fees\n\nThe zebra surcharge is nine pounds exactly.\n").status_code == 200
     env.broken.append(lambda: env.broken.clear())   # only the withdraw's rebuild fails
@@ -812,19 +838,19 @@ def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(env, monke
             raise PermissionError("no")   # the move back fails
         return real_replace(src, dst)
     monkeypatch.setattr(docstore.os, "replace", replace)
-    in_without, approved = threading.Event(), threading.Event()
+    in_without = threading.Event()
     real_without = Index.without
 
     def without(self, doc_id):
         in_without.set()
-        approved.wait(timeout=1.0)   # bounded: with the lock the approve cannot finish until this swap is done
+        assert reached.wait(timeout=2.0)   # set at once: the approve finished (no lock) or is waiting for the lock (the fix)
         return real_without(self, doc_id)
     monkeypatch.setattr(Index, "without", without)
     out = {}
     w = threading.Thread(target=lambda: out.setdefault("w", withdraw(env)))
     w.start()
     assert in_without.wait(timeout=5)
-    a = threading.Thread(target=lambda: (out.setdefault("a", env("POST", "/documents/zebra-fees/approve", json_body={"approved_by": "admin.one"})), approved.set()))
+    a = threading.Thread(target=lambda: (out.setdefault("a", env("POST", "/documents/zebra-fees/approve", json_body={"approved_by": "admin.one"})), reached.set()))
     a.start()
     w.join(10)
     a.join(10)

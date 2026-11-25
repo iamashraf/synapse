@@ -556,3 +556,36 @@ async def test_a_crashed_parker_is_logged_by_type_only(caplog):
     await asyncio.sleep(0.1)
     task.cancel()
     assert "KeyError" in caplog.text and "secret words" not in caplog.text
+
+
+async def _storm(arrivals, gap):
+    feed, tries = Feed(), []
+
+    async def deliver(seq, text):
+        tries.append(seq)
+        await asyncio.sleep(0)  # a real send yields; a loop that spins then shows as a count, not a hang
+        return seq != 5  # turn 5 never lands, so every later turn queues behind it
+
+    pump = DirectivePump(feed, lambda t: asyncio.sleep(0), lambda m: None, person=deliver, person_tries=2, backoff=0, wait=0,
+                         park_tick=0.5, park_interval=1000.0, park_jitter=0.0)
+    feed.items = [turn(5, "first")]
+    task = asyncio.create_task(pump.run())
+    await asyncio.sleep(0.15)
+    base = tries.count(5)
+    for i in range(arrivals):
+        feed.items.append(turn(6 + i, "later"))
+        if gap:
+            await asyncio.sleep(gap)
+    await asyncio.sleep(0.3)
+    task.cancel()
+    return base, tries
+
+
+async def test_many_turns_arriving_together_while_one_is_parked_cause_one_pass_not_a_storm():
+    base, tries = await _storm(10, 0)
+    assert base == 2 and tries.count(5) <= base + 1 and all(t == 5 for t in tries)  # one wake pass, and no later turn was tried
+
+
+async def test_turns_arriving_one_by_one_cost_the_parked_turn_at_most_one_try_each():
+    base, tries = await _storm(6, 0.05)
+    assert base < tries.count(5) <= base + 6 and all(t == 5 for t in tries)

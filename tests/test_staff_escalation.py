@@ -702,7 +702,7 @@ def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_sta
         task.cancel()
         return pump
     pump = _run(go())
-    assert tries.count(3) >= 4 and 4 not in tries and pump.after == 4  # four tries on the first turn; the second waits behind it unattempted
+    assert 4 <= tries.count(3) <= 5 and 4 not in tries and pump.after == 4  # four fast tries plus at most one wake; the second waits behind it unattempted
     eng = w.app.state.escalation
     assert eng.directive_state(cid, 3) == "open" and eng.directive_state(cid, 4) == "open"
     posted = []

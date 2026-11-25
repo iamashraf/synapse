@@ -246,23 +246,24 @@ def test_refusal_time_must_be_a_stamp(tmp_path):
     assert [i["ts"] for i in items] == [None, None] and len(items) == 2
 
 
-def test_slow_callstate_and_slow_files_overlap(tmp_path, monkeypatch):
+def test_files_and_callstate_are_read_at_once(tmp_path, monkeypatch):
+    """Handshake, not timing: the file read waits until the refusals fetch has run, which only happens if both are in flight."""
     import asyncio
+    import threading
     from synapse.console import audit_api
     e = with_callstate(tmp_path)
-    slow_read = audit_api.tail_rows
+    read, started, fetched, seen = audit_api.tail_rows, threading.Event(), threading.Event(), []
 
     def tail_rows(files):
-        time.sleep(0.6)
-        return slow_read(files)
+        started.set()
+        seen.append(fetched.wait(2))  # read one after the other, the fetch has not started yet: False after 2 s
+        return read(files)
 
-    async def hung(limit):
-        await asyncio.sleep(5)
+    async def refusals(limit):
+        await asyncio.to_thread(started.wait, 2)
+        fetched.set()
+        return {"items": REFUSED}
     monkeypatch.setattr(audit_api, "tail_rows", tail_rows)
-    monkeypatch.setattr(audit_api, "REFUSALS_TIMEOUT", 0.6)
-    e.cs.refusals = hung
-    t = time.monotonic()
+    e.cs.refusals = refusals
     j = e.sup.get("/api/audit").json()
-    took = time.monotonic() - t
-    assert j["refusals"] == "unavailable" and j["items"]
-    assert 0.6 <= took < 1.0, took  # about the larger of the two, not the sum (1.2 s)
+    assert seen == [True] and j["refusals"] == "ok" and j["items"]

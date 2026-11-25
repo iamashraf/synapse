@@ -184,3 +184,72 @@ async def test_no_assistant_line_once_staff_joined_and_lines_resume_after_they_l
     assert said == ["accepted", "back"]
     staff.joined()
     await t
+
+
+def _staff_say(wait=10.0):
+    from synapse.workers.human import StaffOnCall
+    said = []
+
+    class H:
+        def __init__(self, t):
+            said.append(t)
+
+        def __await__(self):
+            return asyncio.sleep(0).__await__()
+
+        def done(self):
+            return True
+
+        def interrupt(self):
+            pass
+    staff = StaffOnCall()
+    return staff, said, agent_mod.fixed_line_say(SimpleNamespace(say=H), staff, wait=wait)
+
+
+async def test_transfer_line_waits_for_the_person_to_leave_and_is_said_the_moment_they_do():
+    staff, said, say = _staff_say()  # wait 10 s: an event, not the timer, ends it
+    staff.joined()
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert said == [] and not t.done()
+    staff.left()
+    await asyncio.wait_for(t, 1)
+    assert said == ["passing"]
+
+
+async def test_transfer_line_is_said_anyway_when_the_person_never_leaves():
+    staff, said, say = _staff_say(wait=0.05)
+    staff.joined()
+    await asyncio.wait_for(say("passing", wait_staff=True), 1)
+    assert said == ["passing"]
+
+
+async def test_transfer_line_is_said_at_once_when_the_person_is_already_gone_or_never_came():
+    staff, said, say = _staff_say(wait=30)
+    await asyncio.wait_for(say("passing", wait_staff=True), 1)
+    staff.joined()
+    staff.left()
+    await asyncio.wait_for(say("again", wait_staff=True), 1)
+    assert said == ["passing", "again"]
+
+
+async def test_other_lines_are_still_dropped_at_once_while_the_person_is_live():
+    staff, said, say = _staff_say(wait=30)
+    staff.joined()
+    await asyncio.wait_for(say("accepted"), 1)
+    assert said == []
+
+
+async def test_cancelling_the_wait_says_nothing_and_leaks_no_task():
+    staff, said, say = _staff_say()
+    staff.joined()
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    await asyncio.sleep(0)
+    before = len(asyncio.all_tasks())
+    t.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    staff.left()
+    await asyncio.sleep(0)
+    assert said == [] and len(asyncio.all_tasks()) < before

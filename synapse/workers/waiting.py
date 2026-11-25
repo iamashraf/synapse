@@ -60,7 +60,8 @@ class DirectivePump:
         self._failing_since: float | None = None
         self._tripped = False
         self.malformed = 0
-        self._held: str | None = None
+        self._held: tuple[str, bool] | None = None
+        self._waiters: set[asyncio.Task] = set()  # lines waiting for the person to leave the voice room; cancelled with the pump
         self.person_tries = person_tries  # tries per person turn: then the pump moves on and the turn stays open for the next worker
         self._tries: dict[int, int] = {}
         # a turn the fast tries could not deliver is parked: retried on a slow timer (jittered) and at once when the caller's sid
@@ -81,6 +82,18 @@ class DirectivePump:
         finally:
             if self._parker is not None:
                 self._parker.cancel()
+            for w in list(self._waiters):
+                w.cancel()
+
+    async def _speak(self, line: str, wait_staff: bool) -> None:
+        """A line that waits for staff runs beside the pump so it never holds up later directives."""
+        if not wait_staff:
+            await self.say(line)
+            return
+        t = asyncio.create_task(self.say(line, wait_staff=True))
+        self._waiters.add(t)
+        t.add_done_callback(self._waiters.discard)
+        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or log.warning("a transfer line failed: %s", type(t.exception()).__name__))
 
     def _park(self, seq: int, text: str) -> None:
         self._parked[seq] = text
@@ -159,10 +172,11 @@ class DirectivePump:
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
+                    wait_staff = d["key"] == "transferred"
                     if line and self.catch_up:
-                        self._held = line  # the newest wins, even across a retry
+                        self._held = (line, wait_staff)  # the newest wins, even across a retry
                     elif line:
-                        await self.say(line)
+                        await self._speak(line, wait_staff)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # a malformed directive is skipped; the pump keeps going (type only, never its text)
@@ -173,7 +187,7 @@ class DirectivePump:
                 self.catch_up = False  # the backlog is done; later lines are said as they come
                 held, self._held = self._held, None
                 if held:
-                    await self.say(held)
+                    await self._speak(*held)
             if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)

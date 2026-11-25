@@ -25,18 +25,30 @@ class StaffOnCall:
     queued are cut off, and a directive line arriving later (the "accepted" line can trail the join) is dropped."""
     def __init__(self):
         self.live, self._handles = False, []
+        self._left = asyncio.Event()
+        self._left.set()
 
     def track(self, handle) -> None:
         self._handles = [h for h in self._handles if not h.done()] + [handle]
 
     def joined(self) -> None:
         self.live = True
+        self._left.clear()
         for h in self._handles:
             h.interrupt()
         self._handles = []
 
     def left(self) -> None:
         self.live = False
+        self._left.set()
+
+    async def wait_left(self, timeout: float) -> bool:
+        """True once no staff voice is on the call; False if one is still there after `timeout` seconds."""
+        try:
+            await asyncio.wait_for(self._left.wait(), timeout)
+        except asyncio.TimeoutError:
+            return False
+        return True
 
 
 async def relay_staff_media(client, identity: str, event: str, tries: int = 4, pause: float = 1.0) -> None:

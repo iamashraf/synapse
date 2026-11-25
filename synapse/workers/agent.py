@@ -82,12 +82,18 @@ def humans_enabled(env: Mapping[str, str]) -> bool:
     return env.get("ESCALATION_HUMANS") == "1"
 
 
-def fixed_line_say(session, staff=None):
+TRANSFER_WAIT = 10.0  # seconds the transfer line waits for the transferring person to leave the voice room
+
+
+def fixed_line_say(session, staff=None, wait: float = TRANSFER_WAIT):
     """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised.
-    With `staff` (a StaffOnCall), nothing is said while a staff voice is on the call."""
-    async def say(text: str) -> None:
+    With `staff` (a StaffOnCall), nothing is said while a staff voice is on the call. `wait_staff` (the transfer line) waits up
+    to `wait` seconds for them to leave, then speaks anyway: the customer must hear it."""
+    async def say(text: str, wait_staff: bool = False) -> None:
         if staff is not None and staff.live:
-            return
+            if not wait_staff:
+                return
+            await staff.wait_left(wait)
         try:
             handle = session.say(text)
             if staff is not None:

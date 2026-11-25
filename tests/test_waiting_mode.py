@@ -589,3 +589,73 @@ async def test_many_turns_arriving_together_while_one_is_parked_cause_one_pass_n
 async def test_turns_arriving_one_by_one_cost_the_parked_turn_at_most_one_try_each():
     base, tries = await _storm(6, 0.05)
     assert base < tries.count(5) <= base + 6 and all(t == 5 for t in tries)
+
+
+class Gate:
+    """A say that records (text, wait_staff) and, for wait_staff lines, parks until released."""
+    def __init__(self):
+        self.said, self.release, self.started = [], asyncio.Event(), []
+
+    async def __call__(self, text, wait_staff=False):
+        if wait_staff:
+            self.started.append(text)
+            await self.release.wait()
+        self.said.append((text, wait_staff))
+
+
+async def _pump_with(gate_, answers):
+    stop = asyncio.Event()
+    pump = DirectivePump(Script(answers, stop), gate_, lambda m: None)
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    return pump, task
+
+
+async def test_transfer_wait_does_not_block_the_next_directive():
+    g = Gate()
+    pump, task = await _pump_with(g, [ans("active", 1, key="transferred"), ans("active", 2, key="reassure")])
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert pump.after == 2 and [t[:6] for t, _ in g.said] == ["Thanks"] and len(g.started) == 1
+    g.release.set()
+    await asyncio.sleep(0)
+    assert [w for _, w in g.said] == [False, True]
+    task.cancel()
+
+
+async def test_two_transfers_in_a_row_are_both_said_once():
+    g = Gate()
+    pump, task = await _pump_with(g, [ans("active", 1, 2, key="transferred")])
+    for _ in range(3):
+        await asyncio.sleep(0)
+    g.release.set()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert [w for _, w in g.said] == [True, True]
+    task.cancel()
+
+
+async def test_stopping_the_pump_cancels_a_waiting_transfer_line():
+    g = Gate()
+    pump, task = await _pump_with(g, [ans("active", 1, key="transferred")])
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0)
+    g.release.set()
+    await asyncio.sleep(0)
+    assert g.said == [] and not pump._waiters
+
+
+async def test_a_catch_up_transfer_line_still_waits_for_the_person():
+    g = Gate()
+    pump, task = await _pump_with(g, [ans("active", 1, key="transferred")] )
+    task.cancel()
+    g2 = Gate()
+    stop = asyncio.Event()
+    p2 = DirectivePump(Script([ans("active", 1, key="transferred")], stop), g2, lambda m: None, catch_up=True)
+    t2 = asyncio.create_task(p2.run())
+    await stop.wait()
+    await asyncio.sleep(0)
+    assert g2.started and g2.said == []
+    t2.cancel()

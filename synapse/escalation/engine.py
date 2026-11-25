@@ -319,11 +319,13 @@ class EscalationEngine:
         return self._do(f)
 
     def take_over(self, call_id, user) -> Moved:
-        """A signed-in user takes the live call: with no presence row they could own it without being on_call or wrapping up."""
+        """`user` (a supervisor, often with no desk presence) becomes the call's person. One with no presence row gets one, so
+        the move sets them on_call and the call's end puts them in wrap-up, like any owner."""
         def f(op):
-            e, p = self._open(call_id), self.store.presence(user)
-            if p is None or not pres.signed_in(p, self.clock()):
-                raise EscalationRefused("conflict")
+            e = self._open(call_id)
+            if self.store.presence(user) is None:
+                now = self.clock()
+                self.store.put_presence(Presence(user, "offline", None, now, now, None, (), None, user, None, False))
             return self._move(op, e, machine.TakeOver(user))
         return self._do(f)
 

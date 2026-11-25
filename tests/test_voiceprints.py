@@ -276,3 +276,13 @@ def test_a_held_store_lock_times_out_and_changes_nothing(files, monkeypatch):
     finally:
         os.close(fd)
     assert seed.read_bytes() == before and vp.has("C1001")
+
+
+def test_save_syncs_the_folder_after_the_rename(tmp_path, monkeypatch):
+    """The rename is durable only once the folder's entry is on disk: a crash after it must not bring back the old store."""
+    import stat
+    seed, events, real_fsync, real_replace = tmp_path / "vp.seal", [], os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (events.append(("fsync", stat.S_ISDIR(os.fstat(fd).st_mode), os.fstat(fd).st_ino)), real_fsync(fd))[1])
+    monkeypatch.setattr(os, "replace", lambda a, b: (events.append(("replace",)), real_replace(a, b))[1])
+    VoicePrints({"C1001": unit(0)}).save(seed, KEY)
+    assert events.index(("replace",)) < events.index(("fsync", True, tmp_path.stat().st_ino))

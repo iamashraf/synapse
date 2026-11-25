@@ -214,6 +214,11 @@ class VoicePrints:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+        dfd = os.open(path.parent, os.O_RDONLY)  # the rename is durable once the folder's entry is on disk
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
 
     def enrol(self, customer_id: str, vecs) -> None:
         """Store the mean of the unit-normalised samples. Sealed to disk first: a failed write stores nothing (ValueError

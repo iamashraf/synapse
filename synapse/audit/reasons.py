@@ -30,6 +30,7 @@ _TEMPLATES = [
     "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
     "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
+    "forgotten: memory and voiceprint", "forgotten: memory", "forgotten: voiceprint", "forgotten: nothing held",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",

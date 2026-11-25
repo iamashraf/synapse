@@ -151,7 +151,9 @@ def test_forget_is_idempotent(env_strong):
 def test_audit_records_the_request_without_content(env_strong):
     forget(env_strong)
     row = audit(env_strong)[-1]
-    assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "memory=1 voiceprint=True")
+    assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "forgotten: memory and voiceprint")
+    from synapse.audit.reasons import registered
+    assert registered(row["reason"])  # the chain row keeps it: no count, so no digit
     text = env_strong.audit_path.read_text()
     assert "Paris" not in text and "1.0" not in text
 
@@ -521,7 +523,7 @@ def test_console_erasure_against_a_writable_sealed_store_completes(tmp_path, mem
     assert (path.parent / ".vp.lock").stat().st_mode & 0o777 == 0o600
     assert voice(second_call(e), "C1001", unit(0)).json()["verified"] is False
     assert console(e).get("/staff/customers/C1001/voice", headers=STAFF).json() == {"enrolled": False, "consent": False}
-    assert [r["reason"] for r in audit(e) if r["action"] == "forget_me"] == ["memory=1 voiceprint=True"]
+    assert [r["reason"] for r in audit(e) if r["action"] == "forget_me"] == ["forgotten: memory and voiceprint"]
 
 
 def test_in_call_forget_against_a_writable_sealed_store_answers_200(tmp_path, mem, sealed):
@@ -656,7 +658,7 @@ def test_an_erasure_after_an_out_of_process_re_enrol_removes_it_from_the_file(tm
     VoicePrints.load(path, key).enrol("C1001", [unit(0)])  # `reenrol` in its own container; call-state not recreated
     r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
     assert r == {"done": True} and not VoicePrints.load(path, key).has("C1001")
-    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"][-1] == "memory=0 voiceprint=True"  # it found the file's copy
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"][-1] == "forgotten: voiceprint"  # it found the file's copy
 
 
 def test_a_store_written_after_call_state_started_without_one_is_erased_from_the_file(tmp_path, mem, monkeypatch):
@@ -673,7 +675,7 @@ def test_a_store_written_after_call_state_started_without_one_is_erased_from_the
     VoicePrints(path=path, key=bytes(range(32))).enrol("C1001", [unit(0)])  # what `enrol` runs in its own container
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     assert not VoicePrints.load(path, key).has("C1001")
-    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"] == ["memory=1 voiceprint=True"]
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"] == ["forgotten: memory and voiceprint"]
 
 
 def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tmp_path, mem, sealed, monkeypatch):

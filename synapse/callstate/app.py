@@ -1831,7 +1831,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
             revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
             bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
-        return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
+        held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
+        return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 
     @app.post("/calls/{call_id}/forget")
     def forget_me(call_id: str, request: Request, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):

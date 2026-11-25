@@ -24,6 +24,8 @@ export const LABEL_W = 44;
 /** Past this many tools the row shows 5 and a "+N" attachment. */
 export const MAX_TOOLS = 6;
 export const ROW_SPACE = 24;
+/** Rows are ROW_SPACE apart (24); the selected step's toolbar and its 6 px gap are 40: this much more keeps a free band for it above every step below another. */
+export const TOOLBAR_ROOM = 16;
 export const MIN_GAP = 48;
 export const LANE = 24;
 /** Column spacing for the first routing pass, before the real gaps are known. */

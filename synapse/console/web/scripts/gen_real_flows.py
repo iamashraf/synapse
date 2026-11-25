@@ -8,6 +8,7 @@ import glob
 import hashlib
 import json
 import os
+import subprocess
 
 import yaml
 
@@ -28,7 +29,9 @@ def digest(paths):
     return h.hexdigest()
 
 
-files = sorted(p for p in glob.glob(os.path.join(ROOT, "flows/*/v*.yaml")) if "/demo_" not in p)
+# Git-tracked versions only: a draft the running stack wrote into flows/ is not part of the fixture.
+tracked = subprocess.run(["git", "ls-files", "flows"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+files = sorted(os.path.join(ROOT, p) for p in tracked if glob.fnmatch.fnmatch(p, "flows/*/v*.yaml") and "/demo_" not in p)
 flows = {}
 for path in files:
     doc = yaml.safe_load(open(path, encoding="utf-8"))
@@ -53,6 +56,9 @@ import type {{ FlowGraph }} from '../types';
 
 type Row = readonly [string, string, string] | readonly [string, string, string, string];
 interface Raw {{ readonly schema: number; readonly flow: string; readonly description: string; readonly start: string; readonly nodes: FlowGraph['nodes']; readonly edges: readonly Row[] }}
+
+/** The tracked flow files this was made from. */
+export const realFlowFiles: readonly string[] = {json.dumps([os.path.relpath(p, ROOT) for p in files])};
 
 /** SHA-256 of the source files, sorted by path, each as `path NUL content NUL`. */
 export const realFlowsDigest = '{digest(files)}';

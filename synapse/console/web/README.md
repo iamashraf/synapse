@@ -94,6 +94,10 @@ VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174
 BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs editor readonly conflict
 ```
 
+## Tests that need git
+
+`src/api/fixtures/allRealFlows.test.ts` asks `git ls-files flows` which flow versions are tracked, and fails when `allRealFlows.ts` was not regenerated (`.venv/bin/python synapse/console/web/scripts/gen_real_flows.py` from the repo root). CI must run from a git checkout, not an export: without `.git` this test fails on purpose and is never skipped.
+
 ## Fonts
 
 Tokens name IBM Plex first and fall back to the system fonts. To self-host Plex, put the four woff2 files in `src/styles/fonts/` and add the `@font-face` rules in `src/styles/fonts.css` (the file explains how). No component changes.

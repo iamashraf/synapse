@@ -329,8 +329,10 @@ def test_an_upstream_403_is_not_configured(tmp_path):  # call-state refusing the
     clean(e, r)
 
 
-def test_no_id_in_any_log_record_through_the_real_client(tmp_path, caplog, monkeypatch):  # httpx's INFO line carries the upstream path
-    monkeypatch.setattr(logging.getLogger("httpx"), "level", logging.NOTSET)  # undo the import-time quieting: building the app must quiet it again
+def test_no_id_in_any_log_record_through_the_real_client(tmp_path, caplog, request):  # httpx's INFO line carries the upstream path
+    lg = logging.getLogger("httpx")
+    request.addfinalizer(lambda old=lg.level: lg.setLevel(old))
+    lg.setLevel(logging.NOTSET)  # undo the import-time quieting (workers.common): building the app must quiet it again
     e = real(tmp_path, answer())
     with caplog.at_level(logging.DEBUG):
         assert locks(e.sup).status_code == 200 and unlock(e.sup).status_code == 200

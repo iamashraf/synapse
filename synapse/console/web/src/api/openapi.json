@@ -1590,6 +1590,44 @@
         "title": "LineOut",
         "type": "object"
       },
+      "LocksIn": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id"
+        ],
+        "title": "LocksIn",
+        "type": "object"
+      },
+      "LocksOut": {
+        "properties": {
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "dob_locked": {
+            "title": "Dob Locked",
+            "type": "boolean"
+          },
+          "pin_locked": {
+            "title": "Pin Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customer",
+          "pin_locked",
+          "dob_locked"
+        ],
+        "title": "LocksOut",
+        "type": "object"
+      },
       "Member": {
         "properties": {
           "call_id": {
@@ -2577,6 +2615,67 @@
           "qid"
         ],
         "title": "TransferOut",
+        "type": "object"
+      },
+      "UnlockIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_customer_id": {
+            "title": "Confirm Customer Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pin",
+              "dob"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "kind",
+          "confirm",
+          "confirm_customer_id"
+        ],
+        "title": "UnlockIn",
+        "type": "object"
+      },
+      "UnlockOut": {
+        "properties": {
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pin",
+              "dob"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customer",
+          "kind",
+          "unlocked"
+        ],
+        "title": "UnlockOut",
         "type": "object"
       },
       "UploadIn": {
@@ -4344,6 +4443,82 @@
           }
         },
         "summary": "Cost"
+      }
+    },
+    "/api/customers/locks": {
+      "post": {
+        "operationId": "locks_api_customers_locks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocksIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Locks"
+      }
+    },
+    "/api/customers/unlock": {
+      "post": {
+        "operationId": "unlock_api_customers_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlock"
       }
     },
     "/api/demo/simulator": {

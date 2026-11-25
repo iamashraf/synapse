@@ -7,7 +7,8 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "desk.transfer", "sim.run"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"),
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run",
+                   "customers.unlock"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
@@ -112,6 +113,8 @@ ROUTES = (  # (method, path, action)
     ("DELETE", "/api/documents/{doc_id}", "document.approve"),
     ("POST", "/api/admin/erasure", "erasure.run"),
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
+    ("POST", "/api/customers/locks", "customers.unlock"),
+    ("POST", "/api/customers/unlock", "customers.unlock"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

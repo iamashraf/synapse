@@ -380,6 +380,7 @@
       "answer.read",
       "cost.read",
       "audit.read",
+      "customers.unlock",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -540,7 +541,8 @@
       "reviews.score",
       "answer.read",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "customers.unlock"
     ]
   },
   "superuser": {
@@ -729,7 +731,8 @@
       "reviews.score",
       "answer.read",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "customers.unlock"
     ]
   }
 }

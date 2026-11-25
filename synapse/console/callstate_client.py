@@ -19,6 +19,7 @@ TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 STAFF_SECRET_HEADER = "X-Staff-Token"  # the one place the header name lives
 STAFF_USER_HEADER = "X-Staff-User"
 MIN_SECRET = 32
+UNLOCK_PATHS = {"pin": "pin_unlock", "dob": "dob_unlock"}  # a closed map: no other kind reaches a URL
 # call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
@@ -77,6 +78,8 @@ class CallState(Protocol):
     async def monitor(self) -> dict: ...
     async def forget_customer(self, customer_id: str) -> dict: ...
     async def voice_summary(self) -> dict: ...
+    async def customer_locks(self, customer_id: str) -> dict: ...
+    async def unlock(self, customer_id: str, kind: str) -> dict: ...
 
 
 class HttpCallState:
@@ -180,6 +183,14 @@ class HttpCallState:
     async def voice_summary(self) -> dict:
         """Aggregate voice opt-in counts: no ids."""
         return await self._call("GET", "/staff/voice/summary")
+
+    async def customer_locks(self, customer_id: str) -> dict:
+        """Two booleans for an id staff typed; an unknown id reads as not locked."""
+        return await self._call("GET", f"/staff/customers/{customer_id}/locks")
+
+    async def unlock(self, customer_id: str, kind: str) -> dict:
+        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`."""
+        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}")
 
     async def aclose(self) -> None:
         await self.client.aclose()

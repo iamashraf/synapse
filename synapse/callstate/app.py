@@ -2451,6 +2451,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 lapsed = chat and (now - chat["last"] > CHAT_IDLE or now - chat["start"] > CHAT_MAX_SECONDS)
                 if lapsed and call["state"] != "ended":
                     finish(call, "message", "expired")
+            joined_now = False
             with mutate(call_id) as call:  # a refusal keeps the counts taken before it
                 if call["state"] == "ended":
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
@@ -2470,6 +2471,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     chat["count"] += 1
                     chat["last"] = now
                     reason = "pin_or_card" if guarded else None
+                if reason is None and not call["caller_joined"]:  # a chat never joins a room: its first accepted message is the join
+                    call["caller_joined"] = joined_now = True
+                    audit(call, "caller_joined", "allowed")
                 if reason:  # the first few per reason are audited; the rest are counted and folded, never with the text
                     armed.on = False  # this route writes the refusal's row itself, with the reason and not the caller's line
                     n = chat.setdefault("refused", {}).get(reason, 0) + 1
@@ -2493,6 +2497,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
                     raise (ChatRefused(429, "session_cap") if str(e) == "too many messages" else ChatRefused(409, "ended")) from None
+            if joined_now:
+                limiter.mark_joined(call_id)
         return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")

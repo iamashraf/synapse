@@ -165,9 +165,30 @@ def test_R18_a_normal_trigger_on_a_high_row_does_not_lower_it():
     assert do("queued", TRIG, esc("queued")).row == "R18"
 
 
+def test_R19_transfer_closes_the_live_row_owner_to_wrap_up_token_revoked_outcome_transferred():
+    mv = do("live", m.Transfer("ann", "spec"), esc("live", owner="ann"))
+    assert (mv.new_state, mv.row) == ("closed", "R19")
+    assert mv.effects == (m.SetMode("active"), m.SetPresence("ann", "wrap_up"), m.RevokeToken("ann"),
+                          m.Outcome("transferred"))
+
+
+@pytest.mark.parametrize("state", ["queued", "offered", "connecting"])
+def test_R19_transfer_is_live_only(state):
+    assert do(state, m.Transfer("ann", "spec"), esc(state, owner="ann", offered_to="ann")) == m.Refusal("no_row")
+
+
+def test_R20_open_transfer_queues_says_transferred_and_sets_the_target_max_wait():
+    snap = Snapshot(ring_s=20, max_wait_s=300, sl_target_s=30, wrapup_s=120, skills=(), skill_fallback_s=60, hours_open=True)
+    c = m.StepCtx(now=NOW, signed_in=True, open_now=True, snap=snap)
+    mv = m.open_transfer(c)
+    assert (mv.new_state, mv.row) == ("queued", "R20")
+    assert mv.effects == (m.Say("transferred"), m.SetMode("waiting"), m.Deadline("max_wait", NOW + 300))
+    assert m.step(None, m.Transfer("ann", "spec"), None, c) == mv
+
+
 ALL_EVENTS = [TRIG, m.Offer("a"), m.Decline("a"), m.RingExpired("a"), m.Accept("a"), m.TrackSeen(),
               m.ConnectTimeout(), m.MaxWait(), m.Cancel(), m.HandBack(), m.MediaLost(), m.TakeOver("a"),
-              m.CallEnded(), m.ReassureDue()]
+              m.CallEnded(), m.ReassureDue(), m.Transfer("a", "spec")]
 
 
 @pytest.mark.parametrize("final", ["unstaffed", "returned", "closed"])
@@ -202,14 +223,14 @@ def test_every_event_without_a_row_is_refused_and_every_row_event_is_not():
 def test_every_row_of_the_table_has_a_test():
     names = [n for n, f in inspect.getmembers(sys.modules[__name__], inspect.isfunction)]
     tested = {f"R{n}" for name in names for n in re.findall(r"^test_R(\d+)_", name)}
-    assert tested == {f"R{i}" for i in range(1, 19)} == set(m.TABLE.values())
+    assert tested == {f"R{i}" for i in range(1, 21)} == set(m.TABLE.values())
 
 
 def test_table_matches_the_console_spec_rows():
-    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 19)}
+    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 21)}
     spec = {"R1": None, "R2": None, "R3": None, "R4": "queued", "R5": "offered", "R6": "offered", "R7": "offered",
             "R8": "connecting", "R9": "connecting", "R10": "queued", "R11": "queued", "R12": "live",
-            "R13": "live", "R14": "live", "R17": "queued"}
+            "R13": "live", "R14": "live", "R17": "queued", "R19": "live", "R20": None}
     for (s, _), row in m.TABLE.items():
         if row in spec:
             assert s == spec[row], row

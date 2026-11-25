@@ -35,6 +35,7 @@ _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20
+_MAX_TRANSFERS = 3  # per call: a queue-to-queue ping-pong ends here and the person keeps the customer
 _LEFT_PAGES = 8  # the page ids remembered per user; more than that many closes in one mark is not a real desk
 
 
@@ -319,6 +320,38 @@ class EscalationEngine:
 
     def take_over(self, call_id, user): return self._on_call(call_id, machine.TakeOver(user))
 
+    def transfer(self, user, eid, qid) -> Moved:
+        """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues
+        there (R20), never offered back to `user`. Every refusal is checked before the first write."""
+        def f(op):
+            now = self.clock()
+            e = self.store.get(eid)
+            if e is None or e.owner != user or e.state != "live":
+                raise EscalationRefused("conflict")
+            queues = {q.qid: q for q in self.store.queues()}
+            q = queues.get(qid)
+            if q is None or qid == e.qid:
+                raise EscalationRefused("bad_target")
+            open_now = is_open(parse_hours(q.hours), q.tz, now)
+            if not open_now or not any(p.user != user and pres.signed_in(p, now) for p in self.store.all_presence()):
+                raise EscalationRefused("target_unavailable")
+            if self.store.transfers_of(e.call_id) >= _MAX_TRANSFERS:
+                raise EscalationRefused("transfer_limit")
+            self._move(op, e, machine.Transfer(user, qid))
+            fb = self.store.setting("skill_fallback_s")
+            snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
+            old = queues.get(e.qid)
+            new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
+                             trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
+                             owner=None, accepted_at=None, connect_deadline=None, live_at=None, ended_at=None, outcome=None,
+                             declined_by=(user,), attachment={**(e.attachment or {}), "transferred_from": old.name if old else e.qid},
+                             snapshot=snap, max_wait_at=None, last_directive_at=None, media_lost_since=None)
+            m = self._commit(op, new, machine.Trigger("transfer", e.reason, e.priority),
+                             machine.open_transfer(machine.StepCtx(now, True, open_now, snap)), now)
+            op.post.append(lambda: self._emit(e.call_id, "escalation transferred"))
+            return m
+        return self._do(f)
+
     def call_ended(self, call_id) -> Moved | None:
         def f(op):
             e = self.store.open_escalation_of(call_id)
@@ -415,6 +448,8 @@ class EscalationEngine:
         def f(op):
             p = self._wrapping(user)
             if disposition is not None and (e := self.store.last_final_owned_by(user)):
+                if (e.outcome == "transferred") != (disposition == "transferred"):  # only a real transfer says transferred
+                    raise EscalationRefused("invalid_disposition")
                 self.store.put(replace(e, outcome=disposition))
             self._ready(op, p)
         self._do(f)

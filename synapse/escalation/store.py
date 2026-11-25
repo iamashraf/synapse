@@ -192,6 +192,11 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def transfers_of(self, call_id: str) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM escalations WHERE call_id = ? AND trigger = 'transfer'",
+                                 (call_id,)).fetchone()[0]
+
+    @_guard
     def closed_in(self, qid: str) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
 

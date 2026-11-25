@@ -9,7 +9,7 @@ import pytest
 from synapse.audit import reasons
 from synapse.escalation import machine
 from synapse.escalation.engine import MOVE_REASON, EscalationEngine, EscalationRefused
-from synapse.escalation.model import EscalationEvent, MediaUnavailable, State
+from synapse.escalation.model import EscalationEvent, MediaUnavailable, Queue, State
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 
 CALL, CALL2, CALL3, CALL4 = "a" * 32, "b" * 32, "c" * 32, "d" * 32
@@ -841,3 +841,233 @@ def test_an_eid_never_holds_a_run_of_eight_digits(monkeypatch):
     with pytest.raises(AuditRefused):  # the cause: the shape a random eid used to take 1 time in 12
         scan(AuditEvent(kind="outcome", action="staff.escalation_accept", decision="ok", rule_id="P4D", reason="ok",
                         subject=SubjectRef(identity="console", listener="internal"), resource="esc:123456781234"))
+
+
+# queue transfer (R19 closes the live row, R20 opens the new one in the target queue)
+SPEC = Queue("spec", "Specialists", (), 0, 20, 300, 30, 60, "always", "UTC", "", 0.0)
+
+
+def add_queue(env, q=SPEC):
+    with env.store.tx():
+        env.store.put_queues([*(x for x in env.store.queues() if x.qid != q.qid), q], env.store.queue_map())
+
+
+def live_with_spec(env, attachment=None, bob="ready"):
+    """ann live on a chat escalation of CALL in `general`; bob signed in; the `spec` queue exists."""
+    add_queue(env)
+    env.sign_in("ann")
+    env.eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", attachment=attachment, kind="chat")
+    env.eng.tick()
+    eid = env.row().eid
+    env.eng.accept("ann", eid)
+    env.eng.track_seen(CALL)
+    env.sign_in("bob", bob, "break" if bob == "not_ready" else None)
+    return eid
+
+
+def dump(env):
+    """Every stored escalation, presence and directive row, the audit rows and the hook calls: byte for byte."""
+    q = lambda sql: env.conn.execute(sql).fetchall()
+    return (q("SELECT * FROM escalations ORDER BY eid"), q("SELECT * FROM presence ORDER BY user"),
+            q("SELECT * FROM directives ORDER BY seq"), list(env.audit), list(env.hooks.log))
+
+
+def test_transfer_closes_old_opens_new_in_target_queue(env):
+    eid = live_with_spec(env, attachment={"summary": "lost card", "verification": "voice verified"})
+    m = env.eng.transfer("ann", eid, "spec")
+    old, new = env.store.get(eid), env.store.get(m.eid)
+    assert (old.state, old.outcome, old.owner, old.ended_at, old.qid) == ("closed", "transferred", "ann", T0, "general")
+    assert (m.state, m.row, m.mode, m.directives) == ("queued", "R20", "waiting", ("transferred",))
+    assert new.eid != eid and (new.call_id, new.qid, new.state, new.trigger) == (CALL, "spec", "queued", "transfer")
+    assert (new.priority, new.reason, new.kind) == (old.priority, old.reason, "chat")
+    assert new.declined_by == ("ann",)
+    assert new.attachment == {"summary": "lost card", "verification": "voice verified", "transferred_from": "General"}
+    assert (new.owner, new.accepted_at, new.live_at, new.ended_at, new.outcome) == (None, None, None, None, None)
+    assert (new.snapshot.max_wait_s, new.max_wait_at, new.queued_at) == (300, T0 + 300, T0)  # the target's settings
+    assert env.eng.mode(CALL) == "waiting" and env.keys()[-1] == "transferred"
+    assert env.store.last_final_owned_by("ann").eid == eid
+    p = env.store.presence("ann")
+    assert (p.state, p.wrapup_until) == ("wrap_up", T0 + 120)  # the wrap-up length of the queue ann worked in
+    assert ("revoke", CALL, "ann") in env.hooks.log
+    assert not any(h[0] == "returned" for h in env.hooks.log)  # closed, not returned: the flow does not resume
+    assert [e.eid for e in env.store.all_open()] == [m.eid]
+
+
+def test_a_transfer_without_an_attachment_still_names_the_old_queue(env):
+    m = env.eng.transfer("ann", live_with_spec(env), "spec")
+    assert env.store.get(m.eid).attachment == {"transferred_from": "General"}
+
+
+def test_transferring_person_is_never_offered_it_back(env):
+    eid = live_with_spec(env, bob="not_ready")
+    m = env.eng.transfer("ann", eid, "spec")
+    env.t += 1
+    env.eng.wrapup_saved("ann", "transferred")
+    assert env.store.presence("ann").state == "ready"
+    env.eng.tick()
+    assert (env.store.get(m.eid).state, env.store.get(m.eid).offered_to) == ("queued", None)
+    env.sign_in("bob")
+    env.eng.tick()
+    assert (env.store.get(m.eid).state, env.store.get(m.eid).offered_to) == ("offered", "bob")
+
+
+@pytest.mark.parametrize("case,code", [
+    ("not_owner", "conflict"), ("no_row", "conflict"), ("unknown_queue", "bad_target"), ("same_queue", "bad_target"),
+    ("closed_queue", "target_unavailable"), ("nobody_else", "target_unavailable")])
+def test_a_refused_transfer_changes_nothing(env, case, code):
+    eid = live_with_spec(env)
+    user, target = "ann", "spec"
+    if case == "not_owner":
+        user = "bob"
+    elif case == "no_row":
+        eid = "f" * 12
+    elif case == "unknown_queue":
+        target = "nope"
+    elif case == "same_queue":
+        target = "general"
+    elif case == "closed_queue":
+        add_queue(env, dataclasses.replace(SPEC, hours={"mon": [["09:00", "10:00"]]}))  # T0 is a Monday 13:46 UTC
+    elif case == "nobody_else":
+        env.sign_in("bob", "offline")
+    before, published = dump(env), env.sink.calls.count("publish")
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer(user, eid, target)
+    assert ex.value.code == code
+    assert dump(env) == before and env.sink.calls.count("publish") == published
+
+
+def test_transfer_while_connecting_is_a_conflict(env):
+    add_queue(env)
+    env.sign_in("ann")
+    env.trigger()
+    env.eng.tick()
+    eid = env.row().eid
+    env.eng.accept("ann", eid)
+    env.sign_in("bob")
+    before = dump(env)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer("ann", eid, "spec")
+    assert ex.value.code == "conflict" and dump(env) == before
+
+
+def test_transfer_is_one_transaction(env, monkeypatch):
+    eid = live_with_spec(env)
+    before = dump(env)
+    real = env.store.put
+
+    def put(e):
+        if e.trigger == "transfer":
+            raise EscalationUnavailable("boom")
+        real(e)
+    monkeypatch.setattr(env.store, "put", put)
+    env.sink.calls.clear()
+    with pytest.raises(EscalationUnavailable):
+        env.eng.transfer("ann", eid, "spec")
+    assert dump(env) == before and "publish" not in env.sink.calls and env.sink.calls[-1] == "discard"
+    assert env.store.get(eid).state == "live" and env.store.presence("ann").state == "on_call"
+    env.conn.close()
+    env.open()  # a restart: exactly the one live row
+    assert [(e.eid, e.state) for e in env.store.all_open()] == [(eid, "live")]
+
+
+def test_after_a_restart_the_transferred_call_has_exactly_one_open_row(env):
+    m = env.eng.transfer("ann", live_with_spec(env), "spec")
+    env.conn.close()
+    env.open()
+    assert [(e.eid, e.state, e.qid) for e in env.store.all_open()] == [(m.eid, "queued", "spec")]
+
+
+def test_a_repeated_transfer_is_a_conflict_with_no_further_effect(env):
+    eid = live_with_spec(env)
+    env.eng.transfer("ann", eid, "spec")
+    before = dump(env)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer("ann", eid, "spec")
+    assert ex.value.code == "conflict" and dump(env) == before
+
+
+def test_two_transfers_at_once_make_exactly_one_new_row(env):
+    eid = live_with_spec(env)
+    barrier, got = threading.Barrier(2), []
+
+    def go():
+        barrier.wait()
+        try:
+            got.append(env.eng.transfer("ann", eid, "spec").state)
+        except EscalationRefused as e:
+            got.append(e.code)
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(got) == ["conflict", "queued"]
+    assert len(env.store.all_open()) == 1
+
+
+def test_the_call_ending_after_a_transfer_closes_the_new_row_and_keeps_the_old_one(env):
+    eid = live_with_spec(env)
+    m = env.eng.transfer("ann", eid, "spec")
+    env.eng.leaving("ann")  # the transferring person's page closing touches neither row
+    env.eng.call_ended(CALL)
+    assert (env.store.get(m.eid).state, env.store.get(m.eid).outcome) == ("closed", "call_ended")
+    assert env.store.get(eid).outcome == "transferred" and env.store.all_open() == []
+    assert env.store.presence("ann").state == "wrap_up"
+
+
+def test_transfer_audits_escalation_transferred_once(env, monkeypatch, caplog):
+    monkeypatch.setenv("AUDIT_STRICT", "1")
+    eid = live_with_spec(env)
+    n = len(env.audit)
+    env.eng.transfer("ann", eid, "spec")
+    assert [a.reason for a in env.audit[n:]] == ["escalation closed", "escalation queued", "escalation transferred"]
+    assert all(a.call_id == CALL for a in env.audit[n:]) and "escalation audit failed" not in caplog.text
+
+
+def take(env, user, eid):
+    env.t += 1
+    env.eng.tick()
+    assert env.store.get(eid).offered_to == user
+    env.eng.accept(user, eid)
+    env.eng.track_seen(CALL)
+
+
+def test_a_call_is_transferred_at_most_three_times(env):
+    eid = live_with_spec(env)
+    hops = [("ann", "spec", "bob"), ("bob", "general", "ann"), ("ann", "spec", "bob")]
+    for user, target, nxt in hops:
+        eid = env.eng.transfer(user, eid, target).eid
+        env.t += 1
+        env.eng.wrapup_saved(user, "transferred")
+        take(env, nxt, eid)
+    before = dump(env)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer("bob", eid, "general")
+    assert ex.value.code == "transfer_limit" and dump(env) == before
+
+
+def test_wrap_up_after_a_transfer_must_say_transferred(env):
+    eid = live_with_spec(env)
+    env.eng.transfer("ann", eid, "spec")
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.wrapup_saved("ann", "resolved")
+    assert ex.value.code == "invalid_disposition"
+    assert env.store.presence("ann").state == "wrap_up" and env.store.get(eid).outcome == "transferred"
+    env.eng.wrapup_saved("ann", "transferred")
+    assert env.store.presence("ann").state == "ready" and env.store.get(eid).outcome == "transferred"
+
+
+def test_transferred_is_refused_on_a_call_that_was_not_transferred(env):
+    eid = to_live(env)
+    env.eng.hand_back(CALL)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.wrapup_saved("u1", "transferred")
+    assert ex.value.code == "invalid_disposition"
+    assert env.store.presence("u1").state == "wrap_up" and env.store.get(eid).outcome == "handed_back"
+
+
+def test_wrap_up_saved_with_no_disposition_keeps_the_transferred_outcome(env):
+    eid = live_with_spec(env)
+    env.eng.transfer("ann", eid, "spec")
+    env.eng.wrapup_saved("ann")
+    assert env.store.presence("ann").state == "ready" and env.store.get(eid).outcome == "transferred"

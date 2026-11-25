@@ -55,7 +55,8 @@ ERRORS = {
     "monitor_busy": (409, "Two supervisors are already monitoring this call."),
     "rate_limited": (429, "Too many monitor requests. Try again in a minute."),
 }
-REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request"}
+REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
+           "invalid_disposition": "invalid_disposition"}
 # code -> the registered audit reason its terminal row carries
 AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
                 "media_unavailable": "state unavailable", "unavailable": "state unavailable",

@@ -299,6 +299,22 @@ def test_disposition_outside_the_enum_is_refused(w):
     assert DISPOSITIONS == ("resolved", "callback_needed", "transferred", "no_answer")
 
 
+def test_transferred_on_a_call_that_was_not_transferred_is_422(w):
+    eid, eng = _live_and_back(w)
+    eng.hand_back(CALL)
+    err(w.c.post("/staff/wrapup", json={"disposition": "transferred"}, headers=w.h()), 422, "invalid_disposition")
+    assert eng.store.presence("ann").state == "wrap_up" and eng.store.get(eid).outcome == "handed_back"
+
+
+def test_a_worker_cannot_send_the_transfer_trigger(w):
+    call = w.c.post("/calls", json={"channel": "chat"}).json()
+    cid = call["call_id"]
+    h = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    r = w.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "transfer", "reason": "asked_for_person"})
+    assert r.status_code == 422
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None
+
+
 def test_wrapup_when_not_wrapping_up_is_409(w):
     w.ready()
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")

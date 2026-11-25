@@ -1589,7 +1589,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def kill_code(call_id) -> None:
         """A code is dead (expired, used up, replaced, locked out or consumed): the demo phone must stop showing it."""
         if sender is not None:
-            sender.withdraw(call_id)
+            try:
+                sender.withdraw(call_id)
+            except Exception as exc:  # a provider's failure must not abort a call's end; its text may hold the code
+                log.error("code withdraw failed: %s", type(exc).__name__)
 
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()

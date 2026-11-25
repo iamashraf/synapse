@@ -299,3 +299,17 @@ def test_a_full_chat_verify_leaves_the_code_in_no_log_audit_chain_stream_span_or
     assert chain.log_dir.glob("audit-*.jsonl") and exporter.get_finished_spans()
     assert code not in seen and "registered contact **" in caplog.text and DEMO not in caplog.text
     assert appmod.DEMO_CONTACTS is DEMO_CONTACTS  # demo_seed reads it from app
+
+
+class WithdrawRaises(Failing):
+    def withdraw(self, call_id):
+        raise RuntimeError("withdraw failed XYZZY")
+
+
+def test_a_provider_whose_withdraw_raises_does_not_abort_the_end_of_a_call(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    s = WithdrawRaises()
+    e = make_env(tmp_path, otp_sender=s)
+    r = e.c.post(f"/calls/{e.id}/end", headers={"X-Keypad-Token": e.keypad})
+    assert r.status_code < 300
+    assert "XYZZY" not in caplog.text and "RuntimeError" in caplog.text  # the type only

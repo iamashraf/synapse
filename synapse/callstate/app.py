@@ -854,7 +854,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None, customer_class=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
@@ -866,6 +866,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
+        if customer_class:  # a staff-typed id no customer has: the class, never the text
+            row["customer_class"] = customer_class
         if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
             row["agent"] = who
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
@@ -1800,10 +1802,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             request.scope.setdefault("state", {})["act_failed"] = reason  # the chain outcome says error, not ok
         return result
 
+    def staff_typed(cid):
+        """The row subject for an id staff typed: its tail (C**34) when a customer has it, else no id and the class unknown."""
+        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone():
+            return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
+        return {"id": None, "customer_id": None}, "unknown"
+
     @app.post("/admin/customers/{customer_id}/dob_unlock")
     def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        with recorded(request, subject_of(request, None), "staff.dob_unlock", None, customer_id) as armed:
+        with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
             with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
@@ -1811,8 +1819,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
                     bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
                     bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
-            audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
-                  "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
+            row, klass = staff_typed(customer_id)
+            audit(row, "dob_unlock", "allowed" if was else "refused", "unlocked" if was else "was not locked",
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
             if not was:
                 request.scope.setdefault("state", {})["act_failed"] = "was not locked"
             return {"unlocked": was}
@@ -1820,15 +1829,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/admin/customers/{customer_id}/pin_unlock")
     def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
-        with recorded(request, subject_of(request, None), "staff.pin_unlock", None, customer_id) as armed:
+        with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
             with lock, store.tx():  # the verify route's lock and transaction: a miss cannot land between the check and the reset
                 was = pin_locked(customer_id)  # an unknown id, a lapsed lock and a few misses all answer "was not locked"
                 if was:  # the keypad count only: the date-of-birth lock, voice counts and cards are other locks
                     bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL WHERE id=?", (customer_id,))
-            audit({"id": None, "customer_id": customer_id}, "pin_unlock", "allowed" if was else "refused",
-                  "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
+            row, klass = staff_typed(customer_id)
+            audit(row, "pin_unlock", "allowed" if was else "refused", "unlocked" if was else "was not locked",
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
             if not was:
                 request.scope.setdefault("state", {})["act_failed"] = "was not locked"
             return {"unlocked": was}
@@ -1836,12 +1846,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/admin/customers/{customer_id}/forget")
     def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        with recorded(request, subject_of(request, None), "staff.customer_forget", None, customer_id) as armed:
+        with recorded(request, subject_of(request, None), "staff.customer_forget", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            row, klass = staff_typed(customer_id)  # before the act: what the id was, not what is left of it
             result, reason = forget_customer(customer_id)
-            audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
-                  actor=request.scope.get("state", {}).get("peer") or "admin")
+            audit(row, "forget_me", "allowed" if result["done"] else "refused", reason,
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
             if not result["done"]:
                 request.scope.setdefault("state", {})["act_failed"] = reason
             return result

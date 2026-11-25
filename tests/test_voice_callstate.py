@@ -824,8 +824,10 @@ def test_pin_unlock_of_an_unknown_a_not_locked_or_a_decayed_customer_answers_ali
     pin(env, "0000")
     w.t += 86400
     assert console.post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": False}  # the lock already ended
-    rows = [(r["outcome"], r["reason"], r["customer_id"]) for r in audit(env) if r["action"] == "pin_unlock"]
-    assert rows == [("refused", "was not locked", "C1001"), ("refused", "was not locked", "C9999"), ("refused", "was not locked", "C1001")]
+    rows = [(r["outcome"], r["reason"], r["customer_id"], r.get("customer_class")) for r in audit(env) if r["action"] == "pin_unlock"]
+    assert rows == [("refused", "was not locked", "C**01", None), ("refused", "was not locked", None, "unknown"),
+                    ("refused", "was not locked", "C**01", None)]  # a typed id: the tail, or nothing when no customer has it
+    assert "C9999" not in env.audit_path.read_text()
 
 
 def test_pin_unlock_touches_only_the_pin_lock_and_dob_unlock_only_the_dob_lock(tmp_path):

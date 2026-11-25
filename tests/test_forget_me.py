@@ -176,7 +176,7 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     assert staff.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     row = audit(env_strong)[-1]
-    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C1001"
+    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C**01"  # a typed id: its tail only
     assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
@@ -393,7 +393,7 @@ def test_admin_forget_outcome_rows_allowed_and_refused_without_secrets(env_stron
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json()["done"] is False
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     rows = [r for r in audit(env_strong) if r["action"] == "forget_me"]
-    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C1001", None), ("allowed", "C1001", None)]
+    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C**01", None), ("allowed", "C**01", None)]
     assert "Paris" not in env_strong.audit_path.read_text() and STAFF["X-Staff-Token"] not in env_strong.audit_path.read_text()
 
 
@@ -453,10 +453,21 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
     c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)  # not locked: refused
     e.app.state.bank.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id='C1001'", (time.time(),))
     c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)
+    for act in ("forget", "dob_unlock", "pin_unlock"):  # an id no customer has
+        c.post(f"/admin/customers/C9999/{act}", headers=STAFF)
     rows = lambda a: [(r["decision"], r["reason"], r["customer"], r["subject"]["identity"]) for r in chain_rows(chain, kind="outcome", action=a)]
-    assert rows("staff.customer_forget") == [("error", "partial: memory", "C1001", "retention"), ("ok", "", "C1001", "retention")]
-    assert rows("staff.dob_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
-    assert rows("staff.pin_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    # the chain's customer field holds only a whole id, so a typed id is not written there at all
+    assert rows("staff.customer_forget") == [("error", "partial: memory", None, "retention"), ("ok", "", None, "retention"), ("ok", "", None, "retention")]
+    assert rows("staff.dob_unlock") == [("error", "was not locked", None, "retention"), ("ok", "", None, "retention"), ("error", "was not locked", None, "retention")]
+    assert rows("staff.pin_unlock") == [("error", "was not locked", None, "retention"), ("ok", "", None, "retention"), ("error", "was not locked", None, "retention")]
+    staff_chain = json.dumps([r for r in all_rows(chain) if r.get("action", "").startswith("staff.")])
+    staff_legacy = json.dumps([r for r in audit(e) if r["call_id"] is None])
+    assert "staff.pin_unlock" in staff_chain and "pin_unlock" in staff_legacy
+    for typed in ("C1001", "C9999"):  # no typed id beyond its tail, in either log
+        assert typed not in staff_chain and typed not in staff_legacy, typed
+    assert "C9999" not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl")) + e.audit_path.read_text()
+    unknown = [r for r in audit(e) if r["call_id"] is None and r.get("customer_class") == "unknown"]
+    assert [(r["action"], r["customer_id"]) for r in unknown] == [("forget_me", None), ("dob_unlock", None), ("pin_unlock", None)]
     TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN}).get("/staff/customers/C1001/locks", headers=STAFF)
     text = short_secret_text(all_rows(chain))
     for secret in ("4821", "1111", DEMO_DOBS["C1001"].isoformat()):  # the keypad PIN, card digits and date of birth

@@ -41,7 +41,7 @@ export default function FlowEditorScreen() {
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
   const [view, setView] = useState(viewFromUrl);
-  const [askedFrom, setAskedFrom] = useState(() => paramFromUrl('from'));
+  const [askedFrom, setAskedFrom] = useState(() => paramFromUrl(`from`));
   const [askedTo, setAskedTo] = useState(() => paramFromUrl('to'));
   // After a refused save: the newest version, which is not in the list yet. Changes may show it against the open one while the edits stay put.
   const [newer, setNewer] = useState<string | null>(null);

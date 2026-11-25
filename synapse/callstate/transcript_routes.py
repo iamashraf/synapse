@@ -169,11 +169,9 @@ def router(ctx: Ctx) -> APIRouter:
         return Response(status_code=204)
 
     @r.put("/calls/{call_id}/summary", status_code=204)
-    def summary(call_id: str, body: SummaryBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                _gate=ctx.gate("call.summary_write")):
+    def summary(call_id: str, body: SummaryBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.summary_write")):  # the gate checks the worker token
         """The worker's summary of the call so far, for the next handoff note (ADR 0083). Model output: masked before it is
         stored, refused when the guard flags it, and the answer never depends on the account. No audit row and no event."""
-        ctx.worker_call(call_id, authorization)
         if not summaries.admit(call_id, ctx.clock()):
             raise busy
         with ctx.mutate(call_id) as call:

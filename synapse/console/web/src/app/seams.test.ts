@@ -48,6 +48,14 @@ describe('web/gateway seams', () => {
     expect([...icons].filter((icon) => navIcon(icon) === undefined)).toEqual([]);
   });
 
+  it('Tools and Settings, side by side in the admin nav, do not share a glyph', () => {
+    const admin = (navByRoles as Record<string, { nav: { id: string; icon: string }[] }>)['admin']?.nav ?? [];
+    const glyph = (id: string) => navIcon(admin.find((n) => n.id === id)?.icon ?? '');
+    expect(glyph('tools')).toBeDefined();
+    expect(glyph('settings')).toBeDefined();
+    expect(glyph('tools')).not.toBe(glyph('settings'));
+  });
+
   it('every nav path the server returns resolves to a route', () => {
     expect([...serverPaths].filter((p) => findRoute(p) === undefined)).toEqual([]);
   });

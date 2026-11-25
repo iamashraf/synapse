@@ -73,6 +73,8 @@ class EscalationStore:
             if "taken" not in have:  # a database from before the worker's cursor
                 self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
                 self.conn.execute("UPDATE directives SET taken = 1")  # rows from before were handled by the old protocol: never replayed
+            if "author" not in have:  # a database from before a person turn named its author: such an open turn is refused as not current
+                self.conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
@@ -250,23 +252,28 @@ class EscalationStore:
 
     # directives
     @_guard
-    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None) -> int:
+    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None, author: str | None = None) -> int:
         r = self.conn.execute(
-            "INSERT INTO directives(call_id, seq, eid, key, ts, text) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? "
-            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, call_id)).fetchone()
+            "INSERT INTO directives(call_id, seq, eid, key, ts, text, author) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ? "
+            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, author, call_id)).fetchone()
         return r[0]
 
     @_guard
     def directives_after(self, call_id: str, seq: int) -> list[Directive]:
         return [Directive(*r) for r in self.conn.execute(
-            "SELECT call_id, seq, eid, key, ts, text FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
+            "SELECT call_id, seq, eid, key, ts, text, author FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
             (call_id, seq))]
 
     @_guard
     def directive_state(self, call_id: str, seq: int) -> str | None:
-        """'open' or 'taken' for a person_say of this call; None for anything else."""
-        r = self.conn.execute("SELECT taken FROM directives WHERE call_id = ? AND seq = ? AND key = 'person_say'", (call_id, seq)).fetchone()
-        return None if r is None else "taken" if r[0] else "open"
+        """'open' or 'taken' for a person_say of this call; 'stale' for an open one whose row is no longer connecting or live, or
+        no longer owned by its author (a hand-back, a transfer, a takeover); None for anything else."""
+        r = self.conn.execute("SELECT d.taken, d.author, e.owner, e.state FROM directives d LEFT JOIN escalations e ON e.eid = d.eid "
+                              "WHERE d.call_id = ? AND d.seq = ? AND d.key = 'person_say'", (call_id, seq)).fetchone()
+        if r is None:
+            return None
+        taken, author, owner, state = r
+        return "taken" if taken else "open" if state in ("connecting", "live") and author is not None and owner == author else "stale"
 
     @_guard
     def take_person_directive(self, call_id: str, seq: int) -> bool:

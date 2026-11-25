@@ -182,12 +182,18 @@ def test_purge_directive_text_blanks_old_text_keeps_the_row():
     assert [(d.seq, d.text) for d in s.directives_after("c1", 0)] == [(1, None), (2, "new"), (3, None)]
 
 
-def _person(s, text="hi", call="c1"):
-    return s.add_directive(call, "e1", "person_say", 1.0, text)
+def _person(s, text="hi", call="c1", author="ann"):
+    return s.add_directive(call, "e1", "person_say", 1.0, text, author=author)
+
+
+def _held(s, state="live", owner="ann"):
+    """Escalation e1 of c1 in `state`, owned by `owner`: what a person turn's state is checked against."""
+    s.conn.execute("INSERT OR REPLACE INTO escalations(eid, call_id, state, owner) VALUES('e1', 'c1', ?, ?)", (state, owner))
 
 
 def test_take_person_directive_is_once_and_only_for_that_calls_person_say():
     s = EscalationStore(conn_at(":memory:"))
+    _held(s)
     q, a = s.add_directive("c1", "e1", "queued", 1.0), _person(s)
     assert s.directive_state("c1", a) == "open" and s.directive_state("c1", q) is None and s.directive_state("c2", a) is None
     assert s.take_person_directive("c1", a) is True and s.take_person_directive("c1", a) is False
@@ -219,5 +225,24 @@ def test_purge_directives_never_lets_a_seq_be_reused():
 
 def test_a_directive_of_another_call_cannot_be_taken():
     s = EscalationStore(conn_at(":memory:"))
+    _held(s)
     a = _person(s, "hi", call="c1")
     assert s.take_person_directive("c2", a) is False and s.directive_state("c1", a) == "open"
+
+
+@pytest.mark.parametrize("state,owner,author", [("connecting", "ann", "ann"), ("live", "ann", "ann")])
+def test_an_open_person_turn_of_the_rows_owner_is_open(state, owner, author):
+    s = EscalationStore(conn_at(":memory:"))
+    _held(s, state, owner)
+    assert s.directive_state("c1", _person(s, author=author)) == "open"
+
+
+@pytest.mark.parametrize("state,owner,author", [("closed", "ann", "ann"), ("returned", "ann", "ann"), ("live", "sue", "ann"),
+                                                ("live", None, "ann"), ("live", "ann", None), (None, None, "ann")])
+def test_a_person_turn_whose_author_no_longer_holds_the_row_is_stale(state, owner, author):
+    s = EscalationStore(conn_at(":memory:"))
+    if state is not None:  # None: the row is gone
+        _held(s, state, owner)
+    a = _person(s, author=author)
+    assert s.directive_state("c1", a) == "stale"
+    assert s.take_person_directive("c1", a) is True and s.directive_state("c1", a) == "taken"

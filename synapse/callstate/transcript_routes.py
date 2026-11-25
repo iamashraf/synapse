@@ -93,6 +93,10 @@ def router(ctx: Ctx) -> APIRouter:
                     raise HTTPException(422, "no such person turn")
                 if st == "taken":
                     return Response(status_code=204)  # a repeat of a delivered turn (a lost answer, a restarted worker): nothing to add
+                if st == "stale":  # typed by someone who no longer holds the call: never shown inside another person's session
+                    ctx.take_directive(call_id, body.directive)  # taken, so the worker does not retry it; the 409 is final for it
+                    ctx.audit(call, "person_line", "refused", "person turn not current")
+                    raise HTTPException(409, "person turn not current")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,

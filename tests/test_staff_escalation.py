@@ -905,6 +905,42 @@ def test_a_person_line_names_a_real_person_turn_of_the_call(w):
     assert w.c.post(f"/calls/{call['call_id']}/transcript", json={**body, "directive": 2**63}, headers=wh).status_code == 422
 
 
+def _stale_refused(w, cid, seq=3):
+    assert w.app.state.escalation.directive_state(cid, seq) == "taken"  # taken: the worker never retries it
+    assert _lines_so_far(w, cid) == 0
+    assert any(r.get("outcome") == "refused" and r.get("reason") == "person turn not current" for r in w.rows())
+
+
+def test_a_person_turn_after_its_author_handed_back_is_refused_for_good(w):
+    call, client, eid = _escalated_chat(w, "chat")
+    cid = call["call_id"]
+    assert _say(w, eid, "typed before the hand-back").status_code == 200
+    w.app.state.escalation.track_seen(cid)
+    w.app.state.escalation.hand_back(cid)
+    wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    r = w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": "typed before the hand-back", "seq": 5, "directive": 3}, headers=wh)
+    assert r.status_code == 409 and r.json()["detail"] == "person turn not current"
+    assert _run(client.person_line(3, "typed before the hand-back")) is True  # settled: the 409 is final
+    _stale_refused(w, cid)
+
+
+def test_a_person_turn_of_an_author_who_no_longer_owns_the_row_is_refused(w):
+    call, client, eid = _escalated_chat(w, "chat")
+    cid = call["call_id"]
+    eng = w.app.state.escalation
+    eng.track_seen(cid)
+    assert _say(w, eid, "ann typed this").status_code == 200
+    w.ready("sue")
+    eng.take_over(cid, "sue")  # the same row, a new owner
+    assert eng.directive_json(cid, 2)[0]["display_name"] == "Ann"  # the author's name, never the new owner's
+    assert _run(client.person_line(3, "ann typed this")) is True
+    _stale_refused(w, cid)
+    assert _say(w, eid, "sue typed this", user="sue").status_code == 200
+    assert eng.directive_json(cid, 3)[-1]["display_name"] == "Sue"
+    assert _run(client.person_line(4, "sue typed this")) is True
+    assert [m["text"] for m in _lines(w, call)] == ["sue typed this"]
+
+
 def test_directive_poll_after_is_bounded_and_the_poll_writes_nothing(w):
     call, client, eid = _escalated_chat(w, "chat")
     cid = call["call_id"]

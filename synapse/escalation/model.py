@@ -117,6 +117,7 @@ class Directive:
     key: str  # a LineKey, or person_say
     ts: float
     text: str | None = None  # chat text of a person_say; already masked
+    author: str | None = None  # the staff user who typed a person_say; never sent to the worker
 
     def as_json(self, display_name: str = "") -> dict:
         d = {"seq": self.seq, "key": self.key, "display_name": display_name}

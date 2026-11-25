@@ -18,7 +18,7 @@ a { color: var(--accent); text-underline-offset: var(--ring-offset); }
 a:hover { color: var(--accent-strong); }
 code, .mono { font-family: var(--font-mono); font-size: .93em; }
 kbd {
-  font: var(--fw-medium) var(--fs-2xs) / var(--lh-xs) var(--font-mono);
+  font: var(--fw-medium) var(--fs-xs) / var(--lh-xs) var(--font-mono);
   padding: 0 var(--s-1);
   border: var(--bw) solid var(--line-strong);
   border-bottom-width: var(--bw-2);

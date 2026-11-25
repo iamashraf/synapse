@@ -1,7 +1,7 @@
 /* Queue and agents. Tokens only. */
 .queue { display: grid; gap: var(--s-4); }
 .queue-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
-.queue-stat { background: var(--bg-surface); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--s-3); display: grid; }
+.queue-stat { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); padding: var(--s-3); display: grid; }
 .queue-stat-v { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .queue-stat-l { font-size: var(--fs-sm); color: var(--text-2); }
 .queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
@@ -19,7 +19,7 @@
   .queue .tblwrap { overflow: visible; }
   .queue .tbl tr {
     display: grid; grid-template-columns: 1fr auto; gap: var(--s-1) var(--s-2);
-    min-height: 44px; padding: var(--s-3); border-top: 1px solid var(--line);
+    min-height: var(--target-touch); padding: var(--s-3); border-top: var(--bw) solid var(--line);
   }
   .queue .tbl td { display: block; height: auto; padding: 0; border: 0; }
   .queue .tbl td.num { text-align: end; }

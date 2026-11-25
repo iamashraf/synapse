@@ -1,5 +1,5 @@
 .transcript-log { max-height: 60vh; overflow-y: auto; padding: var(--s-2); }
-.transcript-log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.transcript-log:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .transcript-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: var(--fs-lg); line-height: var(--lh-lg); max-width: 72ch; }
 /* Calm by default: a plain neutral bar for the caller and system turns, --ai for the agent. The amber dashed style is kept for flagged turns. */
 .transcript-turn { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--text-3); }

@@ -64,14 +64,14 @@
 
   /* Added by the build (not colours; the dark theme does not redefine them).
      Every size a component needs lives here, so a theme can change it. */
-  --fs-2xs: 11px;  --fs-key: 18px;  --fs-stat: 22px;  --lh-stat: 28px;
+  --fs-key: 18px;  --fs-stat: 22px;  --lh-stat: 28px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
   --ls-tight: -.01em; --ls-mask: .04em;
   --bw: 1px; --bw-2: 2px; --spine: 3px;
   --ring: 2px; --ring-offset: 2px;
   --icon-sm: 12px; --icon: 16px; --icon-lg: 20px;
   --art-w: 72px; --art-h: 48px;
-  --target-min: 24px;
+  --target-min: 24px; --target-touch: 44px; /* touch: 44 px controls under 48rem (WCAG 2.5.5) */
   --pill-h: 20px; --count-h: 18px; --bar-h: 6px; --skel-h: 14px;
   --avatar: 24px; --avatar-lg: 36px; --presence: 9px; --dot: 8px;
   --switch-w: 32px; --switch-h: 18px; --switch-thumb: 12px; --check: 16px;

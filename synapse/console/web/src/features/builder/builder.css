@@ -7,7 +7,7 @@
 .builder-job { margin-top: var(--gap); }
 .builder-composer { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--gap); max-inline-size: var(--field-max); align-items: flex-start; }
 .builder-composer .field, .builder-composer .in { align-self: stretch; }
-.builder-proposal { display: flex; flex-direction: column; gap: var(--s-2); padding-bottom: var(--gap); border-bottom: 1px solid var(--line); }
+.builder-proposal { display: flex; flex-direction: column; gap: var(--s-2); padding-bottom: var(--gap); border-bottom: var(--bw) solid var(--line); }
 .builder-proposal header { flex-wrap: wrap; gap: var(--s-2); }
 .builder-proposal fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .builder-change { overflow-wrap: anywhere; }

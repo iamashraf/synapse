@@ -21,10 +21,10 @@
 .wall .tbl td .untrusted { white-space: nowrap; }
 .wall .tbl th:first-child, .wall .tbl td:first-child { position: sticky; left: 0; background: var(--bg-surface); z-index: 1; }
 .wall .tbl th:first-child { background: var(--bg-sunken); z-index: 2; }
-.wall tbody tr:has(.wall-fresh) td { animation: wall-fade 2.4s ease-out; }
+.wall tbody tr:has(.wall-fresh) td { animation: wall-fade var(--delay-flash) var(--ease); }
 @keyframes wall-fade { from { background: var(--accent-bg); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  /* Static tint instead of the fade; the screen removes the marker after 2.4 s. */
+  /* Static tint instead of the fade; the screen removes the marker after --delay-flash. */
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
 /* Cells never wrap, so every row keeps --row-h-compact: a column is as wide as its text and the table scrolls sideways.

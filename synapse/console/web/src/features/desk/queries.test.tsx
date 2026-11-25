@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { testQueryClient } from '@/test/helpers';
-import { useHeartbeat, useLeaving, useServerPresence } from './queries';
+import { useBeatLimited, useHeartbeat, useLeaving, useServerPresence } from './queries';
 
 let client = testQueryClient();
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -39,6 +39,27 @@ describe('useHeartbeat', () => {
     renderHook(() => { useHeartbeat(true, 1000); }, { wrapper });
     await vi.advanceTimersByTimeAsync(2500);
     expect(calls).toBe(3);
+  });
+  it('notes a rate-limited beat, retries it at the next tick, and clears the note once a beat is accepted', async () => {
+    const answers = [429, 429, 200];
+    let calls = 0;
+    setTransport(() => {
+      calls += 1;
+      const status = answers.shift() ?? 200;
+      return Promise.resolve(status === 429
+        ? new Response('{"error":{"code":"rate_limited","message":"x"}}', { status, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } })
+        : new Response('{"ok":true,"presence":"ready","reason":null}', { status, headers: { 'Content-Type': 'application/json' } }));
+    });
+    const { result } = renderHook(() => { useHeartbeat(true, 1000); return useBeatLimited(); }, { wrapper });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(result.current).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toBe(2);
+    expect(result.current).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(calls).toBe(3);
+    expect(result.current).toBe(false);
   });
   it('stores each accepted reply with a rising sequence number and ignores one it cannot parse', async () => {
     const bodies = [{ ok: true, presence: 'ready', reason: null }, { ok: true, presence: 'weird', reason: null }, { ok: true, presence: 'not_ready', reason: 'missed_offer' }];

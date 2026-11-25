@@ -72,6 +72,12 @@ export function useServerPresence(): ServerPresence | undefined {
   return useQuery<ServerPresence | null>({ queryKey: PRESENCE_KEY, queryFn: () => null, enabled: false, staleTime: Infinity }).data ?? undefined;
 }
 
+const LIMITED_KEY = ['desk', 'beat-limited'] as const;
+/** True while the latest beat was refused as rate limited (too many tabs): the desk says so instead of the agent being signed out without a word. */
+export function useBeatLimited(): boolean {
+  return useQuery<boolean>({ queryKey: LIMITED_KEY, queryFn: () => false, enabled: false, staleTime: Infinity }).data ?? false;
+}
+
 /** Keeps the agent signed in to call-state, and keeps each reply (the state the server holds) for the desk. A missed or unreadable beat is retried by the next one. */
 export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
   const client = useQueryClient();
@@ -79,7 +85,10 @@ export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
     if (!on) return;
     const beat = () => {
       const seq = ++beats;
-      request(endpoints.agentHeartbeat, { body: { page } }).then((reply) => { client.setQueryData<ServerPresence>(PRESENCE_KEY, { ...reply, seq }); }).catch(() => undefined);
+      request(endpoints.agentHeartbeat, { body: { page } }).then((reply) => {
+        client.setQueryData<ServerPresence>(PRESENCE_KEY, { ...reply, seq });
+        client.setQueryData<boolean>(LIMITED_KEY, false);
+      }).catch((error: unknown) => { if (isApiError(error) && error.status === 429) client.setQueryData<boolean>(LIMITED_KEY, true); });
     };
     beat();
     const timer = setInterval(beat, every);

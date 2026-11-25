@@ -186,7 +186,7 @@ describe('desk follows the server presence', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     const banner = (await screen.findByText('Too many console tabs are open for this sign-in.')).closest('.alert');
     expect(banner?.getAttribute('role')).toBe('status');
-    expect(banner?.textContent).toContain('Close some. The desk tries again on its own.');
+    expect(banner?.textContent).toContain('Close the tabs you do not need to keep your status up to date.');
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true'); // a refused beat does not move the agent
     limited = false;
     await vi.advanceTimersByTimeAsync(15_000);

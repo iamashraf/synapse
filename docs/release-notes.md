@@ -25,4 +25,4 @@ Before starting the previous build, with call-state stopped, drop them from the 
 sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN left_page; ALTER TABLE presence DROP COLUMN left_at;'
 ```
 
-`DROP COLUMN` needs SQLite 3.35 or later. The `directives` columns (`taken`, `author`) can stay: the previous build names its columns on every write.
+`DROP COLUMN` needs SQLite 3.35 or later. Checked: on a database the new build created, after this step the previous build's store writes presence and directives. The `directives` columns (`taken`, `author`) can stay: the previous build names its columns on every write.

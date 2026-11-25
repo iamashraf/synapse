@@ -1,5 +1,5 @@
 import type { FlowGraph, FlowNode, JsonValue } from '@/api';
-import { attachmentsOf, edgeIds, type DiffMarks } from './canvas';
+import { attachmentsOf, edgeIds, type DiffMarks } from './canvas/model';
 import { messages } from './messages';
 
 type Edge = FlowGraph['edges'][number];

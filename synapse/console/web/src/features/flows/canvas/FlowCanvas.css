@@ -77,7 +77,7 @@
   position: absolute; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--r-pill);
   background: var(--bg-surface); border: var(--bw) solid var(--line-strong); color: var(--ai); pointer-events: all; cursor: default;
 }
-.flows-canvas-attach.is-state-changing { border: var(--bw-2) solid var(--warning-bd); color: var(--warning); }
+.flows-canvas-attach.is-state-changing { border: var(--bw-2) solid var(--warning); color: var(--warning); }
 .flows-canvas-attach-mark {
   position: absolute; top: calc(-1 * var(--s-1)); right: calc(-1 * var(--s-1)); display: grid; place-items: center;
   width: var(--icon); height: var(--icon); border-radius: var(--r-pill); background: var(--warning); color: var(--text-inverse);

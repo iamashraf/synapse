@@ -210,6 +210,7 @@ export const messages = {
     },
     dock: { label: 'Details', close: 'Close panel', resize: 'Resize panel' },
     problems: {
+      announce: (text: string) => `Check result: ${text}`,
       label: 'Problems',
       pill: (n: number) => `${String(n)} ${n === 1 ? 'problem' : 'problems'}`,
       none: 'No problems',

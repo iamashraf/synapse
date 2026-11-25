@@ -208,6 +208,7 @@ export function reduce(state: EditorState, action: Action): EditorState {
     case 'setStart':
       return graph.nodes.some((n) => n.id === action.id) && action.id !== graph.start ? commit(state, { graph: { ...graph, start: action.id } }, null) : state;
     case 'tidy':
+      if (same(layout, action.layout)) return state;
       return commit(state, { layout: action.layout }, null);
     case 'duplicateSelection': {
       const source = state.selection.kind === 'node' ? graph.nodes.find((n) => n.id === state.selection.id) : undefined;

@@ -14,6 +14,24 @@ const add = (name: string, position?: { x: number; y: number }): Action => ({ ty
 const sel = (kind: 'node' | 'edge', id: string): Action => ({ type: 'select', selection: { kind, id } });
 
 describe('editor state', () => {
+  it('a Tidy that changes nothing pushes no undo step', () => {
+    const tidied = run(fresh(), { type: 'tidy', layout: { greet: { x: 1, y: 2 } } });
+    const again = run(tidied, { type: 'tidy', layout: { greet: { x: 1, y: 2 } } });
+    expect(again.past).toHaveLength(tidied.past.length);
+    expect(again).toBe(tidied);
+  });
+
+  it('deletes one edge as one undo step and selects the step it left', () => {
+    const edge = fresh().graph.edges[0];
+    if (!edge) throw new Error('no edge');
+    const id = `${edge.from}:${edge.event}:${edge.to}`;
+    const s = run(fresh(), { type: 'deleteEdge', id, from: edge.from });
+    expect(s.graph.edges).toHaveLength(fresh().graph.edges.length - 1);
+    expect(s.selection).toEqual({ kind: 'node', id: edge.from });
+    expect(s.past).toHaveLength(1);
+    expect(reduce(s, { type: 'undo' }).graph.edges).toHaveLength(fresh().graph.edges.length);
+  });
+
   it('adds a step with the smallest unused id and only required catalogue fields', () => {
     let s = run(fresh(), add('collect', { x: 5, y: 6 }));
     expect(s.graph.nodes.at(-1)).toEqual({ id: 'collect-1', type: 'collect', prompt: '', slot: '' });

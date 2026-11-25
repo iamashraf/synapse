@@ -80,8 +80,11 @@ export default function FlowEditorScreen() {
     const older = newestFirst(flow.versions).filter((v) => v.version.localeCompare(shown, 'en', { numeric: true }) < 0);
     return older.find((v) => v.version === asked)?.version ?? older[0]?.version ?? '';
   };
-  const shown = newer ?? version;
-  const from = compareFor(shown, newer === null ? compare : compare || version);
+  // ?compare= names a version newer than the open one: swap, so Changes still reads from the older to the newer.
+  const swapped = view === 'changes' && compare !== '' && compare.localeCompare(version, 'en', { numeric: true }) > 0 && flow.versions.some((v) => v.version === compare) ? compare : null;
+  const toNewer = newer ?? swapped;
+  const shown = toNewer ?? version;
+  const from = compareFor(shown, toNewer === null ? compare : swapped !== null && newer === null ? version : compare || version);
   const allowed = can('flows.draft', flow);
   // Edits in hand keep Save even when a list refetch shows a newer version: the save then answers with the conflict.
   const editable = allowed && (isLatest || dirty);
@@ -159,10 +162,10 @@ export default function FlowEditorScreen() {
   );
   const changes = {
     from,
-    to: newer ?? undefined,
+    to: toNewer ?? undefined,
     versions: flow.versions,
     onFrom: (next: string) => { setCompare(next); navigate(addressOf(path, version, 'changes', next), { replace: true }); },
-    foot: newer === null ? <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} /> : null,
+    foot: toNewer === null ? <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} /> : null,
   };
   const versionsView = <VersionsView flow={flow} version={version} dirty={dirty} onOpen={(next) => { show(next, 'editor'); }} onReview={(next) => { show(next, 'changes'); }} />;
   return (

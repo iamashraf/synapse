@@ -204,15 +204,13 @@ describe('Changes view: which versions', () => {
     expect(screen.queryByRole('button', { name: 'Tidy L' })).toBeNull();
   });
 
-  it('never compares with a newer version: ?compare= pointing at one is ignored', async () => {
+  it('swaps when ?compare= names a newer version: Changes still reads from the older to the newer', async () => {
     const dock = await dockFor('/flows/card-lost?version=v002&view=changes&compare=v003');
-    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v2' })).toBeTruthy();
-    const options = within(dock).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['v1']);
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
   });
 
-  it('opens the oldest version with nothing older to compare with', async () => {
-    const dock = await dockFor('/flows/card-lost?version=v001&view=changes&compare=v003');
+  it('opens the oldest version with nothing newer asked: nothing older to compare with', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v001&view=changes');
     expect(await within(dock).findByText('There is no older version to compare with.')).toBeTruthy();
   });
 

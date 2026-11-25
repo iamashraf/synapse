@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type FlowLayout, type FlowVersionInfo } from '@/api';
+import { apiQuery, endpoints, request, type FlowGraph, type FlowLayout, type FlowVersionInfo } from '@/api';
 import { useMe } from '@/auth';
 import { Button, ConfirmDialog, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, timeMs, useToast } from '@/ui';
 import { edgeIds, FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
@@ -26,6 +26,9 @@ import type { Selection } from './state';
 import { useFlowEditor } from './useFlowEditor';
 import { useValidation } from './useValidation';
 import './FlowEditable.css';
+
+/** The step a selection is about: the step itself, or the source of an edge. */
+const stepOf = (graph: FlowGraph, s: Selection) => (s.kind === 'node' ? s.id : s.kind === 'edge' ? graph.edges[edgeIds(graph).indexOf(s.id)]?.from ?? null : null);
 
 interface Props {
   readonly flow: string;
@@ -146,7 +149,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const [asList, setAsList] = useState(false);
   const [searching, setSearching] = useState(false);
   const [showReturns, setShowReturns] = useState(false);
-  const [dismissed, setDismissed] = useState<object | null>(null);
+  const [dismissed, setDismissed] = useState<Selection | null>(null);
   const [tab, setTab] = useState<InspectorTab>('parameters');
   const [flyout, setFlyout] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
@@ -157,12 +160,14 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const addButton = useRef<HTMLButtonElement>(null);
   // The dock is open while something is selected, or while the problems list is shown. Escape or Close panel dismisses it for that selection; any new selection (click, list row, added step) opens it again.
   const { selection } = state;
+  // By what is selected, not by object: an undo makes a new object for the same step.
+  const isDismissed = dismissed !== null && dismissed.kind === selection.kind && dismissed.id === selection.id;
   const issues = !readOnly && check.current ? check.issues : [];
   const problemsShown = problemsOpen && issues.length > 0;
   // Once a finished check finds nothing, the list is done: a later problem must not open the dock unasked.
   if (problemsOpen && check.current && issues.length === 0) setProblemsOpen(false);
   const warnings = issues.filter((i) => i.severity === 'warning').length;
-  const dockOpen = !inChanges && ((selection.kind !== null && dismissed !== selection) || problemsShown);
+  const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
   const narrow = () => window.innerWidth < 1440;
   const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
@@ -181,14 +186,14 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const { remove: removeSelection, select: selectInEditor } = editor;
   // A selection by the user ends the flyout: it is a transient picker.
   const [leaving, setLeaving] = useState<Parameters<typeof selectInEditor>[0] | null>(null);
-  const stepOf = useCallback((s: Selection) => (s.kind === 'node' ? s.id : s.kind === 'edge' ? state.graph.edges[edgeIds(state.graph).indexOf(s.id)]?.from ?? null : null), [state.graph]);
   const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => {
-    const here = stepOf(state.selection);
+    const here = stepOf(state.graph, state.selection);
     // Leaving a step with options that do not pass yet would lose them: ask first.
-    if (here !== null && stepOf(next) !== here && hasUnsavedOptions(here)) { setLeaving(next); return; }
+    if (here !== null && stepOf(state.graph, next) !== here && hasUnsavedOptions(here)) { setLeaving(next); return; }
     setFlyout(false);
+    setDismissed(null);
     selectInEditor(next);
-  }, [selectInEditor, setFlyout, stepOf, state.selection]);
+  }, [selectInEditor, setFlyout, setLeaving, setDismissed, state.graph, state.selection]);
   const remove = useCallback(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }, [removeSelection]);
 
   // The drag's target is handed to Connections once, in the render that follows.
@@ -264,11 +269,11 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
-      <span aria-live="polite">
-        {check.current && (errors > 0 || warnings > 0
-          ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
-          : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
-      </span>
+      {/* The announcement is its own span: a button inside a live region is announced twice. */}
+      <span className="sr" aria-live="polite">{check.current ? messages.editor.problems.announce(errors > 0 ? messages.editor.problems.pill(errors) : warnings > 0 ? messages.editor.problems.warnings(warnings) : messages.editor.problems.none) : ''}</span>
+      {check.current && (errors > 0 || warnings > 0
+        ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
+        : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: 'tooltip' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
       </>)}
     </>
@@ -282,7 +287,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
         consequence={messages.editor.optionsLeave.consequence}
         confirmLabel={messages.editor.optionsLeave.confirm}
         tone="danger"
-        onConfirm={() => { const next = leaving; setLeaving(null); const here = stepOf(state.selection); if (here !== null) discardUnsavedOptions(here); if (next !== null) { setFlyout(false); selectInEditor(next); } }}
+        onConfirm={() => { const next = leaving; setLeaving(null); const here = stepOf(state.graph, state.selection); if (here !== null) discardUnsavedOptions(here); if (next !== null) { setFlyout(false); setDismissed(null); selectInEditor(next); } }}
         onCancel={() => { setLeaving(null); }}
       />
       <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
@@ -361,7 +366,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
         {dockOpen && (
           <Dock label={messages.editor.dock.label} onClose={closeDock}>
             {problemsShown && <Problems issues={issues} graph={state.graph} onJump={select} />}
-            {selection.kind !== null && dismissed !== selection && (
+            {selection.kind !== null && !isDismissed && (
               <Inspector
                 graph={state.graph}
                 catalogue={catalogue}

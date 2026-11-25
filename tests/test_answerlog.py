@@ -245,3 +245,21 @@ def test_every_route_has_a_policy_row_for_the_worker(client):
     client.app.routes[:] = [r for r in client.app.routes if r.path not in ('/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc')]
     check_policy(client.app, KNOWLEDGE)
     assert KNOWLEDGE["POST /answers"] == AGENTS
+
+
+def test_times_are_emitted_in_z_form_and_old_rows_are_normalised(tmp_path):
+    import sqlite3
+    log = AnswerLog(tmp_path / "z.db")
+    log.add(rec("a" * 32, created_at="2026-11-01T10:00:00+00:00"))
+    log.add(rec("b" * 32))
+    at = log.review("b" * 32, "correct", "sam")
+    new = log.get("b" * 32)
+    assert new["created_at"].endswith("Z") and "+00:00" not in new["created_at"]
+    assert at.endswith("Z") and new["review"]["reviewed_at"] == at
+    assert log.get("a" * 32)["created_at"] == "2026-11-01T10:00:00Z"   # a new write is Z too
+    with sqlite3.connect(tmp_path / "z.db") as db:   # a row an older release wrote
+        db.execute("UPDATE answers SET body = json_set(body, '$.created_at', '2026-11-01T10:00:00+00:00') WHERE answer_id = ?", ("a" * 32,))
+        db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, 'correct', 'old', '', '2026-11-02T10:00:00+00:00')", ("a" * 32,))
+    old = log.get("a" * 32)
+    assert old["created_at"] == "2026-11-01T10:00:00Z" and old["review"]["reviewed_at"] == "2026-11-02T10:00:00Z"
+    assert datetime.fromisoformat(old["created_at"].replace("Z", "+00:00")) == datetime(2026, 11, 1, 10, tzinfo=UTC)

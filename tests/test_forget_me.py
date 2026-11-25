@@ -5,6 +5,7 @@ over HTTP. Text the caller said or a template digit must never reach the audit l
 import asyncio
 import functools
 import json
+import re
 import time
 
 import httpx
@@ -481,3 +482,136 @@ def test_unlock_of_a_customer_who_is_not_locked_changes_nothing(env_strong):
     c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
     assert bank.execute("SELECT COUNT(*) FROM dob_failure_log WHERE customer_id='C1001'").fetchone()[0] == 1
+
+
+# The demo stack's store: a real sealed file in a 0700 folder, its key in a separate 0700 folder (compose.demo.yaml mounts the
+# store writable and the key read-only), loaded by call-state's own start path (VOICEPRINT_SEED, VOICEPRINT_KEY_FILE).
+@pytest.fixture
+def sealed(tmp_path, monkeypatch):
+    store, keys = tmp_path / "voiceprint", tmp_path / "voiceprint-key"
+    store.mkdir(mode=0o700)
+    keys.mkdir(mode=0o700)
+    key = keys / "key"
+    key.write_bytes(bytes(range(32)))
+    key.chmod(0o600)
+    path = store / "voiceprints.sealed"
+    VoicePrints(path=path, key=bytes(range(32))).enrol("C1001", [unit(0), unit(0)])
+    monkeypatch.setenv("VOICEPRINT_SEED", str(path))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(key))
+    return path, key
+
+
+def seeded_env(tmp_path, mem):  # consent=False: the seeded start grants it, as on the stack
+    return make_env(tmp_path, voiceprints=None, memory_delete=mem, consent=False)
+
+
+def console(e):
+    return TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def test_console_erasure_against_a_writable_sealed_store_completes(tmp_path, mem, sealed):
+    path, key = sealed
+    key_before = key.read_bytes()
+    e = seeded_env(tmp_path, mem)
+    assert voice(second_call(e), "C1001", unit(0)).json() == {"verified": True}  # enrolled, consented at start
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert not VoicePrints.load(path, key).has("C1001")  # gone from the file, not only from memory
+    assert path.stat().st_mode & 0o777 == 0o600 and key.read_bytes() == key_before
+    assert sorted(p.name for p in path.parent.iterdir()) == ["voiceprints.sealed"]  # no temp file left behind
+    assert voice(second_call(e), "C1001", unit(0)).json()["verified"] is False
+    assert console(e).get("/staff/customers/C1001/voice", headers=STAFF).json() == {"enrolled": False, "consent": False}
+    assert [r["reason"] for r in audit(e) if r["action"] == "forget_me"] == ["memory=1 voiceprint=True"]
+
+
+def test_in_call_forget_against_a_writable_sealed_store_answers_200(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert keypad(e).status_code == 200
+    r = forget(e)
+    assert (r.status_code, r.json()) == (200, {"done": True})
+    assert not VoicePrints.load(path, key).has("C1001") and path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_read_only_store_folder_is_why_the_demo_erasure_ended_partial(tmp_path, mem, sealed):
+    path, _ = sealed
+    before = path.read_bytes()
+    e = seeded_env(tmp_path, mem)
+    path.parent.chmod(0o500)  # what the old `:ro` mount gave call-state
+    try:
+        assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["voiceprint"]}
+    finally:
+        path.parent.chmod(0o700)
+    assert path.read_bytes() == before  # a failed rewrite leaves the store whole; a retry finishes
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+
+
+def test_re_enrol_after_erasure_matches_again_after_a_restart(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    store = VoicePrints.load(path, key)  # what `demo_voice_enrol.sh reenrol` runs: load, then enrol into the same file
+    store.enrol("C1001", [unit(0)])
+    assert path.stat().st_mode & 0o777 == 0o600
+    restarted = seeded_env(tmp_path, mem)  # the reseed recreates call-state: same state db, the store read at start
+    assert voice(restarted, "C1001", unit(0)).json() == {"verified": True}
+
+
+@pytest.mark.parametrize("damage", ["corrupt", "no key", "wrong key", "loose mode"])
+def test_a_bad_store_or_key_fails_closed_with_a_secret_free_error(tmp_path, mem, sealed, caplog, damage):
+    path, key = sealed
+    secret = key.read_bytes()
+    if damage == "corrupt":
+        path.write_bytes(b"\x00not sealed")
+    elif damage == "no key":
+        key.unlink()
+    elif damage == "wrong key":
+        key.write_bytes(bytes(32))
+    else:
+        path.chmod(0o644)
+    before = path.read_bytes()
+    with caplog.at_level("ERROR", logger="synapse.callstate"):
+        e = seeded_env(tmp_path, mem)
+    refused = [r.getMessage() for r in caplog.records if "voiceprint seed refused" in r.getMessage()]
+    assert len(refused) == 1 and re.fullmatch(r"voiceprint seed refused: [A-Za-z]+", refused[0]), refused  # the type name only
+    assert secret.hex() not in caplog.text and str(path) not in refused[0]
+    assert voice(e, "C1001", unit(0)).json()["verified"] is False  # nobody enrolled
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert path.read_bytes() == before  # an unloaded store is never rewritten
+
+
+def test_verify_during_a_forget_is_safe(sealed):
+    import threading
+    path, key = sealed
+    store = VoicePrints.load(path, key)
+    seen, errors, stop = set(), [], threading.Event()
+
+    def verify():
+        while not stop.is_set():
+            try:
+                s = store.score("C1001", unit(0))
+                seen.add(None if s is None else round(s, 6))
+            except Exception as ex:  # any error here is the bug
+                errors.append(ex)
+    t = threading.Thread(target=verify)
+    t.start()
+    try:
+        time.sleep(0.01)
+        assert store.delete("C1001")
+        time.sleep(0.01)
+    finally:
+        stop.set()
+        t.join()
+    assert errors == [] and seen <= {1.0, None} and store.score("C1001", unit(0)) is None
+    assert not VoicePrints.load(path, key).has("C1001")
+
+
+def test_empty_store_and_key_folders_start_call_state_with_nobody_enrolled(tmp_path, mem, monkeypatch, caplog):
+    for d in ("voiceprint", "voiceprint-key"):  # what scripts/stack.sh makes on a fresh machine
+        (tmp_path / d).mkdir(mode=0o700)
+    monkeypatch.setenv("VOICEPRINT_SEED", str(tmp_path / "voiceprint" / "voiceprints.sealed"))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(tmp_path / "voiceprint-key" / "key"))
+    e = seeded_env(tmp_path, mem)
+    assert "voiceprint seed refused" not in caplog.text  # an absent store is "nobody enrolled", not an error
+    assert voice(e, "C1001", unit(0)).json()["verified"] is False
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert list((tmp_path / "voiceprint").iterdir()) == []  # a forget never creates a store

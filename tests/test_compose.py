@@ -496,19 +496,25 @@ def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_print
     run("1")  # a second run keeps the value
     assert f.read_text().strip() == text
     assert (tmp_path / ".secrets/demo/voiceprint").stat().st_mode & 0o777 == 0o700  # the folder compose mounts, empty = nobody enrolled
+    assert (tmp_path / ".secrets/demo/voiceprint-key").stat().st_mode & 0o777 == 0o700  # the key folder, mounted on its own read-only; empty starts fine
     assert "ensure_demo_pepper" in stack_fn("up") and "ensure_demo_pepper" in stack_fn("recreate")
 
 
-DEMO_VOICEPRINT_MOUNT = "../.secrets/demo/voiceprint:/run/demo/voiceprint:ro"
+DEMO_VOICEPRINT_MOUNT = "../.secrets/demo/voiceprint:/run/demo/voiceprint"  # writable: an erasure rewrites the sealed store
+DEMO_VOICEPRINT_KEY_MOUNT = "../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro"  # the key never changes in a container
 
 
-def test_demo_voiceprint_seed_is_a_read_only_folder_on_callstate_only_and_enrolment_stays_off():
+def test_demo_voiceprint_store_is_writable_its_key_folder_read_only_on_callstate_only_and_enrolment_stays_off():
     demo = demo_doc()["services"]
     env = demo["callstate"]["environment"]
-    assert (env["VOICEPRINT_SEED"], env["VOICEPRINT_KEY_FILE"]) == ("/run/demo/voiceprint/voiceprints.sealed", "/run/demo/voiceprint/key")
-    assert [n for n, d in demo.items() if "voiceprint/" in str(d)] == ["callstate"]
+    assert (env["VOICEPRINT_SEED"], env["VOICEPRINT_KEY_FILE"]) == ("/run/demo/voiceprint/voiceprints.sealed", "/run/demo/voiceprint-key/key")
+    vols = {v.split(":")[1]: v for v in demo["callstate"]["volumes"] if "voiceprint" in v}
+    assert vols == {"/run/demo/voiceprint": DEMO_VOICEPRINT_MOUNT, "/run/demo/voiceprint-key": DEMO_VOICEPRINT_KEY_MOUNT}
+    assert env["VOICEPRINT_KEY_FILE"].startswith("/run/demo/voiceprint-key/")  # the key sits inside the read-only mount, never the writable one
+    assert [n for n, d in demo.items() if re.search(r"(\.secrets/demo|/run/demo)/voiceprint", str(d))] == ["callstate"]
     assert not [n for n, d in demo.items() if "SYNAPSE_VOICE_ENROL" in d.get("environment", {})]  # offline enrolment only: no in-call offer, no /voice/enrol
-    assert "VOICEPRINT_SEED" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "VOICEPRINT_SEED" not in base and "VOICEPRINT_KEY_FILE" not in base and "secrets/demo/voiceprint" not in base
 
 
 def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
@@ -517,8 +523,8 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT,
-                                            DEMO_VOICEPRINT_MOUNT])  # nothing else: no console db, no audit volume
-    assert all(str(v).endswith(":ro") for v in cs["volumes"])
+                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT])  # nothing else: no console db, no audit volume
+    assert [v for v in cs["volumes"] if not str(v).endswith(":ro")] == [DEMO_VOICEPRINT_MOUNT]  # the voiceprint store is the one writable mount
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
 

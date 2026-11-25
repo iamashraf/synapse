@@ -64,7 +64,7 @@ services:
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
       DOB_PEPPER_FILE: /run/demo/dob_pepper  # chat verify (date of birth) needs a pepper; unreadable file = call-state refuses to start (fail closed)
       VOICEPRINT_SEED: /run/demo/voiceprint/voiceprints.sealed  # demo voice enrolment (scripts/demo_voice_enrol.sh, C2001 only, synthetic voice); absent file = nobody enrolled
-      VOICEPRINT_KEY_FILE: /run/demo/voiceprint/key  # its key, mode 600; a bad key or seal logs "voiceprint seed refused" and nobody is enrolled. SYNAPSE_VOICE_ENROL stays off
+      VOICEPRINT_KEY_FILE: /run/demo/voiceprint-key/key  # its key, mode 600, in the read-only mount; a bad key or seal logs "voiceprint seed refused" and nobody is enrolled. SYNAPSE_VOICE_ENROL stays off
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
@@ -72,8 +72,11 @@ services:
       # the demo customers' hashes are made from it on first start; a new pepper needs a reset of call-state's state volume.
       # In the container the file must show as owned by uid 1000 (the app user); on the libkrun bind mounts it does (see compose.yaml, no userns_mode).
       - ../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro
-      # the folder, not the files: an empty folder starts fine (scripts/stack.sh makes it). Read-only, so an in-call forget of the demo template fails
-      - ../.secrets/demo/voiceprint:/run/demo/voiceprint:ro
+      # folders, not files: empty folders start fine (scripts/stack.sh makes both, 0700). call-state only; no other service mounts either.
+      # The store is writable so an erasure (console or in-call forget) can rewrite it (temp file, fsync, rename, mode 600); it holds templates only.
+      - ../.secrets/demo/voiceprint:/run/demo/voiceprint
+      # the key in its own folder, read-only: the container can never change or replace it
+      - ../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro
   memory:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table

@@ -295,7 +295,7 @@ ensure_demo_pepper() {
     (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
   fi
   chmod 600 "$f"
-  mkdir -p -m 700 "$ROOT/.secrets/demo/voiceprint"  # compose.demo.yaml mounts the folder; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
+  mkdir -p -m 700 "$ROOT/.secrets/demo/voiceprint" "$ROOT/.secrets/demo/voiceprint-key"  # compose.demo.yaml mounts both folders; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
 }
 
 # call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it

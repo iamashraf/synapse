@@ -287,6 +287,12 @@ def check_demo_mtls(r):
     assert cs.get("OTP_SENDER") == "demo_phone"  # chat verify without a code sender refuses to start
     # the date-of-birth pepper file stays mounted read-only and named (chat verify needs it); the overlay merge must not drop it
     assert cs["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper" and "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro" in r["callstate"]["volumes"]
+    # the voiceprint store (writable) and its key folder (read-only) survive the merge, on call-state only
+    vp = {_tgt(v): v for v in r["callstate"]["volumes"] if "voiceprint" in v}
+    assert vp == {"/run/demo/voiceprint": "../.secrets/demo/voiceprint:/run/demo/voiceprint",
+                  "/run/demo/voiceprint-key": "../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro"}
+    assert cs["VOICEPRINT_KEY_FILE"] == "/run/demo/voiceprint-key/key"
+    assert [n for n, d in r.items() if n != "callstate" and "/demo/voiceprint" in str(d)] == []
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
     origins = cs["CALL_ALLOWED_ORIGINS"].split(",")
     assert sorted(origins) == sorted(["https://127.0.0.1:8800", "https://localhost:8800", cu["CUSTOMER_ORIGIN"], r["console"]["environment"]["CONSOLE_SIM_ORIGIN"]])

@@ -11,6 +11,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ic.sm{width:16px;height:16px}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* Programmatic focus targets (tabIndex -1, like the call body) take focus for screen readers only: no ring on load. */
+[tabindex="-1"]:focus-visible{outline:none}
 .skip{position:absolute;left:var(--s-4);top:-80px;background:var(--bg-surface);padding:var(--s-2) var(--s-3);border:1px solid var(--line-strong);border-radius:var(--r-1);z-index:9}
 .skip:focus{top:var(--s-2)}
 /* header */

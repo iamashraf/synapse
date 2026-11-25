@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { MicDeniedError, type JoinRoom } from './livekit';
 import { createRealCaller } from './realCaller';
@@ -132,8 +132,8 @@ describe('real caller: chat', () => {
       return sseResponse([st('ended')]);
     });
     await t.create('chat', 'l', 'c');
-    await settle();
-    expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']);
+    // Three streams in a row, each after the one before it ended: wait for the result, not for a fixed time.
+    await vi.waitFor(() => { expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']); });
   });
 
   it('retries a 408 or 429 on the stream, and still ends as closed on 403, 404 and 409', async () => {
@@ -145,7 +145,7 @@ describe('real caller: chat', () => {
         return streams === 1 ? json({}, status) : sseResponse([msg(1, 'assistant', 'back')]);
       });
       await t.create('chat', 'l', 'c');
-      await settle();
+      await vi.waitFor(() => { expect(ends ? events.some((e) => e.type === 'ended') : events.some((e) => e.type === 'message'), String(status)).toBe(true); });
       expect(streams > 1, String(status)).toBe(!ends);
       expect(events.some((e) => e.type === 'message'), String(status)).toBe(!ends);
       expect(events.at(-1), String(status)).toEqual(ends ? { type: 'ended', reason: 'closed' } : expect.objectContaining({ type: 'message' }));

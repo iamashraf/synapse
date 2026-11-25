@@ -12,6 +12,10 @@ import { FIXTURE_INVITE, resetFixtureInvites, withActivateFixtures } from './fix
 import { formatInviteCode } from './inviteCode';
 import { messages } from './messages';
 
+// These tests type passwords key by key and wait for several screens: under a loaded machine the defaults (the 5 s default for a test) are too tight.
+// Only the limit is longer; every assertion is the same (the 5 s query wait is set in src/test/setup.ts).
+vi.setConfig({ testTimeout: 20_000 });
+
 // Obvious placeholders: nothing here resembles a real password or invite.
 const GOOD = 'placeholder-pass-1234';
 const SAME = 'aaaaaaaaaaaaaa';

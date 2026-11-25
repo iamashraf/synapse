@@ -657,3 +657,11 @@ def test_a_crash_after_the_move_before_the_rebuild_never_loads_it(tmp_path, monk
     assert client.get("/healthz").json()["passages"] == 1
     g = client.get("/documents/giraffe-fees", headers={"Authorization": f"Bearer {TOKEN}"}).json()
     assert g["status"] == "withdrawn" and g["withdrawn_by"] == "admin.one" and g["withdrawn_at"] == "2026-11-24T10:00:00Z"
+
+
+def test_a_leftover_draft_does_not_hide_the_approved_file_from_withdraw(env):
+    approved_doc(env)
+    env.up(name="spare.md")   # the state approve allows when its draft unlink fails: a draft and the live file under one name
+    (env.drafts / "spare.md").rename(env.drafts / "wire-fees.md")
+    assert withdraw(env).status_code == 200
+    assert not cited(env) and (env.withdrawn / "wire-fees.md").exists()

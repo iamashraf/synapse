@@ -180,9 +180,8 @@ class DocStore:
         if not isinstance(by, str) or not passages._APPROVER.fullmatch(by):
             raise DocRefused("invalid document")
         with self._lock:
-            found = self._find(doc_id)
-            if found is None or found[0] != "approved" or found[1].parent != self.approved:   # a draft, a bank document and a missing one look the same
-                raise DocRefused("not found")
+            if not re.fullmatch(STEM, doc_id) or not (self.approved / f"{doc_id}.md").is_file():   # a draft, a bank document and a missing one look the same
+                raise DocRefused("not found")   # checked directly, not by _find: a leftover draft of a live document must not hide it
             for p in [*passages.document_paths(self.bank), *passages.document_paths(self.approved)]:
                 try:
                     meta = passages._parse(p)[0]
@@ -190,7 +189,7 @@ class DocStore:
                     continue   # an unreadable file is not a reference; the rebuild still refuses it
                 if p.stem != doc_id and meta.get("superseded_by") == doc_id:
                     raise DocRefused("in use")   # the rebuild would refuse a dangling superseded_by
-            src, dest = found[1], self.withdrawn / f"{doc_id}.md"
+            src, dest = self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md"
             side, tmp = self.withdrawn / f"{doc_id}{SIDECAR}", self.withdrawn / f".{doc_id}.withdrawn.tmp"
             at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             try:

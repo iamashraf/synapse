@@ -137,7 +137,7 @@ export const messages = {
     consequence: 'The customer goes to the back of that queue. You will not be offered the call again.',
     group: 'Queue',
     closed: 'Closed now',
-    nobody: 'Nobody signed in',
+    nobody: 'Nobody ready',
     empty: 'There is no other queue to transfer to.',
     confirm: 'Transfer',
     busy: 'Transferring',

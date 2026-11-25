@@ -901,8 +901,9 @@ def test_a_transfer_without_an_attachment_still_names_the_old_queue(env):
 
 
 def test_transferring_person_is_never_offered_it_back(env):
-    eid = live_with_spec(env, bob="not_ready")
+    eid = live_with_spec(env)  # bob is ready: the target is staffed
     m = env.eng.transfer("ann", eid, "spec")
+    env.sign_in("bob", "not_ready", "break")  # and leaves before the router runs
     env.t += 1
     env.eng.wrapup_saved("ann", "transferred")
     assert env.store.presence("ann").state == "ready"
@@ -1134,9 +1135,10 @@ def test_a_takeover_wrap_up_never_rewrites_the_previous_call(env):
 
 
 def test_after_a_transfer_a_takeover_wrap_up_saves_and_says_transferred_only_for_the_transfer(env):
-    old = live_with_spec(env, bob="not_ready")
+    old = live_with_spec(env)
     env.sign_in("sue", "not_ready", "break")
     env.eng.transfer("ann", old, "spec")
+    env.sign_in("bob", "not_ready", "break")  # nobody but ann is free for the next call
     env.t += 1
     env.eng.wrapup_saved("ann", "transferred")
     take_live(env, "ann", CALL2)

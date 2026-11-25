@@ -1037,6 +1037,26 @@ def test_transfer_targets_staffed_uses_the_reachable_rule(w):
     err(_transfer(w, eid), 409, "target_unavailable")  # the same rule refuses the transfer (the engine's other_left case)
 
 
+@pytest.mark.parametrize("state", ["not_ready", "wrap_up", "on_call"])
+def test_transfer_targets_are_not_staffed_by_someone_who_cannot_take_an_offer(w, state):
+    eid, eng = _transferable(w)
+    import dataclasses
+    with eng.store.tx():  # bob is signed in and his page is open, but he is not ready
+        eng.store.put_presence(dataclasses.replace(eng.store.presence("bob"), state=state, reason="break" if state == "not_ready" else None))
+    assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
+    err(_transfer(w, eid), 409, "target_unavailable")
+
+
+def test_transfer_targets_are_staffed_per_queue_by_its_skills(w):
+    eid, eng = _transferable(w)
+    _spec_queue(eng, skills=("fraud",))
+    assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
+    err(_transfer(w, eid), 409, "target_unavailable")
+    eng.set_presence("bob", "ready", skills=["fraud"])
+    assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": True}]
+    assert _transfer(w, eid).status_code == 200
+
+
 def test_transfer_targets_refuse_a_non_owner_an_unknown_eid_and_a_call_not_live(w):
     eid, eng = _transferable(w)
     for r in (_targets(w, eid, "bob"), _targets(w, "f" * 12), _targets(w, "nope")):

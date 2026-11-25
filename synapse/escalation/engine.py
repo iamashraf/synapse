@@ -339,7 +339,7 @@ class EscalationEngine:
             if q is None or qid == e.qid:
                 raise EscalationRefused("bad_target")
             open_now = is_open(parse_hours(q.hours), q.tz, now)
-            if not open_now or not self._staffed(user, now):
+            if not open_now or not self._staffed(user, now, q):
                 raise EscalationRefused("target_unavailable")
             if self.store.transfers_of(e.call_id) >= _MAX_TRANSFERS:
                 raise EscalationRefused("transfer_limit")
@@ -360,9 +360,12 @@ class EscalationEngine:
             return m
         return self._do(f)
 
-    def _staffed(self, user, now) -> bool:
-        """Someone other than `user` the router could offer to: what a transfer target needs, and what the target list shows."""
-        return any(p.user != user and pres.reachable(p, now) for p in self.store.all_presence())
+    def _staffed(self, user, now, q) -> bool:
+        """Someone other than `user` the router could offer `q`'s call to at once: ready, reachable, with the queue's skills.
+        What a transfer target needs, and what the target list shows."""
+        need = set(q.skills)
+        return any(p.user != user and p.state == "ready" and pres.reachable(p, now) and need <= set(p.skills)
+                   for p in self.store.all_presence())
 
     def transfer_targets(self, user, eid) -> list[tuple[Queue, bool, bool]]:
         """(queue, open now, staffed) for every queue but the escalation's own, by name; the owner of a live row only."""
@@ -370,8 +373,7 @@ class EscalationEngine:
             now, e = self.clock(), self.store.get(eid)
             if e is None or e.owner != user or e.state != "live":
                 raise EscalationRefused("conflict")
-            staffed = self._staffed(user, now)
-            return [(q, is_open(parse_hours(q.hours), q.tz, now), staffed)
+            return [(q, is_open(parse_hours(q.hours), q.tz, now), self._staffed(user, now, q))
                     for q in sorted(self.store.queues(), key=lambda q: q.name) if q.qid != e.qid]
 
     def call_ended(self, call_id) -> Moved | None:

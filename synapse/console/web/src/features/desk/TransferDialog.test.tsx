@@ -67,7 +67,7 @@ describe('TransferDialog', () => {
     expect(screen.getByText('Closed now')).toBeTruthy();
     expect(closed.getAttribute('aria-describedby')).toBe(screen.getByText('Closed now').id);
     expect((await queue('Fraud')).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Nobody signed in')).toBeTruthy();
+    expect(screen.getByText('Nobody ready')).toBeTruthy();
   });
 
   it('puts focus on the first queue when it opens', async () => {

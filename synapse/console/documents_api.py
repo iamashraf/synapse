@@ -232,12 +232,13 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         if body.confirm is not True or body.confirm_id != doc_id:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
-        if not withdraws.allow(who.sid):
+        if withdraws.full(who.sid):   # checked before either is spent: a refusal by one never uses a slot of the other
             audit(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
             audit(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
+        withdraws.allow(who.sid)
         audit(ctx, who.user.id, "document.withdraw", res, "attempt", "ok")
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/withdraw", ok=(200, 404, 422, 503), json={"withdrawn_by": approver_name(who.user)})

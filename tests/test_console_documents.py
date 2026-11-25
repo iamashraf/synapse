@@ -1,6 +1,7 @@
 """Documents routes through the real app: admin only, CSRF, confirm, audit (attempt + result, no text), masking, dropped keys, fixed 503s."""
 import base64
 import json
+import types
 
 import httpx
 import pytest
@@ -418,6 +419,17 @@ def test_withdraw_has_its_own_limit_of_3(env, wup):
     assert r.status_code == 429 and r.json()["error"]["message"] == "Too many withdrawals. Try again in a minute."
     assert len(wup.seen) == n and (rows(env)[-1]["action"], rows(env)[-1]["outcome"], rows(env)[-1]["reason"]) == ("document.withdraw", "denied", "rate_limit")
     assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200   # the other document actions still answer
+
+
+def test_withdraw_refused_by_the_shared_limit_spends_none_of_the_3(wup, monkeypatch, tmp_path):
+    now = [1000.0]
+    monkeypatch.setattr("synapse.console.documents_api.time", types.SimpleNamespace(time=lambda: now[0]))
+    admin = Env(tmp_path, documents=DocumentsConfig(wup.client)).admin
+    assert [post(admin, "/api/documents/wire-fees/approve", APPROVE).status_code for _ in range(10)] == [200] * 10
+    now[0] += 40
+    assert [post(admin, WD, APPROVE).status_code for _ in range(5)] == [429] * 5   # the shared limit refuses these
+    now[0] += 21   # the approves have aged out, the refused withdrawals have not
+    assert [post(admin, WD, APPROVE).status_code for _ in range(3)] == [200] * 3   # all 3 withdrawals are still there
 
 
 def test_withdraw_limit_is_per_session(env, wup):

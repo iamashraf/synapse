@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import { isApiError, type AcceptHandoff } from '@/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiQuery, endpoints, isApiError, type AcceptHandoff } from '@/api';
 import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
-import { useAside, useCallTranscript } from './queries';
+import { useAside, useCallTranscript, usePendingReplies, useSetPendingReplies } from './queries';
 import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
@@ -97,15 +98,29 @@ function Aside({ join }: { readonly join: JoinAside }) {
   return token === null ? null : <Banner tone="ai" role="status" title={m.call.whispering} />;
 }
 
-function ReplyBox({ eid }: { readonly eid: string }) {
+/** `persons`: how many person lines the polled transcript holds (undefined until it is read). A reply is Sent only once it shows there:
+ *  the server can still drop a taken reply (the call moved on), and the wrap-up says so. */
+function ReplyBox({ eid, callId, persons }: { readonly eid: string; readonly callId: string; readonly persons: number | undefined }) {
   const [text, setText] = useState('');
   const [sentNote, setSentNote] = useState(false);
   const say = useSay(eid);
+  const client = useQueryClient();
+  const pending = usePendingReplies();
+  const setPending = useSetPendingReplies();
+  useEffect(() => {
+    if (persons !== undefined && pending.some((p) => persons > p.after)) setPending((all) => all.filter((p) => persons <= p.after));
+  }, [persons, pending, setPending]);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (text.trim() === '' || say.isPending) return;
     setSentNote(false);
-    say.mutate(text, { onSuccess: () => { setText(''); setSentNote(true); } });
+    say.mutate(text, { onSuccess: () => {
+      // an unread transcript gives no count: the reply then stays pending, so a wrap-up warns rather than a false Sent
+      setPending((all) => [...all, { text, after: (persons ?? Number.MAX_SAFE_INTEGER) + all.length }]);
+      setText('');
+      setSentNote(true);
+      void client.invalidateQueries({ queryKey: apiQuery(endpoints.call, { params: { id: callId } }).queryKey });
+    } });
   };
   const lost = say.error && isApiError(say.error) && say.error.status === 409;
   return (
@@ -120,7 +135,7 @@ function ReplyBox({ eid }: { readonly eid: string }) {
         <div className="row g2">
           <Button type="submit" variant="primary" loading={say.isPending}>{say.isPending ? m.reply.sending : m.reply.send}</Button>
           <span className="xs muted">{m.reply.count(text.length, m.reply.max)}</span>
-          <span role="status" className="xs">{sentNote ? m.reply.sent : ''}</span>
+          <span role="status" className="xs">{!sentNote ? '' : pending.length > 0 ? m.reply.onItsWay : m.reply.sent}</span>
         </div>
       </form>
     </Panel>
@@ -167,7 +182,7 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, ca
           </>
         )}
       </Panel>
-      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
+      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} callId={callId} persons={detail.data?.transcript.filter((t) => t.who === 'person').length} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
     </section>
   );
 }

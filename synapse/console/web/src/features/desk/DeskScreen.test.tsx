@@ -401,6 +401,25 @@ describe('desk accept, reply and wrap-up', () => {
     expect((box as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('says Sent only once the caller\'s transcript shows the reply, and warns at wrap-up when it never does', async () => {
+    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined)); // taken, but dropped as stale: no person line
+    const user = await acceptChat();
+    const box = screen.getByRole('textbox', { name: 'Your reply to the caller' });
+    await user.type(box, 'One moment please.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => { expect((box as HTMLTextAreaElement).value).toBe(''); });
+    expect(await screen.findByText('On its way to the caller.')).toBeTruthy();
+    expect(screen.queryByText('Sent.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await screen.findByRole('button', { name: 'Save wrap-up' });
+    const banner = (await screen.findByText('Your last reply did not reach the caller.')).closest('.alert');
+    expect(banner?.getAttribute('role')).toBe('alert');
+    expect(banner?.textContent).toContain('One moment please.');
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('Offers');
+    expect(screen.queryByText('Your last reply did not reach the caller.')).toBeNull();
+  });
+
   it('keeps the text in the box and says so when the reply fails', async () => {
     serve((path) => (path.endsWith('/say') ? refuse(409, 'conflict') : undefined));
     const user = await acceptChat();

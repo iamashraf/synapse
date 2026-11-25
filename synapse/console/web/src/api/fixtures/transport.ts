@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -112,7 +112,9 @@ const routes: readonly Route[] = [
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
-    return found ? { status: 200, body: wireCallDetail(found) } : failure(404, 'not_found', 'There is no such call.');
+    if (!found) return failure(404, 'not_found', 'There is no such call.');
+    const person = fixtureSpoken(found.id).map((text) => ({ at: new Date().toISOString(), who: 'person' as const, text }));
+    return { status: 200, body: wireCallDetail({ ...found, transcript: [...found.transcript, ...person] }) };
   }, 'calls.read'),
   route('GET', '/api/calls/{id}/actions', ({ params, empty }) => ({
     status: 200,
@@ -263,7 +265,9 @@ const routes: readonly Route[] = [
   route('POST', '/api/agent/escalations/{eid}/say', ({ params, body }) => {
     const text = (body as { text?: unknown } | undefined)?.text;
     if (typeof text !== 'string' || text.trim() === '' || text.length > 1000) return failure(422, 'invalid_request', 'The request is not valid.');
-    return fixtureOwns(params['eid'] ?? '') ? { status: 200, body: { ok: true } } : failure(409, 'conflict', 'The request conflicts with the current state.');
+    if (!fixtureOwns(params['eid'] ?? '')) return failure(409, 'conflict', 'The request conflicts with the current state.');
+    fixtureSpoke(params['eid'] ?? '', text);
+    return { status: 200, body: { ok: true } };
   }, 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
     const eid = params['eid'] ?? '';

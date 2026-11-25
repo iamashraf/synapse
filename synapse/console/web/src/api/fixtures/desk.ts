@@ -89,7 +89,18 @@ export function fixtureHeartbeat(): Record<string, unknown> {
   return { ok: true, presence, reason: presence === said?.state ? said.reason : null };
 }
 
+/** The person lines the worker delivered, per call: a reply the server took shows in that call's transcript, as on the stack. */
+const spoken = new Map<string, string[]>();
+export function fixtureSpoke(eid: string, text: string): void {
+  const callId = eid === VOICE ? 'a210' : 'k1c7';
+  spoken.set(callId, [...(spoken.get(callId) ?? []), text]);
+}
+export function fixtureSpoken(callId: string): readonly string[] {
+  return spoken.get(callId) ?? [];
+}
+
 export function resetFixtureDesk(): void {
+  spoken.clear();
   said = undefined;
   firstLook = undefined;
   resolved.clear();

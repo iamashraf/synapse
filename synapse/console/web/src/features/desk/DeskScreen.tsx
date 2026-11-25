@@ -8,7 +8,7 @@ import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { lastBeatSeq, useBeatLimited, useNotePresence, useNow, useOffers, useServerPresence } from './queries';
+import { lastBeatSeq, useBeatLimited, useNotePresence, useSetPendingReplies, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -93,6 +93,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
   const server = useServerPresence();
   const beatLimited = useBeatLimited();
+  const setPending = useSetPendingReplies();
   const offers = useOffers(presence === 'ready' && !taken);
   const notePresence = useNotePresence();
   const announcement = useAnnouncement(offers.data?.offers);
@@ -143,7 +144,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   if (restore.isPending) {
     body = <SkeletonRows label={m.restore.loading} rows={2} />;
   } else if (taken && wrapping) {
-    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence('ready'); }} />;
+    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={() => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence('ready'); }} />;
   } else if (taken) {
     body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
   } else if (presence === 'offline') {

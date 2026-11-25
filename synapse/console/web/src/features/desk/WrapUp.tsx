@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { endpoints, isApiError, request, type WrapupBody } from '@/api';
 import { Banner, Button, Field, Panel, Select } from '@/ui';
 import { messages as m } from './messages';
+import { usePendingReplies } from './queries';
 import { deskTestIds } from './testIds';
 
 type Disposition = WrapupBody['disposition'];
@@ -24,12 +25,14 @@ export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
     mutationFn: (disposition: Disposition) => request(endpoints.agentWrapup, { body: { disposition } }),
     onSuccess: onSaved,
   });
+  const lost = usePendingReplies().at(-1);
   const notYet = save.isError && isApiError(save.error) && save.error.status === 409;
   const problem = notYet ? m.wrapup.notYet : m.wrapup.failed;
   return (
     <Panel title={m.wrapup.title}>
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(transferred ? 'transferred' : value); }}>
         <p className="sm">{transferred ? m.wrapup.transferredLead : m.wrapup.lead}</p>
+        {lost && <Banner tone="warning" role="alert" title={m.wrapup.replyLost}><q>{lost.text}</q></Banner>}
         {save.isError && <Banner tone={notYet ? 'warning' : 'danger'} role="alert" title={problem.title}>{problem.body}</Banner>}
         {transferred ? <p data-testid={deskTestIds.wrapupTransferred}><b>{m.wrapup.transferredTo(transferred.name)}</b></p> : (
           <Field label={m.wrapup.disposition}>

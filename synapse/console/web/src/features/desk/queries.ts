@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type Heartbeat } from '@/api';
 
@@ -70,6 +70,21 @@ export function useNotePresence(): (presence: Heartbeat['presence'], reason: str
 /** What the server last said the agent's state is, from the heartbeat. */
 export function useServerPresence(): ServerPresence | undefined {
   return useQuery<ServerPresence | null>({ queryKey: PRESENCE_KEY, queryFn: () => null, enabled: false, staleTime: Infinity }).data ?? undefined;
+}
+
+const PENDING_KEY = ['desk', 'pending-replies'] as const;
+/** A reply the server took that the caller's transcript does not show yet. It is delivered once the transcript holds more
+ *  than `after` person lines (lines land in the order typed). Memory only: never in browser storage. */
+export interface PendingReply {
+  readonly text: string;
+  readonly after: number;
+}
+export function usePendingReplies(): readonly PendingReply[] {
+  return useQuery<readonly PendingReply[]>({ queryKey: PENDING_KEY, queryFn: () => [], enabled: false, staleTime: Infinity }).data ?? [];
+}
+export function useSetPendingReplies(): (change: (pending: readonly PendingReply[]) => readonly PendingReply[]) => void {
+  const client = useQueryClient();
+  return useCallback((change) => { client.setQueryData<readonly PendingReply[]>(PENDING_KEY, (old) => change(old ?? [])); }, [client]);
 }
 
 const LIMITED_KEY = ['desk', 'beat-limited'] as const;

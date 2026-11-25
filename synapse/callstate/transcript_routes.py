@@ -184,7 +184,7 @@ def router(ctx: Ctx) -> APIRouter:
             if call.get("summary_off"):  # the caller's data was forgotten on this call: a late write must not land
                 raise HTTPException(409, "summary off")
             text = mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
-            if screen(text).flagged:
+            if not text.strip() or screen(text).flagged:  # a blank one would erase the summary it replaces
                 raise HTTPException(422, "summary refused")
             call["record"].summary = text[:SUMMARY_MAX]  # cut after masking: a half number cannot leak
         return Response(status_code=204)

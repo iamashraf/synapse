@@ -384,11 +384,13 @@ async def entrypoint(ctx: JobContext):
     consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     directive_after = 0  # the newest directive a worker took; the pump starts after it (a failed read starts at 0)
     before = None  # a task: what the call said before the line dropped
+    prior = ""  # the record's summary: a resumed or redispatched worker summarises on from it
     if meta.resume:
         try:
             record = await fetch_record(client)
             client.seed_seq(record)
             directive_after = int(record.get("directive_after") or 0)
+            prior = record.get("summary") or ""
             first = resumed_agent(record, **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
@@ -404,6 +406,7 @@ async def entrypoint(ctx: JobContext):
             client.seed_seq(rec)
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             directive_after = int(rec.get("directive_after") or 0)
+            prior = rec.get("summary") or ""
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)(**kw)
@@ -418,7 +421,7 @@ async def entrypoint(ctx: JobContext):
     background.add(poster)
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
-    summary = RollingSummary(session, client, evidence.ledger, background)  # the handoff note's summary (ADR 0083)
+    summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
 
     async def save_all():
         extra = {"prefix": await before} if before else {}

@@ -177,3 +177,52 @@ async def test_a_new_participant_starts_the_summary_afresh(monkeypatch):
     msgs.append(SimpleNamespace(role="user", text_content="new last"))
     r.turn(); await settle(r)
     assert "new 0" in sdk.prompts[1] and "line 0" not in sdk.prompts[1] and len(client.saved) == 1
+
+
+class Refusing(Client):
+    """call-state refuses every write: a forget fenced the call (a staff forget the worker never hears of)."""
+
+    async def save_summary(self, text):
+        import httpx
+        req = httpx.Request("PUT", "http://x/calls/c1/summary")
+        raise httpx.HTTPStatusError("409", request=req, response=httpx.Response(409, json={"detail": "summary off"}, request=req))
+
+
+@sync
+async def test_a_fenced_call_stops_the_summariser(monkeypatch):
+    """After call-state answers "summary off" no more model requests are made for this call (cost, and the caller's lines)."""
+    sdk = FakeSdk()
+    r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, Refusing())
+    r.turn(); await settle(r)
+    msgs += [SimpleNamespace(role="user", text_content="more")] * HANDOFF_TURNS * 2
+    r.turn(); await settle(r)
+    assert len(sdk.prompts) == 1
+
+
+@sync
+async def test_a_resumed_worker_builds_on_the_stored_summary(monkeypatch):
+    """A new worker has none of the earlier turns: its first summary must cover them through the stored one, not drop them."""
+    monkeypatch.setattr(common, "make_async_sdk", lambda role: sdk)
+    sdk, client = FakeSdk(), Client()
+    session, msgs = session_with(HANDOFF_TURNS + 1)
+    r = RollingSummary(session, client, background=set(), prior="The caller lost a card in Paris and froze it.")
+    r.turn(); await settle(r)
+    assert "lost a card in Paris" in sdk.prompts[0] and "line 0" in sdk.prompts[0]
+    r.restart()  # a new participant: the earlier summary is not theirs either
+    msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS + 1)]
+    r.turn(); await settle(r)
+    assert "lost a card in Paris" not in sdk.prompts[1]
+
+
+@pytest.mark.parametrize("meta", [{}, {"resume": True}])
+def test_entrypoint_seeds_the_summary_from_the_record(monkeypatch, meta):
+    import json
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    seen = []
+    real = agent.RollingSummary
+    monkeypatch.setattr(agent, "RollingSummary", lambda *a, **kw: seen.append(kw.get("prior")) or real(*a, **kw))
+    ctx = fake_job_ctx(monkeypatch, record={"active": "front_door", "summary": "Earlier: a lost card."})
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", **meta})
+    asyncio.run(agent.entrypoint(ctx))
+    assert seen == ["Earlier: a lost card."]

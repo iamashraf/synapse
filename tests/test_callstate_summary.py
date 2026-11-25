@@ -1,6 +1,8 @@
 """The call record's summary: the worker submits it, call-state masks, screens, caps and stores it (ADR 0083)."""
 import json
 
+import pytest
+
 from livekit.agents import llm
 from test_callstate import env, mk, record, verify, worker  # noqa: F401
 
@@ -140,3 +142,12 @@ def test_the_worker_client_writes_the_summary_the_handoff_note_reads(env):
         finally:
             await client.aclose()
     assert "reported a lost debit card" in note(asyncio.run(go()))
+
+
+@pytest.mark.parametrize("blank", ["", "   \n"])
+def test_an_empty_summary_never_replaces_one(env, blank):
+    c, _, _ = env
+    call = mk(c)
+    assert put(c, call, "The caller lost a card.").status_code == 204
+    assert put(c, call, blank).status_code == 422
+    assert record(c, call)["summary"] == "The caller lost a card."

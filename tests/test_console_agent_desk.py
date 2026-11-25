@@ -380,7 +380,7 @@ def test_transfer_refusals_carry_the_code_and_the_consoles_own_text(desk, code, 
 def test_transfer_targets_refusal_passes_the_code_through(desk):
     desk.answer = refuse("conflict")
     r = send(desk.env.agent, "GET", TARGETS, None)
-    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict" and "1234" not in r.text
 
 
 def test_transfer_down_writes_a_failure_row_on_the_escalation(desk):
@@ -449,7 +449,7 @@ def test_a_conflict_without_a_landed_transfer_stays_a_conflict(desk, open_):
 def test_a_conflict_whose_re_read_fails_stays_a_conflict(desk, mine):
     desk.answer = lambda req: refuse("conflict")(req) if req.url.path.endswith("/transfer") else mine
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict" and "1234" not in r.text
 
 
 @pytest.mark.parametrize("who", ["sup", "admin", "su"])

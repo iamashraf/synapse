@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Valida
 from . import masking
 from .auth import Subject, audit, require
 from .calls_api import CallsConfig, _cause, _down as _calls_down
-from .callstate_client import CallStateDown, Refused
+from .callstate_client import OWN_REFUSALS, REFUSALS, CallStateDown, Refused
 from .errors import ApiError
 from .throttle import RateLimit
 
@@ -27,6 +27,7 @@ ACTION = "desk.handle"
 CALL_ID = re.compile(r"[0-9a-f]{32}")
 QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
 TRANSFER = "agent.transfer"
+NOT_NOW = "This call cannot be transferred right now."  # the transfer routes' words for any other refusal: call-state's never travel on
 
 
 class Presence(BaseModel):  # the same fields and limits as call-state's
@@ -190,7 +191,12 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
     async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
-        out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets")  # a read: not audited
+        try:
+            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets")  # a read: not audited
+        except ApiError as x:
+            if x.code in REFUSALS:  # a call-state refusal, not the console's own 404 or 503
+                x.message = NOT_NOW
+            raise
         try:
             return Targets.model_validate(out)
         except ValidationError:
@@ -215,7 +221,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
                 _outcome(request, who, TRANSFER, "success", "transfer_confirmed", resource=res)
                 return done
             _outcome(request, who, TRANSFER, "failure", "denied", resource=res)
-            raise ApiError(e.status, e.code, e.message) from None
+            raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW) from None
         except (CallStateDown, ValidationError) as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
             raise _down(request, who, None, _cause(e), TRANSFER, res) from None

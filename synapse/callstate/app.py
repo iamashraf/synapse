@@ -231,16 +231,37 @@ def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
     return hmac.new(pepper.encode(), _scrypt(dob_iso, salt), "sha256").digest()
 
 
+@contextmanager
+def _immediate(db: sqlite3.Connection):
+    """One BEGIN IMMEDIATE transaction: a second process starting on the same file waits, then sees this one's work."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    db.execute("COMMIT")
+
+
 def _migrate(db: sqlite3.Connection, pepper: str | None, now: float | None = None):
-    """Idempotent. Adds the voice columns to a bank file from before voice login, and fills any missing date-of-birth hash
-    for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start without one left.
-    Wrong PINs from before pin_failure_at count from `now` (the wall clock), so an old lock ends PIN_LOCK_DECAY after it."""
+    """Idempotent, in one transaction. Adds the voice columns to a bank file from before voice login, and fills any missing
+    date-of-birth hash for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start
+    without one left. Wrong PINs from before pin_failure_at count from `now` (the wall clock), so an old lock ends PIN_LOCK_DECAY after it."""
+    with _immediate(db):
+        _migrate_in_tx(db, pepper, now)
+
+
+def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None) -> None:
     have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
                       ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL")):
         if col not in have:
-            db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+            try:
+                db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError as e:  # an opener that does not take the lock (an older build) added it first
+                if "duplicate column" not in str(e):
+                    raise
     db.execute("UPDATE customers SET pin_failure_at=? WHERE failures>0 AND pin_failure_at IS NULL", (time.time() if now is None else now,))
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
@@ -256,19 +277,16 @@ def _migrate(db: sqlite3.Connection, pepper: str | None, now: float | None = Non
 
 
 def _seed(db: sqlite3.Connection):
-    db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
-    db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
-    for ddl in ACCOUNT_TABLES:
-        db.execute(ddl)
-    if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
-        if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
-            db.execute("BEGIN IMMEDIATE")
-            _insert_accounts(db)
-            db.execute("COMMIT")
-        return
-    db.execute("BEGIN IMMEDIATE")
-    _insert_seed(db)
-    db.execute("COMMIT")
+    with _immediate(db):  # the counts are read under the lock: two starts at once seed once
+        db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
+        db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+        for ddl in ACCOUNT_TABLES:
+            db.execute(ddl)
+        if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
+            if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
+                _insert_accounts(db)
+            return
+        _insert_seed(db)
 
 
 SEED_PINS = [("C1001", "4821"), ("C1002", "7305")]

@@ -102,11 +102,13 @@ What to know:
 
 ### One-time key move (stacks enrolled before the key had its own folder)
 
-The key used to sit in `voiceprint/` next to the store. Move it before the first recreate with this change, or call-state logs `voiceprint seed refused` and nobody is enrolled:
+The key used to sit in `voiceprint/` next to the store. `scripts/stack.sh` moves it to `voiceprint-key/key` (mode 600) whenever it runs with `STACK_DEMO=1` (`up`, `recreate`), before any container starts. A copy left in both places is removed. Two different keys stop the script with `two different voiceprint keys` and nothing started: keep the one the store was sealed with.
+
+To move it by hand instead, before the first recreate (else call-state logs `voiceprint seed refused` and nobody is enrolled):
 
 ```sh
 git check-ignore -q .secrets/demo/voiceprint-key/key && echo ignored   # must print "ignored"
-mkdir -m 700 .secrets/demo/voiceprint-key
+mkdir -p -m 700 .secrets/demo/voiceprint-key
 mv .secrets/demo/voiceprint/key .secrets/demo/voiceprint-key/key
 chmod 600 .secrets/demo/voiceprint-key/key
 ```

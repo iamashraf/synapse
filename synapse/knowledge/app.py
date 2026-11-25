@@ -126,6 +126,11 @@ class ApproveBody(BaseModel):
     approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
 
 
+class WithdrawBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    withdrawn_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+
+
 class ReviewBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     verdict: Literal["correct", "incorrect"]
@@ -259,15 +264,15 @@ def answer_view(a: dict, full: bool) -> dict:
     return out
 
 
-def _dirs() -> tuple[Path, Path, Path]:
-    """(the bank's own documents, drafts, approved uploads); the last two sit in the data volume beside the answer log."""
+def _dirs() -> tuple[Path, Path, Path, Path]:
+    """(the bank's own documents, drafts, approved uploads, withdrawn ones); the last three sit in the data volume beside the answer log."""
     data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
     return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
-            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"))
+            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
 def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
-    docs, _, approved = _dirs()
+    docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
     index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
     if index_type not in INDEX_TYPES:
@@ -440,6 +445,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
 
     docstore = docstore or DocStore(*_dirs())
+    docstore.recover()
 
     def reindex() -> None:
         nonlocal index
@@ -480,6 +486,16 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document approved id=%s by=%s", out["id"], body.approved_by)
+        return out
+
+    @app.post("/documents/{doc_id}/withdraw")
+    def withdraw_document(doc_id: str, body: WithdrawBody):
+        try:
+            out = docstore.withdraw(doc_id, body.withdrawn_by, reindex)
+        except DocRefused as e:
+            log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            return refused(e)
+        log.info("document withdrawn id=%s by=%s", out["id"], body.withdrawn_by)
         return out
 
     @app.delete("/documents/{doc_id}")

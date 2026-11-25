@@ -119,6 +119,7 @@ KNOWLEDGE = _table({
     "POST /documents": {"console"},
     "POST /documents/{doc_id}/approve": {"console"},
     "DELETE /documents/{doc_id}": {"console"},
+    "POST /documents/{doc_id}/withdraw": {"console"},   # an admin withdraws an approved upload; the write bearer on top
     "GET /healthz": {"*"},
 })
 

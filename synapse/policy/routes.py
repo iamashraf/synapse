@@ -103,4 +103,5 @@ KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {
     "POST /documents": RouteSpec("knowledge.documents_write", _I, static=True),
     "POST /documents/{doc_id}/approve": RouteSpec("knowledge.documents_write", _I, static=True),
     "DELETE /documents/{doc_id}": RouteSpec("knowledge.documents_write", _I, static=True),
+    "POST /documents/{doc_id}/withdraw": RouteSpec("knowledge.documents_write", _I, static=True),
 }

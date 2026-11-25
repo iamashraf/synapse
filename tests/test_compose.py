@@ -269,7 +269,20 @@ def test_agent_reads_the_export_read_only_and_writes_the_audit_to_its_own_volume
     vols = d["services"]["agent"]["volumes"]
     assert "../results/stack/connectors:/run/connectors:ro" in vols
     assert f"tools-audit:{AUDIT_DIR}" in vols and "tools-audit" in d["volumes"]
-    assert [n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))] == ["agent"]
+    assert f"tools-audit:{AUDIT_DIR}:ro" in d["services"]["console"]["volumes"]  # the console only reads the chain
+    assert sorted(n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))) == ["agent", "console"]
+
+
+def test_demo_tools_chain_env_and_keys():
+    d = demo_doc()["services"]
+    assert not [n for n, s in d.items() if "TOOLS_AUDIT_JSONL" in s.get("environment", {})]
+    for v in ("TOOLS_AUDIT_DIR", "TOOLS_AUDIT_KEY_DIR"):
+        assert d["agent"]["environment"][v] == d["console"]["environment"][v]
+    assert d["agent"]["environment"]["TOOLS_AUDIT_DIR"] == f"{AUDIT_DIR}/chain"
+    assert d["agent"]["environment"]["TOOLS_AUDIT_KEY_DIR"] == "/run/tools-audit-keys"
+    for n in ("agent", "console"):
+        assert "../.secrets/audit/tools:/run/tools-audit-keys:ro" in d[n]["volumes"]
+    assert ".secrets/audit/callstate" not in str(d["agent"]["volumes"]) + str(d["console"]["volumes"])
 
 
 def test_the_audit_folder_is_owner_only_in_the_image_so_the_volume_is_too():
@@ -498,6 +511,12 @@ def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_print
     assert (tmp_path / ".secrets/demo/voiceprint").stat().st_mode & 0o777 == 0o700  # the folder compose mounts, empty = nobody enrolled
     assert (tmp_path / ".secrets/demo/voiceprint-key").stat().st_mode & 0o777 == 0o700  # the key folder, mounted on its own read-only; empty starts fine
     assert "ensure_demo_pepper" in stack_fn("up") and "ensure_demo_pepper" in stack_fn("recreate")
+
+
+def test_stack_sh_makes_the_tools_audit_key_only_in_the_demo():
+    fn = stack_fn("ensure_tools_audit_key")
+    assert 'audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/tools" --if-absent' in fn and 'STACK_DEMO:-0}" = 1' in fn
+    assert "ensure_tools_audit_key" in stack_fn("up") and "ensure_tools_audit_key" in stack_fn("ensure_secrets") and "ensure_tools_audit_key" in stack_fn("recreate")
 
 
 DEMO_VOICEPRINT_MOUNT = "../.secrets/demo/voiceprint:/run/demo/voiceprint"  # writable: an erasure rewrites the sealed store

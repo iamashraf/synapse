@@ -37,6 +37,7 @@ from synapse.tls.clients import sync_transport
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
+MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 bytes a character
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
@@ -44,6 +45,7 @@ MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
 ANSWER_ID = re.compile(r"[0-9a-f]{32}")
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
+REVIEW_PATH = re.compile(r"/answers/[^/]+/review")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
@@ -124,15 +126,29 @@ class ApproveBody(BaseModel):
     approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
 
 
+class WithdrawBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    withdrawn_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+
+
+class ReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    verdict: Literal["correct", "incorrect"]
+    reviewer: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+    note: str = Field("", max_length=500)   # stored masked for the tuning export; never returned
+
+
 class RouteBodyLimit:
-    """ASGI middleware: the body cap is larger for /answers than for the rest."""
+    """ASGI middleware: the body cap is larger for /answers, /documents and the answer review than for the rest."""
 
     def __init__(self, app):
         self.search, self.answers, self.docs = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY), BodyLimit(app, MAX_DOC_BODY)
+        self.review = BodyLimit(app, MAX_REVIEW_BODY)
 
     async def __call__(self, scope, receive, send):
         path = scope["path"] if scope["type"] == "http" else ""
-        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.search)(scope, receive, send)
+        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.review if REVIEW_PATH.fullmatch(path)
+               else self.search)(scope, receive, send)
 
 
 class BearerShape:
@@ -174,13 +190,15 @@ class ReadGate:
 
 
 class WriteGate(ReadGate):
-    """The same check for every /documents route, any method, with its own token (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open it."""
+    """The same check for every /documents route, any method, and POST /answers/{id}/review, with its own token
+    (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open them."""
 
     def __init__(self, app, token: str | None):
         super().__init__(app, token if token and len(token) >= MIN_READ_TOKEN else None)   # a short token is no token
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and (scope["path"] == "/documents" or scope["path"].startswith("/documents/")):
+        path = scope["path"] if scope["type"] == "http" else ""
+        if path == "/documents" or path.startswith("/documents/") or (scope.get("method") == "POST" and REVIEW_PATH.fullmatch(path)):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
             header = dict(scope["headers"]).get(b"authorization", b"")
@@ -191,14 +209,14 @@ class WriteGate(ReadGate):
 
 
 def write_token_from_env(env=os.environ) -> str | None:
-    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route is 503)."""
+    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route and the answer review are 503)."""
     path = env.get("KNOWLEDGE_WRITE_TOKEN_FILE")
     if not path:
         return None
     try:
         value = read_secret_file(path, entry="knowledge-write-token").reveal()
     except SecretFileError:
-        log.warning("documents write token unusable: the documents routes stay closed")
+        log.warning("write token unusable: the documents routes and the answer review stay closed")
         return None
     return value if len(value) >= MIN_READ_TOKEN else None
 
@@ -246,15 +264,15 @@ def answer_view(a: dict, full: bool) -> dict:
     return out
 
 
-def _dirs() -> tuple[Path, Path, Path]:
-    """(the bank's own documents, drafts, approved uploads); the last two sit in the data volume beside the answer log."""
+def _dirs() -> tuple[Path, Path, Path, Path]:
+    """(the bank's own documents, drafts, approved uploads, withdrawn ones); the last three sit in the data volume beside the answer log."""
     data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
     return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
-            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"))
+            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"), Path(os.environ.get("KNOWLEDGE_WITHDRAWN") or data / "withdrawn"))
 
 
 def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
-    docs, _, approved = _dirs()
+    docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
     index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
     if index_type not in INDEX_TYPES:
@@ -410,16 +428,36 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             return JSONResponse({"detail": "not found"}, status_code=404)
         return answer_view(row, True)
 
+    @app.post("/answers/{answer_id}/review")
+    def review_answer(answer_id: str, body: ReviewBody):
+        """Latest wins. The write bearer only (WriteGate); the answer carries no reviewer and no note."""
+        try:
+            if not ANSWER_ID.fullmatch(answer_id):
+                raise KeyError(answer_id)
+            reviewed_at = answer_log.review(answer_id, body.verdict, body.reviewer, body.note)
+        except KeyError:   # a malformed id and a missing one look the same
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        except ValueError:
+            return JSONResponse({"detail": "invalid request"}, status_code=422)
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
+        return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
+
     docstore = docstore or DocStore(*_dirs())
+    docstore.recover()
+
+    index_lock = threading.Lock()   # around every swap of the live index, so a rebuild and a withdraw's drop never undo each other
 
     def reindex() -> None:
         nonlocal index
         if rebuild is None:
             raise RuntimeError("no rebuild")   # approve then leaves the draft where it was
-        index = rebuild()   # one reference swap: a search in flight keeps the old index
+        with index_lock:
+            index = rebuild()   # one reference swap: a search in flight keeps the old index
 
     def refused(e: DocRefused) -> JSONResponse:
-        code = 404 if e.reason == "not found" else 503 if e.reason == "write failed" else 422
+        code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
     @app.get("/documents")
@@ -451,6 +489,22 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
         log.info("document approved id=%s by=%s", out["id"], body.approved_by)
+        return out
+
+    @app.post("/documents/{doc_id}/withdraw")
+    def withdraw_document(doc_id: str, body: WithdrawBody):
+        nonlocal index
+        try:
+            out = docstore.withdraw(doc_id, body.withdrawn_by, reindex)
+        except DocRefused as e:
+            if e.reason == "rollback failed":   # the file is withdrawn but the rebuild failed: stop citing it now, not at restart
+                with index_lock:
+                    index = index.without(doc_id)
+                log.error("document withdraw rollback failed id=%s", doc_id)   # the store matched the id to a file name: not free text
+            else:
+                log.info("document withdraw refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            return refused(e)
+        log.info("document withdrawn id=%s by=%s", out["id"], body.withdrawn_by)
         return out
 
     @app.delete("/documents/{doc_id}")

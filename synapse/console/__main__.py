@@ -104,16 +104,20 @@ def sim_config(env=os.environ):
 
 def answers_config(env=os.environ) -> AnswersConfig:
     """CONSOLE_KNOWLEDGE_URL names the knowledge service (https gets mutual TLS as the console identity, TLS_CLIENT_DIR).
-    CONSOLE_KNOWLEDGE_TOKEN_FILE is the read bearer knowledge also requires; without it the client is not built and the routes answer 503."""
-    url, path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_TOKEN_FILE")
+    CONSOLE_KNOWLEDGE_TOKEN_FILE is the read bearer knowledge also requires; without it the client is not built and the routes answer 503.
+    CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE is the write bearer for reviews; without it the review route answers 503."""
+    url, path, write_path = env.get("CONSOLE_KNOWLEDGE_URL"), env.get("CONSOLE_KNOWLEDGE_TOKEN_FILE"), env.get("CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE")
     if not url or not path:
         return AnswersConfig()
     import httpx
     from synapse.providers.secrets import read_secret_file
     from synapse.tls.clients import async_transport
-    token = read_secret_file(path, entry="knowledge-read-token").reveal()   # a bad file stops startup, naming the path
-    return AnswersConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
-                                           timeout=httpx.Timeout(5.0, connect=2.0)))
+
+    def client(token_path: str, entry: str) -> httpx.AsyncClient:
+        token = read_secret_file(token_path, entry=entry).reveal()   # a bad file stops startup, naming the path
+        return httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
+                                 timeout=httpx.Timeout(5.0, connect=2.0))
+    return AnswersConfig(client(path, "knowledge-read-token"), writer=client(write_path, "knowledge-write-token") if write_path else None)
 
 
 def documents_config(env=os.environ) -> DocumentsConfig:

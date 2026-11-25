@@ -28,7 +28,7 @@ export default function CustomerLocksScreen() {
   const [done, setDone] = useState<Done>();
   const [unknown, setUnknown] = useState<unknown>();
   const field = useRef<HTMLInputElement>(null);
-  const sent = useRef(false); // a second click can land before `busy` renders: this blocks it at once
+  const sent = useRef(false); // in flight before `busy` renders: blocks a same-tick Escape, Cancel or Enter (ConfirmDialog guards its own button)
   const check = useCheckLocks(() => id.trim());
   const unlock = useUnlock(() => id.trim(), () => again.trim(), () => asking ?? 'pin');
   const valid = ID.test(id.trim());

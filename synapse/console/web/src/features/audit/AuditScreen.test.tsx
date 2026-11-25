@@ -19,7 +19,7 @@ const serve = (list: (url: string) => Promise<Response>) => {
   });
 };
 const open = () => renderApp('/audit');
-const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', ...extra })); };
+const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', refusals: 'ok', ...extra })); };
 
 beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
 
@@ -31,6 +31,14 @@ describe('audit page', () => {
     for (const h of ['Time', 'Actor', 'Action', 'Resource', 'Outcome']) expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
     expect(within(table).getByText('tool:t2')).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Audit log', level: 1 })).toBeTruthy();
+  });
+
+  it('shows Unknown for a refusal row whose time was unreadable and still lists the other rows', async () => {
+    ok([{ ...row(1), ts: null, action: 'otp_verify', outcome: 'refused' }, row(2)]);
+    open();
+    const table = await screen.findByRole('table', { name: 'Audit log' });
+    expect(within(table).getByText('Unknown')).toBeTruthy();
+    expect(within(table).getByText('tool:t2')).toBeTruthy();
   });
 
   it('has loading, empty, error and forbidden states', async () => {  // mutant: error shown as empty
@@ -61,7 +69,7 @@ describe('audit page', () => {
   });
 
   it('pages with the server total, and disables Previous on the first page', async () => {
-    serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok' }));
+    serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok', refusals: 'ok' }));
     open();
     await screen.findByText('Rows 1 to 1 of 60');
     expect(screen.getByRole('button', { name: /Previous page/ }).getAttribute('aria-disabled')).toBe('true');
@@ -74,7 +82,7 @@ describe('audit page', () => {
   });
 
   it('disables Next on the last page', async () => {  // mutant: Next never disabled
-    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok' }));
+    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok', refusals: 'ok' }));
     open();
     await screen.findByText('Rows 1 to 1 of 1');
     expect(screen.getByRole('button', { name: /Next page/ }).getAttribute('aria-disabled')).toBe('true');
@@ -94,10 +102,43 @@ describe('audit page', () => {
     verifyBody = { status: 'verified', segments: 2, rows: 40, code: null };
   });
 
+  it('says there is no chain yet when the chain is empty', async () => {
+    ok([row(1)]);
+    verifyBody = { status: 'empty', segments: 0, rows: 0, code: null };
+    open();
+    await screen.findByRole('table', { name: 'Audit log' });
+    await userEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
+    expect(await screen.findByText('No tool-call chain yet.')).toBeTruthy();
+    verifyBody = { status: 'verified', segments: 2, rows: 40, code: null };
+  });
+
   it('says when the chain rows are hidden', async () => {
     ok([row(1)], { chain: 'broken' });
     open();
     expect(await screen.findByText('Tool-call rows are hidden.')).toBeTruthy();
+  });
+
+  it('warns when call-state refusals could not be read, and only then', async () => {
+    ok([row(1)], { refusals: 'unavailable' });
+    const first = open();
+    expect(await screen.findByText('Refused attempts from call-state are hidden.')).toBeTruthy();
+    expect(screen.getByText('Call-state could not be read. Other rows are shown.')).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Audit log' })).toBeTruthy();
+    first.unmount();
+    for (const refusals of ['ok', 'off']) {
+      ok([row(1)], { refusals });
+      const again = open();
+      await screen.findByRole('table', { name: 'Audit log' });
+      expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
+      again.unmount();
+    }
+  });
+
+  it('still renders the table when the API sends no refusals field', async () => {
+    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok' }));
+    open();
+    expect(await screen.findByRole('table', { name: 'Audit log' })).toBeTruthy();
+    expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
   });
 
   it('labels every filter control and the search region', async () => {
@@ -106,5 +147,19 @@ describe('audit page', () => {
     await screen.findByRole('search', { name: 'Filter the audit log' });
     for (const l of ['Actor', 'Action', 'Resource', 'Outcome']) expect(screen.getByLabelText(l)).toBeTruthy();
     expect(screen.getByRole('search', { name: 'Filter the audit log' })).toBeTruthy();
+  });
+
+  it('renders in fixture mode, with the refusals variants', async () => {
+    setTransport(fixtureTransport);
+    const first = open();
+    expect(await screen.findByRole('table', { name: 'Audit log' })).toBeTruthy();
+    expect(screen.getByText('call:~a1b2c3')).toBeTruthy();
+    expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
+    first.unmount();
+    const fetchJson = async (url: string, scenario?: TransportRequest['scenario']) => (await fixtureTransport({ method: 'GET', url, headers: {}, body: undefined, signal: new AbortController().signal, scenario })).json() as Promise<{ refusals: string; status: string }>;
+    const get = (scenario: 'refusals_unavailable' | 'refusals_off') => fetchJson('/api/audit?limit=25&offset=0', scenario);
+    expect((await get('refusals_unavailable')).refusals).toBe('unavailable');
+    expect((await get('refusals_off')).refusals).toBe('off');
+    expect((await fetchJson('/api/audit/verify')).status).toBe('verified');
   });
 });

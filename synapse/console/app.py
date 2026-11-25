@@ -216,7 +216,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(cost_api.build_router())
         app.include_router(erasure_api.build_router(calls))
         app.include_router(customers_api.build_router(calls))
-        app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig()))
+        app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig(), calls))
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))  # no public call-state client: the sim routes answer 503
         app.include_router(studio_api.build_router(studio))  # an httpx.AsyncClient to the studio, or None: 503

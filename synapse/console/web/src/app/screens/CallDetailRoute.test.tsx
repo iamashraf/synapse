@@ -19,6 +19,13 @@ describe('call detail route', () => {
     expect(await screen.findAllByTestId('call-actions-row', undefined, { timeout: 4000 })).toHaveLength(2);
   });
 
+  it('shows the refused attempts panel with rows from the fixture', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/wall/a210');
+    expect(await screen.findAllByTestId('call-refusals-row', undefined, { timeout: 4000 })).toHaveLength(2);
+    expect(screen.queryByTestId('call-refusals-error')).toBeNull();
+  });
+
   it('hides the panel and asks for nothing without calls.watch', async () => {
     setFixtureUser('agent');
     const seen: TransportRequest[] = [];
@@ -27,5 +34,6 @@ describe('call detail route', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByTestId('call-actions')).toBeNull();
     expect(seen.some((r) => r.url.includes('/actions'))).toBe(false);
+    expect(seen.some((r) => r.url.includes('/refusals'))).toBe(false);
   });
 });

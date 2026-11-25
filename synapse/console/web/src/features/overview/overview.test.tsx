@@ -93,6 +93,13 @@ describe('overview', () => {
     expect(await screen.findByRole('table', { name: 'Recent audit rows' })).toBeTruthy();
   });
 
+  it('shows Unknown for an audit row whose time was unreadable and keeps the card', async () => {
+    serve((p) => (p === '/api/audit' ? reply(200, { items: [{ ts: null, actor: 'callstate', action: 'otp_verify', outcome: 'refused' }], total: 1, chain: 'ok' }) : undefined));
+    renderApp('/overview');
+    const table = await screen.findByRole('table', { name: 'Recent audit rows' });
+    expect(within(table).getByText('Unknown')).toBeTruthy();
+  });
+
   it('shows an error with retry, not raw text, when a route fails', async () => {
     serve((p) => (p === '/api/audit' ? reply(500, { error: { code: 'internal', message: 'stack trace here', ref: 'e-1' } }) : undefined));
     renderApp('/overview');

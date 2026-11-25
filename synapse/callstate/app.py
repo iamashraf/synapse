@@ -36,6 +36,7 @@ from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
+from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
 from synapse.guard import cue_state
@@ -2641,6 +2642,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
+              call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False)

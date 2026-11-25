@@ -611,7 +611,7 @@ def test_route_permissions_for_the_voice_routes():
     for key in ("POST /calls/{call_id}/voice/verify", "POST /calls/{call_id}/dob",
                 "POST /calls/{call_id}/reset_verification", "DELETE /calls/{call_id}/voiceprint"):
         assert CALLSTATE[key] == AGENTS
-    for key in ("forget", "dob_unlock", "pin_unlock"):  # retention, and the console's erasure and lock pages
+    for key in ("forget", "dob_unlock", "pin_unlock"):  # retention, and the console's erasure (P33) and lock (P34) pages; the routes still check the staff token
         assert CALLSTATE[f"POST /admin/customers/{{customer_id}}/{key}"] == {"retention", "console"}, key
     assert CALLSTATE["GET /staff/customers/{customer_id}/locks"] == {"console"}  # staff only: never a customer route
 

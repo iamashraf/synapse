@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { Dialog, DialogBody, DialogFooter } from './Dialog';
 import { Field, Input } from './Field';
@@ -38,6 +38,9 @@ function ConfirmForm({
   onCancel,
 }: Omit<ConfirmDialogProps, 'open' | 'title'>) {
   const [typed, setTyped] = useState('');
+  // A second click can land before `busy` renders: a ref blocks it at once and clears when the request ends.
+  const sent = useRef(false);
+  useEffect(() => { if (!busy) sent.current = false; }, [busy]);
   const mismatch = requireText !== undefined && typed.trim() !== requireText;
   return (
     <>
@@ -65,7 +68,7 @@ function ConfirmForm({
         <Button
           variant={tone === 'danger' ? 'danger-solid' : 'primary'}
           loading={busy}
-          onClick={onConfirm}
+          onClick={() => { if (sent.current) return; sent.current = true; onConfirm(); }}
           {...(mismatch ? { disabledReason: 'Type the name to enable this.' } : disabledReason !== undefined ? { disabledReason } : {})}
         >
           {confirmLabel}

@@ -181,25 +181,6 @@
         "title": "AlertView",
         "type": "object"
       },
-      "ApproveIn": {
-        "additionalProperties": false,
-        "properties": {
-          "confirm": {
-            "title": "Confirm",
-            "type": "boolean"
-          },
-          "confirm_id": {
-            "title": "Confirm Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "confirm",
-          "confirm_id"
-        ],
-        "title": "ApproveIn",
-        "type": "object"
-      },
       "AssignBody": {
         "additionalProperties": false,
         "properties": {
@@ -732,6 +713,32 @@
         "title": "CallList",
         "type": "object"
       },
+      "CallRefusals": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefusalItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "items",
+          "truncated"
+        ],
+        "title": "CallRefusals",
+        "type": "object"
+      },
       "CanaryIn": {
         "additionalProperties": false,
         "properties": {
@@ -828,6 +835,25 @@
           "detail"
         ],
         "title": "CheckOut",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_id": {
+            "title": "Confirm Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm",
+          "confirm_id"
+        ],
+        "title": "ConfirmIn",
         "type": "object"
       },
       "ConnectorIn": {
@@ -1942,6 +1968,44 @@
         "title": "QueueView",
         "type": "object"
       },
+      "RefusalItem": {
+        "properties": {
+          "action": {
+            "enum": [
+              "chat_verify_start",
+              "otp_verify",
+              "dob_verify",
+              "verify",
+              "voice_verify",
+              "handoff"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "const": "refused",
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "outcome"
+        ],
+        "title": "RefusalItem",
+        "type": "object"
+      },
       "RejectIn": {
         "additionalProperties": false,
         "properties": {
@@ -1970,6 +2034,30 @@
           "state"
         ],
         "title": "RejectOut",
+        "type": "object"
+      },
+      "ReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "correct",
+              "incorrect"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "ReviewIn",
         "type": "object"
       },
       "RoleCost": {
@@ -3916,9 +4004,56 @@
         "summary": "Get Answer"
       }
     },
+    "/api/answers/{answer_id}/review": {
+      "post": {
+        "operationId": "review_answer_api_answers__answer_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "answer_id",
+            "required": true,
+            "schema": {
+              "title": "Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Answer"
+      }
+    },
     "/api/audit": {
       "get": {
-        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).",
+        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.",
         "operationId": "audit_list_api_audit_get",
         "parameters": [
           {
@@ -4335,6 +4470,46 @@
         "summary": "Monitor Renew"
       }
     },
+    "/api/calls/{call_id}/refusals": {
+      "get": {
+        "description": "Refused verification and hand-off attempts on one call, oldest first: time, act and outcome only.",
+        "operationId": "call_refusals_api_calls__call_id__refusals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallRefusals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Refusals"
+      }
+    },
     "/api/catalogue": {
       "get": {
         "operationId": "get_catalogue_api_catalogue_get",
@@ -4677,7 +4852,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveIn"
+                "$ref": "#/components/schemas/ConfirmIn"
               }
             }
           },
@@ -4704,6 +4879,53 @@
           }
         },
         "summary": "Approve"
+      }
+    },
+    "/api/documents/{doc_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_api_documents__doc_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw"
       }
     },
     "/api/events": {

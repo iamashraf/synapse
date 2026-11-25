@@ -77,6 +77,11 @@ class Index:
     @classmethod
     def build(cls, passages: list[Passage], embedder: "Embedder | None" = None, index_type: str = "flat",
               ann: AnnParams = AnnParams()) -> "Index":
+        vectors = embedder.embed([f"{p.heading_path}\n{p.text}" for p in passages]) if embedder is not None else None   # passages get no instruction
+        return cls._load(list(passages), vectors, embedder, index_type, ann)
+
+    @classmethod
+    def _load(cls, passages: list[Passage], vectors, embedder, index_type: str, ann: AnnParams) -> "Index":
         db = sqlite3.connect(":memory:", check_same_thread=False)
         db.execute("CREATE VIRTUAL TABLE fts USING fts5(body, audience UNINDEXED, scope UNINDEXED)")
         db.executemany(
@@ -85,10 +90,16 @@ class Index:
         )
         if embedder is not None:
             db.execute("CREATE TABLE vec(rowid INTEGER PRIMARY KEY, v BLOB NOT NULL)")
-            vectors = embedder.embed([f"{p.heading_path}\n{p.text}" for p in passages])   # passages get no instruction
             db.executemany("INSERT INTO vec(rowid, v) VALUES (?, ?)",
                            [(i, np.asarray(v, dtype=np.float32).tobytes()) for i, v in enumerate(vectors)])
-        return cls(db, list(passages), embedder, index_type, ann)
+        return cls(db, passages, embedder, index_type, ann)
+
+    def without(self, doc_id: str) -> "Index":
+        """A new index minus one document's passages, from the stored vectors: no embedding and no file read, so it cannot fail
+        the way a rebuild can (a withdraw whose rollback failed). This index is left as it is."""
+        keep = [i for i, p in enumerate(self._passages) if p.doc_id != doc_id]
+        vectors = None if self._matrix is None else self._matrix[keep]
+        return Index._load([self._passages[i] for i in keep], vectors, self._embedder, self._index_type, self._ann)
 
     def __len__(self) -> int:
         return len(self._passages)

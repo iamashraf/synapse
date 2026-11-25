@@ -1,13 +1,16 @@
 import { EmptyState, formatDateTime, Icon, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
+import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
 import { Outcome, ReviewPill, score } from './outcome';
 import { Problem } from './Problem';
+import { ReviewPanel } from './ReviewPanel';
 import { useAnswer, type AnswerDetail } from './queries';
 import './answers.css';
 
 type Passage = AnswerDetail['passages'][number];
 
 function Detail({ a }: { readonly a: AnswerDetail }) {
+  const can = useCan();
   const columns: readonly Column<Passage>[] = [
     { id: 'n', header: m.detail.columns.n, cell: (p) => <span className="mono">{p.n}</span> },
     { id: 'document', header: m.detail.columns.document, cell: (p) => <UntrustedText text={p.document} /> },
@@ -25,6 +28,7 @@ function Detail({ a }: { readonly a: AnswerDetail }) {
         </Panel>
       </div>
       <div className="an-aside">
+        {can('answer.review') && <ReviewPanel a={a} />}
         <Panel title={m.detail.checks}>
           <div className="row an-pills">
             {checkKeys.map((k) => {

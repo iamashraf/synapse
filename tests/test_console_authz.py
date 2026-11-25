@@ -9,12 +9,12 @@ from synapse.console.users import User
 TABLE = {
     "agent": {"calls.read", "desk.handle", "desk.transfer", "sim.run"},
     "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run",
-                   "customers.unlock"},  # supervisor ONLY: lifts a customer's PIN or date-of-birth lock
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run",
+                   "customers.unlock"},  # answer.* and customers.unlock: supervisor ONLY (customers.unlock lifts a customer's PIN or date-of-birth lock)
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "sim.run"},   # admin ONLY: no other role holds either
+              "document.read", "document.approve", "document.withdraw", "sim.run"},   # admin ONLY: no other role holds any
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
 }

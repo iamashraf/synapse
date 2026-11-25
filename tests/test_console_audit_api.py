@@ -1,10 +1,12 @@
 """GET /api/audit and /api/audit/verify: audit.read (supervisor + superuser only), masked, bounded, tamper-aware."""
 import json
+import os
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
+from synapse.audit.keys import keygen
 from console_fixtures import ORIGIN, PW, Env
 from synapse.console import authz
 from synapse.console.audit import JsonlAudit
@@ -91,3 +93,177 @@ def test_chain_rows_listed_and_verify_ok_then_broken_when_tampered(tmp_path, mon
 
 def test_verify_without_a_chain(tmp_path):
     assert plain(tmp_path).sup.get("/api/audit/verify").json()["status"] == "not_configured"
+
+
+def rooted(tmp_path, root):
+    keygen(tmp_path / "keys")
+    f = tmp_path / "audit.jsonl"
+    return Env(tmp_path, tools=ToolsConfig(audit_files=(f,), audit_chain=(root, tmp_path / "keys")), audit=JsonlAudit(f, time.time))
+
+
+def test_verify_on_a_missing_root_is_empty(tmp_path):
+    r = rooted(tmp_path, tmp_path / "nope").sup.get("/api/audit/verify")
+    assert r.status_code == 200 and r.json() == {"status": "empty", "segments": 0, "rows": 0, "code": None}
+
+
+def test_verify_on_a_root_with_no_chain_is_empty(tmp_path):
+    (tmp_path / "chain").mkdir()
+    r = rooted(tmp_path, tmp_path / "chain").sup.get("/api/audit/verify")
+    assert r.status_code == 200 and r.json() == {"status": "empty", "segments": 0, "rows": 0, "code": None}
+
+
+def test_list_with_a_missing_root_reports_chain_ok_and_no_chain_rows(tmp_path):
+    e = rooted(tmp_path, tmp_path / "nope")
+    e.app.state.ctx.audit.write(7, "tools.canary_set", "tool:t", "success", reason="ok")
+    j = e.sup.get("/api/audit").json()
+    assert j["chain"] == "ok" and j["items"] and not [i for i in j["items"] if i["actor"] == "worker"]
+
+
+def locked_root(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("chmod(0) does not stop root from reading")
+    (tmp_path / "up").mkdir()
+    (tmp_path / "up" / "chain").mkdir()
+    (tmp_path / "up").chmod(0)
+    return tmp_path / "up" / "chain"
+
+
+def test_an_unreadable_root_is_503_on_verify_and_unreadable_on_the_list(tmp_path):
+    e = rooted(tmp_path, locked_root(tmp_path))
+    try:
+        r = e.sup.get("/api/audit/verify")
+        assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+        assert e.sup.get("/api/audit").json()["chain"] == "unreadable"
+    finally:
+        (tmp_path / "up").chmod(0o700)
+
+
+def test_a_missing_root_with_a_bad_key_folder_is_still_unreadable(tmp_path):
+    e = rooted(tmp_path, tmp_path / "nope")
+    for f in (tmp_path / "keys").iterdir():
+        f.unlink()
+    (tmp_path / "keys" / "junk").write_text("x")
+    r = e.sup.get("/api/audit/verify")
+    assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+    assert e.sup.get("/api/audit").json()["chain"] == "unreadable"
+
+
+# ---- refused verification attempts from call-state, merged into the list ------------------------------------------
+REFUSED = [{"at": "2026-11-23T10:00:02Z", "call_ref": "7e8f90", "action": "otp_verify", "outcome": "refused"},
+           {"at": "2026-11-23T10:00:01Z", "call_ref": "123456", "action": "handoff", "outcome": "refused"}]
+
+
+def with_callstate(tmp_path, rows=REFUSED):
+    from console_fixtures import calls_env
+    f = tmp_path / "audit.jsonl"
+    e = calls_env(tmp_path, tools=ToolsConfig(audit_files=(f,)), audit=JsonlAudit(f, time.time))
+    e.cs.refusal_rows = {"items": rows}
+    e.app.state.ctx.audit.write(7, "tools.canary_set", "tool:t0", "success", reason="ok")
+    return e
+
+
+def test_refusal_rows_merged_and_filtered(tmp_path):
+    e = with_callstate(tmp_path)
+    j = e.sup.get("/api/audit").json()
+    assert j["refusals"] == "ok" and j["chain"] == "off"
+    mine = [i for i in j["items"] if i["actor"] == "callstate"]
+    assert mine == [{"ts": "2026-11-23T10:00:02Z", "actor": "callstate", "action": "otp_verify", "resource": "call:~7e8f90",
+                     "outcome": "refused", "reason": None, "call_id": None},
+                    {"ts": "2026-11-23T10:00:01Z", "actor": "callstate", "action": "handoff", "resource": "call:~123456",
+                     "outcome": "refused", "reason": None, "call_id": None}]
+    only = e.sup.get("/api/audit?actor=callstate").json()
+    assert only["total"] == 2 and [i["action"] for i in only["items"]] == ["otp_verify", "handoff"]
+    assert ("refusals_all", 500) in e.cs.requests
+
+
+def test_callstate_down_keeps_the_log(tmp_path):
+    e = with_callstate(tmp_path)
+    e.cs.down = True
+    r = e.sup.get("/api/audit")
+    assert r.status_code == 200 and r.json()["refusals"] == "unavailable" and "1234" not in r.text
+    assert [i["action"] for i in r.json()["items"] if i["actor"] != "callstate"] and not [i for i in r.json()["items"] if i["actor"] == "callstate"]
+
+
+def test_bad_shape_and_slow_callstate_are_unavailable(tmp_path, monkeypatch):
+    e = with_callstate(tmp_path)
+    for bad in ({"items": "nope"}, ["x"], None):
+        e.cs.refusal_rows = bad
+        r = e.sup.get("/api/audit")
+        assert r.status_code == 200 and r.json()["refusals"] == "unavailable" and r.json()["items"], bad
+    import asyncio
+    from synapse.console import audit_api
+    monkeypatch.setattr(audit_api, "REFUSALS_TIMEOUT", 0.05)
+
+    async def slow(limit):
+        await asyncio.sleep(1)
+    e.cs.refusals = slow
+    r = e.sup.get("/api/audit")
+    assert r.status_code == 200 and r.json()["refusals"] == "unavailable" and r.json()["items"]
+
+
+def test_no_client_is_off(tmp_path):
+    j = plain(tmp_path, 1).sup.get("/api/audit").json()
+    assert j["refusals"] == "off" and j["items"]
+
+
+def test_call_ref_digits_not_masked(tmp_path):
+    items = with_callstate(tmp_path).sup.get("/api/audit?actor=callstate").json()["items"]
+    assert "call:~123456" in [i["resource"] for i in items]
+
+
+def test_other_resources_still_masked(tmp_path):
+    e = with_callstate(tmp_path, [])
+    for res in ("call:~123456", "call:123456", "call:~1234567", "x call:~123456", "call:~12345678901234"):  # the first: a console writer, not call-state
+        e.app.state.ctx.audit.write(7, "tools.canary_set", res, "success", reason="ok")
+    got = {i["resource"] for i in e.sup.get("/api/audit?action=tools.canary_set").json()["items"]}
+    assert not any("123456" in g for g in got), got
+
+
+def test_bad_refusal_rows_dropped(tmp_path):
+    bad = [{**REFUSED[0], "action": "freeze_card"}, {**REFUSED[0], "call_ref": "7e8f901"}, {**REFUSED[0], "outcome": "allowed"},
+           {**REFUSED[0], "call_ref": "7E8F90"}, "row", {**REFUSED[0], "customer_id": "C0001", "reason": "no match"}]
+    r = with_callstate(tmp_path, bad).sup.get("/api/audit?actor=callstate")
+    j = r.json()
+    assert j["refusals"] == "ok" and j["total"] == 1 and j["items"][0]["reason"] is None
+    assert "C0001" not in r.text and "no match" not in r.text
+
+
+def test_refusal_actions_match_callstate():
+    from synapse.callstate.refusals import REFUSAL_ACTIONS as upstream
+    from synapse.console.calls_api import REFUSAL_ACTIONS
+    assert REFUSAL_ACTIONS == upstream
+
+
+def test_superuser_sees_the_refusal_rows(tmp_path):
+    e = with_callstate(tmp_path)
+    j = client(e, "superuser").get("/api/audit?actor=callstate").json()
+    assert j["refusals"] == "ok" and [i["resource"] for i in j["items"]] == ["call:~7e8f90", "call:~123456"]
+
+
+def test_refusal_time_must_be_a_stamp(tmp_path):
+    rows = [{**REFUSED[0], "at": "4111 1111 1111 1111"}, {**REFUSED[1], "at": 1732350000}]
+    items = with_callstate(tmp_path, rows).sup.get("/api/audit?actor=callstate").json()["items"]
+    assert [i["ts"] for i in items] == [None, None] and len(items) == 2
+
+
+def test_files_and_callstate_are_read_at_once(tmp_path, monkeypatch):
+    """Handshake, not timing: the file read waits until the refusals fetch has run, which only happens if both are in flight."""
+    import asyncio
+    import threading
+    from synapse.console import audit_api
+    e = with_callstate(tmp_path)
+    read, started, fetched, seen = audit_api.tail_rows, threading.Event(), threading.Event(), []
+
+    def tail_rows(files):
+        started.set()
+        seen.append(fetched.wait(2))  # read one after the other, the fetch has not started yet: False after 2 s
+        return read(files)
+
+    async def refusals(limit):
+        await asyncio.to_thread(started.wait, 2)
+        fetched.set()
+        return {"items": REFUSED}
+    monkeypatch.setattr(audit_api, "tail_rows", tail_rows)
+    e.cs.refusals = refusals
+    j = e.sup.get("/api/audit").json()
+    assert seen == [True] and j["refusals"] == "ok" and j["items"]

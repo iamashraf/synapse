@@ -5,16 +5,17 @@ import { rolesFor, roleName, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, EmptyState, ErrorState, Field, ForbiddenNotice, Input, PageHeader, Panel, Select, SkeletonRows, Table, type Column } from '@/ui';
 import { NO_FILTER, OUTCOMES, PAGE, useAudit, verifyEndpoint, type AuditFilter, type AuditRow } from './queries';
+import { auditMessages as m } from './messages';
 import './AuditScreen.css';
 
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const columns: readonly Column<AuditRow>[] = [
-  { id: 'ts', header: 'Time', cell: (r) => <span className="mono audit-nowrap">{r.ts}</span> },
-  { id: 'actor', header: 'Actor', cell: (r) => <span className="mono">{dash(r.actor)}</span> },
-  { id: 'action', header: 'Action', cell: (r) => <span className="mono">{dash(r.action)}</span> },
-  { id: 'resource', header: 'Resource', cell: (r) => <span className="mono">{dash(r.resource)}</span> },
-  { id: 'outcome', header: 'Outcome', cell: (r) => dash(r.outcome) },
-  { id: 'reason', header: 'Reason', cell: (r) => <span className="mono">{dash(r.reason)}</span> },
+  { id: 'ts', header: m.columns.ts, cell: (r) => <span className="mono audit-nowrap">{r.ts ?? m.unknownTime}</span> },
+  { id: 'actor', header: m.columns.actor, cell: (r) => <span className="mono">{dash(r.actor)}</span> },
+  { id: 'action', header: m.columns.action, cell: (r) => <span className="mono">{dash(r.action)}</span> },
+  { id: 'resource', header: m.columns.resource, cell: (r) => <span className="mono">{dash(r.resource)}</span> },
+  { id: 'outcome', header: m.columns.outcome, cell: (r) => dash(r.outcome) },
+  { id: 'reason', header: m.columns.reason, cell: (r) => <span className="mono">{dash(r.reason)}</span> },
 ];
 
 /** Admin and superuser: the console's audit rows and the tool-call chain, read only, newest first. */
@@ -35,18 +36,18 @@ export default function AuditScreen() {
   let body;
   if (q.isError) {
     body = isApiError(e) && e.forbidden
-      ? <ForbiddenNotice what="the audit log" needed={rolesFor('audit.read')} yours={roleName(me.role)} />
-      : <ErrorState title="The audit log is not available" onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>Nothing was changed.</ErrorState>;
-  } else if (!q.data) body = <SkeletonRows label="Loading the audit log" />;
-  else if (q.data.items.length === 0) body = <EmptyState title="No audit rows">{filter === NO_FILTER ? 'Nothing has been recorded yet.' : 'No row matches these filters.'}</EmptyState>;
+      ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('audit.read')} yours={roleName(me.role)} />
+      : <ErrorState title={m.errorTitle} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{m.errorBody}</ErrorState>;
+  } else if (!q.data) body = <SkeletonRows label={m.loading} />;
+  else if (q.data.items.length === 0) body = <EmptyState title={m.emptyTitle}>{filter === NO_FILTER ? m.emptyNone : m.emptyFiltered}</EmptyState>;
   else {
     body = (
       <>
-        <Table label="Audit log" columns={columns} rows={q.data.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.resource)}-${dash(r.actor)}-${String(q.data.items.indexOf(r))}`} stale={stale} />
+        <Table label={m.title} columns={columns} rows={q.data.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.resource)}-${dash(r.actor)}-${String(q.data.items.indexOf(r))}`} stale={stale} />
         <div className="audit-pager">
-          <Button size="sm" {...(offset === 0 ? { disabledReason: 'This is the first page' } : {})} onClick={() => { setOffset(Math.max(0, offset - PAGE)); }}>Previous page</Button>
-          <span aria-live="polite">{`Rows ${String(offset + 1)} to ${String(offset + q.data.items.length)} of ${String(total)}`}</span>
-          <Button size="sm" {...(offset + PAGE >= total ? { disabledReason: 'This is the last page' } : {})} onClick={() => { setOffset(offset + PAGE); }}>Next page</Button>
+          <Button size="sm" {...(offset === 0 ? { disabledReason: m.firstPage } : {})} onClick={() => { setOffset(Math.max(0, offset - PAGE)); }}>{m.previous}</Button>
+          <span aria-live="polite">{m.range(offset + 1, offset + q.data.items.length, total)}</span>
+          <Button size="sm" {...(offset + PAGE >= total ? { disabledReason: m.lastPage } : {})} onClick={() => { setOffset(offset + PAGE); }}>{m.next}</Button>
         </div>
       </>
     );
@@ -54,23 +55,25 @@ export default function AuditScreen() {
 
   return (
     <div>
-      <PageHeader title="Audit log" actions={<Button onClick={() => { verify.mutate(); }} loading={verify.isPending}>Verify chain</Button>}>
-        Who did what, newest first. Values are masked. The tool-call chain is checked when you press Verify chain.
+      <PageHeader title={m.title} actions={<Button onClick={() => { verify.mutate(); }} loading={verify.isPending}>{m.verifyChain}</Button>}>
+        {m.intro}
       </PageHeader>
       <div className="audit-verify" aria-live="polite">
-        {verify.isError && <Banner tone="danger" title="The chain could not be checked.">Try again. Nothing was changed.</Banner>}
-        {v?.status === 'verified' && <Banner tone="verified" title="Chain verified.">{`${String(v.rows)} rows in ${String(v.segments)} segments are intact.`}</Banner>}
-        {v?.status === 'broken' && <Banner tone="danger" title="Chain broken.">{`The tool-call chain failed its check${v.code === null ? '' : ` (${v.code})`}. Its rows are hidden below.`}</Banner>}
-        {v?.status === 'not_configured' && <Banner tone="unverified" title="No chain is set up on this server.">Only the console rows are shown.</Banner>}
+        {verify.isError && <Banner tone="danger" title={m.verifyFailedTitle}>{m.verifyFailedBody}</Banner>}
+        {v?.status === 'verified' && <Banner tone="verified" title={m.verifiedTitle}>{m.verifiedBody(v.rows, v.segments)}</Banner>}
+        {v?.status === 'broken' && <Banner tone="danger" title={m.brokenTitle}>{m.brokenBody(v.code)}</Banner>}
+        {v?.status === 'empty' && <Banner tone="unverified" title={m.emptyChainTitle}>{m.emptyChainBody}</Banner>}
+        {v?.status === 'not_configured' && <Banner tone="unverified" title={m.notConfiguredTitle}>{m.notConfiguredBody}</Banner>}
       </div>
-      {q.data && q.data.chain !== 'ok' && q.data.chain !== 'off' && <Banner tone="warning" title="Tool-call rows are hidden.">{q.data.chain === 'broken' ? 'The chain failed its integrity check.' : 'The chain could not be read.'}</Banner>}
-      <Panel title="Rows" headingLevel={2}>
-        <form className="audit-filters" role="search" aria-label="Filter the audit log" onSubmit={(ev) => { ev.preventDefault(); apply(draft); }}>
-          <Field label="Actor">{(c) => <Input {...c} value={draft.actor} maxLength={40} onChange={set('actor')} />}</Field>
-          <Field label="Action">{(c) => <Input {...c} value={draft.action} maxLength={80} onChange={set('action')} />}</Field>
-          <Field label="Resource">{(c) => <Input {...c} value={draft.resource} maxLength={80} onChange={set('resource')} />}</Field>
-          <Field label="Outcome">{(c) => <Select {...c} value={draft.outcome} onChange={set('outcome')}><option value="">Any</option>{OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}</Select>}</Field>
-          <div className="audit-buttons"><Button type="submit" variant="primary">Apply filters</Button><Button onClick={() => { apply(NO_FILTER); }}>Clear</Button></div>
+      {q.data?.refusals === 'unavailable' && <Banner tone="warning" title={m.refusalsHiddenTitle}>{m.refusalsHiddenBody}</Banner>}
+      {q.data && q.data.chain !== 'ok' && q.data.chain !== 'off' && <Banner tone="warning" title={m.rowsHiddenTitle}>{q.data.chain === 'broken' ? m.rowsHiddenBroken : m.rowsHiddenUnreadable}</Banner>}
+      <Panel title={m.rowsPanel} headingLevel={2}>
+        <form className="audit-filters" role="search" aria-label={m.filterLabel} onSubmit={(ev) => { ev.preventDefault(); apply(draft); }}>
+          <Field label={m.filters.actor}>{(c) => <Input {...c} value={draft.actor} maxLength={40} onChange={set('actor')} />}</Field>
+          <Field label={m.filters.action}>{(c) => <Input {...c} value={draft.action} maxLength={80} onChange={set('action')} />}</Field>
+          <Field label={m.filters.resource}>{(c) => <Input {...c} value={draft.resource} maxLength={80} onChange={set('resource')} />}</Field>
+          <Field label={m.filters.outcome}>{(c) => <Select {...c} value={draft.outcome} onChange={set('outcome')}><option value="">{m.any}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}</Select>}</Field>
+          <div className="audit-buttons"><Button type="submit" variant="primary">{m.apply}</Button><Button onClick={() => { apply(NO_FILTER); }}>{m.clear}</Button></div>
         </form>
         {body}
       </Panel>

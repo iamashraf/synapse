@@ -5,6 +5,7 @@ import type { Method } from './endpoints';
  * The real transport ignores it, so it never reaches the gateway.
  */
 export type Scenario = 'slow' | 'hang' | 'empty' | 'error' | 'forbidden' | 'unavailable' | 'flows_busy' | 'reload_pending' | 'expired' | 'lost_race' | 'session_expired' | 'down'
+  | 'refusals_unavailable' | 'refusals_off'
   | 'transfer_conflict' | 'transfer_bad_target' | 'transfer_target_unavailable' | 'transfer_limit' | 'transfer_rate_limited' | 'transfer_unknown';
 
 export interface TransportRequest {

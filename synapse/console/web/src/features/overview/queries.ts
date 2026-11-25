@@ -7,7 +7,7 @@ const health = object({ ok: bool, devBanner: field('dev_banner', bool) });
 const cost = object({ totalUsd: field('total_usd', nullable(num)), unpriced: (v) => v === true });
 const reviews = object({ reviews: arrayOf(object({ review_state: literal('unreviewed', 'reviewed') })) });
 const audit = object({
-  items: arrayOf(object({ ts: str, actor: nullable(str), action: nullable(str), outcome: nullable(str) })),
+  items: arrayOf(object({ ts: nullable(str), actor: nullable(str), action: nullable(str), outcome: nullable(str) })),
   total: num,
   chain: literal('ok', 'off', 'broken', 'unreadable'),
 });

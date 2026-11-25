@@ -9,7 +9,7 @@ export async function fixtureReply(make: () => unknown): Promise<Response> {
   try {
     return json(200, await make());
   } catch (e) {
-    if (e instanceof ApiError && e.status !== undefined) return json(e.status, { error: { code: e.code ?? 'error', message: 'Fixture error.', ref: e.ref ?? 'e-fixture' } });
+    if (e instanceof ApiError && e.status !== undefined) return json(e.status, { error: { code: e.code ?? 'error', message: e.serverMessage ?? 'Fixture error.', ref: e.ref ?? 'e-fixture' } });
     throw e;
   }
 }

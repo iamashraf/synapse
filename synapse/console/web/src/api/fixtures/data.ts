@@ -47,8 +47,8 @@ const customersNav = nav('customers', 'Customer locks', 'People', '/customers/lo
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
 const agentPermissions = ['calls.read', 'desk.handle', 'desk.transfer'];
-const supervisorPermissions = ['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'cost.read', 'audit.read', 'customers.unlock'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve'];
+const supervisorPermissions = ['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve', 'document.withdraw'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav];
 const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav];

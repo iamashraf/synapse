@@ -25,6 +25,7 @@ interface Context {
   readonly permissions: readonly string[];
   readonly empty: boolean;
   readonly reloadPending: boolean;
+  readonly scenario: string | undefined;
 }
 
 interface Route {
@@ -120,6 +121,21 @@ const routes: readonly Route[] = [
       { at: '2026-11-22T10:02:40Z', action: 'order_card', outcome: 'done' },
     ] },
   }), 'calls.watch'),
+  route('GET', '/api/calls/{id}/refusals', ({ params, empty }) => ({
+    status: 200,
+    body: { call_id: params['id'], items: empty ? [] : [
+      { at: '2026-11-22T10:00:30Z', action: 'otp_verify', outcome: 'refused' },
+      { at: '2026-11-22T10:01:05Z', action: 'voice_verify', outcome: 'refused' },
+    ] },
+  }), 'calls.watch'),
+  route('GET', '/api/audit', ({ empty, scenario }) => {
+    const items = empty ? [] : [
+      { ts: '2026-11-22T10:01:05.000000Z', actor: 'callstate', action: 'voice_verify', resource: 'call:~a1b2c3', outcome: 'refused', reason: null },
+      { ts: '2026-11-22T10:00:12.000000Z', actor: 'u-sup-1', action: 'answers.review', resource: 'answer:a-1', outcome: 'success', reason: 'reviewed' },
+    ];
+    return { status: 200, body: { items, total: items.length, limit: 25, offset: 0, chain: 'ok', refusals: scenario === 'refusals_unavailable' ? 'unavailable' : scenario === 'refusals_off' ? 'off' : 'ok' } };
+  }, 'audit.read'),
+  route('GET', '/api/audit/verify', () => ({ status: 200, body: { status: 'verified', segments: 1, rows: 2, code: null } }), 'audit.read'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
     // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.
@@ -328,7 +344,7 @@ function handle(request: TransportRequest): Reply {
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
-    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', reloadPending: request.scenario === 'reload_pending' });
+    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', reloadPending: request.scenario === 'reload_pending', scenario: request.scenario });
   }
   return failure(404, 'not_found', 'There is no such route.');
 }

@@ -516,6 +516,7 @@ describe('page states', () => {
     open('chat');
     emit({ type: 'verification', tier: 'strong_verified' }, { type: 'failed', code: 'expired' });
     expect(screen.getByText('Your session has expired', { selector: 'h2' })).toBeInTheDocument();
+    expect(screen.getByText(/ended your session after a period without activity/)).toBeInTheDocument();  // a chat idles out at 10 min, a call at 30: no fixed figure
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('Not yet verified');
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start again' }));

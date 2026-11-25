@@ -105,7 +105,7 @@ REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "conc
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
         "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
 # chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 30 min idle, 2 h from the first message
-CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 1800.0, 7200.0
+CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 600.0, 7200.0
 CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "too_long": "Please keep each message under 500 characters.",
               "session_cap": "This chat has reached its message limit.",
@@ -830,6 +830,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
+        if c.get("last_message_at"):  # a chat keeps the time since its last accepted line across a restart
+            c["chat_ok"] = clock() - max(0.0, time.time() - c["last_message_at"])
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -1217,6 +1219,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (call := calls.get(cid)) and call["state"] != "ended":
                 finish(call, "expired", "expired")
                 call_ended(cid)
+        now = clock()
+        for call in list(calls.values()):  # a chat nobody has written to for CHAT_IDLE is ended, like a lapsed token
+            if call["state"] != "ended" and call.get("channel") == "chat" and now - call.get("chat_ok", now) > CHAT_IDLE:
+                finish(call, "idle", "expired")
+                call_ended(call["id"])
 
     @app.get("/healthz")
     def healthz():
@@ -2471,9 +2478,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     chat["count"] += 1
                     chat["last"] = now
                     reason = "pin_or_card" if guarded else None
-                if reason is None and not call["caller_joined"]:  # a chat never joins a room: its first accepted message is the join
-                    call["caller_joined"] = joined_now = True
-                    audit(call, "caller_joined", "allowed")
                 if reason:  # the first few per reason are audited; the rest are counted and folded, never with the text
                     armed.on = False  # this route writes the refusal's row itself, with the reason and not the caller's line
                     n = chat.setdefault("refused", {}).get(reason, 0) + 1
@@ -2497,6 +2501,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
                     raise (ChatRefused(429, "session_cap") if str(e) == "too many messages" else ChatRefused(409, "ended")) from None
+                call["chat_ok"], call["last_message_at"] = now, time.time()  # the idle clock counts accepted lines only; the wall time survives a restart
+                if not call["caller_joined"]:  # a chat never joins a room: its first accepted message, once stored, is the join
+                    call["caller_joined"] = joined_now = True
+                    audit(call, "caller_joined", "allowed")
             if joined_now:
                 limiter.mark_joined(call_id)
         return {"state": "sent"}

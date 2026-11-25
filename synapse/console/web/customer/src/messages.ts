@@ -52,7 +52,7 @@ export const MSG = {
   down_h: 'We cannot take calls or chats right now',
   down_p: 'Our systems are down. For an urgent problem such as a lost or stolen card, call our fixed line. It is open all day and every day.',
   down_num: '0800 555 0100', down_btn: 'Unavailable', down_short: 'Our systems are down. Call our fixed line instead.', down_try: 'Check again',
-  exp_h: 'Your session has expired', exp_p: 'For your security we ended your session after 15 minutes without activity. You are no longer verified.',
+  exp_h: 'Your session has expired', exp_p: 'For your security we ended your session after a period without activity. You are no longer verified.',
   exp_btn: 'Start again',
   chat_on_call: 'You are on a call. Continue in chat to type your messages.',
   g_sources: 'Sources', g_none: 'Not in my sources', g_eff: 'effective {0}',

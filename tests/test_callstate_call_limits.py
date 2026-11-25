@@ -175,3 +175,82 @@ def test_one_caller_joined_row_per_chat(chat_env):
         _say(c, call)
     rows = [json.loads(x) for x in audit.read_text().splitlines()]
     assert len([r for r in rows if r["call_id"] == call["call_id"] and r["action"] == "caller_joined"]) == 1
+
+
+def test_chat_plus_voice_first_message_marks_joined(chat_env):
+    mk, clk, _ = chat_env
+    c = mk()
+    call = _chat(c)
+    c.app.state.calls[call["call_id"]]["channel"] = "chat+voice"  # the voice leg's route does this; the join rule must not depend on a pure chat
+    assert _say(c, call).status_code == 200
+    assert c.app.state.calls[call["call_id"]]["caller_joined"]
+
+
+def test_a_failing_store_write_leaves_the_chat_unjoined(chat_env, monkeypatch):
+    mk, clk, _ = chat_env
+    c = mk()
+    call = _chat(c)
+    monkeypatch.setattr(c.app.state.store, "add_inbound_chat", lambda *a, **k: (_ for _ in ()).throw(ValueError("too many messages")))
+    assert _say(c, call).status_code == 429
+    assert not c.app.state.calls[call["call_id"]]["caller_joined"]
+    clk.t += 61
+    c.post("/calls")
+    assert _ended(c, call)  # still the admission rule: nothing was accepted
+
+
+@pytest.fixture
+def idle_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALL_MAX_SECONDS", "1800")
+    clk = Clock()
+    mk = lambda: TestClient(create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,  # noqa: E731
+                                       state_db=str(tmp_path / "state.db")), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    return mk, clk, tmp_path / "audit.jsonl"
+
+
+def test_idle_chat_is_reaped_at_600_s(idle_env):
+    mk, clk, audit = idle_env
+    c = mk()
+    call = _chat(c)
+    _say(c, call)
+    clk.t += 599
+    c.post("/calls")
+    assert not _ended(c, call)
+    clk.t += 2
+    c.post("/calls")  # the reaper, not a message, ends it
+    assert _ended(c, call) and len(_expired_rows(audit, call)) == 0
+    assert c.app.state.calls[call["call_id"]]["ended_reason"] == "expired"
+
+
+def test_a_message_at_599_s_keeps_the_chat(idle_env):
+    mk, clk, _ = idle_env
+    c = mk()
+    call = _chat(c)
+    _say(c, call)
+    clk.t += 599
+    assert _say(c, call).status_code == 200
+    clk.t += 599
+    c.post("/calls")
+    assert not _ended(c, call)
+
+
+def test_spam_every_500_s_ends_at_call_max_seconds(idle_env):
+    mk, clk, _ = idle_env
+    c = mk()
+    call = _chat(c)
+    codes = []
+    for _ in range(5):
+        codes.append(_say(c, call).status_code)
+        clk.t += 500
+    assert codes[:4] == [200] * 4 and codes[4] == 409 and _ended(c, call)  # the 5th is at 2000 s
+
+
+def test_idle_clock_survives_a_restart(idle_env):
+    mk, clk, _ = idle_env
+    c = mk()
+    call = _chat(c)
+    _say(c, call)
+    c2 = mk()
+    assert c2.app.state.calls[call["call_id"]]["last_message_at"]
+    clk.t += 601
+    c2.post("/calls")
+    assert _ended(c2, call)

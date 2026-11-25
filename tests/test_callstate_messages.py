@@ -127,10 +127,10 @@ def test_200_messages_per_session(env):
     assert len(stored(c, call)) == 200
 
 
-def test_idle_30_minutes_ends_the_chat(env):
+def test_idle_10_minutes_ends_the_chat(env):
     c, clk, call, tmp = env
     say(c, call, "hi")
-    clk.t += 1801
+    clk.t += 601
     r = say(c, call, "still there")
     assert r.status_code == 409 and r.json()["detail"] == cs_app.CHAT_LINES["ended"]
     assert len(stored(c, call)) == 1
@@ -140,13 +140,13 @@ def test_idle_30_minutes_ends_the_chat(env):
 def test_two_hour_maximum_ends_the_chat(env):
     c, clk, call, _ = env
     say(c, call, "hi")
-    for _ in range(4):  # never idle 30 min, but past 2 h in all
-        clk.t += 1799
+    for _ in range(12):  # never idle 10 min, but 7188 s in all
+        clk.t += 599
         assert say(c, call, "hi").status_code == 200
-    clk.t += 1799
+    clk.t += 599  # 7787 s: past 2 h
     r = say(c, call, "hi")
     assert r.status_code == 409 and r.json()["detail"] == cs_app.CHAT_LINES["ended"]
-    assert len(stored(c, call)) == 5
+    assert len(stored(c, call)) == 13
 
 
 def test_keypad_token_pasted_in_chat_is_masked(env):
@@ -172,6 +172,7 @@ MARK = "zebrapin"  # planted with a card number in every flooded message: it mus
 def chained(tmp_path, monkeypatch):
     clk = Clock()
     monkeypatch.setenv("CALL_MAX_SECONDS", "100000")
+    monkeypatch.setattr(cs_app, "CHAT_IDLE", 1e9)  # this flood is refusals only; the idle end is tested on its own
     keygen(tmp_path / "keys")
     chain = Chain("callstate", tmp_path / "chain", KeyRing(tmp_path / "keys"))
     chain.open()

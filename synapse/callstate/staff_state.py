@@ -17,7 +17,7 @@ def router(ctx: Ctx) -> APIRouter:
         rec, fv = call["record"], ctx.flow_view(call)
         return {"id": call["id"], "state": "ended" if call["state"] == "ended" else "live", "tier": rec.tier,
                 "active_agent": rec.active, "hops": rec.hops, "customer_verified": call["customer_id"] is not None,
-                "caller_joined": call.get("caller_joined"),  # null until the worker reports it
+                "caller_joined": call.get("caller_joined"),  # null until the caller joins: the worker reports it on a voice call, the first accepted message on a chat
                 "pending_action": "freeze_confirmation" if call.get("pending") else None,
                 "handoff_pending": bool(call.get("pending_handoff")),
                 "flow": {k: fv[k] for k in FLOW_KEYS} if fv else None,

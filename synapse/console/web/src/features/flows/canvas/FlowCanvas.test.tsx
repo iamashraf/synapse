@@ -121,6 +121,19 @@ describe('FlowCanvas', () => {
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
     });
 
+    it('lights the stubs that point at the selected step, and draws their curve while one is hovered or focused', () => {
+      v5({ selection: { kind: 'node', id: 'lost_card' } });
+      const lit = stubs().filter((s) => s.classList.contains('is-on'));
+      expect(lit).toHaveLength(3); // freeze_confirm, freeze and order_confirm go back to lost_card
+      expect(lit.every((s) => s.textContent.startsWith('lost_card '))).toBe(true);
+      expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
+      const stub = screen.getAllByRole('button', { name: /^Goes back to lost_card/ })[0];
+      fireEvent.focus(stub ?? document.body);
+      expect(document.querySelectorAll('.flows-canvas-return').length).toBeGreaterThan(0);
+      fireEvent.blur(stub ?? document.body);
+      expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
+    });
+
     it('draws the 4 return paths with showReturns', () => {
       v5({ showReturns: true });
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(4);

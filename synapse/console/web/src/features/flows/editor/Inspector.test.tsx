@@ -239,7 +239,7 @@ describe('Inspector typed editors', () => {
     expect(p.queryByRole('button', { name: 'Remove option no' })).toBeNull();
   });
 
-  it('says so when an AI step has no known agent, instead of dropping the agent group silently', async () => {
+  it('says so when an AI step has no known agent, instead of dropping the agent group silently', () => {
     const g: FlowGraph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, agent: 'nobody' } : n)) };
     render(<Harness graph={g} start={pick} />);
     expect(within(panel()).getByText(/Choose an agent to see its own tools first/)).toBeTruthy();

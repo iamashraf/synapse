@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
@@ -252,7 +252,7 @@ function RouteEdge({ data, markerEnd }: EdgeProps<Edge<RouteData>>) {
 function ReturnEdge({ data }: EdgeProps<Edge<ReturnData>>) {
   if (!data) return null;
   const { stub } = data;
-  const events = stub.text.slice(stub.bundle.to.length + 1);
+  const events = chipText(stub.bundle.events);
   return (
     <>
       {data.curve && <BaseEdge path={stub.curve} className={cx('flows-canvas-return', diffClass(data.diff), data.taken && 'is-path')} interactionWidth={0} />}

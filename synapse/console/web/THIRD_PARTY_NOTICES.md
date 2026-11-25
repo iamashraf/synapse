@@ -7,7 +7,7 @@ Files shipped in the console and customer builds that are not ours.
 - Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 - Licence: SIL Open Font License 1.1, full text in `fonts/IBM-Plex/LICENSE.txt` (copied unchanged from the npm packages; both carry the same text)
 - Source: https://github.com/IBM/plex, npm `@ibm/plex-sans@1.1.0` (published 2024-11-11) and `@ibm/plex-mono@2.5.0` (published 2026-06-11), files from `fonts/complete/woff2/`
-- The files are unmodified and keep their original names. Do not subset, re-encode or rename them: a modified version may not use the name "Plex"
+- The font bytes are unmodified (the sha256 below holds in the source tree and in both builds). The source files keep their original names; Vite adds a content hash to the file name in `dist/assets`, the bytes stay the same. Do not subset or re-encode them: a modified version may not use the name "Plex"
 
 | File | Package | sha256 |
 |---|---|---|

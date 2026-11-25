@@ -111,10 +111,10 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             with _trace(request):
                 resp = await cfg.client.get(path, params=params, headers=inject_headers({}))
         except httpx.HTTPError as e:
-            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": type(e).__name__}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": type(e).__name__}))
             raise ApiError(503, *DOWN) from None
         if resp.status_code not in (200, 404) or len(resp.content) > MAX_BODY:
-            log.warning(json.dumps({"event": "answers_upstream_failed", "status": resp.status_code}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "status": resp.status_code}))
             raise ApiError(503, *DOWN)
         return resp
 
@@ -122,7 +122,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         try:
             return model.model_validate(resp.json()).model_dump()
         except (ValueError, ValidationError):
-            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": "shape"}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": "shape"}))
             raise ApiError(503, *DOWN) from None
 
     @r.get("/answers")
@@ -153,12 +153,12 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             with _trace(request):
                 resp = await cfg.writer.post(path, json=body, headers=inject_headers({}))
         except httpx.HTTPError as e:
-            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": type(e).__name__}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": type(e).__name__}))
             if isinstance(e, httpx.TimeoutException):   # the service may have saved it after we gave up
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise ApiError(503, *NOT_SAVED) from None
         if resp.status_code not in (200, 404):
-            log.warning(json.dumps({"event": "answers_upstream_failed", "status": resp.status_code}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "status": resp.status_code}))
             raise ApiError(503, *NOT_SAVED)
         return resp
 
@@ -169,7 +169,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         except (ValueError, ValidationError):
             out = None
         if out is None or out["answer_id"] != answer_id:
-            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": "shape"}))
+            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": "shape"}))
             raise ApiError(503, "outcome_unknown", UNKNOWN)
         return out
 

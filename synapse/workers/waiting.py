@@ -185,9 +185,9 @@ class DirectivePump:
                     log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
             if got and not retry:  # a retry keeps the held line: the catch-up says one status line, after the person turn
                 self.catch_up = False  # the backlog is done; later lines are said as they come
-                held, self._held = self._held, None
-                if held:
-                    await self._speak(*held)
+                line, self._held = self._held, None
+                if line:
+                    await self._speak(*line)
             if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)

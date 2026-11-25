@@ -69,8 +69,9 @@ def test_no_consent_stores_nothing_and_is_audited_as_declined(strong):
 
 @pytest.mark.parametrize("how", ["unverified", "voice_only"])
 def test_below_strong_is_refused(tmp_path, on, how):
-    _, vp = store(tmp_path)
-    vp = VoicePrints({"C1002": unit(1), "C1001": unit(0)}, vp.path, vp._key)
+    seed, vp = store(tmp_path)
+    VoicePrints({"C1002": unit(1), "C1001": unit(0)}).save(seed, KEY)  # the file holds both: a store with a path rereads it
+    vp = VoicePrints.load(seed, tmp_path / "key")
     env = make_env(tmp_path, vp)
     if how == "voice_only":
         assert voice(env, "C1001", unit(0)).json() == {"verified": True}

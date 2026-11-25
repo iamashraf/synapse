@@ -47,7 +47,7 @@ def test_filler_lines_do_not_drain_the_window():
 
 def test_number_lines_still_end_the_window():  # the bound stays: 4 number lines (or 30 s)
     mask_display("your pin", "c")
-    assert [mask_display("one", "c") for _ in range(5)] == [W] * 4 + ["one"]
+    assert [mask_display("it was one", "c") for _ in range(5)] == [f"it was {W}"] * 4 + ["it was one"]  # a digits-only line has its own 12-line count
 
 
 @pytest.mark.parametrize("cue", ["What are the last four digits of your card?", "Please read me the security number",

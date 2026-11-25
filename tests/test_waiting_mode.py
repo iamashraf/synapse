@@ -603,11 +603,20 @@ class Gate:
         self.said.append((text, wait_staff))
 
 
+async def _bounded(stop, task):
+    """Wait for the script to run out; a stuck pump fails the test in 2 s instead of hanging it."""
+    try:
+        await asyncio.wait_for(stop.wait(), 2)
+    except asyncio.TimeoutError:
+        task.cancel()
+        raise
+
+
 async def _pump_with(gate_, answers):
     stop = asyncio.Event()
     pump = DirectivePump(Script(answers, stop), gate_, lambda m: None)
     task = asyncio.create_task(pump.run())
-    await stop.wait()
+    await _bounded(stop, task)
     return pump, task
 
 
@@ -649,13 +658,11 @@ async def test_stopping_the_pump_cancels_a_waiting_transfer_line():
 
 async def test_a_catch_up_transfer_line_still_waits_for_the_person():
     g = Gate()
-    pump, task = await _pump_with(g, [ans("active", 1, key="transferred")] )
-    task.cancel()
     g2 = Gate()
     stop = asyncio.Event()
     p2 = DirectivePump(Script([ans("active", 1, key="transferred")], stop), g2, lambda m: None, catch_up=True)
     t2 = asyncio.create_task(p2.run())
-    await stop.wait()
+    await _bounded(stop, t2)
     await asyncio.sleep(0)
     assert g2.started and g2.said == []
     t2.cancel()

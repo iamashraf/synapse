@@ -529,13 +529,13 @@ async def entrypoint(ctx: JobContext):
         def staff_audio(p, *_):  # (participant) or (publication, participant): the last argument is the participant
             who = staff_audio_identity(p)
             if who:
-                staff.joined()  # the assistant goes quiet at once; call-state's own join comes later
+                staff.joined(who)  # the assistant goes quiet at once; call-state's own join comes later
                 relay(who, "track_published")
         ctx.room.on("participant_connected", staff_audio)
         ctx.room.on("track_published", lambda pub, p: staff_audio(p))
         def staff_left(p):
             if p.identity.startswith(AGENT_PREFIX):
-                staff.left()
+                staff.left(p.identity)
                 relay(p.identity, "participant_left")
         ctx.room.on("participant_disconnected", staff_left)
         for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)

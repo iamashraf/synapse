@@ -292,7 +292,8 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
         add(rule, f"{act} with no identity", Subject(None, "internal"), act, call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P30 / P31 staff routes: identity only, no call binding
-STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload", "staff.call_actions_read")
+STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload", "staff.call_actions_read",
+            "staff.refusals_read")
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else ("P30", ("console",))
     for ident in who:

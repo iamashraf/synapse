@@ -29,9 +29,14 @@ def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
                            {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": f"token {STAFF}"}]}
 
 
-def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub", call_owner=None):
+def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub", call_owner=None,
+          call_refusals="stub", refusals="stub"):
     if call_actions == "stub":
         call_actions = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
+    if call_refusals == "stub":
+        call_refusals = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "otp_verify", "outcome": "refused"}], "truncated": False}
+    if refusals == "stub":
+        refusals = lambda n: {"items": [{"at": "2026-11-06T00:00:00Z", "call_ref": "0123ab", "action": "handoff", "outcome": "refused"}][:n]}
     audits = []
     if token is not None:
         f = tmp_path / "staff"
@@ -53,13 +58,14 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None,
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
               flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
-              gate=None, check_caller=None, call_actions=call_actions, call_owner=call_owner)
+              gate=None, check_caller=None, call_actions=call_actions, call_owner=call_owner,
+              call_refusals=call_refusals, refusals=refusals)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
 
 
-ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions"]
+ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions", "/staff/calls/c1/refusals", "/staff/refusals"]
 CALLS = lambda: [mkcall("c1"), mkcall("c2", ended=True, n=10), mkcall("c3", ended=True, n=20), mkcall("c-menu", n=5, trace_id=None)]
 
 
@@ -107,6 +113,48 @@ def test_actions_unknown_call_404(tmp_path, monkeypatch):
 def test_actions_without_reader_503(tmp_path, monkeypatch):
     c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_actions=None)
     assert c.get("/staff/calls/c1/actions", headers={"X-Staff-Token": STAFF}).status_code == 503
+
+
+def test_call_refusals_route_shape(tmp_path, monkeypatch):
+    seen = []
+    c, audits = build(tmp_path, CALLS(), monkeypatch=monkeypatch,
+                      call_refusals=lambda cid: seen.append(cid) or {"items": [], "truncated": False})
+    r = c.get("/staff/calls/c1/refusals", headers={"X-Staff-Token": STAFF})
+    assert r.status_code == 200 and r.json() == {"items": [], "truncated": False} and seen == ["c1"]
+    c, _ = ok(tmp_path, monkeypatch)
+    assert c.get("/staff/calls/c1/refusals").json()["items"][0]["action"] == "otp_verify"
+    r = c.get("/staff/refusals?limit=1")
+    assert r.status_code == 200 and r.json()["items"][0]["call_ref"] == "0123ab"
+    assert audits == []
+
+
+def test_refusals_limit_default_and_bounds(tmp_path, monkeypatch):
+    seen = []
+    c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, refusals=lambda n: seen.append(n) or {"items": []})
+    c.headers["X-Staff-Token"] = STAFF
+    assert [c.get(q).status_code for q in ("/staff/refusals", "/staff/refusals?limit=1", "/staff/refusals?limit=500")] == [200] * 3
+    assert seen == [100, 1, 500]
+
+
+def test_call_refusals_unknown_call_404(tmp_path, monkeypatch):
+    seen = []
+    c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_refusals=lambda cid: seen.append(cid))
+    assert c.get("/staff/calls/nope/refusals", headers={"X-Staff-Token": STAFF}).status_code == 404 and seen == []
+
+
+def test_refusals_limit_bounds_422(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    for bad in ("?limit=0", "?limit=501", "?limit=x"):
+        assert c.get("/staff/refusals" + bad).status_code == 422
+
+
+def test_refusals_without_reader_503(tmp_path, monkeypatch):
+    c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_refusals=None, refusals=None)
+    c.headers["X-Staff-Token"] = STAFF
+    for path in ("/staff/calls/c1/refusals", "/staff/refusals"):
+        r = c.get(path)
+        assert r.status_code == 503 and r.json() == {"detail": "not available"}
+    assert c.get("/staff/calls/nope/refusals").status_code == 404  # an unknown call is still 404 first
 
 
 def test_list_filters_and_order(tmp_path, monkeypatch):

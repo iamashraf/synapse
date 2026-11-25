@@ -30,6 +30,9 @@ FD, LC, PL, GH = "agent-front-door", "agent-lost-card", "agent-products-loans", 
     (PL, "tool.connector_call", "lost_card", "products_loans", None, True, False),  # the pending agent has no tool use yet
     (PL, "call.transcript_write", "lost_card", "products_loans", None, True, True),  # plumbing in the swap window
     (GH, "call.transcript_write", "lost_card", "products_loans", None, True, False),
+    (PL, "call.summary_write", "lost_card", "products_loans", None, True, True),  # the background summary in the swap window
+    (GH, "call.summary_write", "lost_card", "products_loans", None, True, False),
+    (FD, "call.summary_write", "lost_card", None, None, True, False),
     (FD, "call.read_record", "lost_card", None, None, True, True),          # a resumed worker's first reads
     (FD, "call.caller_joined", "lost_card", None, None, True, True),
     (FD, "call.transcript_write", "lost_card", None, None, True, False),

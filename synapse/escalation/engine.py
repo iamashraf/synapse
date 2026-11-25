@@ -327,9 +327,11 @@ class EscalationEngine:
             now = self.clock()
             e = self.store.get(eid)
             if e is not None and e.owner == user and e.state == "closed" and e.outcome == "transferred":
-                n = self.store.open_escalation_of(e.call_id)  # a retry after a lost answer: the same new row, nothing written
-                if n is not None and n.trigger == "transfer" and n.qid == qid and (n.attachment or {}).get("transfer_of") == e.eid:
-                    return Moved(n.eid, n.state, "R20", n.priority, (), mode_of(n.state))
+                n = self.store.transfer_of(e.eid)  # a retry after a lost answer, matched by its link: nothing written
+                if n is not None and n.qid == qid:
+                    if n.state in ("queued", "offered", "connecting", "live"):
+                        return Moved(n.eid, n.state, "R20", n.priority, (), mode_of(n.state))
+                    return Moved(e.eid, "transferred", "R20", e.priority, (), mode_of(e.state))  # the new row has ended since
             if e is None or e.owner != user or e.state != "live":
                 raise EscalationRefused("conflict")
             queues = {q.qid: q for q in self.store.queues()}

@@ -1009,14 +1009,46 @@ def test_a_second_transfer_to_another_queue_is_a_conflict(env):
     assert ex.value.code == "conflict" and dump(env) == before
 
 
-def test_a_retry_after_the_new_row_ended_is_a_conflict(env):
+def end_by(env, how, m):
+    """End the transfer's new row: the receiving person accepts and hands back, the customer hangs up, or the wait expires."""
+    if how == "accept_end":
+        env.eng.tick()
+        assert env.store.get(m.eid).offered_to == "bob"
+        env.eng.accept("bob", m.eid)
+        env.eng.track_seen(CALL)
+        env.eng.hand_back_by("bob", m.eid)
+    elif how == "customer_end":
+        env.eng.call_ended(CALL)
+    else:
+        env.sign_in("bob", "not_ready", "break")  # nobody takes it, so the target queue's wait runs out
+        env.t += SPEC.max_wait_s + 1
+        env.eng.tick()
+    assert env.store.get(m.eid).state not in ("queued", "offered", "connecting", "live")
+
+
+@pytest.mark.parametrize("how", ["accept_end", "customer_end", "expiry"])
+def test_a_retry_after_the_new_row_ended_answers_transferred_with_no_further_effect(env, how):
     eid = live_with_spec(env)
     ticking(env)
-    env.eng.transfer("ann", eid, "spec")
-    env.eng.call_ended(CALL)
+    m = env.eng.transfer("ann", eid, "spec")
+    end_by(env, how, m)
+    before = dump(env)
+    again = env.eng.transfer("ann", eid, "spec")  # the first answer was lost, and the call moved on since
+    assert (again.eid, again.state, again.row) == (eid, "transferred", "R20")
+    assert dump(env) == before
+
+
+@pytest.mark.parametrize("how", ["accept_end", "customer_end", "expiry"])
+@pytest.mark.parametrize("user,qid", [("bob", "spec"), ("ann", "general"), ("sue", "spec")])
+def test_after_the_new_row_ended_another_person_or_queue_is_still_a_conflict(env, how, user, qid):
+    eid = live_with_spec(env)
+    ticking(env)
+    m = env.eng.transfer("ann", eid, "spec")
+    end_by(env, how, m)
+    before = dump(env)
     with pytest.raises(EscalationRefused) as ex:
-        env.eng.transfer("ann", eid, "spec")
-    assert ex.value.code == "conflict"
+        env.eng.transfer(user, eid, qid)
+    assert ex.value.code == "conflict" and dump(env) == before
 
 
 def test_two_transfers_at_once_make_exactly_one_new_row(env):

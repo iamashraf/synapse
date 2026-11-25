@@ -499,7 +499,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 rec.ok = "escalation transfer repeat"  # a retry moved nothing: not a second 'transferred'
 
             name = queue_name(body.qid)
-        return {"eid": m.eid, "state": "queued", "qid": body.qid, "name": name}  # the transfer's own result: a later offer is the receiving side's
+        # the transfer's own result: a later offer is the receiving side's. "transferred": a retry after the new row ended (the old eid)
+        return {"eid": m.eid, "state": "transferred" if m.state == "transferred" else "queued", "qid": body.qid, "name": name}
 
     @r.post("/staff/escalations/{eid}/hand_back")
     def hand_back(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):

@@ -1042,11 +1042,49 @@ def test_a_repeated_transfer_answers_the_same_and_writes_only_its_repeat_row(tmp
     assert [r["reason"] for r in every] == ["escalation transferred", "escalation transfer repeat"]
 
 
-def test_a_retry_after_the_new_row_ended_is_a_conflict(w):
+def _end_new_row(w, eng, how):
+    """The clock moves on and the transfer's new row ends: taken and handed back, the customer hangs up, or the wait runs out."""
+    new = eng.store.open_escalation_of(CALL)
+    w.t += 5
+    if how == "accept_end":
+        eng.tick()
+        assert w.c.post(f"/staff/escalations/{new.eid}/accept", headers=w.h("bob")).status_code == 200
+        eng.track_seen(CALL)
+        w.t += 5
+        assert w.c.post(f"/staff/escalations/{new.eid}/hand_back", headers=w.h("bob")).status_code == 200
+    elif how == "customer_end":
+        eng.call_ended(CALL)
+    else:
+        assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("bob")).status_code == 200
+        w.t += 181  # the target queue's max wait
+        eng.tick()
+    assert eng.store.get(new.eid).state not in ("queued", "offered", "connecting", "live")
+    w.t += 5
+
+
+@pytest.mark.parametrize("how", ["accept_end", "customer_end", "expiry"])
+def test_a_retry_after_the_new_row_ended_answers_transferred_and_writes_only_its_repeat_row(w, how):
     eid, eng = _transferable(w)
     assert _transfer(w, eid).status_code == 200
-    eng.call_ended(CALL)  # the transferred row closes: there is nothing left for the retry to match
-    err(_transfer(w, eid), 409, "conflict")
+    _end_new_row(w, eng, how)
+    before, legacy = _esc_dump(eng), len(w.rows())
+    r = _transfer(w, eid)  # the first answer was lost; the call has moved on since
+    assert r.status_code == 200, r.text
+    assert r.json() == {"eid": eid, "state": "transferred", "qid": "spec", "name": "Specialists"}
+    assert _esc_dump(eng) == before
+    assert [(x["action"], x["outcome"], x["reason"], x["resource"]) for x in w.rows()[legacy:]] == [
+        ("staff.escalation_transfer", "ok", "escalation transfer repeat", f"esc:{eid}")]
+
+
+@pytest.mark.parametrize("how", ["accept_end", "customer_end", "expiry"])
+@pytest.mark.parametrize("user,qid", [("bob", "spec"), ("ann", "general")])
+def test_after_the_new_row_ended_another_agent_or_queue_is_still_a_conflict(w, how, user, qid):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid).status_code == 200
+    _end_new_row(w, eng, how)
+    before = _esc_dump(eng)
+    err(_transfer(w, eid, qid=qid, user=user), 409, "conflict")
+    assert _esc_dump(eng) == before
 
 
 def test_another_agent_replaying_a_finished_transfer_gets_the_same_409_as_no_row(w):

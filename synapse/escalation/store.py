@@ -199,6 +199,13 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def transfer_of(self, eid: str) -> Escalation | None:
+        """The row a transfer of escalation `eid` opened, in any state: its attachment links back to `eid`."""
+        r = self.conn.execute("SELECT * FROM escalations WHERE trigger = 'transfer' AND json_extract(attachment, '$.transfer_of') = ?",
+                              (eid,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
     def transfers_of(self, call_id: str) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM escalations WHERE call_id = ? AND trigger = 'transfer'",
                                  (call_id,)).fetchone()[0]

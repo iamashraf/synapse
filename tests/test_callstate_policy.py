@@ -570,6 +570,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
                         ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"),
                         ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"))},
         "PATCH /calls/{call_id}/transcript/{seq}": ("call.transcript_write", ("internal",), False),
+        "PUT /calls/{call_id}/summary": ("call.summary_write", ("internal",), False),
         "POST /calls/{call_id}/guard_flag": ("call.guard_flag", ("internal",), False),
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),

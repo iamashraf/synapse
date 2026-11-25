@@ -26,7 +26,7 @@ def test_summary_is_masked_and_capped(env):
     c, _, _ = env
     call = mk(c)
     text = (f"Card 4111 1111 1111 1111, last four 1111, PIN four eight two one, token {call['worker_token']}. "
-            + "x" * 3000)
+            + "and then the caller asked more " * 100)
     assert put(c, call, text).status_code == 204
     s = record(c, call)["summary"]
     assert len(s) == SUMMARY_MAX
@@ -45,8 +45,9 @@ def test_summary_route_needs_the_worker_token(env):
 def test_summary_needs_the_current_participant(env):
     c, _, _ = env
     call = mk(c)
-    assert put(c, call, "hello", headers=worker(call, sid="PA_other")).status_code == 403
-    assert record(c, call)["summary"] == ""
+    put(c, call, "The caller asked about a payment.")
+    assert put(c, call, "hello", headers=worker(call, sid="PA_other")).status_code == 409  # reverify: the new participant
+    assert c.get(f"/calls/{call['call_id']}/record", headers=worker(call, sid="PA_other")).json()["summary"] == ""
 
 
 def test_oversized_or_extra_body_refused(env):

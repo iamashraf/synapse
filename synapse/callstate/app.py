@@ -1233,6 +1233,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call["caller_sid"] = sid
         call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
         call["record"].tier = "unverified"
+        call["record"].summary = ""  # the first participant's conversation is not handed to the next agent as theirs
 
     def check_caller(call, sid, read=False, chat_ok=False):
         """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
@@ -1732,6 +1733,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rec = call["record"]
             call["state"], call["customer_id"], rec.tier = "unverified", None, "unverified"
             call["pending"], rec.pending, call["handles"] = None, [], {}  # voice_attempts is kept
+            rec.summary = ""
         return {"state": "unverified"}
 
     @app.post("/calls/{call_id}/voice/enrol")
@@ -1846,6 +1848,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
+            # shortcut: the fence is in the cache only (not a stored column), so a call-state restart lifts it; a store column if that matters
+            call["record"].summary, call["summary_off"] = "", True  # ADR 0083: a summary in flight must not land after the forget
         result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
         if not result["done"]:

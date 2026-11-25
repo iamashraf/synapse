@@ -16,7 +16,6 @@ from synapse.providers.registry import Providers, Resolved
 from synapse.usage import PRICES
 
 MAX_TOKENS = 1024  # the worker's voice call (livekit plugin max_tokens in factory._livekit_one)
-MODEL = "claude-haiku-5-5"
 WAIT_S = 60.0
 EST_IN, EST_OUT = 1200, 60  # tokens per request, for the dry-run cost estimate only
 
@@ -97,6 +96,11 @@ def check_plan(plan: list, cap: int) -> None:
 
 def role_binding(v: Variant) -> RoleBinding:
     return RoleBinding(**v.settings, retries=0)  # retries 0: the request count is exact
+
+
+def voice_model() -> str:
+    """The model the voice role resolves to in deploy/providers.toml (the price table is keyed by it)."""
+    return Providers(load_config()).resolve("voice").model
 
 
 def make_registry(variant: Variant) -> Providers:
@@ -192,7 +196,7 @@ async def run_plan(plan, build, counter: Counter, *, systems: dict, tools: dict,
 
 
 def cost_usd(s: dict) -> float:
-    p = PRICES[MODEL]
+    p = PRICES[voice_model()]
     return (s["input_tokens"] * p.input + s["cache_read_input_tokens"] * p.cache_read
             + s["cache_creation_input_tokens"] * p.cache_write + s["output_tokens"] * p.output) / 1e6
 
@@ -237,7 +241,7 @@ def write_results(out_dir: Path, payload: dict, now: datetime | None = None) -> 
 
 def plan_text(counts: dict[str, int], cap: int, seed: int) -> str:
     plan = make_plan(counts, seed)
-    p = PRICES[MODEL]
+    p = PRICES[voice_model()]
     est = len(plan) * (EST_IN * p.input + EST_OUT * p.output) / 1e6
     lines = [f"{n:<24} agent={VARIANTS[n].agent:<10} samples={c:<3} role settings={dict(VARIANTS[n].settings, retries=0)}"
              for n, c in counts.items()]

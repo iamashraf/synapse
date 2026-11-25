@@ -268,3 +268,9 @@ def test_the_login_client_is_not_built_by_dry_run(monkeypatch, capsys):
     assert "planned requests 60 of cap 80" in out and "0 requests made" in out
     with pytest.raises(ValueError, match="below the 60"):
         mft.main(["--dry-run", "--cap", "59"])
+
+
+def test_the_priced_model_is_the_voice_role_of_the_providers_file():
+    from synapse.providers.config import load_config
+    from synapse.providers.registry import Providers
+    assert ttft.voice_model() == Providers(load_config()).resolve("voice").model and not hasattr(ttft, "MODEL")

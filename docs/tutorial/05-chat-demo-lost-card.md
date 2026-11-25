@@ -25,7 +25,10 @@ The first reply after the handoff is "Sure, I'll put you through to the team for
 
 ## Behaviour tests
 
-- Wrong date of birth on C2002: the agent says it did not match and the caller stays unverified. Try once per customer. Repeated misses lock the customer out.
+- Wrong date of birth on C2002: the agent says it did not match and the caller stays unverified. Try once per customer. Five misses in 24 hours lock the customer until a supervisor lifts the lock.
+- Wrong PIN on the keypad: the page says "That PIN did not match" and the pad stays open for another try. The words are the same for a wrong PIN, an unknown ID and a locked account, so the page never says which ID exists. Three misses on one call ask for a person.
+- Chat limits: a chat ends after 10 minutes with no message, and after 30 minutes in all. The page then says the session expired.
+- Person reply: when an agent takes the chat and types, the page shows the line as "A person".
 - Before verification, freeze and order calls are refused and the agent routes the caller back to verify.
 
 ## Main-line transfer

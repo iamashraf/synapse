@@ -23,7 +23,7 @@
 .flows-stage-list { flex: 1; min-height: 0; overflow-y: auto; padding-top: calc(var(--s-7) + var(--s-1)); background: var(--bg-app); }
 .flows-stage-tools { position: absolute; top: var(--s-3); left: var(--s-3); z-index: var(--z-top); display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-float); }
 .flows-stage-tools:empty { display: none; }
-.flows-stage-float { position: absolute; top: calc(var(--s-3) + var(--s-7)); left: var(--s-3); z-index: var(--z-top); right: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.flows-stage-float { position: absolute; bottom: var(--s-3); left: calc(var(--s-3) + 11rem); /* beside the zoom controls, at the foot: a strip never covers the step that is selected */ z-index: var(--z-top); right: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
 .flows-stage-float:empty { display: none; }
 .flows-strip { border-radius: var(--r-3); box-shadow: var(--shadow-float); background: var(--bg-surface); }
 
@@ -59,3 +59,6 @@ input[aria-disabled="true"], textarea[aria-disabled="true"], select[aria-disable
 
 /* The bar shares one row: below 1360 px the crumb text goes (the back arrow stays) and the short hash too (the hash is on the Versions view). */
 @media (max-width: 1360px) { .flows-bar-crumb, .flows-editor-sha { display: none; } }
+
+/* A bar tooltip grows leftwards from the right edge of its trigger, so it stays on a narrow screen. */
+.flows-bar-mid .tip-text, .flows-bar-end .tip-text { left: auto; right: 0; transform: none; }

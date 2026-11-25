@@ -189,16 +189,20 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   // The deleted step's button is gone: park focus on the stage so it never falls to the page body.
   const { remove: removeSelection, select: selectInEditor } = editor;
   // A selection by the user ends the flyout: it is a transient picker.
-  const [leaving, setLeaving] = useState<Parameters<typeof selectInEditor>[0] | null>(null);
-  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => {
+  /** What to run once the user agrees to lose an options draft that does not pass yet. */
+  const [leaving, setLeaving] = useState<{ readonly run: () => void } | null>(null);
+  // Anything that can take the user off a step (select, add, undo, redo, duplicate, delete) asks first when that step has options that do not pass yet.
+  const guarded = useCallback((run: () => void, always = true, to?: Selection) => {
     const here = stepOf(state.graph, state.selection);
-    // Leaving a step with options that do not pass yet would lose them: ask first.
-    if (here !== null && stepOf(state.graph, next) !== here && hasUnsavedOptions(here)) { setLeaving(next); return; }
-    setFlyout(false);
-    setDismissed(null);
-    selectInEditor(next);
-  }, [selectInEditor, setFlyout, setLeaving, setDismissed, state.graph, state.selection]);
-  const remove = useCallback(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }, [removeSelection]);
+    if (here !== null && hasUnsavedOptions(here) && (always || (to !== undefined && stepOf(state.graph, to) !== here))) { setLeaving({ run }); return; }
+    run();
+  }, [setLeaving, state.graph, state.selection]);
+  const select = useCallback((next: Selection) => {
+    guarded(() => { setFlyout(false); setDismissed(null); selectInEditor(next); }, false, next);
+  }, [guarded, selectInEditor, setFlyout, setDismissed]);
+  const undoAsk = useCallback(() => { guarded(undo); }, [guarded, undo]);
+  const redoAsk = useCallback(() => { guarded(redo); }, [guarded, redo]);
+  const remove = useCallback(() => { guarded(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }); }, [guarded, removeSelection]);
 
   // The drag's target is handed to Connections once, in the render that follows.
   useEffect(() => {
@@ -219,14 +223,14 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       // Read only keeps undo for positions: content edits are not possible there, so the stack holds Tidy and drags only.
       if (inChanges || inVersions || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
       const key = event.key.toLowerCase();
-      if (key === 'z' && !event.shiftKey) undo();
-      else if ((key === 'z' && event.shiftKey) || key === 'y') redo();
+      if (key === 'z' && !event.shiftKey) undoAsk();
+      else if ((key === 'z' && event.shiftKey) || key === 'y') redoAsk();
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [undo, redo, inChanges, inVersions]);
+  }, [undoAsk, redoAsk, inChanges, inVersions]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -260,15 +264,15 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
     </>
   );
   const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge: editor.removeEdge };
-  const addFromFlyout = (type: string) => { editor.addStep(type); closeFlyout(); };
+  const addFromFlyout = (type: string) => { guarded(() => { editor.addStep(type); closeFlyout(); }); };
   const connectFrom = (from: string, to: string) => { select({ kind: 'node', id: from }); setTab('connections'); setPending({ from, to }); };
-  // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
+  // The bar shows one status: the Unsaved pill or the check text. The Save reason is a tooltip on the button. Quiet check text is announced, not shown.
   const checkText = check.status === 'checking' ? sv.checking : check.status === 'failed' ? sv.checkFailed : '';
   const search = <IconButton icon="search" label={messages.editor.search.button} onClick={() => { setSearching(true); }} />;
   const middle = (
     <>
-      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undo} />
-      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redo} />
+      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undoAsk} />
+      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redoAsk} />
       {search}
       {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
@@ -291,7 +295,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
         consequence={messages.editor.optionsLeave.consequence}
         confirmLabel={messages.editor.optionsLeave.confirm}
         tone="danger"
-        onConfirm={() => { const next = leaving; setLeaving(null); const here = stepOf(state.graph, state.selection); if (here !== null) discardUnsavedOptions(here); if (next !== null) { setFlyout(false); setDismissed(null); selectInEditor(next); } }}
+        onConfirm={() => { const next = leaving; setLeaving(null); const here = stepOf(state.graph, state.selection); if (here !== null) discardUnsavedOptions(here); next?.run(); }}
         onCancel={() => { setLeaving(null); }}
       />
       <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
@@ -326,7 +330,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                 onConnect={readOnly ? undefined : connectFrom}
                 onAddFirst={locked ? undefined : openFlyout}
                 onDelete={readOnly ? undefined : remove}
-                onDuplicate={readOnly ? undefined : editor.duplicate}
+                onDuplicate={readOnly ? undefined : () => { guarded(editor.duplicate); }}
                 onMakeStart={readOnly ? undefined : makeStart}
                 // Read only, Tidy changes only this view: nothing can be saved.
                 onTidy={inChanges ? undefined : () => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}

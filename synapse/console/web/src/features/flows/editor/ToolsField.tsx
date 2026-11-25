@@ -15,10 +15,12 @@ interface Props {
   /** Id of the text that says why the field is read only. */
   readonly reasonId?: string | undefined;
   readonly onChange: (next: readonly string[]) => void;
+  /** The step's agent is in the catalogue. When it is not, there is no agent group, and the field says so. */
+  readonly agentKnown: boolean;
 }
 
 /** A checklist of tools: the agent's own first, then the rest. A ticked tool the catalogue lacks stays ticked. */
-export function ToolsField({ value, agentTools, tools, max, disabled, reasonId, onChange }: Props) {
+export function ToolsField({ value, agentKnown, agentTools, tools, max, disabled, reasonId, onChange }: Props) {
   const [refusal, setFull] = useState<string | null>(null);
   // The refusal only stands while the list is still full: an undo or another change clears it.
   const full = refusal !== null && max !== undefined && value.length >= max ? refusal : null;
@@ -35,7 +37,7 @@ export function ToolsField({ value, agentTools, tools, max, disabled, reasonId, 
   };
   return (
     <>
-      {mine.length === 0 && <p className="hint">{m.toolsNoAgent}</p>}
+      {!agentKnown && <p className="hint">{m.toolsNoAgent}</p>}
       {mine.length > 0 && <Group title={m.toolsMine} names={mine} value={value} known={known} disabled={disabled} describedBy={describedBy} refused={full} toggle={toggle} />}
       <Group title={m.toolsOther} names={other} value={value} known={known} disabled={disabled} describedBy={describedBy} refused={full} toggle={toggle} />
       <span className="hint" id={`${id}-count`}>{m.toolsCount(value.length, max)}</span>

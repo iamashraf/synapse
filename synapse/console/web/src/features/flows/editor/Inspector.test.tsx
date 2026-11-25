@@ -245,6 +245,12 @@ describe('Inspector typed editors', () => {
     expect(within(panel()).getByText(/Choose an agent to see its own tools first/)).toBeTruthy();
   });
 
+  it('does not say "choose an agent" for a known agent that has no tools of its own', () => {
+    const cat: Catalogue = { ...fixtureCatalogue, agents: fixtureCatalogue.agents.map((a) => (a.id === 'lost_card' ? { ...a, tools: [] } : a)) };
+    render(<Harness graph={lostCardV5} catalogue={cat} start={pick} />);
+    expect(within(panel()).queryByText(/Choose an agent to see its own tools first/)).toBeNull();
+  });
+
   it('clears the tool limit message when the list is no longer full', async () => {
     const g: FlowGraph = { ...lostCardV5, nodes: lostCardV5.nodes.map((n) => (n.id === 'lost_card' ? { ...n, tools: ['list_cards'] } : n)) };
     const cat: Catalogue = { ...fixtureCatalogue, stepTypes: fixtureCatalogue.stepTypes.map((t) => (t.type === 'agent' ? { ...t, fields: t.fields.map((f) => (f.name === 'tools' ? { ...f, max: 1 } : f)) } : t)) };

@@ -79,7 +79,7 @@ function FieldRow({ draftKey, field, value, agent, catalogue, disabled, reasonId
   if (control === 'tools') {
     return (
       <Group name={field.name}>
-        <ToolsField value={asStrings(value) ?? []} agentTools={catalogue.agents.find((a) => a.id === agent)?.tools ?? []} tools={catalogue.tools} max={field.max} disabled={disabled} reasonId={reasonId} onChange={onPatch} />
+        <ToolsField agentKnown={catalogue.agents.some((a) => a.id === agent)} value={asStrings(value) ?? []} agentTools={catalogue.agents.find((a) => a.id === agent)?.tools ?? []} tools={catalogue.tools} max={field.max} disabled={disabled} reasonId={reasonId} onChange={onPatch} />
       </Group>
     );
   }

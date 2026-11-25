@@ -164,6 +164,7 @@ describe('gateway codes', () => {
     [413, undefined, 'too_long'],
     [422, undefined, 'refused'],
     [410, undefined, 'expired'],
+    [422, 'wrong_pin', 'wrong_pin'],
     [409, undefined, 'conflict'],
     [403, undefined, 'forbidden'],
     [400, undefined, 'bad_request'],

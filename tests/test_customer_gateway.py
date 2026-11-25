@@ -30,10 +30,12 @@ class Clock:
 
 class Env:
     def __init__(self, tmp_path, web=None, **kw):
-        self.seen, self.status, self.clock = [], {}, Clock()
+        self.seen, self.status, self.clock, self.detail = [], {}, Clock(), {}
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
+            if (st := self.status.get(req.url.path)) and req.url.path in self.detail:
+                return httpx.Response(st, json={"detail": self.detail[req.url.path], "keypad_token": KEYPAD})
             if (st := self.status.get(req.url.path)):
                 return httpx.Response(st, headers={"Retry-After": "7"} if st == 429 else {}, text="UPSTREAM-TEXT-" + KEYPAD)
             if req.url.path == "/calls":
@@ -175,6 +177,36 @@ def test_keypad_route_scrubs_tokens_from_the_answer(env):
     env.start()
     r = env.c.post("/customer/keypad", json={"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}, headers=H)
     assert r.json() == {"verified": True}
+
+
+@pytest.mark.parametrize("status,detail", [(401, "wrong pin"), (403, "account locked")])
+def test_keypad_wrong_or_locked_pin_is_the_same_422_wrong_pin(env, status, detail):
+    """C3: a wrong PIN and a locked account look alike to the caller and keep the session."""
+    env.start()
+    env.status[f"/calls/{CALL}/verify"], env.detail[f"/calls/{CALL}/verify"] = status, detail
+    r = env.c.post("/customer/keypad", json={"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}, headers=H)
+    assert r.status_code == 422 and r.json() == {"error": "wrong_pin"} and "locked" not in r.text and KEYPAD not in r.text
+    env.status.clear()
+    assert env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H).status_code == 200  # still the same session
+
+
+def test_keypad_bad_token_and_other_bodies_keep_the_old_mapping(env):
+    env.start()
+    p = f"/calls/{CALL}/verify"
+    body = {"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}
+    env.status[p], env.detail[p] = 403, "bad token"
+    assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+    del env.detail[p]  # a body that is not JSON
+    assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+    env.status[p] = 429
+    assert env.c.post("/customer/keypad", json=body, headers=H).status_code == 429
+
+
+def test_session_route_401_stays_410_expired(env):
+    env.start()
+    env.status[f"/calls/{CALL}/messages"] = 401
+    r = env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H)
+    assert r.status_code == 410 and r.json() == {"error": "expired"} and "UPSTREAM" not in r.text
 
 
 def test_call_token_for_a_call_and_a_chat_to_call_switch(env):

@@ -147,6 +147,11 @@ describe('page states', () => {
     const s = run(started(), say('1', 'assistant', 'hi'), { type: 'failed', code: 'expired' });
     expect(s).toMatchObject({ page: 'expired', ref: null, items: [], expect: null });
   });
+  it('a wrong PIN keeps the session and shows the error', () => {
+    const before = run(started(), say('1', 'assistant', 'hi'), { type: 'verification', tier: 'strong_verified' }, { type: 'expect', kind: 'pin' });
+    const s = reduce(before, { type: 'failed', code: 'wrong_pin' });
+    expect(s).toMatchObject({ page: 'ok', ref: before.ref, items: before.items, tier: before.tier, expect: 'pin', error: 'wrong_pin' });
+  });
   it('expired after a normal end keeps the ended screen', () => {
     const ended = run(started(), say('1', 'assistant', 'hi'), { type: 'ended' });
     expect(ended.done).toBe(true);

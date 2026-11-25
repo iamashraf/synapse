@@ -56,7 +56,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <div className="row"><Btn variant="primary" icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn></div>
       </div>
     );
-  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" onPin={(entry) => { void actions.keypad(entry); }} /></div>;
+  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" wrong={state.error === 'wrong_pin'} onPin={(entry) => { actions.dismissError(); void actions.keypad(entry); }} /></div>;
   else if (kind === 'id' || kind === 'dob' || kind === 'code') {
     bottom = (
       <>

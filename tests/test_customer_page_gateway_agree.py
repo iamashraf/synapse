@@ -28,3 +28,11 @@ def test_page_window_equals_the_call_state_default():
     """M9: the minutes in the copy are the call-state window (CALLER_ENDED_TOKEN_SECONDS default)."""
     minutes = int(re.search(r"export const DL_WINDOW_MIN = (\d+);", (SRC / "messages.ts").read_text()).group(1))
     assert minutes * 60 == int(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
+
+
+def test_every_gateway_error_code_is_a_page_code():
+    """C3: a code the gateway sends that the page does not know shows as a generic error (or worse, expired)."""
+    from synapse.customer.app import KEYPAD, MAPPED
+    page = re.search(r"const CODES[^=]*= new Set<ErrorCode>\(\[(.*?)\]\)", (SRC / "transport/realTransport.ts").read_text()).group(1)
+    page_codes = set(re.findall(r"'(\w+)'", page))
+    assert {c for _, c in [*MAPPED.values(), *KEYPAD.values()]} <= page_codes and "wrong_pin" in page_codes

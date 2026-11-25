@@ -12,7 +12,7 @@ const DTMF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clr', '0', 'send'];
 
 /** Digits go to a ref and to the callback only. The state holds a count, so no digit is ever in state or the DOM. */
-export function Keypad({ mode, onDtmf, onPin }: { mode: 'dtmf' | 'pin'; onDtmf?: (key: string) => void; onPin?: (entry: PinEntry) => void }) {
+export function Keypad({ mode, onDtmf, onPin, wrong = false }: { mode: 'dtmf' | 'pin'; onDtmf?: (key: string) => void; onPin?: (entry: PinEntry) => void; wrong?: boolean }) {
   const pin = mode === 'pin';
   const digits = useRef('');
   const idRef = useRef<HTMLInputElement>(null);
@@ -29,6 +29,10 @@ export function Keypad({ mode, onDtmf, onPin }: { mode: 'dtmf' | 'pin'; onDtmf?:
   useEffect(() => () => {
     digits.current = '';
   }, []);
+
+  useEffect(() => {
+    if (wrong) idRef.current?.focus(); // a wrong PIN: back to the first field, next to the alert
+  }, [wrong]);
 
   const press = (key: string) => {
     if (!pin) {

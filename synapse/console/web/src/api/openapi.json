@@ -732,6 +732,32 @@
         "title": "CallList",
         "type": "object"
       },
+      "CallRefusals": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefusalItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "items",
+          "truncated"
+        ],
+        "title": "CallRefusals",
+        "type": "object"
+      },
       "CanaryIn": {
         "additionalProperties": false,
         "properties": {
@@ -1838,6 +1864,44 @@
           "server_time"
         ],
         "title": "QueueView",
+        "type": "object"
+      },
+      "RefusalItem": {
+        "properties": {
+          "action": {
+            "enum": [
+              "chat_verify_start",
+              "otp_verify",
+              "dob_verify",
+              "verify",
+              "voice_verify",
+              "handoff"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "const": "refused",
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "outcome"
+        ],
+        "title": "RefusalItem",
         "type": "object"
       },
       "RejectIn": {
@@ -3491,7 +3555,7 @@
     },
     "/api/audit": {
       "get": {
-        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).",
+        "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.",
         "operationId": "audit_list_api_audit_get",
         "parameters": [
           {
@@ -3906,6 +3970,46 @@
           }
         },
         "summary": "Monitor Renew"
+      }
+    },
+    "/api/calls/{call_id}/refusals": {
+      "get": {
+        "description": "Refused verification and hand-off attempts on one call, oldest first: time, act and outcome only.",
+        "operationId": "call_refusals_api_calls__call_id__refusals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallRefusals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Refusals"
       }
     },
     "/api/catalogue": {

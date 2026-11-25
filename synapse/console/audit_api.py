@@ -1,8 +1,13 @@
-"""Read-only audit log for admin and superuser (audit.read): the console's audit rows and the tools HMAC chain.
+"""Read-only audit log for admin and superuser (audit.read): the console's audit rows, the tools HMAC chain and
+call-state's refused verification attempts.
 
 Reuses the tools trail readers (tools_api.tail_rows, _chain_iter) and synapse.audit.verify. Rows are a whitelist of
 code-like fields, every value runs through the house masker, and a chain that fails verification is never shown.
+call-state being down or slow hides only its refusal rows (`refusals: "unavailable"`), never the page.
 """
+import asyncio
+import json
+import logging
 import re
 from pathlib import Path
 
@@ -13,6 +18,8 @@ from synapse.audit.verify import chain_dirs, verify_dir
 from synapse.guard import mask_display
 
 from .auth import Subject, require
+from .callstate_client import CallStateDown
+from .calls_api import REFUSAL_ACTIONS, CallsConfig
 from .errors import ApiError
 from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_rows
 
@@ -21,6 +28,10 @@ STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
 assert set(TRAIL_FIELDS) < set(FIELDS)
+CALL_REF = re.compile(r"call:~[0-9a-f]{6}")  # last 6 hex of a call id: shown as is, though the masker would hide 4+ digits
+HEX6 = re.compile(r"[0-9a-f]{6}")
+REFUSALS_LIMIT, REFUSALS_TIMEOUT = 500, 3.0
+log = logging.getLogger("synapse.console")
 
 
 def _clean(row: dict) -> dict:
@@ -31,6 +42,8 @@ def _clean(row: dict) -> dict:
             out[k] = None
         elif k == "ts":
             out[k] = v if isinstance(v, str) and STAMP.fullmatch(v) else mask_display(str(v))
+        elif k == "resource" and isinstance(v, str) and CALL_REF.fullmatch(v):
+            out[k] = v
         elif k == "actor":
             out[k] = str(v) if isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and ACTOR.fullmatch(v) else mask_display(str(v))
         else:
@@ -38,15 +51,33 @@ def _clean(row: dict) -> dict:
     return out
 
 
-def build_router(cfg: ToolsConfig) -> APIRouter:
+def _refusal_row(i) -> dict | None:
+    """One call-state refusal as an audit row, or None when it is not exactly what the console expects."""
+    if not (isinstance(i, dict) and i.get("action") in REFUSAL_ACTIONS and i.get("outcome") == "refused"
+            and isinstance(i.get("call_ref"), str) and HEX6.fullmatch(i["call_ref"])):
+        return None
+    return {"ts": i.get("at"), "actor": "callstate", "action": i["action"], "resource": "call:~" + i["call_ref"],
+            "outcome": "refused", "reason": None, "call_id": None}
+
+
+async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
+    if calls.client is None:
+        return [], "off"
+    try:
+        items = (await asyncio.wait_for(calls.client.refusals(REFUSALS_LIMIT), REFUSALS_TIMEOUT))["items"]
+        if not isinstance(items, list):
+            raise TypeError("items")
+    except (CallStateDown, TimeoutError, TypeError, KeyError) as e:  # NotConfigured is a CallStateDown
+        log.warning(json.dumps({"event": "audit_refusals_unavailable", "error_type": type(e).__name__}))
+        return [], "unavailable"
+    return [_clean(x) for x in map(_refusal_row, items) if x], "ok"
+
+
+def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
 
-    @r.get("/audit")
-    def audit_list(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
-                   actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
-                   outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
-                   _: Subject = Depends(require("audit.read"))):
-        """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok)."""
+    def local_rows() -> tuple[list[dict], str]:
+        """The file tail and the chain verify: blocking reads, run off the event loop."""
         rows = [_clean(x) for x in tail_rows(cfg.audit_files)]
         chain = "off"
         if cfg.audit_chain:
@@ -55,11 +86,24 @@ def build_router(cfg: ToolsConfig) -> APIRouter:
                 chain = "ok"
             except ApiError as e:
                 chain = "broken" if e.code == "audit_chain_broken" else "unreadable"
+        return rows, chain
+
+    @r.get("/audit")
+    async def audit_list(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
+                   actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
+                   outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
+                   _: Subject = Depends(require("audit.read"))):
+        """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
+        `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
+        rows, chain = await asyncio.to_thread(local_rows)
+        more, refusals = await _refusals(calls)
+        rows += more
         want = {"actor": actor, "action": action, "outcome": outcome, "resource": resource}
         rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())]
         rows.sort(key=lambda x: str(x["ts"]), reverse=True)
         rows = rows[:MAX_ROWS]
-        return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain}
+        return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain,
+                "refusals": refusals}
 
     @r.get("/audit/verify")
     def audit_verify(_: Subject = Depends(require("audit.read"))):

@@ -41,7 +41,7 @@ export default function FlowEditorScreen() {
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
   const [view, setView] = useState(viewFromUrl);
-  const [askedFrom, setAskedFrom] = useState(() => paramFromUrl(`from`));
+  const [askedFrom, setAskedFrom] = useState(() => paramFromUrl('from') || paramFromUrl('compare')); // ?compare= is the older link form (v1 of the Changes view): it names the version to compare with
   const [askedTo, setAskedTo] = useState(() => paramFromUrl('to'));
   // After a refused save: the newest version, which is not in the list yet. Changes may show it against the open one while the edits stay put.
   const [newer, setNewer] = useState<string | null>(null);
@@ -88,8 +88,11 @@ export default function FlowEditorScreen() {
     return older.find((v) => v.version === asked)?.version ?? older[0]?.version ?? '';
   };
   // The span is canonical: `to` is a version we know (or the one a refused save named), `from` an older one, else the one just before `to`.
-  const to = askedTo !== '' && (flow.versions.some((v) => v.version === askedTo) || askedTo === newer) ? askedTo : version;
-  const from = compareFor(to, askedFrom);
+  const known = askedTo !== '' && (flow.versions.some((v) => v.version === askedTo) || askedTo === newer);
+  // A `to` older than the open version is the other end of the span instead: the open version stays the newer one.
+  const older = known && askedTo.localeCompare(version, 'en', { numeric: true }) < 0;
+  const to = known && !older ? askedTo : version;
+  const from = compareFor(to, older && askedFrom === '' ? askedTo : askedFrom);
   const span = { from, to };
   const allowed = can('flows.draft', flow);
   // Edits in hand keep Save even when a list refetch shows a newer version: the save then answers with the conflict.

@@ -227,6 +227,14 @@ describe('Changes view: which versions', () => {
     expect(window.location.search).toBe('?version=v001&view=changes&from=v001&to=v003');
   });
 
+  it('still follows the older ?compare= link form, and reads a ?to= older than the open version as the other end', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v003&view=changes&compare=v001');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+    cleanup();
+    const again = await dockFor('/flows/card-lost?version=v003&view=changes&to=v001');
+    expect(await within(again).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+  });
+
   it('opens the oldest version with nothing newer asked: nothing older to compare with', async () => {
     const dock = await dockFor('/flows/card-lost?version=v001&view=changes');
     expect(await within(dock).findByText('There is no older version to compare with.')).toBeTruthy();

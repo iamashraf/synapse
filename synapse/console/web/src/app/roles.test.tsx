@@ -56,9 +56,16 @@ describe('each role sees exactly its nav items', () => {
     await openAs(user, '/states');
     expect([...links()].sort()).toEqual([...(server[user]?.nav ?? []).map((entry) => entry.label), ...tail].sort());
   });
-  it('spot check: the supervisor sees Team and Live wall, an agent sees Desk only in My work', async () => {
-    await openAs('supervisor', '/states');
-    expect(links()).toEqual(expect.arrayContaining(['Live wall', 'Team', 'Queue and agents']));
+  // Hard-coded rows, so the test does not only compare nav-by-roles.json with itself.
+  it.each([
+    ['agent', 'Desk', 'Live wall'],
+    ['supervisor', 'Team', 'Settings'],
+    ['admin', 'Settings', 'Live wall'],
+    ['superuser', 'Privacy', 'Desk'],
+  ] as const)('spot check: %s sees %s and not %s', async (user, has, hasNot) => {
+    await openAs(user, '/states');
+    expect(links()).toContain(has);
+    expect(links()).not.toContain(hasNot);
   });
 });
 

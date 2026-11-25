@@ -273,3 +273,9 @@ describe('team stale styling', () => {
     expect(within(strip()).getByText('On call').closest('.pill')?.className).toContain('tone-human');
   });
 });
+
+it('stacks the strip, tiles and panels in one gapped body, fresh or stale', async () => {
+  await open();
+  await screen.findAllByTestId(teamTestIds.agent);
+  expect(strip().closest('.team-body')).toBeTruthy();
+});

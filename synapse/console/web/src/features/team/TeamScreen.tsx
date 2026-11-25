@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
   EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  Link, cx, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -197,7 +197,7 @@ export default function TeamScreen() {
             {messages.errorStale(formatClock(fresh ?? 0))}
           </ErrorState>
         )}
-        <div className={dimmed ? 'team-dim' : undefined}><Body data={query.data} skew={skew} frozen={dimmed} /></div>
+        <div className={cx('team-body', dimmed && 'team-dim')}><Body data={query.data} skew={skew} frozen={dimmed} /></div>
       </>
     );
   }

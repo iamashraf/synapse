@@ -63,7 +63,7 @@ export default function UsersScreen({ scenario }: { readonly scenario?: Scenario
   }
 
   return (
-    <div className="users">
+    <div className="users col g4">
       <PageHeader title={messages.title} actions={forbidden ? undefined : actions.headerActions()}>{messages.intro}</PageHeader>
       <PanelErrorBoundary what="users">{body}</PanelErrorBoundary>
       {actions.element}

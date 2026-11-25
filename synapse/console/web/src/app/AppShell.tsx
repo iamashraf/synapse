@@ -156,7 +156,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
       {callBar !== undefined && <div className="callbar">{callBar}</div>}
 
       <main className="main" id="main" tabIndex={-1}>
-        <div className="col g3">
+        <div className="col g4">
           <LiveBanner />
           {children}
         </div>

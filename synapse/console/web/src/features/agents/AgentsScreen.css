@@ -2,4 +2,3 @@
 .ag-facts dd { margin: 0; min-width: 0; }
 .ag-tools { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 @media (max-width: 480px) { .ag-facts { grid-template-columns: 1fr; gap: 0; } .ag-facts dd { margin-bottom: var(--s-2); } }
-.ag-grid { margin-top: var(--s-3); }

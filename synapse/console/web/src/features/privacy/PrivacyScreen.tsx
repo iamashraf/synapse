@@ -28,7 +28,7 @@ export default function PrivacyScreen() {
   const c = counts.data;
 
   return (
-    <div>
+    <div className="col g4">
       <PageHeader title="Privacy">Erase everything held about one customer: memory, voiceprint and voice consent.</PageHeader>
       <Panel title="Preview: voice consent today" headingLevel={2}>
         {counts.isError ? <ErrorState title="The counts are not available" onRetry={() => { void counts.refetch(); }}>Erasing stays off until they load.</ErrorState>

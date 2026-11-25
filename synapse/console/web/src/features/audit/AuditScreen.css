@@ -2,4 +2,5 @@
 .audit-filters .audit-buttons { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .audit-nowrap { white-space: nowrap; }
 .audit-pager { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; margin-top: var(--s-3); }
-.audit-verify { margin-bottom: var(--s-3); }
+/* The live region stays in the page (so its first message is announced); while empty it takes back the stack gap it would add. */
+.audit-verify:empty { margin-top: calc(-1 * var(--s-4)); }

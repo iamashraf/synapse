@@ -1,2 +1,3 @@
-.page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-1); }
+/* Screens stack their blocks --s-4 apart; this margin adds --s-2 so the header sits --s-5 above its content. */
+.page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-2); }
 .page-h > * { min-width: 0; overflow-wrap: anywhere; }

@@ -40,7 +40,8 @@ describe('call detail', () => {
   it('renders the card-lost@v002 call: header, path, transcript', async () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('a210');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call a210');
+    expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1); // one hint under the trace pair
     expect(screen.getByText('card-lost@v002')).toBeTruthy();
     expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();

@@ -52,6 +52,7 @@ export const detailMessages = {
   endedBody: 'This call is over. The path and transcript below are final.',
   copy: (what: string) => `Copy ${what}`,
   copied: (what: string) => `Copied ${what}`,
+  heading: 'Call',
   callId: 'call id',
   traceId: 'trace id',
   traceRef: 'trace ref',

@@ -45,7 +45,7 @@ export default function AgentsScreen() {
       : <ErrorState title={messages.error.title} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{messages.error.body}</ErrorState>;
   } else body = <SkeletonRows label={messages.loading} />;
   return (
-    <div>
+    <div className="col g4">
       <PageHeader title={messages.title}>{messages.intro}</PageHeader>
       {body}
     </div>

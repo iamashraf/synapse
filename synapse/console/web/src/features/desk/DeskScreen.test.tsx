@@ -177,6 +177,22 @@ describe('desk follows the server presence', () => {
     expect(await screen.findByText('Your connection dropped. Set Ready to take calls again.')).toBeTruthy();
   });
 
+  it('says too many tabs while a beat is rate limited, and clears it once a beat gets through', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let limited = false;
+    serve((path) => (path === '/api/agent/heartbeat' ? (limited ? refuse(429, 'rate_limited') : beat('ready')) : undefined));
+    await goReady();
+    limited = true;
+    await vi.advanceTimersByTimeAsync(15_000);
+    const banner = (await screen.findByText('Too many console tabs are open for this sign-in.')).closest('.alert');
+    expect(banner?.getAttribute('role')).toBe('status');
+    expect(banner?.textContent).toContain('Close some. The desk tries again on its own.');
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true'); // a refused beat does not move the agent
+    limited = false;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await waitFor(() => { expect(screen.queryByText('Too many console tabs are open for this sign-in.')).toBeNull(); });
+  });
+
   it('ignores a reply with an unknown state', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serve((path) => (path === MINE ? json(200, { open: null, presence: 'not_ready', reason: 'meal' }) : path === '/api/agent/heartbeat' ? beat('weird', 'missed_offer') : undefined));

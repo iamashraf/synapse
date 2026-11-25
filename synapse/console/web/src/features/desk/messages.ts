@@ -27,6 +27,7 @@ export const messages = {
       missed_offer: { title: 'You are Not ready', body: 'You missed an offer. Set Ready to take calls again.' },
       connection_lost: { title: 'You are Not ready', body: 'Your connection dropped. Set Ready to take calls again.' },
     },
+    beatLimited: { title: 'Too many console tabs are open for this sign-in.', body: 'Close some. The desk tries again on its own.' },
   },
   restore: {
     loading: 'Checking for a call you have open',

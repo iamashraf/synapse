@@ -8,7 +8,7 @@ import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { lastBeatSeq, useNotePresence, useNow, useOffers, useServerPresence } from './queries';
+import { lastBeatSeq, useBeatLimited, useNotePresence, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -92,6 +92,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // The shell beats and keeps the server's answer. Apply a reply only once the restore has answered, if its beat went out
   // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
   const server = useServerPresence();
+  const beatLimited = useBeatLimited();
   const offers = useOffers(presence === 'ready' && !taken);
   const notePresence = useNotePresence();
   const announcement = useAnnouncement(offers.data?.offers);
@@ -208,6 +209,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       </ConfirmDialog>
       <div className="sr" role="status" aria-live="polite" data-testid={deskTestIds.announce}>{announcement}</div>
       {notice && <Banner tone="danger" role="alert" title={notice.title}>{notice.body}</Banner>}
+      {beatLimited && <Banner tone="warning" title={m.presence.beatLimited.title}>{m.presence.beatLimited.body}</Banner>}
       <PanelErrorBoundary what={m.title}>{body}</PanelErrorBoundary>
     </div>
   );

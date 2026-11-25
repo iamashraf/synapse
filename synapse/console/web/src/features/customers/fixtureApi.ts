@@ -1,7 +1,7 @@
 /**
  * In-browser fixtures for the customer locks page: wire-shaped JSON, a masked tail only.
  * The typed id picks the case, so a test or a person at the dev server can reach every outcome:
- *   C4821 PIN locked, C4822 date of birth locked, C4823 both locked, any other id (C1234, C7777) not locked,
+ *   C4821 PIN locked, C4822 date of birth locked, C4823 both locked, C1234 known with both off, any other id (C7777) unknown: the same answer,
  *   C9001 the check is rate limited, C9002 the service is down, C9003 not configured, C9008 a slow check,
  *   then, all with both locks on: C9004 the unlock outcome is unknown, C9005 the lock was already lifted,
  *   C9006 the unlock is rate limited, C9007 the unlock fails because the service is down.
@@ -23,7 +23,7 @@ const unlockErrors: Record<string, readonly [number, { code: string; message: st
   C9007: [503, DOWN],
 };
 const start = (): Record<string, { pin: boolean; dob: boolean }> => ({
-  C4821: { pin: true, dob: false }, C4822: { pin: false, dob: true }, C4823: { pin: true, dob: true },
+  C1234: { pin: false, dob: false }, C4821: { pin: true, dob: false }, C4822: { pin: false, dob: true }, C4823: { pin: true, dob: true },
   C9004: { pin: true, dob: true }, C9005: { pin: true, dob: true }, C9006: { pin: true, dob: true }, C9007: { pin: true, dob: true }, C9008: { pin: true, dob: true },
 });
 let state = start();

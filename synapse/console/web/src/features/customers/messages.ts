@@ -29,6 +29,7 @@ export const messages = {
   },
   done: { title: 'Unlocked.', body: (kind: LockKind, tail: string) => `${messages.kinds[kind]} for ${tail}.` },
   wasNotLocked: { title: 'It was not locked.', body: 'Nothing changed.' },
+  working: 'Unlocking. Please wait.',
   unknownOutcome: { title: 'The unlock result is not known.', body: 'Check the status again before trying again.' },
   rate: { check: 'Too many checks for now.', unlock: 'Too many unlocks for now.' },
   failed: { check: 'The lock status could not be checked.', unlock: 'The unlock was not confirmed.', body: 'Nothing was changed.' },

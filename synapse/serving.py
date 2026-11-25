@@ -1,14 +1,19 @@
 import logging
+import re
 
 import uvicorn
 
 
+_CUSTOMER = re.compile(r"(?<=/customers/)(?=[^/]*\d)[^/]+")  # any segment with a digit: a typed id, a malformed one too
+
+
 class _NoQuery(logging.Filter):
     # the access log keeps method, path and status; the query string can carry caller speech (memory recall's ?q=)
+    # and a customer id in the path keeps its two-digit tail only (/customers/C**34)
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple) and len(record.args) == 5:
             client, method, target, *rest = record.args
-            record.args = (client, method, str(target).partition("?")[0], *rest)
+            record.args = (client, method, _CUSTOMER.sub(lambda m: f"C**{m[0][-2:]}" if len(m[0]) > 2 else "C**", str(target).partition("?")[0]), *rest)
         return True
 
 

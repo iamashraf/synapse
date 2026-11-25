@@ -49,8 +49,8 @@ HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", 
 # call-state status -> (status, code) for the browser; upstream text never travels on
 MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"), 404: (503, "unavailable"),
           405: (503, "unavailable"), 409: (409, "conflict"), 413: (413, "too_long"), 422: (422, "refused"), 429: (429, "rate")}
-# the PIN pad alone: (status, call-state detail) -> answer. A wrong PIN, an unknown id and a locked account look the same and keep the session
-KEYPAD = {(401, "verification failed"): (422, "wrong_pin"), (403, "account locked"): (422, "wrong_pin")}
+# the PIN pad alone: (status, call-state detail) -> answer. Call-state answers a wrong PIN, an unknown id and a locked account alike; they keep the session
+KEYPAD = {(401, "verification failed"): (422, "wrong_pin")}
 SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
 
 

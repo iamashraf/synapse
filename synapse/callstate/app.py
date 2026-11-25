@@ -104,7 +104,7 @@ FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
-        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
+        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (401, VERIFY_FAILED)}  # a locked id reads as a wrong PIN: no account oracle
 # chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 10 min idle (from the last accepted message), 2 h from the first message
 CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 600.0, 7200.0
 CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
@@ -2288,7 +2288,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @contextmanager
     def escalate_after(call_id):
-        """Yields a list of (agent, trigger, reason) to raise once the handler's change and audit row are done, refusal or not.
+        """Yields a list of (agent, trigger, reason[, attachment]) to raise once the handler's change and audit row are done, refusal or not.
         An engine failure is logged by class and never changes the original answer."""
         fire: list[tuple] = []
         try:

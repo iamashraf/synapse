@@ -45,7 +45,7 @@ def test_third_wrong_pin_locks_and_opens_one_escalation_first_two_open_nothing(w
     assert verify(w.c, call, pin="0000").status_code == 401
     e = open_esc(w, call)
     assert e and e.trigger == "account_locked" and e.priority == "normal"
-    assert verify(w.c, call, pin="4821").status_code == 403  # locked now; not a new trigger
+    assert verify(w.c, call, pin="4821").status_code == 401  # locked now; not a new trigger
     assert open_esc(w, call).eid == e.eid
 
 
@@ -58,7 +58,7 @@ def _world(tmp_path, monkeypatch, name):
 def _miss(w, call, cid):
     """One keypad miss as the customer's gateway would show it: wrong PIN, unknown id and locked answer are one class."""
     r = verify(w.c, call, pin="0000", cid=cid)
-    assert (r.status_code, r.json()["detail"]) in {(401, "verification failed"), (403, "account locked")}
+    assert (r.status_code, r.json()["detail"]) == (401, "verification failed")
     return ("wrong_pin", {k: v for k, v in r.headers.items() if k in ("content-type", "www-authenticate")})
 
 
@@ -108,14 +108,22 @@ def test_staff_alone_learn_the_class_and_never_the_typed_id(tmp_path, monkeypatc
     assert "9999" not in json.dumps(got)
 
 
-def test_a_restart_keeps_the_miss_count(tmp_path, monkeypatch):
-    from synapse.callstate.store import Store
+@pytest.mark.parametrize("cid,primer", [("C9999", 0), ("C1001", 3)])
+def test_a_restart_keeps_the_miss_count_and_the_third_miss_escalates(tmp_path, monkeypatch, cid, primer):
+    """A real app on the same state file: the count survives, for an invented id and for a locked one."""
     w = _world(tmp_path, monkeypatch, "r")
+    if primer:
+        old = new(w)
+        for _ in range(primer):
+            _miss(w, old, cid)
     call = new(w)
-    _miss(w, call, "C9999")
-    _miss(w, call, "C1001")
-    assert w.app.state.calls[call["call_id"]]["keypad_misses"] == 2
-    assert Store(str(tmp_path / "r" / "state.db")).load_calls()[call["call_id"]]["keypad_misses"] == 2
+    for _ in range(2):
+        _miss(w, call, cid)
+    w2 = World(tmp_path / "r", monkeypatch)  # the same STATE_DB: call-state restarted
+    assert w2.app.state.calls[call["call_id"]]["keypad_misses"] == 2
+    assert open_esc(w2, call) is None
+    _miss(w2, call, cid)
+    assert open_esc(w2, call) is not None
 
 
 def test_an_engine_failure_never_changes_the_original_answer(w, monkeypatch):

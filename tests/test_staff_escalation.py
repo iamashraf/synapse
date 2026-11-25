@@ -74,6 +74,16 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
+@pytest.mark.parametrize("klass,label", [("id not verified", "ID not verified"), ("account locked", "account locked"), ("id verified", "ID verified")])
+def test_a_keypad_escalation_shows_its_class_to_staff_in_the_offer(w, klass, label):
+    w.ready()
+    w.app.state.escalation.trigger(CALL, "front_door", "account_locked", "account_locked", attachment={"keypad_misses": klass})
+    w.app.state.escalation.tick()
+    o = w.c.get("/staff/escalations/offers", headers=w.h("ann")).json()["offers"][0]
+    assert o["verification"] == "Keypad misses: " + label
+    assert "C1001" not in json.dumps(o)
+
+
 def err(r, status, code):
     assert r.status_code == status, r.text
     e = r.json()["error"]

@@ -100,8 +100,8 @@ def test_lockout_persists_across_calls(env):
     assert verify(c, a, pin="0000").status_code == 401
     assert verify(c, b, pin="0000").status_code == 401
     # locked now, even with the right PIN, even on a fresh call
-    assert verify(c, mk(c)).status_code == 403
-    assert verify(c, a).status_code == 403
+    assert verify(c, mk(c)).status_code == 401  # a locked id answers like a wrong PIN
+    assert verify(c, a).status_code == 401
 
 
 def test_locked_and_unknown_ids_do_the_same_scrypt_work_as_a_wrong_pin(env, monkeypatch):
@@ -121,7 +121,24 @@ def test_locked_and_unknown_ids_do_the_same_scrypt_work_as_a_wrong_pin(env, monk
     verify(c, call, pin="0000")  # locked now
     n.clear()
     r_locked = verify(c, mk(c), pin="4821")
-    assert (r_locked.status_code, r_locked.json(), len(n)) == (403, {"detail": cs.HTTP["account locked"][1]}, 1)
+    assert (r_locked.status_code, r_locked.json(), len(n)) == (401, r_wrong.json(), 1)
+
+
+def test_raw_call_state_answers_wrong_unknown_and_locked_alike(env):
+    """No account oracle at call-state itself: status, body and headers of a wrong PIN, an unknown id and a locked id are equal."""
+    c, _, _ = env
+    call = mk(c)
+
+    def answer(cid, pin="0000"):
+        r = verify(c, call, pin=pin, cid=cid)
+        return r.status_code, r.json(), {k: v for k, v in r.headers.items() if k != "content-length"}
+    wrong = answer("C1002")
+    assert wrong[0] == 401 and wrong[1] == {"detail": "verification failed"}
+    assert answer("C9999") == wrong
+    for _ in range(3):
+        answer("C1001")
+    assert answer("C1001") == wrong
+    assert answer("C1001", pin="4821") == wrong  # the lock holds, and the right PIN is not told apart
 
 
 def test_wrong_keypad_token(env):

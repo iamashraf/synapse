@@ -19,6 +19,8 @@ describe('OfferCard', () => {
     expect(screen.getByText('not verified')).toBeTruthy();
     rerender(<OfferCard offer={{ ...offer, verification: 'verified: keypad' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByText('verified: keypad')).toBeTruthy();
+    rerender(<OfferCard offer={{ ...offer, verification: 'Keypad misses: account locked' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Keypad misses: account locked')).toBeTruthy();
   });
   it('calls accept and decline with the offer', async () => {
     const onAccept = vi.fn();

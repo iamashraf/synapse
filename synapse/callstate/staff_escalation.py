@@ -239,6 +239,11 @@ def enter_escalate_step(ctx, call_id: str) -> None:
                 c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
 
 
+# what staff read for a call whose keypad missed three times: the class the customer is never told (attachment `keypad_misses`)
+_KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account locked": "Keypad misses: account locked",
+                "id verified": "Keypad misses: ID verified"}
+
+
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
@@ -372,7 +377,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
                             "reason": e.reason, "offer_expires": e.offer_expires,
                             "summary": mask_display(str((e.attachment or {}).get("summary", ""))),
-                            "verification": mask_display(str((e.attachment or {}).get("verification", ""))), "kind": e.kind}
+                            "verification": mask_display(str((e.attachment or {}).get("verification") or _KEYPAD_NOTE.get((e.attachment or {}).get("keypad_misses"), ""))),
+                            "kind": e.kind}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.get("/staff/monitor")

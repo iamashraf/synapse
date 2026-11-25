@@ -128,6 +128,14 @@ def test_the_heartbeat_reply_has_a_response_model():
     assert set(HeartbeatOut.model_fields) == {"ok", "presence", "reason"}
 
 
+def test_a_keypad_class_reaches_the_desk_unchanged(desk):
+    desk.answer = lambda req: httpx.Response(200, json={"offers": [{"eid": EID, "call_id": "c" * 32, "priority": "normal", "trigger": "account_locked",
+                                                                     "reason": "account_locked", "offer_expires": 1.0, "summary": "",
+                                                                     "verification": "Keypad misses: account locked"}]})
+    o, = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None).json()["offers"]
+    assert o["verification"] == "Keypad misses: account locked"
+
+
 def test_offers_summary_is_masked_again(desk):
     r = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None)
     o, = r.json()["offers"]

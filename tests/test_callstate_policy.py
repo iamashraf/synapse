@@ -233,7 +233,7 @@ def test_verify_locked_account_is_denied_p2_account_locked(env, tmp_path):
     for _ in range(3):
         assert verify(c, first, pin="0000").status_code == 401
     r = verify(c, mk(c))
-    assert (r.status_code, r.json()) == (403, {"detail": "account locked"})
+    assert (r.status_code, r.json()) == (401, {"detail": "verification failed"})
     row = chain_rows(chain, action="call.verify")[-1]
     assert (row["decision"], row["rule_id"], row["reason"]) == ("deny", "P2", "account locked")
     assert legacy(tmp_path)[-1]["reason"] == "account locked"

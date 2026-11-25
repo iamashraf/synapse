@@ -179,8 +179,8 @@ def test_keypad_route_scrubs_tokens_from_the_answer(env):
     assert r.json() == {"verified": True}
 
 
-@pytest.mark.parametrize("status,detail", [(401, "verification failed"), (403, "account locked")])
-def test_keypad_wrong_or_locked_pin_is_the_same_422_wrong_pin(env, status, detail):
+@pytest.mark.parametrize("status,detail", [(401, "verification failed")])
+def test_keypad_wrong_pin_is_422_wrong_pin(env, status, detail):
     """C3: a wrong PIN and a locked account look alike to the caller and keep the session."""
     env.start()
     env.status[f"/calls/{CALL}/verify"], env.detail[f"/calls/{CALL}/verify"] = status, detail
@@ -207,7 +207,7 @@ def test_keypad_other_401_and_403_are_expired(env):
     env.start()
     p = f"/calls/{CALL}/verify"
     body = {"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}
-    for st, detail in [(401, "forbidden"), (403, "forbidden")]:
+    for st, detail in [(401, "forbidden"), (403, "forbidden"), (403, "account locked")]:
         env.status[p], env.detail[p] = st, detail
         assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
     del env.detail[p]
@@ -218,7 +218,8 @@ def test_keypad_other_401_and_403_are_expired(env):
 def test_keypad_texts_are_the_real_call_state_texts():
     from synapse.callstate.app import HTTP, VERIFY_FAILED
     from synapse.customer.app import KEYPAD
-    assert set(KEYPAD) == {(401, VERIFY_FAILED), (HTTP["account locked"][0], HTTP["account locked"][1])}
+    assert set(KEYPAD) == {(401, VERIFY_FAILED)}
+    assert HTTP["account locked"] == (401, VERIFY_FAILED)  # call-state answers a locked id as a wrong PIN, so the gateway has one case
 
 
 def test_gateway_on_the_real_call_state_locked_looks_like_wrong(tmp_path):

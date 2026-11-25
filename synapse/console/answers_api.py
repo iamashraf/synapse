@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
-from .calls_api import Id, Name, Stamp, _trace
+from .calls_api import Id, Name, Stamp, TraceId, _trace
 from .errors import ApiError
 from .masking import Masked, safe
 from .names import approver_name
@@ -85,7 +85,7 @@ class Passage(BaseModel):
 
 
 class Detail(Item):
-    trace_id: Id = None   # an id only: no link, no token
+    trace_id: TraceId = None   # an id only (null when the worker had none): no link, no token
     spoken: Masked
     failures: list[Masked] = Field(max_length=10)
     checks: dict[Literal["citation", "figures", "advice", "currency"], Check]

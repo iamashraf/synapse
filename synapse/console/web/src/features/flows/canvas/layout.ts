@@ -1,7 +1,7 @@
 /** Positions for a whole flow: layers by longest path, folded tails, gaps sized from the routing plan. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
 import { attachmentsOf, canonical, bundlesFrom, chipText, groupBy, stubText, textWidth, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
-import { ATTACH_BELOW, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, PROVISIONAL, ROW_SPACE, STUB_SLOT } from './constants';
+import { ATTACH_BELOW, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, PROVISIONAL, ROW_SPACE, STUB_SLOT, TOOLBAR_ROOM } from './constants';
 import { planOf, rowReach } from './plan';
 
 /** Layers by longest path (returns dropped), unreachable steps last, each layer ordered by its neighbours' mean row. */
@@ -82,7 +82,8 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
       colOf.set(id, c);
       cursor += above(id);
       y.set(id, cursor);
-      cursor += NODE_H + below(id) + ROW_SPACE + (child.has(id) ? CHIP_H + 6 : 0);
+      // The next step's toolbar needs a free band of its own height under this one, past any stubs or attachment row.
+      cursor += NODE_H + below(id) + ROW_SPACE + TOOLBAR_ROOM + (child.has(id) ? CHIP_H + 6 : 0);
     }
   });
   const yOf = (id: string) => y.get(id) ?? 0;

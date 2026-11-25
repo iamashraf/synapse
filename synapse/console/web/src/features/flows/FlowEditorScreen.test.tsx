@@ -227,6 +227,26 @@ describe('Changes view: which versions', () => {
     expect(window.location.search).toBe('?version=v001&view=changes&from=v001&to=v003');
   });
 
+  it('has a View tab panel that every view tab controls, named by the selected tab', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/flows/card-lost?version=v003');
+    await screen.findByRole('toolbar', { name: 'Flow' });
+    const panel = document.querySelector('[role="tabpanel"].flows-editable-panel');
+    expect(panel).not.toBeNull();
+    for (const name of ['Editor', 'Changes', 'Versions']) expect(screen.getByRole('tab', { name }).getAttribute('aria-controls')).toBe(panel?.id);
+    expect(panel?.getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Editor' }).id);
+    await userEvent.click(screen.getByRole('tab', { name: 'Versions' }));
+    expect(panel?.getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Versions' }).id);
+  });
+
+  it('still follows the older ?compare= link form, and reads a ?to= older than the open version as the other end', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v003&view=changes&compare=v001');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+    cleanup();
+    const again = await dockFor('/flows/card-lost?version=v003&view=changes&to=v001');
+    expect(await within(again).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+  });
+
   it('opens the oldest version with nothing newer asked: nothing older to compare with', async () => {
     const dock = await dockFor('/flows/card-lost?version=v001&view=changes');
     expect(await within(dock).findByText('There is no older version to compare with.')).toBeTruthy();

@@ -134,6 +134,13 @@ describe('FlowCanvas', () => {
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
     });
 
+    it('puts the step toolbar at a place worked out from what is around the card: a left offset in px and a lift', () => {
+      render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly={false} selection={{ kind: 'node', id: 'human' }} onSelect={() => undefined} />);
+      const bar = screen.getByRole('toolbar', { name: 'Step tools' });
+      expect(bar.style.left).toMatch(/^-?\d+(\.\d+)?px$/);
+      expect(bar.style.top).toMatch(/^-?\d+(\.\d+)?px$/);
+    });
+
     it('draws the 4 return paths with showReturns', () => {
       v5({ showReturns: true });
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(4);

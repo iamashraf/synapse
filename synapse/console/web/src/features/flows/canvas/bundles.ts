@@ -83,7 +83,6 @@ export interface Walk {
   readonly reached: ReadonlySet<string>;
 }
 
-/** Depth-first from the start, then from each step not yet seen, so a cycle start cannot reach is broken too. */
 /**
  * The same graph with its edges in one fixed order (source step in step order, then target step id, descending), so the layout and the lines
  * do not depend on the order edges were added in. Events of one connection keep the order they were given in (the chip text reads them so).
@@ -95,6 +94,7 @@ export function canonical(graph: FlowGraph): FlowGraph {
   return { ...graph, edges: [...graph.edges].sort((a, b) => rank(a.from) - rank(b.from) || (b.to < a.to ? -1 : b.to > a.to ? 1 : 0)) };
 }
 
+/** Depth-first from the start, then from each step not yet seen, so a cycle start cannot reach is broken too. */
 export function walk(graph: FlowGraph): Walk {
   const keys = edgeIds(graph);
   const out = new Map<string, number[]>();

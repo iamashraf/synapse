@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { toolsPlace } from './toolbar';
 import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
@@ -58,6 +59,9 @@ export interface FlowCanvasProps {
 type Diffed = DiffMark | 'same';
 
 interface StepTools {
+  /** Where the toolbar sits: above the card (lifted past the card's own stubs) or, when something else is in the way above, below it. */
+  readonly place: 'above' | 'below';
+  readonly dx: number;
   readonly lift: number;
   readonly onDuplicate: (() => void) | undefined;
   readonly onDelete: (() => void) | undefined;
@@ -178,7 +182,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       </div>
       {/* After the card, so forward Tab reaches the card first; CSS keeps it above the card. */}
       {data.tools && (
-        <div className="flows-canvas-steptools nodrag nopan" role="toolbar" aria-label={t.stepTools} style={{ top: -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
+        <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place === 'below' && 'is-below')} style={{ left: data.tools.dx, top: data.tools.place === 'below' ? NODE_H + data.tools.lift : -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
           {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
           {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
           {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
@@ -190,7 +194,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </svg>
       )}
       {data.attachments.map((a) => (
-        <span key={a.id} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
+        <span key={a.id} data-step={a.step} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
           <Icon name={a.kind === 'prompt' ? 'file' : a.kind === 'more' ? 'plus' : 'sliders'} size="sm" />
           {a.stateChanging && <span className="flows-canvas-attach-mark"><Icon name="alert" size="sm" /></span>}
           <span className="flows-canvas-attach-label" title={a.label}>{a.label}</span>
@@ -284,6 +288,7 @@ const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', Arrow
 
 /** The overview map's size and its gap to the canvas edge, in px. */
 const MINIMAP = { w: 132, h: 64, margin: 12 } as const;
+
 
 interface ViewProps {
   readonly bounds: Box;
@@ -385,8 +390,6 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
       return summaryOf({ ...node, tools: node['tools'].filter((t) => diff.attachments[`${id}:tool:${String(t)}`] !== 'removed') }, catalogue);
     };
     const hoveredTo = scene.stubs.find((s) => s.bundle.id === hovered)?.bundle.to;
-    const above = new Map<string, number>();
-    for (const s of scene.stubs) if (s.above) above.set(s.bundle.from, (above.get(s.bundle.from) ?? 0) + 1);
     const edgeSelected = (ids: readonly string[]) => selection.kind === 'edge' && selection.id !== null && ids.includes(selection.id);
     const taken = (ids: readonly string[]) => ids.some((id) => marks.edges.has(id));
     const pick = (id: string | undefined) => () => { if (id !== undefined) onSelect({ kind: 'edge', id }); };
@@ -394,6 +397,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
       nodes: model.nodes.map<Node<NodeData>>((n) => {
         const attachments = scene.attachments.filter((a) => a.step === n.id).map((a) => ({ ...a, cx: a.cx - n.x, cy: a.cy - n.y, diff: diff ? mark(diff.attachments[a.id]) : null }));
         const isPicked = picked === n.id;
+        const tools = isPicked && !readOnly ? toolsPlace(n, scene, model.nodes, attachments.length > 0) : null;
         // C1c: an AI step's node box takes its attachment row; the box itself lets clicks through, the card and circles do not.
         const height = attachments.length > 0 ? NODE_H + ATTACH_BELOW : NODE_H;
         return {
@@ -413,7 +417,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
             label: n.label, type: n.type, summary: summaryFor(n.id, n.summary), ...kindOf(n.type),
             start: n.id === graph.start, current: n.id === current, visited: marks.nodes.has(n.id), target: n.id === hoveredTo,
             issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop, attachments,
-            tools: isPicked && !readOnly ? { lift: 6 + STUB_SLOT * (above.get(n.id) ?? 0), onDuplicate, onDelete, onMakeStart } : null,
+            tools: tools ? { ...tools, onDuplicate, onDelete, onMakeStart } : null,
             select: () => { onSelect({ kind: 'node', id: n.id }); },
           },
         };

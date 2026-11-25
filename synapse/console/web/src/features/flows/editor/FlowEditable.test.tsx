@@ -148,24 +148,60 @@ describe('flow editing', () => {
     await waitFor(() => { expect(screen.queryByRole('textbox', { name: 'Option 1 label' })).toBeNull(); });
   });
 
-  it('asks the same way before Add step, Undo and Duplicate take the user off a step with unfinished options', async () => {
-    await open();
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Collect' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add option' }));
-    await userEvent.tab();
+  describe('the unfinished-options guard', () => {
+    const unfinished = async () => {
+      await open();
+      await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add step: Collect' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add option' }));
+      await userEvent.tab();
+    };
     const asked = () => screen.queryByRole('dialog', { name: 'Leave without finishing the options?' });
-    // Undo would remove the new Collect step
-    await userEvent.click(screen.getByRole('button', { name: 'Undo, Ctrl+Z' }));
-    expect(asked()).not.toBeNull();
-    await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toBeTruthy();
-    // Add step from the palette
-    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
-    expect(asked()).not.toBeNull();
-    await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('button', { name: 'say-1, Say' })).toBeNull();
+    const cancel = async () => { await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Cancel' })); };
+    const stepTools = () => within(screen.getByRole('toolbar', { name: 'Step tools' }));
+
+    it('asks before Undo and Add step and does nothing when cancelled; Ctrl+Y with nothing to redo asks nothing', async () => {
+      await unfinished();
+      await userEvent.click(screen.getByRole('button', { name: 'Undo, Ctrl+Z' }));
+      expect(asked()).not.toBeNull();
+      await cancel();
+      expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toBeTruthy();
+      // Nothing to redo: Ctrl+Y does nothing, and asks nothing (the Redo button is disabled for the same reason)
+      await userEvent.keyboard('{Control>}y{/Control}');
+      expect(asked()).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+      expect(asked()).not.toBeNull();
+      await cancel();
+      expect(screen.queryByRole('button', { name: 'say-1, Say' })).toBeNull();
+    });
+
+    it('asks before Duplicate and before Delete step, and runs them after Leave', async () => {
+      await unfinished();
+      await userEvent.click(stepTools().getByRole('button', { name: 'Duplicate' }));
+      expect(asked()).not.toBeNull();
+      await cancel();
+      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+      await userEvent.click(stepTools().getByRole('button', { name: 'Delete step' }));
+      expect(asked()).not.toBeNull();
+      await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Leave and lose them' }));
+      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect-1, / })).toBeNull(); });
+    });
+
+    it('keeps one pending action: a second one asked while the dialog is open replaces the first', async () => {
+      await unfinished();
+      await userEvent.click(stepTools().getByRole('button', { name: 'Duplicate' }));
+      expect(asked()).not.toBeNull();
+      await userEvent.keyboard('{Control>}z{/Control}'); // replaces the pending Duplicate
+      await cancel();
+      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+      await userEvent.click(stepTools().getByRole('button', { name: 'Duplicate' }));
+      await userEvent.keyboard('{Control>}z{/Control}');
+      await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Leave and lose them' }));
+      // the undo ran (the Collect step is gone), the duplicate did not
+      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect-1, / })).toBeNull(); });
+      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+    });
   });
 
   it('tidies as one undo step without unsaved changes, and toggles return paths', async () => {

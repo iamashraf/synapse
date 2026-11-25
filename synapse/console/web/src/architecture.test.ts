@@ -34,7 +34,7 @@ export function resolveImport(fromPath: string, specifier: string): string | und
 
 function importsOf(source: string): string[] {
   const found: string[] = [];
-  for (const match of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+  for (const match of source.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g)) {
     if (match[1]) found.push(match[1]);
   }
   return found;
@@ -84,6 +84,9 @@ describe('layering (spec 6.2)', () => {
   });
 
   describe('the checker itself', () => {
+    it('reads imports, dynamic imports and side-effect imports, and not a string that merely says from', () => {
+      expect(importsOf("import a from '@/ui'; const x = import('@/api'); import './x.css'; const k = get('from'); const t = `a ${'from'}`;")).toEqual(['@/ui', '@/api', './x.css']);
+    });
     it('stops one feature importing another, by alias or by relative path', () => {
       expect(layerViolations('/src/features/desk/Screen.tsx', "import { x } from '@/features/wall/thing';")).toHaveLength(1);
       expect(layerViolations('/src/features/desk/Screen.tsx', "import { x } from '../wall/thing';")).toHaveLength(1);

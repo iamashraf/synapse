@@ -102,6 +102,19 @@ describe('validate and save draft', () => {
     await staleSave(/^Someone saved v4\. Your edits are not saved and are still here\./);
   });
 
+  it('"Save mine" sends base = { version, sha256 } of the newest version and nothing else (no author, no time)', async () => {
+    const bodies: { base?: Record<string, unknown> }[] = [];
+    setTransport((req) => { if (req.method === 'POST' && req.url.endsWith("/drafts")) bodies.push(JSON.parse(String(req.body)) as { base?: Record<string, unknown> }); return fixtureTransport(req); });
+    await staleSave();
+    const { fixtureLatest } = await import('@/api/fixtures/data');
+    const newest = fixtureLatest('card-lost');
+    await userEvent.click(screen.getByRole('button', { name: 'Save mine as v5 and compare' }));
+    await waitFor(() => { expect(bodies.length).toBeGreaterThan(2); });
+    const base = bodies.at(-1)?.base;
+    expect(Object.keys(base ?? {}).sort()).toEqual(['sha256', 'version']);
+    expect(base).toEqual({ version: 'v004', sha256: newest?.sha256 });
+  });
+
   it('"See what changed" opens Changes from the open version to the newest and the edit is still there on return', async () => {
     await staleSave();
     await userEvent.click(screen.getByRole('button', { name: 'See what changed in v4' }));

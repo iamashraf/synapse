@@ -109,6 +109,17 @@ test('joinArgs cross-fades the seats; chapter times follow the joined timeline',
   assert.equal(chapterText([{ title: 'A', at: 65.2 }]), '1:05 A\n');
 });
 
+test('three seats (j5): seats in marker order, two cross-fades, chapter times on the joined timeline', () => {
+  const three = { marker: 10000, markers: { admin: 10000, customer: 50000, supervisor: 90000 }, cues: [],
+    chapters: [{ title: 'Upload', start: 11000, seat: 'admin' }, { title: 'Ask', start: 52000, seat: 'customer' }, { title: 'Check', start: 92000, seat: 'supervisor' }] };
+  assert.deepEqual(seatsOf(three), ['admin', 'customer', 'supervisor']);
+  const a = joinArgs({ parts: ['a.mp4', 'c.mp4', 's.mp4'], durs: [30, 20, 10], fade: 0.5, out: 'o.mp4' }).join(' ');
+  assert.match(a, /\[v0\]\[v1\]xfade=transition=fade:duration=0.5:offset=29.5\[x1\]/);
+  assert.match(a, /\[x1\]\[v2\]xfade=transition=fade:duration=0.5:offset=49\[x2\]/);
+  assert.match(a, /-map \[x2\] -map \[y2\]/);
+  assert.deepEqual(chapterTimes(three, [30, 20, 10], 0.5).map((c) => +c.at.toFixed(2)), [0.4, 30.9, 50.4]);
+});
+
 test('two-seat dry run muxes each seat with its own cues, then joins', () => {
   const d = mkdtempSync(`${tmpdir()}/nmux2-`);
   mkdirSync(`${d}/narration`);

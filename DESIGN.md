@@ -211,7 +211,7 @@ Same token names. Applied under `prefers-color-scheme: dark` unless `data-theme=
 
 ## Typography
 
-**Sans:** IBM Plex Sans. **Mono:** IBM Plex Mono for ids, versions and masked values (0.93 em). Plex is approved but its files are not added yet (`fonts.css` has no `@font-face`), so today the system stack shows.
+**Sans:** IBM Plex Sans. **Mono:** IBM Plex Mono for ids, versions and masked values (0.93 em). Both are self-hosted from `synapse/console/web/fonts/` (unmodified IBM release files, OFL 1.1 with Reserved Font Name "Plex"; see `THIRD_PARTY_NOTICES.md`); the system stack shows only while they load.
 
 **Character:** Neutral, legible, engineered. Tabular numerals on `body` so live timers do not jitter.
 
@@ -225,7 +225,7 @@ Same token names. Applied under `prefers-color-scheme: dark` unless `data-theme=
 - **Label** (500, 12/16): pills, counts, captions, tooltips. Nothing under 12 px.
 - Other size tokens: `--fs-key` 18 and `--fs-stat` 22/28 (not used by any component yet).
 
-The 11 px `--fs-2xs` token still exists and is used by `kbd`, avatar initials, the canvas "NOW" tag and canvas edge labels. It breaks the floor and is to be removed (crisp review B10): those uses move to `--fs-xs`, and the tag reads "Now" in sentence case.
+The 11 px `--fs-2xs` token is removed (crisp review B10): `kbd`, avatar initials, the canvas "Now" tag (sentence case) and canvas labels use `--fs-xs`.
 
 ### Named Rules
 **The Twelve-Pixel Floor Rule.** No text under 12 px, anywhere, including canvas labels.

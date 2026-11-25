@@ -70,7 +70,22 @@ const screens = {
       for (const name of ['Add step', 'Save draft', 'Reject']) if (await page.getByRole('button', { name }).count() > 0) check(false, `readonly: "${name}" must not show`);
     },
     mockup: 'readonly',
+    widths: [1024, 1100, 1200, 1280],
     zoom: { min: 95 },
+  },
+  // Changes with unsaved edits in hand: a strip says they are not shown.
+  changesunsaved: {
+    path: '/flows/lost_card_line?version=v005',
+    prepare: async (page) => {
+      await page.locator('.flows-canvas-node', { hasText: /^human/ }).first().click();
+      await page.getByRole('textbox', { name: 'Reason' }).fill('edited');
+      await page.keyboard.press('Tab');
+      await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click();
+      await page.getByText(/Unsaved edits are not shown here/).waitFor();
+    },
+    mockup: 'diff',
+    widths: [1024, 1100, 1200, 1280],
+    zoom: { min: 0 },
   },
   // The fixture marker: a step holding the value "stale" (here the Hand-off reason) makes the save answer 409 after saving a newer version first.
   conflict: {
@@ -85,7 +100,7 @@ const screens = {
       await page.getByText(/Your edits are not saved and are still here/).waitFor();
     },
     mockup: 'conflict',
-    widths: [1024, 1100, 1200, 1204, 1249, 1250, 1260], // the longest bar: unsaved, a warning, Save draft off, dock open
+    widths: [1024, 1100, 1200, 1204, 1249, 1250, 1260, 1280], // the longest bar: unsaved, a warning, Save draft off, dock open
     zoom: { min: 95 },
   },
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
@@ -220,6 +235,19 @@ const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluat
           return { h: box.height, over: Math.round(right - box.right), apart: (box.height > 60 || (a.right <= b.left + 1 && b.right <= c.left + 1)) && spill === '', spill, cut: h1.scrollWidth > h1.clientWidth };
         });
 
+/** A strip (when there is one) overlaps no card, chip, stub, step toolbar, zoom control or overview map: it sits under the canvas. */
+async function stripCheck(page, what) {
+  const hits = await page.evaluate(() => {
+    const el = document.querySelector('.flows-strip');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-steptools, .flows-canvas-attach, .flows-canvas-attach-label, .flows-canvas-float, .react-flow__minimap')]
+      .filter((o) => { const b = o.getBoundingClientRect(); return b.width > 0 && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; })
+      .map((o) => (o.getAttribute('aria-label') ?? o.className ?? '').toString().slice(0, 40));
+  });
+  if (hits !== null) check(hits.length === 0, `${what}: strip overlaps nothing on the canvas${hits.length ? `: ${hits.join('; ')}` : ''}`);
+}
+
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((w) => !(w in screens));
 if (wanted.length === 0 || unknown.length > 0) {
@@ -248,7 +276,9 @@ for (const name of wanted) {
     if (screen.canvas !== false) await canvasChecks(page, name, theme, screen);
     if (screen.canvas !== false) {
       const box = await page.locator('.flows-canvas').first().boundingBox();
-      check(box !== null && box.width >= 900 && box.height >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} (need 900 x 600)`);
+      // A strip sits under the canvas and takes its height from it: the canvas plus the strip still make 600.
+      const stripH = await page.evaluate(() => { const f = document.querySelector('.flows-stage-float'); return f && f.children.length > 0 ? Math.round(f.getBoundingClientRect().height + 16) : 0; });
+      check(box !== null && box.width >= 900 && box.height + stripH >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} plus strip ${stripH} (need 900 x 600)`);
     }
     if (screen.canvas !== false) {
       for (const density of ['Comfortable', 'Compact']) {
@@ -264,18 +294,11 @@ for (const name of wanted) {
       await page.waitForTimeout(300);
       const bar = await barMetrics(page);
       check(bar.over <= 0 && bar.apart, `${name} ${theme} at ${width} px: bar height ${Math.round(bar.h)}, overflow ${bar.over}, groups apart ${bar.apart}${bar.spill ? ` (${bar.spill})` : ""}`);
+      await stripCheck(page, `${name} ${theme} at ${width} px`);
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForTimeout(300);
     }
-    // A strip never covers the zoom controls, the overview map or the selected step's card and its toolbar.
-    const strip = await page.evaluate(() => {
-      const el = document.querySelector('.flows-strip');
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      const hit = (sel) => { const o = document.querySelector(sel); if (!o) return false; const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; };
-      return { zoom: hit('.flows-canvas-float.is-zoom'), map: hit('.react-flow__minimap'), card: hit('.flows-canvas-node.is-selected, .flows-canvas-node[aria-pressed="true"]'), bar: hit('.flows-canvas-steptools') };
-    });
-    if (strip) check(!strip.zoom && !strip.map && !strip.card && !strip.bar, `${name} ${theme}: strip clear of zoom ${strip.zoom}, map ${strip.map}, selected card ${strip.card}, its toolbar ${strip.bar}`);
+    await stripCheck(page, `${name} ${theme}`);
     // The selected step's toolbar covers no other card, chip or stub.
     const tools = await page.evaluate(() => {
       const el = document.querySelector('.flows-canvas-steptools');

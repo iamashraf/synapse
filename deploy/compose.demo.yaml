@@ -12,6 +12,8 @@ services:
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # the console writes the tools-only export the agent reads (no users, invites, sessions)
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
       KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # the RAG parameters file; the same path on knowledge (read-only there)
+      TOOLS_AUDIT_DIR: /var/lib/synapse/tools-audit/chain  # Verify chain reads the agent's chain here
+      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys
     depends_on:
       retrieval-seed: {condition: service_completed_successfully}
     volumes:
@@ -19,6 +21,8 @@ services:
       - ../results/stack/connectors:/run/connectors:ro  # the owner's connectors.json (stack.sh up makes the folder)
       - tools-export:/var/lib/synapse/tools-export  # the console writes the export here
       - usage_summary:/data/usage:ro  # reader
+      - tools-audit:/var/lib/synapse/tools-audit:ro  # the console only reads the chain
+      - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # demo only: the console holds the signing key (read-only volume), see the ADR
   # Writes the default RAG parameters file once. open(..., "x") fails when the file exists, so a file (and any edit made in the console) is never overwritten.
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:
@@ -87,12 +91,14 @@ services:
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
       TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call
-      TOOLS_AUDIT_JSONL: "1"  # demo only: plain JSONL until the audit key folder is mounted here (then drop this; the default is the HMAC chain)
+      TOOLS_AUDIT_DIR: /var/lib/synapse/tools-audit/chain  # the HMAC chain, one directory per worker process (the console verifies the same path)
+      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys  # demo only; see docs/decisions/NNNN-tools-chain-in-demo.md
       VOICEPRINT_MODEL: /app/models/wespeaker-resnet34-lm.onnx  # voice authentication is on where this file exists (CC-BY-4.0, see synapse/voiceprint/__init__.py); absent: keypad PIN only
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the agent sees the export only, never the console database
-      - tools-audit:/var/lib/synapse/tools-audit  # the audit JSONL; the image makes the folder 0700 and owned by app
+      - tools-audit:/var/lib/synapse/tools-audit  # the audit chain; the image makes the folder 0700 and owned by app
+      - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # the chain's own key, not call-state's
       - usage_summary:/data/usage  # writer
       - ../models/wespeaker-resnet34-lm.onnx:/app/models/wespeaker-resnet34-lm.onnx:ro  # the one model file, read-only (git-ignored models/, fetched per deploy/manifest.toml)
   tts:

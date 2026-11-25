@@ -69,9 +69,11 @@ def build_router(cfg: ToolsConfig) -> APIRouter:
         root, keys = cfg.audit_chain
         try:
             ring = KeyRing(keys)
-            reps = [verify_dir(d, ring, tolerate_tail=True) for d in chain_dirs(Path(root))]
+            reps = [verify_dir(d, ring, tolerate_tail=True) for d in (chain_dirs(Path(root)) if Path(root).is_dir() else [])]
         except (ValueError, OSError):
             raise ApiError(503, "audit_chain_unreadable", "The audit chain cannot be read.") from None
+        if not reps:  # no chain directory yet (the agent has made no tool call): not an error
+            return {"status": "empty", "segments": 0, "rows": 0, "code": None}
         bad = next((x for x in reps if not x.ok), None)
         return {"status": "broken" if bad else "verified", "segments": sum(x.segments for x in reps), "rows": sum(x.rows for x in reps),
                 "code": bad.error.code if bad and bad.error else None}

@@ -61,6 +61,7 @@ export default function AuditScreen() {
         {verify.isError && <Banner tone="danger" title="The chain could not be checked.">Try again. Nothing was changed.</Banner>}
         {v?.status === 'verified' && <Banner tone="verified" title="Chain verified.">{`${String(v.rows)} rows in ${String(v.segments)} segments are intact.`}</Banner>}
         {v?.status === 'broken' && <Banner tone="danger" title="Chain broken.">{`The tool-call chain failed its check${v.code === null ? '' : ` (${v.code})`}. Its rows are hidden below.`}</Banner>}
+        {v?.status === 'empty' && <Banner tone="unverified" title="No tool-call chain yet.">It starts with the first call after the agent starts.</Banner>}
         {v?.status === 'not_configured' && <Banner tone="unverified" title="No chain is set up on this server.">Only the console rows are shown.</Banner>}
       </div>
       {q.data && q.data.chain !== 'ok' && q.data.chain !== 'off' && <Banner tone="warning" title="Tool-call rows are hidden.">{q.data.chain === 'broken' ? 'The chain failed its integrity check.' : 'The chain could not be read.'}</Banner>}

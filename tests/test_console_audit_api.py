@@ -5,6 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from synapse.audit.keys import keygen
 from console_fixtures import ORIGIN, PW, Env
 from synapse.console import authz
 from synapse.console.audit import JsonlAudit
@@ -91,3 +92,27 @@ def test_chain_rows_listed_and_verify_ok_then_broken_when_tampered(tmp_path, mon
 
 def test_verify_without_a_chain(tmp_path):
     assert plain(tmp_path).sup.get("/api/audit/verify").json()["status"] == "not_configured"
+
+
+def rooted(tmp_path, root):
+    keygen(tmp_path / "keys")
+    f = tmp_path / "audit.jsonl"
+    return Env(tmp_path, tools=ToolsConfig(audit_files=(f,), audit_chain=(root, tmp_path / "keys")), audit=JsonlAudit(f, time.time))
+
+
+def test_verify_on_a_missing_root_is_empty(tmp_path):
+    r = rooted(tmp_path, tmp_path / "nope").sup.get("/api/audit/verify")
+    assert r.status_code == 200 and r.json() == {"status": "empty", "segments": 0, "rows": 0, "code": None}
+
+
+def test_verify_on_a_root_with_no_chain_is_empty(tmp_path):
+    (tmp_path / "chain").mkdir()
+    r = rooted(tmp_path, tmp_path / "chain").sup.get("/api/audit/verify")
+    assert r.status_code == 200 and r.json() == {"status": "empty", "segments": 0, "rows": 0, "code": None}
+
+
+def test_list_with_a_missing_root_reports_chain_ok_and_no_chain_rows(tmp_path):
+    e = rooted(tmp_path, tmp_path / "nope")
+    e.app.state.ctx.audit.write(7, "tools.canary_set", "tool:t", "success", reason="ok")
+    j = e.sup.get("/api/audit").json()
+    assert j["chain"] == "ok" and j["items"] and not [i for i in j["items"] if i["actor"] == "worker"]

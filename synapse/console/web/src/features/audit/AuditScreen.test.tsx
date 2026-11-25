@@ -94,6 +94,16 @@ describe('audit page', () => {
     verifyBody = { status: 'verified', segments: 2, rows: 40, code: null };
   });
 
+  it('says there is no chain yet when the chain is empty', async () => {
+    ok([row(1)]);
+    verifyBody = { status: 'empty', segments: 0, rows: 0, code: null };
+    open();
+    await screen.findByRole('table', { name: 'Audit log' });
+    await userEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
+    expect(await screen.findByText('No tool-call chain yet.')).toBeTruthy();
+    verifyBody = { status: 'verified', segments: 2, rows: 40, code: null };
+  });
+
   it('says when the chain rows are hidden', async () => {
     ok([row(1)], { chain: 'broken' });
     open();

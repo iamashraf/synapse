@@ -9,7 +9,7 @@ export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', out
 const row = object({ ts: str, actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
 export type AuditRow = ReturnType<typeof row>;
 const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable') });
-const verified = object({ status: literal('verified', 'broken', 'not_configured'), segments: num, rows: num, code: nullable(str) });
+const verified = object({ status: literal('verified', 'broken', 'not_configured', 'empty'), segments: num, rows: num, code: nullable(str) });
 export type VerifyResult = ReturnType<typeof verified>;
 
 /** Defined here because src/api/endpoints.ts is shared. The server caps the page size and the offset. */

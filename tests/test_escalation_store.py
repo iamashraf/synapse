@@ -139,9 +139,12 @@ def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_pat
     for _ in range(2):  # opening again is a no-op
         s = EscalationStore(conn_at(p))
         old = s.presence("ann")
-        assert (old.state, old.left_at, old.left_page) == ("ready", None, None)
-    s.put_presence(dataclasses.replace(old, left_at=5.0, left_page="a" * 32))
-    assert (s.presence("ann").left_at, s.presence("ann").left_page) == (5.0, "a" * 32)
+        assert (old.state, old.left_at) == ("ready", None)
+    assert old.left_pages == ()
+    s.put_presence(dataclasses.replace(old, left_at=5.0, left_pages=("a" * 32, "b" * 32)))
+    assert (s.presence("ann").left_at, s.presence("ann").left_pages) == (5.0, ("a" * 32, "b" * 32))
+    s.conn.execute("UPDATE presence SET left_page = ? WHERE user = 'ann'", ("c" * 32,))  # one id, as the first version wrote it
+    assert s.presence("ann").left_pages == ("c" * 32,)
 
 
 def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):

@@ -131,7 +131,7 @@ def test_leaving_sends_the_offer_back_and_the_closing_page_beat_does_not_count(w
     assert (eng.store.get(eid).state, eng.store.get(eid).declined_by) == ("queued", ())
     w.t += 2
     assert w.c.post("/staff/heartbeat", json={"page": PAGE}, headers=w.h()).json()["presence"] == "ready"
-    w.t += 18
+    w.t += 43  # the closing page's beat did not count: the heartbeat ttl runs from before it
     eng.tick()
     p = eng.store.presence("ann")
     assert (p.state, p.reason) == ("not_ready", "connection_lost")

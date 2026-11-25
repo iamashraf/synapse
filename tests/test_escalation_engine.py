@@ -632,16 +632,20 @@ def test_leaving_twice_declines_the_held_offer_once(env):
     assert sum(1 for c, _, p in env.sink.kinds("escalation") if p["eid"] == eid and p["state"] == "queued") == 2  # trigger + one decline
 
 
-def test_no_beat_within_the_window_demotes_a_ready_user(env):
+def test_a_left_user_gets_no_offer_for_the_heartbeat_ttl_then_the_expiry_sets_not_ready(env):
     env.sign_in("u1")
     env.eng.leaving("u1", "p1")
-    env.t += 19
-    env.eng.tick()
-    assert env.store.presence("u1").state == "ready"
-    env.t += 1
-    env.eng.tick()
+    env.t += 30
+    r = env.trigger()
+    env.t += 14
+    env.eng.tick()  # 44 s: still ready, still marked, no offer
     p = env.store.presence("u1")
-    assert (p.state, p.reason, p.left_at, p.left_page) == ("not_ready", "connection_lost", None, None)
+    assert (p.state, p.left_at is not None, env.store.get(r.eid).state) == ("ready", True, "queued")
+    env.t += 1
+    env.eng.tick()  # 45 s: the mark ends with the heartbeat ttl, and the silent user is set not_ready
+    p = env.store.presence("u1")
+    assert (p.state, p.reason, p.left_at, p.left_pages) == ("not_ready", "connection_lost", None, ())
+    assert env.store.get(r.eid).state == "queued"
 
 
 def test_a_beat_from_the_page_that_left_is_ignored(env):
@@ -649,9 +653,35 @@ def test_a_beat_from_the_page_that_left_is_ignored(env):
     env.eng.leaving("u1", "p1")
     env.t += 2
     env.eng.heartbeat("u1", "p1")  # the closing page's last beat, landing late
-    env.t += 18
+    env.t += 43
     env.eng.tick()
     assert (env.store.presence("u1").state, env.store.presence("u1").reason) == ("not_ready", "connection_lost")
+
+
+def test_two_tabs_leaving_in_turn_ignore_the_first_tabs_late_beat(env):
+    eid = chat_live(env)
+    env.eng.leaving("u1", "pa")
+    env.t += 1
+    env.eng.leaving("u1", "pb")
+    env.t += 1
+    env.eng.heartbeat("u1", "pa")  # tab A's beat, in flight when it closed
+    env.t += 18
+    env.eng.tick()
+    assert env.store.get(eid).state == "returned"
+
+
+def test_the_left_pages_are_capped_at_eight_newest_kept(env):
+    env.sign_in("u1")
+    for i in range(9):
+        env.eng.leaving("u1", f"p{i}")
+    assert env.store.presence("u1").left_pages == tuple(f"p{i}" for i in range(1, 9))
+    env.eng.leaving("u1", "p8")  # the same page again: no duplicate
+    assert env.store.presence("u1").left_pages == tuple(f"p{i}" for i in range(1, 9))
+    env.t += 2
+    env.eng.heartbeat("u1", "p1")
+    assert env.store.presence("u1").left_at is not None  # still a page that left
+    env.eng.heartbeat("u1", "p0")  # dropped from the set: counts
+    assert (env.store.presence("u1").left_at, env.store.presence("u1").left_pages) == (None, ())
 
 
 @pytest.mark.parametrize("page", ["p2", None], ids=["another-tab", "no-page"])
@@ -663,7 +693,7 @@ def test_a_beat_from_another_page_keeps_the_agent_ready(env, page):
     env.t += 30
     env.eng.tick()
     p = env.store.presence("u1")
-    assert (p.state, p.left_at, p.left_page) == ("ready", None, None)
+    assert (p.state, p.left_at, p.left_pages) == ("ready", None, ())
 
 
 def test_a_hand_move_after_leaving_clears_the_mark(env):
@@ -672,16 +702,16 @@ def test_a_hand_move_after_leaving_clears_the_mark(env):
     env.t += 2
     env.sign_in("u1", "not_ready", "break")
     env.sign_in("u1")
-    env.t += 30
+    r = env.trigger()
     env.eng.tick()
-    assert env.store.presence("u1").state == "ready"
+    assert env.store.get(r.eid).offered_to == "u1"
 
 
-def test_leaving_demotes_only_a_ready_user(env):
+def test_leaving_changes_no_state(env):
     env.sign_in("u1", "not_ready", "break")
     before = state_of(env.store.presence("u1"))
     env.eng.leaving("u1", "p1")
-    env.t += 20
+    env.t += 44
     env.eng.tick()
     assert state_of(env.store.presence("u1")) == before
 

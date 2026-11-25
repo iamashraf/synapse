@@ -35,6 +35,7 @@ _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20
+_LEFT_PAGES = 8  # the page ids remembered per user; more than that many closes in one mark is not a real desk
 
 
 def _is_shape(k, v) -> bool:
@@ -371,7 +372,7 @@ class EscalationEngine:
                 last_heartbeat=now, last_idle_at=now if state == "ready" and base.state != "ready" else base.last_idle_at,
                 skills=base.skills if skills is None else tuple(skills), team=team or base.team,
                 display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False,
-                left_at=None, left_page=None))  # a hand move comes from an open page
+                left_at=None, left_pages=()))  # a hand move comes from an open page
         self._do(f)
 
     def heartbeat(self, user, page: str | None = None) -> tuple[str, str | None] | None:
@@ -380,8 +381,8 @@ class EscalationEngine:
         def f(op):
             p = self.store.presence(user)
             if p:
-                if not (page is not None and page == p.left_page):
-                    p = replace(p, last_heartbeat=self.clock(), left_at=None, left_page=None)
+                if page is None or page not in p.left_pages:
+                    p = replace(p, last_heartbeat=self.clock(), left_at=None, left_pages=())
                     self.store.put_presence(p)
                 return p.state, p.reason
             return None
@@ -400,7 +401,8 @@ class EscalationEngine:
                     self.store.put(replace(e, media_lost_since=now))
             p = self.store.presence(user)  # read after the declines: a declined offer has moved it
             if p:
-                self.store.put_presence(replace(p, left_at=now, left_page=page))
+                pages = p.left_pages if page is None or page in p.left_pages else (*p.left_pages, page)[-_LEFT_PAGES:]
+                self.store.put_presence(replace(p, left_at=now, left_pages=pages))
         self._do(f)
 
     def _wrapping(self, user) -> Presence:
@@ -444,11 +446,11 @@ class EscalationEngine:
                     self._put_presence(op, n)
 
         silent()
-        for p in self.store.all_presence():  # a page left and no other page beat within the grace
-            if p.left_at is not None and now - p.left_at >= _MEDIA_LOST_S:
-                gone = p.state == "ready"  # a counted beat would have cleared the mark
-                self._put_presence(op, replace(p, left_at=None, left_page=None,
-                                               **({"state": "not_ready", "reason": "connection_lost", "since": now} if gone else {})))
+        # a mark lasts the heartbeat ttl, longer than the chat grace, so a slow or throttled tab is not set away. No page beat
+        # since the mark, so the silent() sweep above has already set a ready user not_ready by then; the mark only ends here.
+        for p in self.store.all_presence():
+            if p.left_at is not None and now - p.left_at >= pres.HEARTBEAT_TTL:
+                self.store.put_presence(replace(p, left_at=None, left_pages=()))
 
         def due(state, make, test):
             for e in self.store.all_open():

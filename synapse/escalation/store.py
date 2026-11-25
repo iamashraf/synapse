@@ -36,7 +36,7 @@ def _esc(r) -> Escalation:
 
 
 def _presence(r) -> Presence:
-    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), *r[11:13])
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else ())
 
 
 class EscalationStore:
@@ -226,6 +226,7 @@ class EscalationStore:
         v = list(astuple(p))
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
+        v[12] = ",".join(p.left_pages) or None  # the column keeps its first name; one id (the first version) reads as a set of one
         self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
 
     # directives

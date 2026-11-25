@@ -93,3 +93,64 @@ describe('useLeaving and the page id', () => {
     expect(sent).toEqual([]);
   });
 });
+
+/** BroadcastChannel as the browser runs it: a post reaches every other open channel of that name, never the sender. */
+class FakeChannel {
+  static open: FakeChannel[] = [];
+  private listeners: ((event: MessageEvent) => void)[] = [];
+  constructor(readonly name: string) { FakeChannel.open.push(this); }
+  postMessage(data: unknown): void {
+    for (const other of FakeChannel.open) {
+      if (other !== this && other.name === this.name) queueMicrotask(() => { for (const l of other.listeners) l(new MessageEvent('message', { data })); });
+    }
+  }
+  addEventListener(_type: string, listener: (event: MessageEvent) => void): void { this.listeners.push(listener); }
+  removeEventListener(_type: string, listener: (event: MessageEvent) => void): void { this.listeners = this.listeners.filter((l) => l !== listener); }
+  close(): void { FakeChannel.open = FakeChannel.open.filter((c) => c !== this); }
+}
+
+describe('another tab of the desk closing', () => {
+  beforeEach(() => { vi.useFakeTimers(); client = testQueryClient(); FakeChannel.open = []; vi.stubGlobal('BroadcastChannel', FakeChannel); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); setTransport(undefined); });
+
+  const count = () => {
+    const urls: string[] = [];
+    setTransport((request) => { urls.push(request.url); return reply(request.url.endsWith('/leaving') ? { ok: true } : { ok: true, presence: 'ready', reason: null }); });
+    return urls;
+  };
+  const beatsIn = (urls: string[]) => urls.filter((u) => u === '/api/agent/heartbeat').length;
+
+  it('makes this tab beat at once, not at its next interval', async () => {
+    const urls = count();
+    renderHook(() => { useHeartbeat(true, 15_000); }, { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(beatsIn(urls)).toBe(1);
+    const otherTab = new FakeChannel('synapse-desk');
+    otherTab.postMessage({ tab: 'another-tab' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(beatsIn(urls)).toBe(2);
+  });
+
+  it('tells the other tabs on its own close, and does not beat for its own message', async () => {
+    const urls = count();
+    const heard: unknown[] = [];
+    const otherTab = new FakeChannel('synapse-desk');
+    otherTab.addEventListener('message', (event) => { heard.push(event.data); });
+    renderHook(() => { useHeartbeat(true, 15_000); useLeaving(true); }, { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toHaveLength(1);
+    expect(urls.filter((u) => u === '/api/agent/leaving')).toHaveLength(1);
+    expect(beatsIn(urls)).toBe(1);
+  });
+
+  it('still sends leaving where the browser has no BroadcastChannel', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined);
+    const urls = count();
+    renderHook(() => { useHeartbeat(true, 15_000); useLeaving(true); }, { wrapper });
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(urls).toContain('/api/agent/leaving');
+  });
+});

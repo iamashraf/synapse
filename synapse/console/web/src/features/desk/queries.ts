@@ -30,6 +30,10 @@ export function useCallTranscript(id: string) {
  *  getRandomValues, not randomUUID: the console may be served without a secure context. */
 const newPage = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 let page = newPage();
+/** This tab, for its whole life: the close message it sends itself is not news. */
+const TAB = newPage();
+/** When one desk tab closes, the others beat at once, so the agent's mark ends before an offer is held back. */
+const deskChannel = (): BroadcastChannel | undefined => (typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('synapse-desk'));
 
 const PRESENCE_KEY = ['desk', 'presence'] as const;
 /** The last accepted heartbeat reply. `seq` is the number its beat was sent with. */
@@ -61,7 +65,9 @@ export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
     };
     beat();
     const timer = setInterval(beat, every);
-    return () => { clearInterval(timer); };
+    const channel = deskChannel();
+    channel?.addEventListener('message', (event: MessageEvent) => { if ((event.data as { tab?: unknown } | null)?.tab !== TAB) beat(); });
+    return () => { clearInterval(timer); channel?.close(); };
   }, [on, every, client]);
 }
 
@@ -73,6 +79,9 @@ export function useLeaving(on: boolean): void {
     const leave = () => {
       request(endpoints.agentLeaving, { body: { page }, keepalive: true }).catch(() => undefined);
       page = newPage(); // a page kept for back/forward comes back as a new page: its beats must count
+      const channel = deskChannel();
+      channel?.postMessage({ tab: TAB });
+      channel?.close();
     };
     window.addEventListener('pagehide', leave);
     return () => { window.removeEventListener('pagehide', leave); };

@@ -278,7 +278,7 @@ def test_client_handoff_methods_and_record(tmp_path):
         return refused, allowed, rec, await c.get_record()
     refused, allowed, rec, got = run_call(tmp_path, s)
     assert refused == {"refused": "unknown target"} and allowed == {"allowed": True}
-    assert {**rec, "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
+    assert {**rec, "chat_consumed": 0, "dob_locked": False, "directive_after": 0, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
 
 
 def tool_names(a):

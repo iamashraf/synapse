@@ -66,7 +66,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const emit = (event: CallerEvent) => { listeners.forEach((l) => { l(event); }); };
   let callId: string | undefined;
   let token: string | undefined; // in memory only
-  let lastSeq = 0;
+  let lastSeq = -1; // the worker numbers lines from 0
   let lastState: string | undefined; // the stream re-sends the current state after replay on every reconnect
   let customerName = '';
   let identities: Promise<Map<string, { customer_id: string; card_last4: string }>> | undefined;
@@ -139,7 +139,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     for (let tries = 0; !isClosed();) {
       try {
         const headers: Record<string, string> = { Accept: 'text/event-stream', [KEYPAD_HEADER]: token ?? '' };
-        if (lastSeq) headers['Last-Event-ID'] = String(lastSeq);
+        if (lastSeq >= 0) headers['Last-Event-ID'] = String(lastSeq);
         const res = await doFetch(callerEndpoints.stream(id), { signal: abort.signal, headers });
         if (!res.ok || !res.body) {
           if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) { finish('closed'); return; }

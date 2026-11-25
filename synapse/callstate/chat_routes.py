@@ -139,7 +139,7 @@ def router(ctx: Ctx) -> APIRouter:
         if (await asyncio.to_thread(ctx.fresh, call_id)).get("channel", "voice") not in ("chat", "chat+voice"):
             raise HTTPException(409, "not a chat call")
         v = last_event_id.strip()
-        after = (2**62 if len(v) > 19 else min(int(v), 2**62)) if v.isascii() and v.isdigit() else 0  # no int() of a huge string
+        after = (2**62 if len(v) > 19 else min(int(v), 2**62)) if v.isascii() and v.isdigit() else -1  # no int() of a huge string; no id replays from the first line, which is seq 0
         if open_streams.get(call_id, 0) >= MAX_STREAMS:
             raise HTTPException(429, "too many open streams")
         open_streams[call_id] = open_streams.get(call_id, 0) + 1

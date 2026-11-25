@@ -44,7 +44,7 @@ class Monitor(BaseModel):
     mode: Literal["listen", "whisper"]
 
 
-class Say(BaseModel):  # the same cap as call-state's; the text is spoken to a caller, so no control or invisible characters
+class Say(BaseModel):  # the same cap as call-state's; the text is shown to the chat customer as a person line (never spoken), so no control or invisible characters
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=1000)
 

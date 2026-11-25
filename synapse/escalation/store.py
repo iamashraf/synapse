@@ -63,8 +63,11 @@ class EscalationStore:
         wrapup_extended INT)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
-            if "text" not in [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]:  # a database from before person_say
+            have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
+            if "text" not in have:  # a database from before person_say
                 self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
+            if "taken" not in have:  # a database from before the worker's cursor
+                self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
@@ -233,6 +236,17 @@ class EscalationStore:
         return [Directive(*r) for r in self.conn.execute(
             "SELECT call_id, seq, eid, key, ts, text FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
             (call_id, seq))]
+
+    @_guard
+    def take_directives(self, call_id: str, upto: int) -> None:
+        """The worker polled with after=upto: it has taken every directive up to there."""
+        if self.conn.execute("SELECT 1 FROM directives WHERE call_id = ? AND seq <= ? AND taken = 0", (call_id, upto)).fetchone():
+            self.conn.execute("UPDATE directives SET taken = 1 WHERE call_id = ? AND seq <= ? AND taken = 0", (call_id, upto))
+
+    @_guard
+    def directive_cursor(self, call_id: str) -> int:
+        """The newest directive a worker has taken; a new worker polls after it."""
+        return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM directives WHERE call_id = ? AND taken = 1", (call_id,)).fetchone()[0]
 
     @_guard
     def purge_directives(self, older_than: float) -> None:

@@ -103,18 +103,6 @@ class DirectivePump:
         await asyncio.sleep(self.backoff)
 
 
-async def seed_after(client, pump: DirectivePump) -> None:
-    """A resumed worker starts after what call-state already holds, so an old person turn is not posted twice.
-    shortcut: a person turn sent during the restart gap is not delivered, upgrade when a worker restart mid-chat is seen."""
-    try:
-        answer = await client.directives(0, 0)
-        pump.consumed(max(d["seq"] for d in answer["directives"]))
-    except ValueError:  # no directives yet
-        pass
-    except Exception as e:
-        log.warning("could not seed the directive cursor: %s", type(e).__name__)
-
-
 def on_pump_done(on_mode: Callable[[str], None]):
     """Done-callback for the pump task: if it ever dies, say so (type only) and hand the caller back to the agent."""
     def cb(t: asyncio.Task) -> None:

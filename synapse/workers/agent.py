@@ -37,7 +37,7 @@ from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staf
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.waiting import DirectivePump, on_pump_done, seed_after, set_mode
+from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
 
 log = logging.getLogger(__name__)
 
@@ -372,11 +372,13 @@ async def entrypoint(ctx: JobContext):
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
     consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
+    directive_after = 0  # the newest directive a worker took; the pump starts after it (a failed read starts at 0)
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
             client.seed_seq(record)
+            directive_after = int(record.get("directive_after") or 0)
             first = resumed_agent(record, **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
@@ -391,6 +393,7 @@ async def entrypoint(ctx: JobContext):
             rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
             client.seed_seq(rec)
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
+            directive_after = int(rec.get("directive_after") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)(**kw)
@@ -512,8 +515,7 @@ async def entrypoint(ctx: JobContext):
                 log.warning("call %s: person line dropped, the queue is full", call_id)
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, person=person_line,
                                   dead_end=lambda: end_call_no_colleague(deps, session))
-        if meta.resume:
-            await seed_after(client, deps.pump)
+        deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)

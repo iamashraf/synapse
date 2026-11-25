@@ -205,6 +205,32 @@ def test_entrypoint_attaches_on_pump_done_to_the_pump_task(monkeypatch):
     assert modes == ["active"]  # the caller is handed back to the agent
 
 
+@pytest.mark.parametrize("resume", [True, False])
+def test_entrypoint_starts_the_pump_after_the_directives_call_state_says_were_taken(monkeypatch, resume):
+    """I2 and M1: the cursor is set before the pump task runs, on a resumed worker and on a re-dispatched one without the flag."""
+    import asyncio
+    from session_harness import fake_job_ctx
+    from synapse.workers import agent
+    from synapse.workers.waiting import DirectivePump
+
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    started_after = []
+
+    class Spy(DirectivePump):
+        async def run(self):
+            started_after.append(self.after)
+
+    monkeypatch.setattr(agent, "DirectivePump", Spy)
+    ctx = fake_job_ctx(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "resume": resume},
+                       record={"active": "front_door", "directive_after": 7})
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.05)
+    asyncio.run(go())
+    assert started_after == [7]
+
+
 # ---- ESCALATION_HUMANS is on only in the demo overlay ----
 
 def test_escalation_humans_is_set_only_by_the_demo_overlay():

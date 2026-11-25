@@ -1891,6 +1891,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                      if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
+                    "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 
     @app.post("/calls/{call_id}/handoff")

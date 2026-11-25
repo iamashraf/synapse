@@ -105,6 +105,21 @@ describe('real caller: chat', () => {
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
   });
 
+  it('shows a line with seq 0 and resumes after it with Last-Event-ID 0', async () => {
+    let streams = 0;
+    const { t, requests, events } = setup((url) => {
+      if (url === '/api/sim/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      return streams === 1 ? sseResponse([msg(0, 'caller', 'first')]) : Promise.reject(new Error('down'));
+    }, { maxRetries: 1 });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.flatMap((e) => (e.type === 'message' ? [e.message.id] : []))).toEqual(['s0']);
+    const gets = requests.filter((r) => r.url.endsWith('/stream'));
+    expect(header(gets[0]?.init ?? {}, 'Last-Event-ID')).toBeUndefined();
+    expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('0');
+  });
+
   it('ends the call on hangup and verifies through the verify route with the token', async () => {
     let verifyRes = (): Response => json({ state: 'verified' });
     const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));

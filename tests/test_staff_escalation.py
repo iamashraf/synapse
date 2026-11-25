@@ -490,43 +490,88 @@ def test_every_staff_attempt_gets_one_terminal_row_under_P4D_and_the_legacy_log_
     assert "P-ESC-STF" not in all_text(chain) and "staff-gateway" not in all_text(chain) and not chain.degraded
 
 
-def test_person_reply_end_to_end_through_real_routes(w):
-    """C1: every hop is real. Fakes hid a reply that the worker dropped because 'person_say' had no spoken line."""
-    import asyncio
+SID = "PA_caller"
 
-    from synapse.workers.waiting import DirectivePump
+
+def _escalated_chat(w, channel):
+    """A chat or chat+voice call that a person has accepted. Returns (call, worker client, eid); the client is the real
+    CallStateClient, its HTTP going through the app in-process."""
+    import httpx
+
+    from synapse.workers.common import CallStateClient
     call = w.c.post("/calls", json={"channel": "chat"}).json()
+    w.app.state.calls[call["call_id"]]["channel"] = channel  # chat+voice is made by the voice-leg route, which needs LiveKit
     cid, token = call["call_id"], w.app.state.calls[call["call_id"]]["worker_token"]
-    wh = {"Authorization": f"Bearer {token}"}
+    if channel != "chat":  # chat+voice keeps the participant check on worker requests
+        assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": SID}, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    client = CallStateClient(cid, token, agent="front_door", base_url=ORIGIN,
+                             transport=httpx.ASGITransport(app=w.app))
+    client.caller_sid = SID if channel != "chat" else None
     w.ready()
     eng = w.app.state.escalation
     eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
     eng.tick()
     eid = eng.store.open_escalation_of(cid).eid
     assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
-    assert _say(w, eid, "your card 4111 1111 1111 1111 is on its way").status_code == 200
+    return call, client, eid
 
-    class Adapter:  # the worker's client, with the HTTP hop replaced by the real route on the TestClient
-        async def directives(self, after, wait, mode=None):
-            r = await asyncio.to_thread(w.c.get, f"/calls/{cid}/directives", params={"after": after, "wait": 0}, headers=wh)
-            return r.json()
 
-    posted = []
+async def _pump_until(client, after, posted, want):
+    """A real DirectivePump on the real client; stops once `want` lines are posted and one more poll has gone out."""
+    import asyncio
 
-    def person(text):  # the same body the worker's transcript() sends
-        r = w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": text, "seq": len(posted) + 1, "final": True}, headers=wh)
-        assert r.status_code == 204, r.text
+    from synapse.workers.waiting import DirectivePump
+
+    async def person(text):
+        assert await client.transcript("person", text, origin="chat") is not None
         posted.append(text)
 
-    async def one_poll():
-        pump = DirectivePump(Adapter(), (lambda t: asyncio.sleep(0)), lambda m: None, person=person)
-        task = asyncio.create_task(pump.run())
-        while not posted:
-            await asyncio.sleep(0.01)
-        task.cancel()
-    asyncio.run(asyncio.wait_for(one_poll(), 5))
-    ended = w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
-    assert ended.status_code in (200, 204), ended.text
-    text = w.c.get(f"/calls/{cid}/chat/stream", headers={"X-Keypad-Token": call["keypad_token"]}).text  # ends after the `ended` state
-    msgs = [json.loads(b.split("data: ", 1)[1].split("\n")[0]) for b in text.split("\n\n") if b.startswith("event: message")]
+    pump = DirectivePump(client, lambda t: asyncio.sleep(0), lambda m: None,
+                         person=lambda t: asyncio.get_running_loop().create_task(person(t)), wait=0, backoff=0)
+    pump.consumed(after)
+    task = asyncio.create_task(pump.run())
+    while len(posted) < want:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)  # one more poll: it carries `after`, which call-state takes as the directives received
+    task.cancel()
+    return pump
+
+
+def _stream_roles(w, call):
+    assert w.c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code in (200, 204)
+    text = w.c.get(f"/calls/{call['call_id']}/chat/stream", headers={"X-Keypad-Token": call["keypad_token"]}).text  # ends after `ended`
+    return [json.loads(b.split("data: ", 1)[1].split("\n")[0]) for b in text.split("\n\n") if b.startswith("event: message")]
+
+
+@pytest.mark.parametrize("channel", ["chat", "chat+voice"])
+def test_person_reply_end_to_end_through_real_routes(w, channel):
+    """C1: every hop is real, the worker's own client included. Fakes hid a reply the worker dropped because 'person_say'
+    had no spoken line."""
+    import asyncio
+    call, client, eid = _escalated_chat(w, channel)
+    assert _say(w, eid, "your card 4111 1111 1111 1111 is on its way").status_code == 200
+    posted = []
+    asyncio.run(asyncio.wait_for(_pump_until(client, 0, posted, 1), 10))
+    msgs = _stream_roles(w, call)
     assert [m["role"] for m in msgs] == ["person"] and "4111 1111 1111 1111" not in msgs[0]["text"] and "on its way" in msgs[0]["text"]
+    assert msgs[0]["seq"] == 0  # the worker numbers from 0 and the stream shows it
+
+
+def test_person_turn_typed_while_the_worker_is_down_is_posted_after_resume_once(w):
+    """I2: call-state keeps how far the worker took the directives; a new worker starts there."""
+    import asyncio
+    call, client, eid = _escalated_chat(w, "chat")
+    cid = call["call_id"]
+    wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    assert w.c.get(f"/calls/{cid}/record", headers=wh).json()["directive_after"] == 0
+    assert _say(w, eid, "old turn").status_code == 200  # directives 1 queued, 2 accepted, 3 this one
+    posted = []
+    asyncio.run(asyncio.wait_for(_pump_until(client, 0, posted, 1), 10))
+    assert posted == ["old turn"]
+    assert _say(w, eid, "typed while the worker was down").status_code == 200  # no worker is polling
+    record = w.c.get(f"/calls/{cid}/record", headers=wh).json()
+    assert record["directive_after"] == 3
+    posted2 = []
+    asyncio.run(asyncio.wait_for(_pump_until(client, record["directive_after"], posted2, 1), 10))
+    assert posted2 == ["typed while the worker was down"]
+    assert w.c.get(f"/calls/{cid}/record", headers=wh).json()["directive_after"] == 4

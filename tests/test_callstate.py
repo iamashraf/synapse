@@ -839,7 +839,7 @@ def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
 def test_record_starts_at_front_door(env):
     c, _, _ = env
     assert record(c, mk(c)) == {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified",
-                                "active": "front_door", "hops": 0, "summary": "", "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0}
+                                "active": "front_door", "hops": 0, "summary": "", "chat_consumed": 0, "dob_locked": False, "directive_after": 0, "transcript_next_seq": 0}
 
 
 def test_two_step_handoff_commits_on_join(env):

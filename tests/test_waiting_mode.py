@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done, seed_after
+from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
 
 
 pytestmark = pytest.mark.anyio
@@ -292,24 +292,3 @@ async def test_person_say_never_counts_as_a_dead_end(monkeypatch):
     got = []
     await run_pump([person(1)], person=got.append, dead_end=dead_end)
     assert got == ["hello there"]
-
-
-async def test_resumed_worker_does_not_repost_old_person_turns():
-    class Old:
-        async def directives(self, after, wait, mode=None):
-            assert (after, wait) == (0, 0)
-            return {"directives": [{"seq": 3, "key": "person_say", "text": "old"}, {"seq": 5, "key": "queued"}], "mode": "waiting"}
-
-    pump = DirectivePump(Old(), None, lambda m: None)
-    await seed_after(Old(), pump)
-    assert pump.after == 5
-
-
-async def test_seed_after_failure_starts_at_zero():
-    class Down:
-        async def directives(self, *a, **k):
-            raise OSError("down")
-
-    pump = DirectivePump(Down(), None, lambda m: None)
-    await seed_after(Down(), pump)
-    assert pump.after == 0

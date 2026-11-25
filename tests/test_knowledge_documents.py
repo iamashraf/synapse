@@ -494,7 +494,8 @@ def test_withdraw_rebuild_failure_rolls_back(env):
 
 def test_withdraw_in_use_refused_before_any_move(env):
     approved_doc(env)
-    for folder in (env.approved, env.bank):   # an uploaded edition or a built-in one names it as its replacement
+    env.drafts.mkdir(exist_ok=True)
+    for folder in (env.approved, env.bank, env.drafts):   # an uploaded edition, a built-in one or a draft names it as its replacement
         (folder / "old-fees.md").write_text(OLD, encoding="utf-8")
         calls = []
         with pytest.raises(docstore.DocRefused) as x:

@@ -215,13 +215,13 @@ class DocStore:
         with self._lock:
             if not re.fullmatch(STEM, doc_id) or not (self.approved / f"{doc_id}.md").is_file():   # a draft, a bank document and a missing one look the same
                 raise DocRefused("not found")   # checked directly, not by _find: a leftover draft of a live document must not hide it
-            for p in [*passages.document_paths(self.bank), *passages.document_paths(self.approved)]:
+            for p in [*passages.document_paths(self.bank), *passages.document_paths(self.approved), *passages.document_paths(self.drafts)]:
                 try:
                     meta = passages._parse(p)[0]
                 except (ValueError, OSError, UnicodeDecodeError):
                     continue   # an unreadable file is not a reference; the rebuild still refuses it
                 if p.stem != doc_id and meta.get("superseded_by") == doc_id:
-                    raise DocRefused("in use")   # the rebuild would refuse a dangling superseded_by
+                    raise DocRefused("in use")   # the rebuild would refuse a dangling superseded_by, and a draft naming it could never be approved
             src, dest = self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md"
             side, tmp = self.withdrawn / f"{doc_id}{SIDECAR}", self.withdrawn / f".{doc_id}.withdrawn.tmp"
             at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

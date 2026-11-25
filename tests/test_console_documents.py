@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from console_fixtures import ORIGIN, PW, Env
-from synapse.console.documents_api import DocumentsConfig
+from synapse.console.documents_api import UNKNOWN, DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 SHA = "a" * 64
@@ -77,6 +77,13 @@ def test_every_other_role_is_refused_before_knowledge_is_called(env, up):
         assert post(c, WD, APPROVE).status_code == 403
     anon = TestClient(env.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
     assert anon.get("/api/documents").status_code == 401 and anon.post("/api/documents", json=BODY).status_code == 401
+    assert anon.post(WD, json=APPROVE).status_code == 401
+    gone = env.session("alice")
+    old, h = dict(gone.cookies), gone.h
+    assert gone.post("/api/logout", headers=h).status_code == 204
+    stale = TestClient(env.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
+    stale.cookies.update(old)
+    assert stale.post(WD, json=APPROVE, headers=h).status_code == 401   # an ended session
     assert len(up.seen) == n and {r["outcome"] for r in rows(env)} == {"denied"}
 
 
@@ -217,9 +224,11 @@ def test_upstream_failure_is_one_fixed_503(env, up, fail):
         up.routes = {k: (200, {"unexpected": "secret-internals"}) for k in up.routes}
     else:
         up.routes = {k: (200, b"x" * 600_000) for k in up.routes}
-    for r in (env.admin.get("/api/documents"), post(env.admin), post(env.admin, "/api/documents/wire-fees/approve", APPROVE),
+    assert env.admin.get("/api/documents").json()["error"]["code"] == "dependency_down"
+    for r in (post(env.admin), post(env.admin, "/api/documents/wire-fees/approve", APPROVE),
               env.admin.delete("/api/documents/wire-fees", headers=env.admin.h)):
-        assert r.status_code == 503 and "secret" not in r.text and r.json()["error"]["code"] == "dependency_down"
+        code = "outcome_unknown" if fail in ("shape", "big") else "dependency_down"   # a 200 says the write probably happened
+        assert r.status_code == 503 and "secret" not in r.text and r.json()["error"]["code"] == code
 
 
 def test_not_configured_is_503(tmp_path):
@@ -334,7 +343,8 @@ def test_withdraw_rollback_failed_says_withdrawn_and_shows_after_refresh(env, wu
     assert "Wire fees" not in caplog.text
 
 
-@pytest.mark.parametrize("body", [{"detail": "write failed"}, {"detail": "not configured"}, {"detail": "secret-internals"}, b"secret not json", [1]])
+@pytest.mark.parametrize("body", [{"detail": "write failed"}, {"detail": "not configured"}, {"detail": "secret-internals"}, b"secret not json", [1],
+                                  {"detail": "rollback failed", "x": 1}, {"detail": "not rollback failed"}])
 def test_withdraw_other_503_is_down_and_write_failed(env, wup, body):
     wup.routes[("POST", "/documents/wire-fees/withdraw")] = (503, body)
     r = post(env.admin, WD, APPROVE)
@@ -367,3 +377,51 @@ def test_withdraw_audit_failure_stops_before_upstream(env, wup):
     env.audit.fail = True
     n = len(wup.seen)
     assert post(env.admin, WD, APPROVE).status_code == 503 and len(wup.seen) == n
+
+
+BAD_200 = [b"x" * 600_000, b"secret not json", {"unexpected": "secret"}]
+
+
+def unknown(e, r, action):
+    assert r.status_code == 503 and r.json()["error"] == {**r.json()["error"], "code": "outcome_unknown", "message": UNKNOWN} and "secret" not in r.text
+    assert (rows(e)[-1]["action"], rows(e)[-1]["outcome"], rows(e)[-1]["reason"]) == (action, "failure", "outcome unknown")
+
+
+@pytest.mark.parametrize("body", BAD_200)
+def test_upload_bad_200_is_outcome_unknown(env, up, body):
+    up.routes[("POST", "/documents")] = (200, body)
+    unknown(env, post(env.admin), "document.upload")
+
+
+@pytest.mark.parametrize("body", BAD_200)
+def test_approve_bad_200_is_outcome_unknown(env, up, body):
+    up.routes[("POST", "/documents/wire-fees/approve")] = (200, body)
+    unknown(env, post(env.admin, "/api/documents/wire-fees/approve", APPROVE), "document.approve")
+
+
+@pytest.mark.parametrize("body", BAD_200 + [{"rejected": False}])
+def test_reject_bad_200_is_outcome_unknown(env, up, body):
+    up.routes[("DELETE", "/documents/wire-fees")] = (200, body)
+    unknown(env, env.admin.delete("/api/documents/wire-fees", headers=env.admin.h), "document.reject")
+
+
+@pytest.mark.parametrize("body", BAD_200)
+def test_withdraw_bad_200_is_outcome_unknown(env, wup, body):
+    wup.routes[("POST", "/documents/wire-fees/withdraw")] = (200, body)
+    unknown(env, post(env.admin, WD, APPROVE), "document.withdraw")
+
+
+def test_withdraw_has_its_own_limit_of_3(env, wup):
+    assert [post(env.admin, WD, APPROVE).status_code for _ in range(3)] == [200] * 3
+    n = len(wup.seen)
+    r = post(env.admin, WD, APPROVE)
+    assert r.status_code == 429 and r.json()["error"]["message"] == "Too many withdrawals. Try again in a minute."
+    assert len(wup.seen) == n and (rows(env)[-1]["action"], rows(env)[-1]["outcome"], rows(env)[-1]["reason"]) == ("document.withdraw", "denied", "rate_limit")
+    assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200   # the other document actions still answer
+
+
+def test_withdraw_needs_its_own_action_not_approve(env, wup, monkeypatch):
+    monkeypatch.setitem(ROLE_PERMISSIONS, "admin", tuple(p for p in ROLE_PERMISSIONS["admin"] if p != "document.withdraw"))
+    n = len(wup.seen)
+    assert post(env.admin, WD, APPROVE).status_code == 403 and len(wup.seen) == n
+    assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200

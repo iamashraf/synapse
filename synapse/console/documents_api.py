@@ -6,7 +6,8 @@ An upload waits as a draft in the knowledge service, which does not retrieve it.
 Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.
 The knowledge service takes the console identity plus a write bearer of its own. Every action writes an attempt row and a result row
 (the document id and a short hash, never its text). Every string leaves through the models below, masked; the file's text is never
-echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503 (a withdraw whose rollback failed has its own).
+echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503 (a withdraw whose rollback failed has its own); a write whose 200 answer is
+oversized or malformed is outcome unknown, as the write probably happened.
 """
 import json
 import logging
@@ -111,6 +112,7 @@ def fail_reason(e: ApiError) -> str:
 def build_router(cfg: DocumentsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
     limiter = RateLimit(time.time, limit=10)   # every document write together: 10 a minute per session (under the app-wide 30)
+    withdraws = RateLimit(time.time, limit=3)  # an irreversible act: also 3 withdrawals a minute per session
 
     async def call(request: Request, method: str, path: str, ok=(200, 404, 422), **kw) -> httpx.Response:
         if cfg.client is None:
@@ -125,6 +127,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             raise ApiError(503, *DOWN) from None
         if resp.status_code not in ok or len(resp.content) > MAX_RESPONSE:
             log.warning(json.dumps({"event": "documents_upstream_failed", "status": resp.status_code}))
+            if method != "GET" and resp.status_code == 200:   # the service said done: the write probably happened
+                raise ApiError(503, "outcome_unknown", UNKNOWN)
             raise ApiError(503, *DOWN)
         return resp
 
@@ -134,6 +138,14 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         except (ValueError, ValidationError):
             log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
             raise ApiError(503, *DOWN) from None
+
+    def done(model, resp: httpx.Response):
+        """A write's 200 body; one that is malformed means the write probably happened, so it is outcome_unknown, never 'nothing changed'."""
+        try:
+            return model.model_validate(resp.json()).model_dump()
+        except (ValueError, ValidationError):
+            log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
+            raise ApiError(503, "outcome_unknown", UNKNOWN) from None
 
     def refusal(resp: httpx.Response) -> tuple[ApiError, str]:
         """(the error to raise, the audit reason) for a 404 or 422 answer."""
@@ -183,7 +195,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             audit(ctx, who.user.id, "document.upload", res, "failure", reason)
             raise err
         try:
-            out = parse(Uploaded, resp)
+            out = done(Uploaded, resp)
         except ApiError as e:
             audit(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
             raise
@@ -203,7 +215,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         try:
             resp = await call(request, "POST", f"/documents/{doc_id}/approve", json={"approved_by": approver_name(who.user)})
             if resp.status_code == 200:
-                out = parse(Detail, resp)
+                out = done(Detail, resp)
         except ApiError as e:
             audit(ctx, who.user.id, "document.approve", res, "failure", fail_reason(e))
             raise
@@ -220,6 +232,9 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         if body.confirm is not True or body.confirm_id != doc_id:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
+        if not withdraws.allow(who.sid):
+            audit(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
             audit(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
@@ -233,12 +248,9 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                     rollback_failed = False
                 log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
                 raise ApiError(503, *(ROLLBACK_FAILED if rollback_failed else DOWN))
-            if resp.status_code == 200:   # knowledge said done: a body that does not show it withdrawn is unknown, not "nothing changed"
-                try:
-                    out = Detail.model_validate(resp.json()).model_dump()
-                except (ValueError, ValidationError):
-                    out = None
-                if out is None or out["id"] != doc_id or out["status"] != "withdrawn":
+            if resp.status_code == 200:
+                out = done(Detail, resp)
+                if out["id"] != doc_id or out["status"] != "withdrawn":
                     log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
                     raise ApiError(503, "outcome_unknown", UNKNOWN)
         except ApiError as e:
@@ -272,9 +284,9 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             confirmed = resp.json() == {"rejected": True}
         except ValueError:
             confirmed = False
-        if not confirmed:
-            audit(ctx, who.user.id, "document.reject", res, "failure", "write failed")
-            raise ApiError(503, *DOWN)
+        if not confirmed:   # the service said 200: the reject probably happened
+            audit(ctx, who.user.id, "document.reject", res, "failure", "outcome unknown")
+            raise ApiError(503, "outcome_unknown", UNKNOWN)
         audit(ctx, who.user.id, "document.reject", res, "success", "rejected")
         return {"rejected": True}
 

@@ -410,6 +410,16 @@ describe('flow editing', () => {
       expect(document.querySelector('.flows-dock')).toBeNull();
     });
 
+    it('opens Parameters when a problem is jumped to while Connections was showing', async () => {
+      withIssues();
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
+      await userEvent.click(screen.getByRole('tab', { name: 'Connections' }));
+      await userEvent.click(await screen.findByRole('button', { name: '2 problems' }));
+      await userEvent.click(within(screen.getByRole('list', { name: 'Problems' })).getByRole('button', { name: 'Go to greet' }));
+      expect(screen.getByRole('tab', { name: 'Parameters' }).getAttribute('aria-selected')).toBe('true');
+    });
+
     it('turns the pill into a warnings button when there are only warnings, and lists the step-less one', async () => {
       const warn = [{ code: 'w', severity: 'warning', message: 'The flow is long.' }];
       setTransport((request) => (request.url.includes('/flows/validate') ? Promise.resolve(new Response(JSON.stringify({ ok: true, issues: warn, coverage: { edges: 1, covered: 1 } }), { status: 200 })) : fixtureTransport(request)));
@@ -483,6 +493,12 @@ describe('flow editing', () => {
     await userEvent.keyboard('{ArrowLeft}');
     expect(sep.getAttribute('aria-valuenow')).toBe('336');
     await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
+    expect(sep.getAttribute('aria-valuenow')).toBe('280');
+    await userEvent.keyboard('{End}');
+    expect(sep.getAttribute('aria-valuenow')).toBe('480');
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(sep.getAttribute('aria-valuenow')).toBe('480');
+    await userEvent.keyboard('{Home}');
     expect(sep.getAttribute('aria-valuenow')).toBe('280');
   });
 

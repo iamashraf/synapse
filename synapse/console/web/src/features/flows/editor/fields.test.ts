@@ -19,6 +19,11 @@ describe('controlFor', () => {
 describe('checkOptions', () => {
   const field = f('options', 'map', { min: 2, max: 6 });
   const ok = { a: ['x'], b: ['y'] };
+  it('refuses a label or phrase the server would refuse', () => {
+    expect(checkOptions({ 'Yes!': ['yes'], no: ['no'] }, field)).toContain('label starts');
+    expect(checkOptions({ yes: ['Yes'], no: ['no'] }, field)).toContain('phrase starts');
+    expect(checkOptions({ yes: ['yes, please'], no: ['no'] }, field)).toContain('phrase starts');
+  });
   it('accepts a valid set', () => { expect(checkOptions(ok, field)).toBeNull(); });
   it('counts options', () => {
     expect(checkOptions({ a: ['x'] }, field)).toBe('Add at least 2 options.');

@@ -19,7 +19,9 @@ interface Props {
 
 /** A checklist of tools: the agent's own first, then the rest. A ticked tool the catalogue lacks stays ticked. */
 export function ToolsField({ value, agentTools, tools, max, disabled, reasonId, onChange }: Props) {
-  const [full, setFull] = useState<string | null>(null);
+  const [refusal, setFull] = useState<string | null>(null);
+  // The refusal only stands while the list is still full: an undo or another change clears it.
+  const full = refusal !== null && max !== undefined && value.length >= max ? refusal : null;
   const id = useId();
   const describedBy = [`${id}-count`, full !== null ? `${id}-error` : undefined, disabled ? reasonId : undefined].filter(Boolean).join(' ');
   const known = new Map(tools.map((t) => [t.name, t]));
@@ -33,6 +35,7 @@ export function ToolsField({ value, agentTools, tools, max, disabled, reasonId, 
   };
   return (
     <>
+      {mine.length === 0 && <p className="hint">{m.toolsNoAgent}</p>}
       {mine.length > 0 && <Group title={m.toolsMine} names={mine} value={value} known={known} disabled={disabled} describedBy={describedBy} refused={full} toggle={toggle} />}
       <Group title={m.toolsOther} names={other} value={value} known={known} disabled={disabled} describedBy={describedBy} refused={full} toggle={toggle} />
       <span className="hint" id={`${id}-count`}>{m.toolsCount(value.length, max)}</span>

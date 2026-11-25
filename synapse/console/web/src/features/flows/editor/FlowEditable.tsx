@@ -365,7 +365,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
         )}
         {dockOpen && (
           <Dock label={messages.editor.dock.label} onClose={closeDock}>
-            {problemsShown && <Problems issues={issues} graph={state.graph} onJump={select} />}
+            {problemsShown && <Problems issues={issues} graph={state.graph} onJump={(to) => { setTab('parameters'); select(to); }} />}
             {selection.kind !== null && !isDismissed && (
               <Inspector
                 graph={state.graph}

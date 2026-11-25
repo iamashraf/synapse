@@ -19,7 +19,7 @@ export function Dock({ label, onClose, children }: { readonly label: string; rea
     set(root.current.getBoundingClientRect().right - event.clientX);
   };
   const key = (event: KeyboardEvent) => {
-    const next = event.key === 'ArrowLeft' ? width + STEP : event.key === 'ArrowRight' ? width - STEP : undefined;
+    const next = event.key === 'ArrowLeft' ? width + STEP : event.key === 'ArrowRight' ? width - STEP : event.key === 'Home' ? min : event.key === 'End' ? max : undefined;
     if (next === undefined) return;
     event.preventDefault();
     set(next);

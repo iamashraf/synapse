@@ -61,7 +61,11 @@ export function checkOptions(value: Readonly<Record<string, readonly string[]>>,
   if (field.min !== undefined && entries.length < field.min) return m.optionsMin(field.min);
   if (field.max !== undefined && entries.length > field.max) return m.optionsMax(field.max);
   if (entries.some(([, phrases]) => phrases.length < PHRASES.min || phrases.length > PHRASES.max)) return m.optionPhrases(PHRASES.min, PHRASES.max);
-  return hasDuplicate(entries.map(([label]) => label)) ? m.optionDuplicate : null;
+  if (hasDuplicate(entries.map(([label]) => label))) return m.optionDuplicate;
+  // The server's rules (synapse/flow/model.py): the same checks here, so the error shows before the save.
+  if (entries.some(([label]) => !/^[a-z][a-z0-9_]{0,31}$/.test(label))) return m.optionLabelShape;
+  if (entries.some(([, phrases]) => phrases.some((p) => !/^[a-z][a-z' ]{0,39}$/.test(p)))) return m.optionPhraseShape;
+  return null;
 }
 
 /** The message for a raw text value that breaks the field's rules, else null. */

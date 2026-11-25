@@ -77,8 +77,8 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
     [auditNav, overviewNav, agentsNav, flowsNav, linesNav, simulatorNav, privacyNav, peopleNav]),
 };
 
-/** A fixed "now" keeps screenshots and tests stable. Wall calls started up to 20 minutes before it. */
-export const FIXTURE_NOW = Date.UTC(2026, 10, 13, 14, 2, 11);
+/** Tests use a fixed "now" so they stay stable. The fixture dev server uses load time, so wall timers read minutes, not days. Wall calls started up to 20 minutes before it. */
+export const FIXTURE_NOW = import.meta.env.MODE === 'test' ? Date.UTC(2026, 10, 13, 14, 2, 11) : Date.now();
 
 /*
  * wall: calls for the supervisor wall (append-only; add calls at the end of `wallCalls`).

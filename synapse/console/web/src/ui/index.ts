@@ -11,7 +11,7 @@ export { Grid } from './Grid';
 export { Icon } from './Icon';
 export { IconButton } from './IconButton';
 export { IdText } from './IdText';
-export { iconNames, type IconName } from './icons';
+export { navIcon, type IconName } from './icons';
 export { flowStateLabel, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
 export { NumberPad } from './NumberPad';
 export { PageHeader } from './PageHeader';

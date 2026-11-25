@@ -127,7 +127,7 @@ NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
     ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent",)),
     ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent",)),
-    ("calls", "Live wall", "Monitor", "calls", "calls.watch", "/wall", None),
+    ("calls", "Live wall", "Monitor", "activity", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
     ("agents", "Specialist agents", "Set up", "layers", "flows.draft", "/agents", None),
     ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),

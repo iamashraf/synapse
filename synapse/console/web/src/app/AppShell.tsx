@@ -3,7 +3,7 @@ import type { NavEntry } from '@/api';
 import { useCan, useMe } from '@/auth';
 import { useHeartbeat, useLeaving, useServerPresence } from '@/features/desk/queries';
 import { LiveBanner } from '@/live';
-import { Icon, IconButton, Link, Segmented, Tooltip, cx, iconNames, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
 import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
@@ -22,7 +22,7 @@ interface ShellSlots {
 }
 
 function iconFor(name: string): IconName {
-  return iconNames.find((known) => known === name) ?? 'layers';
+  return navIcon(name) ?? 'layers';
 }
 
 /** The four sections come first in the mockup's order; any other group follows in the order the server sent. */

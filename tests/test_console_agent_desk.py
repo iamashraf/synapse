@@ -11,6 +11,7 @@ from synapse.console.callstate_client import HttpCallState
 
 EID = "a1b2c3d4e5f6"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudC1odW1hbi1hbm4ifQ.c2lnbmF0dXJlXzEyMzQ1Njc4OTA"
+HEARTBEAT = {"ok": True, "presence": "not_ready", "reason": "missed_offer"}
 ACCEPTED = {"eid": EID, "state": "connecting", "token": JWT, "room": "call-" + "c" * 32, "identity": "agent-human-ann"}
 ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/presence"),
           ("POST", "/api/agent/heartbeat", None, "POST", "/staff/heartbeat"),
@@ -54,6 +55,8 @@ class Desk:
             return httpx.Response(200, json={"state": "ready", "disposition": "resolved"})
         if p.endswith("/presence"):
             return httpx.Response(200, json={"state": "ready"})
+        if p.endswith("/heartbeat"):
+            return httpx.Response(200, json=HEARTBEAT)
         return httpx.Response(200, json={"ok": True})
 
 
@@ -95,6 +98,10 @@ def test_audit_rows_only_for_the_state_changes(desk, m, p, body, um, up):
     want = AUDITED.get(up)
     assert [x["action"] for x in rows] == ([want, want] if want else [])
     assert all(x["actor"] == desk.env.agent.id and x["resource"] == p for x in rows)
+
+
+def test_heartbeat_body_comes_back_unchanged(desk):
+    assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
 
 
 def test_offers_summary_is_masked_again(desk):

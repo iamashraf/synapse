@@ -14,7 +14,19 @@ export function setFixtureDeskDelay(ms: number): void {
   delayMs = ms;
 }
 
+let said: { state: string; reason: string | null } | undefined;
+/** What the agent last set, as the server would hold it. */
+export function fixtureSetPresence(state: string, reason: unknown): void {
+  said = { state, reason: typeof reason === 'string' ? reason : null };
+}
+/** The heartbeat reply: the held call's state, else what the agent set, else no row. */
+export function fixtureHeartbeat(): Record<string, unknown> {
+  const presence = fixtureMine()['presence'] ?? said?.state ?? null;
+  return { ok: true, presence, reason: presence === said?.state ? said.reason : null };
+}
+
 export function resetFixtureDesk(): void {
+  said = undefined;
   firstLook = undefined;
   resolved.clear();
   accepted.clear();

@@ -148,6 +148,17 @@ def test_ring_expiry_makes_the_agent_not_ready_missed_offer_and_requeues(env):
     assert (p.state, p.reason) == ("not_ready", "missed_offer")
 
 
+def test_heartbeat_returns_the_state_and_reason_after_the_update(env):
+    assert env.eng.heartbeat("nobody") is None
+    env.sign_in("u1")
+    assert env.eng.heartbeat("u1") == ("ready", None)
+    env.trigger()
+    env.eng.tick()
+    env.t += 21
+    env.eng.tick()
+    assert env.eng.heartbeat("u1") == ("not_ready", "missed_offer")
+
+
 def test_decline_requeues_and_the_agent_is_not_offered_again(env):
     env.sign_in("u1")
     r = env.trigger()

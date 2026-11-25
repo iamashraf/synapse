@@ -373,12 +373,16 @@ class EscalationEngine:
                 display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False))
         self._do(f)
 
-    def heartbeat(self, user) -> None:
+    def heartbeat(self, user) -> tuple[str, str | None] | None:
+        """Refresh the beat and answer the state and reason the desk should show; None when the user has no presence row."""
         def f(op):
             p = self.store.presence(user)
             if p:
-                self.store.put_presence(replace(p, last_heartbeat=self.clock()))
-        self._do(f)
+                p = replace(p, last_heartbeat=self.clock())
+                self.store.put_presence(p)
+                return p.state, p.reason
+            return None
+        return self._do(f)
 
     def force_offline(self, user) -> None:
         def f(op):

@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -225,9 +225,10 @@ const routes: readonly Route[] = [
     // Mirrors callstate valid_move: no hand-over while on a call, and Away needs one of four reasons.
     if (fixtureMine()['presence'] !== null) return failure(422, 'move_not_allowed', 'That move is not allowed.');
     if (wanted === 'not_ready' && !(typeof reason === 'string' && ['break', 'meal', 'training', 'meeting'].includes(reason))) return failure(422, 'move_not_allowed', 'Away needs a reason.');
+    if (wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline') fixtureSetPresence(wanted, reason);
     return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');
   }, 'desk.handle'),
-  route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
+  route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: fixtureHeartbeat() }), 'desk.handle'),
   route('GET', '/api/agent/escalations/offers', ({ empty }) => ({ status: 200, body: { offers: empty ? [] : fixtureOffers() } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/mine', () => ({ status: 200, body: fixtureMine() }), 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/accept', ({ params }) => {

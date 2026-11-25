@@ -21,6 +21,7 @@ import type {
   parseLoginResult,
   parseAcceptHandoff,
   parseAgentPresenceAck,
+  parseHeartbeat,
   parseRestore,
   parseDeclineAck,
   parseOffer,
@@ -109,6 +110,7 @@ export type OfferList = Infer<typeof parseOfferList>;
 export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
 export type Restore = Infer<typeof parseRestore>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
+export type Heartbeat = Infer<typeof parseHeartbeat>;
 export type DeclineAck = Infer<typeof parseDeclineAck>;
 export type WrapupAck = Infer<typeof parseWrapupAck>;
 /** A person's typed turn to the caller. The server cleans and caps it (1000 characters). */

@@ -23,6 +23,10 @@ export const messages = {
     reasonLabel: 'Reason',
     reasons: { break: 'Break', meal: 'Meal', training: 'Training', meeting: 'Meeting' },
     awayFor: (reason: string) => `Away: ${reason}`,
+    serverMoved: {
+      missed_offer: { title: 'You are Not ready', body: 'You missed an offer. Set Ready to take calls again.' },
+      connection_lost: { title: 'You are Not ready', body: 'Your connection dropped. Set Ready to take calls again.' },
+    },
   },
   restore: {
     loading: 'Checking for a call you have open',

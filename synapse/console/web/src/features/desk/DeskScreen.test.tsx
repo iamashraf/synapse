@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { resetFixtureDesk, setFixtureDeskDelay } from '@/api/fixtures/desk';
@@ -134,6 +134,62 @@ describe('desk presence and offers', () => {
     await user.click(screen.getByRole('button', { name: 'Ready' }));
     expect((await screen.findByRole('alert')).textContent).toContain('The status service is not reachable.');
     expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('desk follows the server presence', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const beat = (presence: unknown, reason: unknown = null) => json(200, { ok: true, presence, reason });
+
+  it('shows Not ready and the notice when a heartbeat reply says the offer was missed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let said: unknown = { presence: 'ready', reason: null };
+    serve((path) => (path === '/api/agent/heartbeat' ? beat((said as { presence: string }).presence, (said as { reason: string | null }).reason) : undefined));
+    await goReady();
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    said = { presence: 'not_ready', reason: 'missed_offer' };
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await screen.findByText('You are Not ready')).toBeTruthy();
+    expect(screen.getByText('You missed an offer. Set Ready to take calls again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('says the connection dropped for connection_lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let on = false;
+    serve((path) => (path === '/api/agent/heartbeat' ? (on ? beat('not_ready', 'connection_lost') : beat('ready')) : undefined));
+    await goReady();
+    on = true;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await screen.findByText('Your connection dropped. Set Ready to take calls again.')).toBeTruthy();
+  });
+
+  it('ignores a reply with an unknown state', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let on = false;
+    serve((path) => (path === '/api/agent/heartbeat' ? (on ? beat('weird', 'missed_offer') : beat('ready')) : undefined));
+    await goReady();
+    on = true;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('You are Not ready')).toBeNull();
+  });
+
+  it('does not let a reply to a beat sent before the click on Ready undo the click', async () => {
+    let release: (r: Response) => void = () => undefined;
+    let first = true;
+    serve((path) => {
+      if (path !== '/api/agent/heartbeat') return undefined;
+      if (!first) return beat('ready');
+      first = false;
+      return new Promise<Response>((done) => { release = done; }) as unknown as Response;
+    });
+    await goReady();
+    await screen.findAllByTestId(deskTestIds.offer);
+    release(beat('not_ready', 'missed_offer'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('You are Not ready')).toBeNull();
   });
 });
 

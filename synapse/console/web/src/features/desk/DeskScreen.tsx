@@ -8,7 +8,7 @@ import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { useHeartbeat, useNow, useOffers } from './queries';
+import { lastBeatSeq, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -66,8 +66,10 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // After a reload the accepted call lives only on the server: ask once, never cache the answer (it carries a token).
   const restore = useQuery({ ...apiQuery(endpoints.agentMine), staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false });
   const [restored, setRestored] = useState(false);
+  const [changedAt, setChangedAt] = useState(0);
   if (restore.data && !restored) {
     setRestored(true);
+    setChangedAt(lastBeatSeq()); // the restore answer is the newest word: older beats stay unheard
     const open = restore.data.open;
     setPresence(presenceOf(restore.data.presence));
     if (open) {
@@ -78,18 +80,26 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     }
   }
 
-  useHeartbeat(presence !== 'offline');
+  // The shell beats and keeps the server's answer. Apply a reply only once the restore has answered, if its beat went out
+  // after our last status change, and not while a change is in flight.
+  const server = useServerPresence();
   const offers = useOffers(presence === 'ready' && !taken);
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
-    mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
-    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); setFailures(0); },
+    mutationFn: (state: DeskPresence) => { setChangedAt(lastBeatSeq()); return request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }); },
+    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq()); },
     onError: (error) => {
       setFailures(failures + 1);
       setNotice(presenceNotice(error, { onCall: taken !== undefined, failures: failures + 1, isAgent }));
     },
   });
+
+  if (restored && server && server.seq > changedAt && !setStatus.isPending) {
+    setChangedAt(server.seq);
+    setPresence(presenceOf(server.presence));
+    if (server.presence === 'not_ready' && (server.reason === 'missed_offer' || server.reason === 'connection_lost')) setNotice(m.presence.serverMoved[server.reason]);
+  }
 
   const accept = useMutation({
     mutationFn: (offer: Offer) => request(endpoints.agentAccept, { params: { eid: offer.eid } }).then((handoff) => ({ offer, handoff })),

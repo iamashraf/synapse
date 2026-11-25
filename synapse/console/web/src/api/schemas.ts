@@ -342,6 +342,7 @@ export const parseRestore: Parser<{
   return { open: { callId, wrapUp, handoff }, presence };
 };
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
+export const parseHeartbeat = object({ presence: nullable(literal('ready', 'not_ready', 'offline', 'reserved', 'on_call', 'wrap_up')), reason: nullable(str) });
 export const parseSayAck = object({ ok: bool });
 // LiveKit tokens: parsed to strings for the join and never rendered, logged or stored.
 export const parseMonitorStart = object({ mode: literal('listen', 'whisper'), wsUrl: field('ws_url', str), listen: str, aside: nullable(str) });

@@ -106,6 +106,20 @@ def test_presence_move_validated_and_heartbeat(w):
     assert w.c.post("/staff/heartbeat", headers=w.h()).status_code == 200
 
 
+def test_heartbeat_returns_state_and_reason(w):
+    eid = w.offer()
+    assert w.c.post("/staff/heartbeat", headers=w.h()).json() == {"ok": True, "presence": "reserved", "reason": None}
+    w.t += 21
+    w.app.state.escalation.tick()  # RingExpired: the missed offer
+    assert w.app.state.escalation.store.get(eid).state == "queued"
+    w.t += 1
+    assert w.c.post("/staff/heartbeat", headers=w.h()).json() == {"ok": True, "presence": "not_ready", "reason": "missed_offer"}
+
+
+def test_heartbeat_without_presence_is_null(w):
+    assert w.c.post("/staff/heartbeat", headers=w.h("nobody")).json() == {"ok": True, "presence": None, "reason": None}
+
+
 def test_offers_list_is_for_that_agent_and_summary_is_masked(w):
     eid = w.offer("ann")
     w.ready("bob")

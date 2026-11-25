@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { apiQuery, endpoints, request } from '@/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiQuery, endpoints, request, type Heartbeat } from '@/api';
 
 export const OFFER_POLL_MS = 3000;
 /** call-state signs an agent out after 45 s without a heartbeat. */
@@ -26,15 +26,31 @@ export function useCallTranscript(id: string) {
     refetchInterval: (q) => (q.state.data?.state === 'ended' || q.state.errorUpdateCount >= 3 ? false : TRANSCRIPT_POLL_MS) });
 }
 
-/** Keeps the agent signed in to call-state while not Offline. A missed beat is retried by the next one. */
+const PRESENCE_KEY = ['desk', 'presence'] as const;
+/** The last accepted heartbeat reply. `seq` is the number its beat was sent with. */
+export interface ServerPresence extends Heartbeat { readonly seq: number }
+let beats = 0;
+/** The number the latest beat was sent with. The desk notes it at a click, so a reply to an earlier beat cannot undo the click. */
+export const lastBeatSeq = (): number => beats;
+
+/** What the server last said the agent's state is, from the heartbeat. */
+export function useServerPresence(): ServerPresence | undefined {
+  return useQuery<ServerPresence | null>({ queryKey: PRESENCE_KEY, queryFn: () => null, enabled: false, staleTime: Infinity }).data ?? undefined;
+}
+
+/** Keeps the agent signed in to call-state, and keeps each reply (the state the server holds) for the desk. A missed or unreadable beat is retried by the next one. */
 export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
+  const client = useQueryClient();
   useEffect(() => {
     if (!on) return;
-    const beat = () => { request(endpoints.agentHeartbeat).catch(() => undefined); };
+    const beat = () => {
+      const seq = ++beats;
+      request(endpoints.agentHeartbeat).then((reply) => { client.setQueryData<ServerPresence>(PRESENCE_KEY, { ...reply, seq }); }).catch(() => undefined);
+    };
     beat();
     const timer = setInterval(beat, every);
     return () => { clearInterval(timer); };
-  }, [on, every]);
+  }, [on, every, client]);
 }
 
 /** Epoch ms, refreshed every second, for the offer countdown. */

@@ -12,6 +12,7 @@ export type {
   AcceptBody,
   AcceptHandoff,
   AgentPresenceAck,
+  Heartbeat,
   AcceptResult,
   BindBody,
   ChatMessage,

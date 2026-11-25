@@ -354,8 +354,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     @r.post("/staff/heartbeat")
     def heartbeat(user: str = Depends(user_of)):
-        eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
-        return {"ok": True}
+        seen = eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
+        return {"ok": True, "presence": seen[0] if seen else None, "reason": seen[1] if seen else None}
 
     @r.get("/staff/escalations/offers")
     def offers(user: str = Depends(user_of)):

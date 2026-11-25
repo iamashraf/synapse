@@ -1,6 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { NavEntry } from '@/api';
-import { useMe } from '@/auth';
+import { useCan, useMe } from '@/auth';
+import { useHeartbeat } from '@/features/desk/queries';
 import { LiveBanner } from '@/live';
 import { Icon, IconButton, Link, Segmented, Tooltip, cx, iconNames, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
@@ -41,6 +42,7 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
 
 export function AppShell({ callBar, notifications, children }: ShellSlots & { readonly children: ReactNode }) {
   const me = useMe();
+  useHeartbeat(useCan()('desk.handle'));
   const { path } = useRouter();
   const { resolved, setTheme, density, setDensity } = useTheme();
   const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));

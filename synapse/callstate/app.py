@@ -1858,7 +1858,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def staff_typed(cid):
         """The row subject for an id staff typed: its tail (C**34) when a customer has it, else no id and the class unknown."""
-        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone():
+        with lock:  # the shared connection: another route's write on it at the same moment raises InterfaceError
+            known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone()
+        if known:
             return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
         return {"id": None, "customer_id": None}, "unknown"
 

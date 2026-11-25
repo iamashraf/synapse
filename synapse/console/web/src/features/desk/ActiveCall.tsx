@@ -7,6 +7,7 @@ import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
 import { useEnd } from './useEnd';
+import { TransferDialog } from './TransferDialog';
 
 interface ActiveCallProps {
   readonly callId: string;
@@ -15,6 +16,10 @@ interface ActiveCallProps {
   /** Joins a supervisor's whisper, listen only. Absent: the desk does not look for one. */
   readonly joinAside?: JoinAside;
   readonly onWrapUp: () => void;
+  /** The agent holds desk.transfer. Absent: no Transfer control. */
+  readonly canTransfer?: boolean;
+  /** The call moved to another queue: `name` is that queue's name, or null when the server did not say. The desk goes to wrap-up. */
+  readonly onTransferred?: (name: string | null) => void;
 }
 
 function historyTurns(handoff: AcceptHandoff): Turn[] {
@@ -122,11 +127,14 @@ function ReplyBox({ eid }: { readonly eid: string }) {
 }
 
 /** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
-export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: ActiveCallProps) {
+export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, canTransfer = false, onTransferred }: ActiveCallProps) {
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
   const end = useEnd(handoff.eid);
+  const [transferring, setTransferring] = useState(false);
+  // Live is what the call's own record says. A failed read leaves it to the server, which refuses a call that cannot move.
+  const notLive = ended ? m.transfer.notLive : detail.isPending ? m.transfer.connecting : undefined;
   const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
   const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
   return (
@@ -135,10 +143,12 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: 
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
           {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          {canTransfer && <Button icon="users" {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
+      {canTransfer && <TransferDialog open={transferring} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
       {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
       <Panel title={m.call.transcriptTitle}>

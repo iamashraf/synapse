@@ -291,6 +291,7 @@ export const parseOffer = object({
   offerExpires: field('offer_expires', num),
   summary: str,
   verification: optional(str),
+  transferredFrom: field('transferred_from', optional(str)),
   kind: parseHandoffKind,
 });
 
@@ -327,21 +328,27 @@ const parseOpenEscalation = object({
   ...parseHandoffBase, callId: field('call_id', str), kind: parseHandoffKind,
   token: nullable(str), wsUrl: field('ws_url', optional(nullable(str))),
   history: arrayOf(parseHistoryLine), historyDropped: field('history_dropped', seqNum),
+  transferred: (value, path = '$') => (value === undefined || value === null ? false : bool(value, path)),
+  transferredTo: field('transferred_to', optional(nullable(str))),
 });
 export const parseRestore: Parser<{
-  open: { callId: string; wrapUp: boolean; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null; reason: string | null;
+  open: { callId: string; wrapUp: boolean; transferred: boolean; transferredTo: string | null; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null; reason: string | null;
 }> = (value, path = '$') => {
   const { open, presence, reason: said } = object({ open: nullable(parseOpenEscalation), presence: nullable(str), reason: optional(nullable(str)) })(value, path);
   const reason = said ?? null;
   if (!open) return { open: null, presence, reason };
   const wrapUp = open.state === 'wrap_up';
   if (open.kind === 'voice' && !wrapUp && !open.token) throw new ShapeError(`${path}.open.token`, 'string');
-  const { callId, token, wsUrl, history, historyDropped, ...base } = open;
+  const { callId, token, wsUrl, history, historyDropped, transferred, transferredTo, ...base } = open;
   const handoff = open.kind === 'voice'
     ? { ...base, kind: 'voice' as const, token: token ?? '', ...(wsUrl ? { wsUrl } : {}) }
     : { ...base, kind: 'chat' as const, history, historyDropped };
-  return { open: { callId, wrapUp, handoff }, presence, reason };
+  return { open: { callId, wrapUp, transferred, transferredTo: transferredTo ?? null, handoff }, presence, reason };
 };
+/** GET .../transfer-targets: the other queues, each with whether it is open and has someone signed in. */
+export const parseTransferTargets = object({ queues: arrayOf(object({ qid: str, name: str, open: bool, staffed: bool })) });
+/** POST .../transfer: `queued` carries the NEW escalation's eid (never the desk's own call); `transferred` is a repeat after that row ended. */
+export const parseTransferOut = object({ eid: str, state: literal('queued', 'transferred'), qid: nullable(str), name: nullable(str) });
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
 export const parseHeartbeat = object({ presence: nullable(literal('ready', 'not_ready', 'offline', 'reserved', 'on_call', 'wrap_up')), reason: nullable(str) });
 export const parseSayAck = object({ ok: bool });

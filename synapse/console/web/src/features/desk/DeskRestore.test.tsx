@@ -64,6 +64,21 @@ describe('desk restore after a reload', () => {
     expect(screen.queryByTestId(deskTestIds.active)).toBeNull();
   });
 
+  it('restores a transferred call on the wrap-up with the fixed line, never as an active call', async () => {
+    serve((path) => (path === MINE ? json(200, { open: open({ state: 'wrap_up', transferred: true, transferred_to: 'Cards' }), presence: 'wrap_up' }) : undefined));
+    renderApp('/desk');
+    await screen.findByText('Transferred to Cards.');
+    expect(screen.queryByTestId(deskTestIds.active)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'How did it end' })).toBeNull();
+  });
+
+  it('shows the wrap-up even if mine still calls a transferred call live, and names no queue when none is known', async () => {
+    serve((path) => (path === MINE ? json(200, { open: open({ state: 'live', transferred: true, transferred_to: null }), presence: 'wrap_up' }) : undefined));
+    renderApp('/desk');
+    await screen.findByText('Transferred to another queue.');
+    expect(screen.queryByTestId(deskTestIds.active)).toBeNull();
+  });
+
   it('restores a voice call with its fresh token to join, and does not show the token', async () => {
     serve((path) => (path === MINE
       ? json(200, { open: open({ kind: 'voice', token: 'jwt-restored-secret', ws_url: 'ws://call.localhost:9980', history: [] }), presence: 'on_call' })

@@ -5,15 +5,17 @@ import { Banner, Button, Field, Panel, Select } from '@/ui';
 import { messages as m } from './messages';
 
 type Disposition = WrapupBody['disposition'];
-const order: readonly Disposition[] = ['resolved', 'callback_needed', 'transferred', 'no_answer'];
+const order = ['resolved', 'callback_needed', 'no_answer'] as const;
 
 interface WrapUpProps {
+  /** The call was moved to another queue: the outcome is fixed, so the picker is replaced by a line. */
+  readonly transferred?: { readonly name: string };
   readonly onSaved: () => void;
   readonly onBack: () => void;
 }
 
 /** The server refuses (409) until the call has ended: that is shown as "not yet", never as a failure. */
-export function WrapUp({ onSaved, onBack }: WrapUpProps) {
+export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
   const [value, setValue] = useState<Disposition>('resolved');
   const save = useMutation({
     mutationFn: (disposition: Disposition) => request(endpoints.agentWrapup, { body: { disposition } }),
@@ -23,19 +25,21 @@ export function WrapUp({ onSaved, onBack }: WrapUpProps) {
   const problem = notYet ? m.wrapup.notYet : m.wrapup.failed;
   return (
     <Panel title={m.wrapup.title}>
-      <form className="col g3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(value); }}>
-        <p className="sm">{m.wrapup.lead}</p>
+      <form className="col g3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(transferred ? 'transferred' : value); }}>
+        <p className="sm">{transferred ? m.wrapup.transferredLead : m.wrapup.lead}</p>
         {save.isError && <Banner tone={notYet ? 'warning' : 'danger'} role="alert" title={problem.title}>{problem.body}</Banner>}
-        <Field label={m.wrapup.disposition}>
-          {(control) => (
-            <Select {...control} value={value} onChange={(e) => { setValue(e.target.value as Disposition); }}>
-              {order.map((d) => <option key={d} value={d}>{m.wrapup.options[d]}</option>)}
-            </Select>
-          )}
-        </Field>
+        {transferred ? <p><b>{m.wrapup.transferredTo(transferred.name)}</b></p> : (
+          <Field label={m.wrapup.disposition}>
+            {(control) => (
+              <Select {...control} value={value} onChange={(e) => { setValue(e.target.value as Disposition); }}>
+                {order.map((d) => <option key={d} value={d}>{m.wrapup.options[d]}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
         <div className="row g2">
           <Button type="submit" variant="primary" loading={save.isPending}>{save.isPending ? m.wrapup.saving : m.wrapup.save}</Button>
-          <Button onClick={onBack}>{m.wrapup.back}</Button>
+          {!transferred && <Button onClick={onBack}>{m.wrapup.back}</Button>}
         </div>
       </form>
     </Panel>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
-import { useMe } from '@/auth';
+import { useCan, useMe } from '@/auth';
 import { Banner, ConfirmDialog, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
@@ -57,6 +57,9 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [presence, setPresence] = useState<DeskPresence>('offline');
   const [taken, setTaken] = useState<Taken | undefined>();
   const [wrapping, setWrapping] = useState(false);
+  /** The call went to another queue: its name (null when unknown). Set by a transfer here or by a restore. */
+  const [movedTo, setMovedTo] = useState<{ readonly name: string | null } | undefined>();
+  const canTransfer = useCan()('desk.transfer');
   const [notice, setNotice] = useState<{ title: string; body: string } | undefined>();
   const [reason, setReason] = useState<AwayReason>('break');
   /** The reason the server holds while Away: what we sent, what another tab sent, or what a restore says. */
@@ -79,7 +82,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     setAwayWhy(awayReasonOf(restore.data.reason));
     if (open) {
       setTaken({ callId: open.callId, handoff: open.handoff });
-      setWrapping(open.wrapUp);
+      setWrapping(open.wrapUp || open.transferred); // a transferred call is never shown as active, whatever state mine reports
+      setMovedTo(open.transferred ? { name: open.transferredTo } : undefined);
       const wanted = matchPath('/desk/call/:cid', route)?.['cid'] ?? matchPath('/desk/wrapup/:cid', route)?.['cid'];
       if (wanted !== undefined && wanted !== open.callId) setNotice(m.restore.otherCall); // never another call: show the open one
     }
@@ -113,7 +117,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
 
   const accept = useMutation({
     mutationFn: (offer: Offer) => request(endpoints.agentAccept, { params: { eid: offer.eid } }).then((handoff) => ({ offer, handoff })),
-    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setNotice(undefined); },
+    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setMovedTo(undefined); setNotice(undefined); },
     onError: (error) => {
       const code = isApiError(error) ? error.code : undefined;
       setNotice((code === undefined ? undefined : m.accept.failed[code]) ?? m.accept.fallback);
@@ -138,9 +142,9 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   if (restore.isPending) {
     body = <SkeletonRows label={m.restore.loading} rows={2} />;
   } else if (taken && wrapping) {
-    body = <WrapUp onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setPresence('ready'); }} />;
+    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence('ready'); }} />;
   } else if (taken) {
-    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} />;
+    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
   } else if (presence === 'offline') {
     body = <EmptyState title={m.offers.offlineTitle}>{m.offers.offlineBody}</EmptyState>;
   } else if (presence === 'not_ready') {

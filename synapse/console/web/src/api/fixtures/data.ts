@@ -45,7 +45,7 @@ const privacyNav = nav('privacy', 'Privacy', 'People', '/admin/privacy', 'list')
 const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
-const agentPermissions = ['calls.read', 'desk.handle'];
+const agentPermissions = ['calls.read', 'desk.handle', 'desk.transfer'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'cost.read', 'audit.read'];
 const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve'];
 
@@ -70,7 +70,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
     [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav, peopleNav]),
-  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle'],
+  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle', 'desk.transfer'],
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav]),
   superuser: person('u-su-1', 'Sam Superuser', ['superuser'], ['flows.read', 'lines.read', 'users.read', 'users.manage', 'audit.read', 'erasure.run'],
     [auditNav, overviewNav, agentsNav, flowsNav, linesNav, simulatorNav, privacyNav, peopleNav]),

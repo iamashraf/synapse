@@ -61,4 +61,7 @@ export type {
   WrapupAck,
   SayBody,
   WrapupBody,
+  TransferBody,
+  TransferOut,
+  TransferTargets,
 } from './types';

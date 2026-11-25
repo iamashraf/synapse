@@ -26,6 +26,7 @@ export function OfferCard({ offer, now, busy, onAccept, onDecline }: OfferCardPr
             {offer.verification && <Pill tone={offer.verification.startsWith('verified') ? 'verified' : 'unverified'}>{offer.verification}</Pill>}
             {!expired && <span className="sm">{m.offer.expiresIn(formatDuration(left))}</span>}
           </div>
+          {offer.transferredFrom && <p className="sm"><UntrustedText text={m.offer.transferredFrom(offer.transferredFrom)} /></p>}
           <dl className="kv">
             <dt>{m.offer.reason}</dt>
             <dd><UntrustedText text={offer.reason} /></dd>

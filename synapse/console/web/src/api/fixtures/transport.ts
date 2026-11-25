@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureTransfer, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -254,6 +254,8 @@ const routes: readonly Route[] = [
     if (fixtureOwns(eid)) fixtureEnded(eid);
     return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
+  route('GET', '/api/agent/escalations/{eid}/transfer-targets', ({ params }) => fixtureTransferTargets(params['eid'] ?? ''), 'desk.transfer'),
+  route('POST', '/api/agent/escalations/{eid}/transfer', ({ params, body }) => fixtureTransfer(params['eid'] ?? '', (body as { qid?: unknown } | undefined)?.qid), 'desk.transfer'),
   route('GET', '/api/agent/aside', () => ({ status: 200, body: { aside: null } }), 'desk.handle'),
   route('POST', '/api/calls/{id}/monitor', ({ body }) => {
     const mode = (body as { mode?: unknown } | undefined)?.mode;

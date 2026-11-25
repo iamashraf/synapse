@@ -49,4 +49,10 @@ describe('OfferCard', () => {
     render(<OfferCard offer={offer} now={940_000} busy onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByRole('button', { name: 'Accept' }).getAttribute('aria-busy')).toBe('true');
   });
+  it('says who transferred the call, and shows nothing extra without it', () => {
+    const { rerender } = render(<OfferCard offer={{ ...offer, trigger: 'transfer', transferredFrom: 'General' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Transferred from General')).toBeTruthy();
+    rerender(<OfferCard offer={offer} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.queryByText(/Transferred from/)).toBeNull();
+  });
 });

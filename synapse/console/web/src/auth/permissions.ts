@@ -26,7 +26,7 @@ const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'line
 // Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.
 const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'audit.read', 'erasure.run'] as const;
 const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
-  agent: [...READ, 'desk.handle'],
+  agent: [...READ, 'desk.handle', 'desk.transfer'],
   supervisor: SUPERVISE,
   admin: ADMIN,
   superuser: SUPERUSER,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type Heartbeat } from '@/api';
 
 export const OFFER_POLL_MS = 3000;
@@ -15,6 +15,16 @@ export const ASIDE_POLL_MS = 4000;
 /** A supervisor's whisper for this agent: a token while one is open, else null. Polled only while on a live voice call. */
 export function useAside(enabled: boolean) {
   return useQuery({ ...apiQuery(endpoints.agentAside), enabled, refetchInterval: enabled ? ASIDE_POLL_MS : false, staleTime: 0 });
+}
+
+/** The queues this call can move to. Never cached past the dialog: whether a queue is open or staffed changes by the minute. */
+export function useTransferTargets(eid: string) {
+  return useQuery({ ...apiQuery(endpoints.agentTransferTargets, { params: { eid } }), staleTime: 0, gcTime: 0, retry: false });
+}
+
+/** Moves the call to the queue `qid`. The answer's eid is the NEW escalation in that queue, never this desk's own call. */
+export function useTransfer(eid: string) {
+  return useMutation({ mutationFn: (qid: string) => request(endpoints.agentTransfer, { params: { eid }, body: { qid } }) });
 }
 
 export const TRANSCRIPT_POLL_MS = 2500;

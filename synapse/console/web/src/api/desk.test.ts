@@ -3,7 +3,7 @@ import { request } from './client';
 import { endpoints, foundationRoutes } from './endpoints';
 import { setFixtureUser } from './fixtures/control';
 import { resetFixtureDesk, setFixtureDeskDelay } from './fixtures/desk';
-import { parseAcceptHandoff, parseOfferList, parseRestore } from './schemas';
+import { parseAcceptHandoff, parseOffer, parseOfferList, parseRestore, parseTransferOut, parseTransferTargets } from './schemas';
 import { ShapeError } from './validate';
 
 const offer = { eid: 'a1b2c3d4e5f6', call_id: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: 1800000000, summary: 'Lost card', verification: 'not verified', kind: 'chat' };
@@ -70,7 +70,7 @@ describe('desk parsers', () => {
 });
 
 describe('desk endpoints', () => {
-  it('lists the ten gateway routes in foundationRoutes', () => {
+  it('lists the gateway routes in foundationRoutes', () => {
     const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'POST /api/agent/leaving', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
     for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentLeaving, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
@@ -155,5 +155,41 @@ describe('restore answer', () => {
   });
   it('refuses a live voice call without a token, without echoing it', () => {
     expect(() => parseRestore({ open: { ...base, kind: 'voice', token: null, ws_url: null }, presence: 'on_call' })).toThrow(ShapeError);
+  });
+});
+
+describe('transfer wire shapes', () => {
+  const offer = { eid: 'a1b2c3d4e5f6', call_id: 'k1', priority: 'normal', trigger: 'transfer', reason: 'moved', offer_expires: 5, summary: 's', kind: 'chat' };
+  it('parses transferred_from on an offer, and an offer without it', () => {
+    expect(parseOffer({ ...offer, transferred_from: 'General' }).transferredFrom).toBe('General');
+    expect(parseOffer(offer).transferredFrom).toBeUndefined();
+  });
+  const open = { eid: 'a1b2c3d4e5f6', call_id: 'k1c7', state: 'wrap_up', kind: 'chat', room: 'call-k1c7', identity: 'agent-human-ava', token: null, ws_url: null, history: [], history_dropped: 0 };
+  it('reads transferred and transferred_to from mine, defaulting to not transferred', () => {
+    const moved = parseRestore({ open: { ...open, transferred: true, transferred_to: 'Cards' }, presence: 'wrap_up', reason: null });
+    expect(moved.open).toMatchObject({ transferred: true, transferredTo: 'Cards' });
+    expect(parseRestore({ open, presence: 'wrap_up', reason: null }).open).toMatchObject({ transferred: false, transferredTo: null });
+    expect(parseRestore({ open: { ...open, transferred: true, transferred_to: null }, presence: null }).open).toMatchObject({ transferred: true, transferredTo: null });
+  });
+  it('lists the two transfer routes and parses their answers', () => {
+    const routes = foundationRoutes.map((r) => `${r.method} ${r.path}`);
+    expect(routes).toEqual(expect.arrayContaining(['GET /api/agent/escalations/{eid}/transfer-targets', 'POST /api/agent/escalations/{eid}/transfer']));
+    expect(parseTransferTargets({ queues: [{ qid: 'cards', name: 'Cards', open: true, staffed: false }] }).queues[0]).toEqual({ qid: 'cards', name: 'Cards', open: true, staffed: false });
+    expect(parseTransferOut({ eid: 'b2c3d4e5f6a1', state: 'queued', qid: 'cards', name: 'Cards' })).toMatchObject({ state: 'queued', name: 'Cards' });
+    expect(parseTransferOut({ eid: 'a1b2c3d4e5f6', state: 'transferred', qid: null, name: null })).toMatchObject({ state: 'transferred', name: null });
+    expect(() => parseTransferOut({ eid: 'x', state: 'moved', qid: null, name: null })).toThrow(ShapeError);
+  });
+  it('serves targets and a transfer from the fixtures, only for the owner', async () => {
+    setFixtureUser('agent'); setFixtureDeskDelay(0); resetFixtureDesk();
+    await expect(request(endpoints.agentTransferTargets, { params: { eid: 'b2c3d4e5f6a1' } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    await request(endpoints.agentAccept, { params: { eid: 'b2c3d4e5f6a1' } });
+    const { queues } = await request(endpoints.agentTransferTargets, { params: { eid: 'b2c3d4e5f6a1' } });
+    expect(queues.map((q) => q.qid)).toContain('cards');
+    const out = await request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'cards' } });
+    expect(out).toMatchObject({ state: 'queued', qid: 'cards', name: 'Cards' });
+    expect(out.eid).not.toBe('b2c3d4e5f6a1'); // the NEW escalation, never the desk's own
+    const mine = await request(endpoints.agentMine);
+    expect(mine.open).toMatchObject({ wrapUp: true, transferred: true, transferredTo: 'Cards' });
+    expect(await request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'cards' } })).toMatchObject({ eid: 'b2c3d4e5f6a1', state: 'transferred' });
   });
 });

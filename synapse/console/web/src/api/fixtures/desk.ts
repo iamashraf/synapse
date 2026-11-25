@@ -8,7 +8,52 @@ let firstLook: number | undefined;
 const resolved = new Set<string>();
 const accepted = new Set<string>();
 /** The one escalation this session holds, as GET .../mine would report it after a reload. */
-let held: { eid: string; wrap: boolean; body: Record<string, unknown> } | undefined;
+let held: { eid: string; wrap: boolean; body: Record<string, unknown>; movedTo?: { qid: string; name: string } } | undefined;
+
+/** The queues a transfer can go to: two that can take the call, one with nobody signed in, one closed. */
+const TARGETS = [
+  { qid: 'general', name: 'General', open: true, staffed: true },
+  { qid: 'cards', name: 'Cards', open: true, staffed: true },
+  { qid: 'fraud', name: 'Fraud', open: true, staffed: false },
+  { qid: 'billing', name: 'Billing', open: false, staffed: true },
+];
+/** The ways the fixture server can refuse a transfer, one per wire answer. Unset: it succeeds. Tests and the browser pass set it. */
+export type TransferFailure = 'conflict' | 'bad_target' | 'target_unavailable' | 'transfer_limit' | 'rate_limited' | 'unknown' | 'down';
+let transferFailure: TransferFailure | undefined;
+export function setFixtureTransferFailure(failure: TransferFailure | undefined): void {
+  transferFailure = failure;
+}
+/** A fixture answer: the status and the JSON body. */
+export interface FixtureAnswer { readonly status: number; readonly body: unknown }
+const refusal = (status: number, code: string, message: string): FixtureAnswer => ({ status, body: { error: { code, message, ref: 'e-7f31c2' } } });
+const REFUSALS: Readonly<Record<TransferFailure, FixtureAnswer>> = {
+  conflict: refusal(409, 'conflict', 'This call cannot be transferred right now.'),
+  bad_target: refusal(422, 'bad_target', 'That queue cannot take a transfer.'),
+  target_unavailable: refusal(409, 'target_unavailable', 'That queue cannot take the call right now.'),
+  transfer_limit: refusal(409, 'transfer_limit', 'This call cannot be transferred again.'),
+  rate_limited: refusal(429, 'transfer_rate_limited', 'Too many transfers. Try again in a minute.'),
+  unknown: refusal(503, 'outcome_unknown', 'The transfer result is not known. Trying again is safe: it never moves the call twice.'),
+  down: refusal(503, 'dependency_down', 'The service is not reachable.'),
+};
+
+/** GET .../transfer-targets: only for the person who holds the call, and only while it is live. */
+export function fixtureTransferTargets(eid: string): FixtureAnswer {
+  if (held?.eid !== eid || held.wrap) return REFUSALS.conflict;
+  return { status: 200, body: { queues: TARGETS } };
+}
+
+/** POST .../transfer. Success moves the call: the answer carries the NEW escalation's eid, and the held one goes to wrap-up as transferred. */
+export function fixtureTransfer(eid: string, qid: unknown): FixtureAnswer {
+  if (held?.eid === eid && held.movedTo) return { status: 200, body: { eid, state: 'transferred', qid: held.movedTo.qid, name: held.movedTo.name } }; // a repeat is answered, never moved twice
+  if (transferFailure) return REFUSALS[transferFailure];
+  const target = TARGETS.find((t) => t.qid === qid);
+  if (held?.eid !== eid || held.wrap) return REFUSALS.conflict;
+  if (!target) return REFUSALS.bad_target;
+  if (!target.open || !target.staffed) return REFUSALS.target_unavailable;
+  held.wrap = true;
+  held.movedTo = { qid: target.qid, name: target.name };
+  return { status: 200, body: { eid: 'c3d4e5f6a1b2', state: 'queued', qid: target.qid, name: target.name } };
+}
 
 export function setFixtureDeskDelay(ms: number): void {
   delayMs = ms;
@@ -31,6 +76,7 @@ export function resetFixtureDesk(): void {
   resolved.clear();
   accepted.clear();
   held = undefined;
+  transferFailure = undefined;
 }
 
 export function fixtureOffers(): readonly Record<string, unknown>[] {
@@ -86,6 +132,9 @@ export function fixtureMine(): Record<string, unknown> {
   if (!held) return { open: null, presence: null, reason: null };
   const { body, wrap } = held;
   const callId = body['kind'] === 'voice' ? 'a210' : 'k1c7';
-  const open = { history: [], history_dropped: 0, ...body, call_id: callId, state: wrap ? 'wrap_up' : 'live', ...(wrap ? { token: null, ws_url: null } : {}) };
+  const open = {
+    history: [], history_dropped: 0, ...body, call_id: callId, state: wrap ? 'wrap_up' : 'live', ...(wrap ? { token: null, ws_url: null } : {}),
+    transferred: held.movedTo !== undefined, transferred_to: held.movedTo?.name ?? null,
+  };
   return { open, presence: wrap ? 'wrap_up' : 'on_call', reason: null };
 }

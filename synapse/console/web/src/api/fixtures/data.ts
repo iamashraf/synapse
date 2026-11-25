@@ -275,6 +275,8 @@ export const fixtureCatalogue: Catalogue = {
     { id: 'please-hold', kind: 'fixed', label: 'Please hold' },
     { id: 'sorry-again', kind: 'fixed', label: 'Sorry, say that again' },
     { id: 'card-blocked', kind: 'built', label: 'Card blocked', text: 'Your card ending {last4} is now blocked.' },
+    // The texts of these eight lines are written for the fixtures (GREETING, TRANSFER_LINE, BACK_AT_MENU, READBACK, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FROZEN_LINE, FREEZE_UNKNOWN):
+    // the ids and kinds follow the real flows, the wording does not come from the live catalogue.
     { id: 'GREETING', kind: 'fixed', label: 'Greeting', text: 'Hello, you\'re through to Synapse Bank. How can I help today?' },
     { id: 'TRANSFER_LINE', kind: 'fixed', label: 'Transfer line', text: 'One moment, I\'m passing you to the right team.' },
     { id: 'BACK_AT_MENU', kind: 'fixed', label: 'Back at menu', text: 'You\'re back at the main menu. What else can I help you with?' },

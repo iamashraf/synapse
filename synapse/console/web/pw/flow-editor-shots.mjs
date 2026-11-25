@@ -119,7 +119,7 @@ async function canvasChecks(page, name, theme, screen) {
   const r = await page.evaluate(() => {
     const canvas = document.querySelector('.flows-canvas');
     const cb = canvas.getBoundingClientRect();
-    const items = [...canvas.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach, .react-flow__minimap')].map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const items = [...canvas.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach, .flows-canvas-attach-label, .react-flow__minimap')].map((el) => ({ el, r: el.getBoundingClientRect() }));
     const label = (el) => `${String(el.className.baseVal ?? el.className).split(' ')[0]}:${(el.getAttribute('aria-label') ?? el.textContent).slice(0, 24)}`;
     const overlaps = [];
     items.forEach((a, i) => items.slice(i + 1).forEach((b) => {
@@ -159,7 +159,7 @@ async function canvasChecks(page, name, theme, screen) {
     };
     return { overlaps, outside, nearest: Math.round(nearest * 10) / 10, chips, contrast, zoom: canvas.querySelector('.flows-canvas-zoom')?.textContent ?? '', minimap: canvas.querySelector('.react-flow__minimap') !== null };
   });
-  check(r.overlaps.length === 0, `${name} ${theme}: no overlaps among cards, chips, stubs, attachments and the overview map${r.overlaps.length ? `: ${r.overlaps.join('; ')}` : ''}`);
+  check(r.overlaps.length === 0, `${name} ${theme}: no overlaps among cards, chips, stubs, attachment circles and their labels, and the overview map${r.overlaps.length ? `: ${r.overlaps.join('; ')}` : ''}`);
   const zoom = parseInt(r.zoom, 10);
   if (screen.zoom?.min !== undefined) {
     check(zoom >= screen.zoom.min, `${name} ${theme}: zoom ${r.zoom} (need ${screen.zoom.min}% or more)`);

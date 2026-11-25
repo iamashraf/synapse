@@ -109,6 +109,8 @@ h1, h2, h3 { overflow-wrap: anywhere; }
     visibility: hidden;
   }
   .side.is-open { visibility: visible; }
+  /* The drawer shows the labels: the rail's name tooltips would only repeat them. */
+  .app.is-rail .side .tip-text { display: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim); }
 }
 @media (max-width: 767.98px) {

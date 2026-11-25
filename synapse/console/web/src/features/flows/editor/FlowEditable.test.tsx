@@ -401,6 +401,11 @@ describe('flow editing', () => {
     expect(within(panel).getByRole('tablist', { name: 'Step panel' }).querySelector('[aria-selected="true"]')?.textContent).toBe('Connections');
     await waitFor(() => { expect(document.activeElement?.getAttribute('role')).toBe('group'); });
     expect(panel.contains(document.activeElement)).toBe(true);
+    // the focused row is the connection of the chip that was clicked: its event is named in the chip
+    const chipEvents = (labels[0]?.getAttribute('aria-label') ?? '').replace(/^Connection: /, '').split(', ');
+    const rowName = document.activeElement?.getAttribute('aria-label') ?? '';
+    expect(chipEvents.some((event) => rowName.startsWith(`${event} to `))).toBe(true);
+    expect(within(panel).getAllByRole('group', { name: / to / }).filter((g) => g === document.activeElement)).toHaveLength(1);
   });
 
   describe('problems', () => {

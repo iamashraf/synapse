@@ -44,4 +44,5 @@ export const refusalMessages = {
     handoff: 'Hand-off to a specialist',
   } satisfies Record<RefusalAction, string>,
   refused: 'Refused',
+  unknownTime: 'Unknown',
 } as const;

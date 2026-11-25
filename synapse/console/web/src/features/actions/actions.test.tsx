@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -85,6 +85,17 @@ describe('call refusals panel', () => {
     answer({ error: { code: 'forbidden', message: 'x' } }, 403);
     renderWithProviders(<CallRefusalsPanel callId={'c'.repeat(32)} />);
     expect(await screen.findByText('Refused attempts are visible to supervisors.')).toBeTruthy();
+  });
+
+  it('keeps two identical rows and shows Unknown for a missing time, with no duplicate keys', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const same = { at: null, action: 'otp_verify', outcome: 'refused' };
+    answer({ call_id: ID, items: [same, same, { at: '2026-11-22T10:00:00Z', action: 'verify', outcome: 'refused' }, { at: '2026-11-22T10:00:00Z', action: 'verify', outcome: 'refused' }] });
+    renderWithProviders(<CallRefusalsPanel callId={ID} />);
+    expect(await screen.findAllByTestId('call-refusals-row')).toHaveLength(4);
+    expect(screen.getAllByText('Unknown')).toHaveLength(2);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
+    warn.mockRestore();
   });
 
   it('rejects an unknown action instead of rendering it', () => {

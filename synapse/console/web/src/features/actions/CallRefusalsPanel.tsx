@@ -4,7 +4,7 @@ import { refusalMessages as m } from './messages';
 import { useCallRefusals, type RefusalItem } from './queries';
 
 const columns: Column<RefusalItem>[] = [
-  { id: 'time', header: m.columns.time, cell: (a) => <span className="mono">{a.at === null ? '' : formatClock(a.at)}</span> },
+  { id: 'time', header: m.columns.time, cell: (a) => <span className="mono">{a.at === null ? m.unknownTime : formatClock(a.at)}</span> },
   { id: 'action', header: m.columns.action, cell: (a) => m.labels[a.action] },
   { id: 'outcome', header: m.columns.outcome, cell: () => <Pill tone="warning">{m.refused}</Pill> },
 ];
@@ -24,7 +24,7 @@ export function CallRefusalsPanel({ callId, live = false }: { readonly callId: s
               label={m.title}
               columns={columns}
               rows={q.data.items}
-              getRowId={(a) => `${a.at ?? ''}-${a.action}`}
+              getRowId={(a) => String(q.data.items.indexOf(a))}
               rowAttrs={(a) => ({ 'data-testid': 'call-refusals-row', 'data-action': a.action })}
             />
           )

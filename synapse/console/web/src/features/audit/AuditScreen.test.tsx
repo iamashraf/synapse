@@ -126,6 +126,13 @@ describe('audit page', () => {
     }
   });
 
+  it('still renders the table when the API sends no refusals field', async () => {
+    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok' }));
+    open();
+    expect(await screen.findByRole('table', { name: 'Audit log' })).toBeTruthy();
+    expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
+  });
+
   it('labels every filter control and the search region', async () => {
     ok([]);
     open();

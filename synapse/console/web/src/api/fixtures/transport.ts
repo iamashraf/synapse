@@ -120,6 +120,13 @@ const routes: readonly Route[] = [
       { at: '2026-11-22T10:02:40Z', action: 'order_card', outcome: 'done' },
     ] },
   }), 'calls.watch'),
+  route('GET', '/api/calls/{id}/refusals', ({ params, empty }) => ({
+    status: 200,
+    body: { call_id: params['id'], items: empty ? [] : [
+      { at: '2026-11-22T10:00:30Z', action: 'otp_verify', outcome: 'refused' },
+      { at: '2026-11-22T10:01:05Z', action: 'voice_verify', outcome: 'refused' },
+    ] },
+  }), 'calls.watch'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
     // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.

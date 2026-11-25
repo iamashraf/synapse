@@ -343,19 +343,32 @@ def test_E_the_wait_is_bounded_by_the_seeded_queue_max_wait_of_180_seconds():
 
 class Mem:
     def __init__(self, exc=None, entries=None):
-        self.exc, self.entries = exc, entries
+        self.exc, self.entries, self.n = exc, entries, 0
 
     async def recall(self, q):
+        self.n += 1
         if self.exc:
             raise self.exc
         return self.entries
 
 
-def recall(memory):
+class Counted:
+    """A real memory client that notes each recall reaching it."""
+    def __init__(self, inner):
+        self.inner, self.n = inner, 0
+
+    async def recall(self, q):
+        self.n += 1
+        return await self.inner.recall(q)
+
+
+def recall(memory, guard_unsent=False):
+    """The tool with a call-state client: without one, `client.guard_unsent` raised and the broad except hid it."""
     a = lost_card.LostCard.__new__(lost_card.LostCard)
     a._claim = None
     said = []
-    deps = SimpleNamespace(memory=memory, call_id="c1", lines=lines, evidence=SimpleNamespace(tool=lambda *a: None))
+    deps = SimpleNamespace(memory=memory, call_id="c1", lines=lines, evidence=SimpleNamespace(tool=lambda *a: None),
+                           client=SimpleNamespace(guard_unsent=guard_unsent))
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),  # checking() reads session.userdata
                           with_filler=lambda *a, **k: contextlib.nullcontext())
     return asyncio.run(lost_card.LostCard.recall_memory._func(a, ctx, "last time")), said
@@ -370,29 +383,37 @@ def status_error(code, text=""):
                                  status_error(403, "other"), ValueError("secret"), KeyError("entries")],
                          ids=["refused", "timeout", "500", "403-other", "garbage", "missing-key"])
 def test_D_recall_failure_gives_the_model_one_plain_sentence_and_no_raw_error(exc):
-    out, said = recall(Mem(exc))
-    assert out == "Earlier calls are not available right now." and said == []
+    mem = Mem(exc)
+    out, said = recall(mem)
+    assert out == "Earlier calls are not available right now." and said == [] and mem.n == 1
 
 
 def test_D_an_unverified_403_is_the_refusal_with_the_keypad_hint():
-    out, _ = recall(Mem(status_error(403, '{"detail":"caller not verified"}')))
-    assert out.startswith("Refused: caller unverified") and "keypad" in out
+    mem = Mem(status_error(403, '{"detail":"caller not verified"}'))
+    out, _ = recall(mem)
+    assert out.startswith("Refused: caller unverified") and "keypad" in out and mem.n == 1
+
+
+def test_D_a_flagged_turn_not_yet_recorded_refuses_before_memory_is_asked():
+    mem = Mem(entries=[])
+    out, _ = recall(mem, guard_unsent=True)
+    assert out.startswith("Refused: call locked") and mem.n == 0
 
 
 @pytest.mark.parametrize("body", ["not json", "[1]", '{"nope": 1}', '{"entries": [{"kind": "summary"}]}', '{"entries": "oops"}'],
                          ids=["not-json", "list", "no-entries", "entry-missing-ts", "entries-string"])
 def test_D_a_garbage_memory_answer_through_the_real_client_is_caught(body):
-    mem = MemoryClient("c1", "t", agent="lost_card", base_url="http://m", transport=httpx.MockTransport(lambda r: httpx.Response(200, text=body)))
+    mem = Counted(MemoryClient("c1", "t", agent="lost_card", base_url="http://m", transport=httpx.MockTransport(lambda r: httpx.Response(200, text=body))))
     out, _ = recall(mem)
-    assert out == "Earlier calls are not available right now."
+    assert out == "Earlier calls are not available right now." and mem.n == 1
 
 
 # passes by accident: len(None) in the tool's log line raises, and the broad except answers "not available"
 def test_D_a_null_entries_answer_is_not_reported_as_no_earlier_calls():
-    mem = MemoryClient("c1", "t", agent="lost_card", base_url="http://m",
-                       transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"entries": None})))
+    mem = Counted(MemoryClient("c1", "t", agent="lost_card", base_url="http://m",
+                               transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"entries": None}))))
     out, _ = recall(mem)
-    assert out == "Earlier calls are not available right now."
+    assert out == "Earlier calls are not available right now." and mem.n == 1
 
 
 def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_bank_down_line():

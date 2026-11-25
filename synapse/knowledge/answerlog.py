@@ -33,6 +33,16 @@ CREATE INDEX IF NOT EXISTS reviews_answer ON reviews (answer_id);
 """
 
 
+def _z(t: datetime) -> str:
+    """RFC 3339 UTC with a Z, the form the console's Stamp accepts."""
+    return t.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _zs(v: str) -> str:
+    """A stored time in the Z form: rows an older release wrote carry +00:00."""
+    return v[:-6] + "Z" if v.endswith("+00:00") else v
+
+
 class AnswerRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
@@ -59,7 +69,7 @@ class AnswerRecord(BaseModel):
     @classmethod
     def _utc(cls, v: str) -> str:   # one format, so a string comparison orders rows by time
         t = datetime.fromisoformat(v)
-        return (t if t.tzinfo else t.replace(tzinfo=UTC)).astimezone(UTC).isoformat(timespec="seconds")
+        return _z(t if t.tzinfo else t.replace(tzinfo=UTC))
 
     @field_validator("passages")
     @classmethod
@@ -104,7 +114,10 @@ class AnswerLog:
     @staticmethod
     def _row(row: sqlite3.Row, review: sqlite3.Row | None) -> dict:
         out = json.loads(row["body"])
+        out["created_at"] = _zs(out["created_at"])
         out["review"] = None if review is None else {k: review[k] for k in ("verdict", "reviewer", "note", "reviewed_at")}
+        if out["review"]:
+            out["review"]["reviewed_at"] = _zs(out["review"]["reviewed_at"])
         return out
 
     _LATEST = ("SELECT * FROM reviews WHERE answer_id = ? ORDER BY id DESC LIMIT 1")
@@ -132,13 +145,13 @@ class AnswerLog:
         with self._db() as db:
             if db.execute("SELECT 1 FROM answers WHERE answer_id = ?", (answer_id,)).fetchone() is None:
                 raise KeyError(answer_id)
-            at = datetime.now(UTC).isoformat(timespec="seconds")
+            at = _z(datetime.now(UTC))
             db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, ?, ?, ?, ?)",
                        (answer_id, verdict, reviewer, mask_display(note), at))
         return at
 
     def purge(self, days: int = 90) -> int:
-        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+        cutoff = _z(datetime.now(UTC) - timedelta(days=days))
         with self._db() as db:
             db.execute("DELETE FROM reviews WHERE answer_id IN (SELECT answer_id FROM answers WHERE created_at < ?)", (cutoff,))
             n = db.execute("DELETE FROM answers WHERE created_at < ?", (cutoff,)).rowcount

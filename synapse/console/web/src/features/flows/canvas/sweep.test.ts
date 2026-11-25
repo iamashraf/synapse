@@ -77,21 +77,24 @@ describe('a step with more outcomes than the server allows (13 and more) still l
 });
 
 describe('a line down a column does not run through a card in between (editor can build it by dragging)', () => {
-  it('routes A to C around B when B sits between them in the same column', () => {
-    const graph = {
-      schema: 1, flow: 'col', description: '', start: 'a',
-      nodes: [{ id: 'a', type: 'end' }, { id: 'b', type: 'end' }, { id: 'c', type: 'end' }],
-      edges: [{ from: 'a', event: 'x', to: 'c' }, { from: 'a', event: 'y', to: 'b' }],
-    };
-    const at = { a: { x: 0, y: 0 }, b: { x: 0, y: 150 }, c: { x: 0, y: 300 } };
-    const s = sceneOf(graph, at, fixtureCatalogue);
-    const route = s.routes.find((r) => r.bundle.to === 'c');
-    expect(route).toBeDefined();
-    const b = { x: 0, y: 150, w: NODE_W, h: NODE_H };
-    for (const seg of segs(route?.path ?? '', 'r')) {
-      const box = seg.h ? { x: seg.a, y: seg.at, w: seg.b - seg.a, h: 0 } : { x: seg.at, y: seg.a, w: 0, h: seg.b - seg.a };
-      const through = box.x <= b.x + b.w && b.x <= box.x + box.w && box.y <= b.y + b.h && b.y <= box.y + box.h;
-      expect(through, `${JSON.stringify(box)} crosses B`).toBe(false);
-    }
-  });
+  const graph = {
+    schema: 1, flow: 'col', description: '', start: 'a',
+    nodes: [{ id: 'a', type: 'end' }, { id: 'b', type: 'end' }, { id: 'c', type: 'end' }],
+    edges: [{ from: 'a', event: 'x', to: 'c' }, { from: 'a', event: 'y', to: 'b' }],
+  };
+  // B in the same column, then B and C a few px off it
+  for (const [label, bx, cx] of [['same column', 0, 0], ['B 4 px right', 4, 0], ['B 30 px left', -30, 0], ['B 4 px right, C 6 px left', 4, -6]] as const) {
+    it(`routes A to C around B: ${label}`, () => {
+      const at = { a: { x: 0, y: 0 }, b: { x: bx, y: 150 }, c: { x: cx, y: 300 } };
+      const s = sceneOf(graph, at, fixtureCatalogue);
+      const route = s.routes.find((r) => r.bundle.to === 'c');
+      expect(route).toBeDefined();
+      const b = { x: bx, y: 150, w: NODE_W, h: NODE_H };
+      for (const seg of segs(route?.path ?? '', 'r')) {
+        const box = seg.h ? { x: seg.a, y: seg.at, w: seg.b - seg.a, h: 0 } : { x: seg.at, y: seg.a, w: 0, h: seg.b - seg.a };
+        const through = box.x <= b.x + b.w && b.x <= box.x + box.w && box.y <= b.y + b.h && b.y <= box.y + box.h;
+        expect(through, `${JSON.stringify(box)} crosses B`).toBe(false);
+      }
+    });
+  }
 });

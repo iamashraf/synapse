@@ -54,6 +54,10 @@ describe('layout does not depend on the order of the edges', () => {
       const rotated = layoutFlow({ ...graph, edges: [...graph.edges.slice(3), ...graph.edges.slice(0, 3)] }, fixtureCatalogue).positions;
       expect(reversed).toEqual(base);
       expect(rotated).toEqual(base);
+      // the lines too: every connection takes the same path
+      const paths = (g: typeof graph, at: typeof base) => Object.fromEntries(sceneOf(g, at, fixtureCatalogue).routes.map((r) => [r.bundle.id, r.path]));
+      const shuffled = { ...graph, edges: [...graph.edges.slice(3), ...graph.edges.slice(0, 3)].reverse() };
+      expect(paths(shuffled, base)).toEqual(paths(graph, base));
     });
   }
 });

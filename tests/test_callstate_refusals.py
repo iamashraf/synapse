@@ -1,6 +1,8 @@
 """Refused verification and hand-off attempts read from call-state's audit file: time, act, outcome and a call tail only."""
 import json
 
+import pytest
+
 from synapse.callstate import refusals
 from synapse.callstate.refusals import REFUSAL_ACTIONS, read_call_refusals, read_refusals
 
@@ -21,24 +23,32 @@ def test_the_action_set():
     assert REFUSAL_ACTIONS == ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff")
 
 
-def test_only_refused_rows_of_the_allowlisted_actions(tmp_path):
-    p = rows(tmp_path, row(outcome="allowed"), row("freeze_card"), row("joined"), row(), row("otp_verify"), row("handoff"))
-    want = ["chat_verify_start", "otp_verify", "handoff"]
-    assert [i["action"] for i in read_call_refusals(p, A)["items"]] == want
-    assert [i["action"] for i in read_refusals(p, 100)["items"]] == want[::-1]
-    assert {i["outcome"] for i in read_refusals(p, 100)["items"]} == {"refused"}
+@pytest.mark.parametrize("action", REFUSAL_ACTIONS)
+def test_each_allowlisted_refusal_is_present(tmp_path, action):
+    p = rows(tmp_path, row(action))
+    assert read_call_refusals(p, A)["items"] == [{"at": "2026-11-22T10:01:02Z", "action": action, "outcome": "refused"}]
+    assert read_refusals(p, 100)["items"] == [{"at": "2026-11-22T10:01:02Z", "call_ref": "0123ab", "action": action, "outcome": "refused"}]
+
+
+@pytest.mark.parametrize("action,outcome", [("chat_verify_start", "allowed"), ("handoff", "expired"), ("freeze_card", "refused"),
+                                            ("joined", "refused"), ("chat_verify_code", "refused"), ("forget_me", "refused"),
+                                            ("voice_login", "refused")])
+def test_other_rows_are_absent(tmp_path, action, outcome):
+    p = rows(tmp_path, row(action, outcome))
+    assert read_call_refusals(p, A)["items"] == [] and read_refusals(p, 100)["items"] == []
 
 
 def test_never_leaks(tmp_path):
     p = rows(tmp_path, row(customer_id="C0001", reason="no match", agent="lost_card", trace_id="7" * 32, step="s-verify-9",
-                           size=987654))
+                           size=987654, suppressed="SUPPRESSED-X", card_id="CARD-0001-A", admitted_by="staff-ann"))
     one, every = read_call_refusals(p, A), read_refusals(p, 100)
     assert one["items"] and every["items"]
     assert all(set(i) == {"at", "action", "outcome"} for i in one["items"])
     assert all(set(i) == {"at", "call_ref", "action", "outcome"} for i in every["items"])
     for out in (one, every):
         text = json.dumps(out)
-        assert not any(s in text for s in ("C0001", "no match", "lost_card", "7" * 32, "s-verify-9", "987654", A))
+        assert not any(s in text for s in ("C0001", "no match", "lost_card", "7" * 32, "s-verify-9", "987654", "SUPPRESSED-X", "CARD-0001-A",
+                                          "staff-ann", A))
     assert every["items"][0]["call_ref"] == "0123ab"
 
 

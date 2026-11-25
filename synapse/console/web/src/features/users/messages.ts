@@ -118,7 +118,7 @@ export const messages = {
     notFound: 'This person no longer exists or is not yours to manage. The list is refreshed.',
     rateLimited: 'Too many attempts. Wait a minute, then try again.',
     network: 'Could not reach the server. Nothing was changed. Try again.',
-    other: 'Something went wrong. Nothing was changed. Try again.',
+    other: 'The server did not complete the change. Nothing was changed. Try again.',
   },
 } as const;
 

@@ -135,7 +135,7 @@ export default function QueueScreen() {
       cell: (row) => (
         <span className="row g1">
           {row.offeredTo === null ? (
-            <Pill tone="ai" icon="clock">{messages.queued}</Pill>
+            <Pill tone="unverified" icon="clock">{messages.queued}</Pill>
           ) : (
             <Pill tone="human" icon="headset">{messages.offered}</Pill>
           )}

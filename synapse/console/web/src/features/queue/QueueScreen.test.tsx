@@ -66,7 +66,7 @@ describe('queue screen', () => {
     await openQueue();
     const [first, second] = bodyRows(waitingTable());
     expect(first?.className).toContain('spine-ai');
-    expect(within(must(first)).getByText('Queued')).toBeTruthy();
+    expect(within(must(first)).getByText('Queued').closest('.pill')?.classList.contains('tone-unverified')).toBe(true); // waiting is neutral, not the AI colour
     expect(within(must(first)).getByText('Over limit')).toBeTruthy();
     expect(within(must(first)).getByText('01:48')).toBeTruthy();
     expect(within(must(first)).getByText('Asked for a person')).toBeTruthy();

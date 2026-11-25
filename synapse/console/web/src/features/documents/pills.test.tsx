@@ -12,3 +12,9 @@ it('the Withdrawn pill has its own icon, not the lock of the Everyone pill', () 
   expect(withdrawn).not.toBe(iconPaths.lock);
   expect(withdrawn).not.toBe(everyone);
 });
+
+it('the Verified callers audience uses the verified colour and shield, not the locked colour', () => {
+  const { container } = render(<AudiencePill audience="verified" />);
+  expect(container.querySelector('.pill')?.classList.contains('tone-verified')).toBe(true);
+  expect(container.querySelector('path')?.getAttribute('d')).toBe(iconPaths['shield-check']);
+});

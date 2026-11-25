@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
   EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, cx, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  Link, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -16,7 +16,8 @@ const tone: Record<Presence, { tone: Tone; icon: IconName }> = presenceTone;
 // shortcut: Table's spine has only ai/human/locked, so Ready gets none and Wrap-up borrows locked; upgrade when ui adds accent/warning spines.
 const spine: Partial<Record<Presence, Spine>> = { on_call: 'human', wrap_up: 'locked' };
 
-const clock = (seconds: number) => `${String(Math.floor(seconds / 60))}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+// The shared 04:12 clock (design language 10.7); rounding the total first means 59.6 s reads 01:00, never 0:60.
+const clock = (seconds: number) => formatDuration(Math.round(seconds));
 const percent = (rate: number) => `${String(Math.round(rate * 100))}%`;
 
 function PresencePill({ presence }: { readonly presence: Presence }) {
@@ -112,7 +113,7 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
           <span className="mono">{clock(q.oldest_wait_seconds)}</span>
           {q.oldest_wait_seconds > q.target_seconds
             ? <Pill tone="warning">{messages.queues.over}</Pill>
-            : <Pill tone="ai" icon="check">{messages.queues.within}</Pill>}
+            : <Pill tone="verified" icon="check">{messages.queues.within}</Pill>}
         </span>
       ),
     },

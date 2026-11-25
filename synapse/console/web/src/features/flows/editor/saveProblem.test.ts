@@ -33,7 +33,7 @@ describe('saveProblem', () => {
     [429, 'rate_limited', /Too many/],
     [503, 'not_configured', /not configured/],
     [503, 'dependency_down', /not responding/],
-    [500, 'internal', /Something went wrong/],
+    [500, 'internal', /The server did not complete the change/],
   ])('maps %i %s to plain words that never say saved', (status, code, text) => {
     const problem = saveProblem(http(status, code));
     expect(`${problem.title} ${problem.body}`).toMatch(text);
@@ -43,6 +43,6 @@ describe('saveProblem', () => {
 
   it('maps a network failure and a non-API error', () => {
     expect(saveProblem(new ApiError('network', 'x')).title).toMatch(/did not answer/);
-    expect(saveProblem(new Error('boom')).title).toMatch(/Something went wrong/);
+    expect(saveProblem(new Error('boom')).title).toMatch(/The server did not complete the change/);
   });
 });

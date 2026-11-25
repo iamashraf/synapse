@@ -8,4 +8,4 @@ export const StatusPill = ({ status }: { readonly status: 'draft' | 'approved' |
     : <Pill tone="warning" icon="clock">{m.status.draft}</Pill>;
 
 export const AudiencePill = ({ audience }: { readonly audience: Audience }) =>
-  audience === 'verified' ? <Pill tone="locked" icon="eye">{m.audience.verified}</Pill> : <Pill tone="unverified">{m.audience.public}</Pill>;
+  audience === 'verified' ? <Pill tone="verified" icon="shield-check">{m.audience.verified}</Pill> : <Pill tone="unverified">{m.audience.public}</Pill>;

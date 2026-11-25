@@ -3,6 +3,7 @@ import { fixtureCatalogue } from '@/api/fixtures/data';
 import { allRealFlows } from '@/api/fixtures/allRealFlows';
 import { layoutFlow, NODE_H, NODE_W } from './model';
 import { sceneOf } from './routes';
+import { toolsPlace, toolsSpots } from './toolbar';
 
 /** The straight H and V segments of a route path, tagged with their bundle. */
 const segs = (path: string, id: string) => {
@@ -101,4 +102,41 @@ describe('a line down a column does not run through a card in between (editor ca
       }
     });
   }
+});
+
+describe('the selected step toolbar finds a free spot in every real flow version when one exists', () => {
+  /** Steps where no spot at all is free (every tried position covers a card, a chip or a stub label). The sweep finds none in the 22 committed versions; a new one is listed here on purpose. */
+  const NO_FREE_SPOT: string[] = [];
+  const found: string[] = [];
+  for (const [name, graph] of Object.entries(allRealFlows)) {
+    it(`${name}: the chosen spot is free whenever any spot is`, () => {
+      const l = layoutFlow(graph, fixtureCatalogue);
+      const s = sceneOf(graph, l.positions, fixtureCatalogue);
+      const nodes = Object.entries(l.positions).map(([id, p]) => ({ id, x: p.x, y: p.y }));
+      const attached = new Set(s.attachments.map((a) => a.step));
+      for (const n of nodes) {
+        const spots = toolsSpots(n, s, nodes, attached.has(n.id));
+        const chosen = toolsPlace(n, s, nodes, attached.has(n.id));
+        if (spots.some((p) => p.covers === 0)) expect(chosen.covers, `${name}/${n.id}`).toBe(0);
+        else found.push(`${name}/${n.id}`);
+      }
+    });
+  }
+  it('has a free spot for every step of every committed version (the list of exceptions is empty)', () => {
+    expect(found.sort()).toEqual([...NO_FREE_SPOT].sort());
+  });
+});
+
+describe('when no spot is free the toolbar says so', () => {
+  it('reports covers > 0 for a step boxed in on every side', () => {
+    // A column of five cards 4 px apart: above and below every spot overlaps a neighbour.
+    const nodes = Array.from({ length: 5 }, (_, i) => ({ id: `n${String(i)}`, x: 0, y: i * 64 }));
+    const graph = { schema: 1, flow: 'tight', description: '', start: 'n0', nodes: nodes.map((n) => ({ id: n.id, type: 'end' })), edges: [] };
+    const scene = sceneOf(graph, Object.fromEntries(nodes.map((n) => [n.id, { x: n.x, y: n.y }])), fixtureCatalogue);
+    const middle = nodes[2];
+    if (!middle) throw new Error('no node');
+    const spots = toolsSpots(middle, scene, nodes, false);
+    expect(spots.every((p) => p.covers > 0)).toBe(true);
+    expect(toolsPlace(middle, scene, nodes, false).covers).toBeGreaterThan(0);
+  });
 });

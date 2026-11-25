@@ -282,10 +282,10 @@ for (const name of wanted) {
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const own = el.closest('.react-flow__node');
-      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); if (o.classList.contains('flows-canvas-stub')) return false; /* known: where a card sits right under another card's stub, the toolbar may cover the stub's last characters */ return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
+      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
       return hit.map((o) => (o.getAttribute('aria-label') ?? o.textContent ?? '').slice(0, 40));
     });
-    if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card or chip${tools.length ? `: ${tools.join('; ')}` : ''}`);
+    if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card, chip or stub${tools.length ? `: ${tools.join('; ')}` : ''}`);
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
     await screen.before?.(page);

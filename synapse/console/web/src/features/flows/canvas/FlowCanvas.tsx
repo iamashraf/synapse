@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
-import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, STUB_SLOT, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
-import { sceneOf, type Box, type PlacedAttachment, type Route, type Scene, type Stub } from './routes';
+import { ATTACH_BELOW, chipText, FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, summaryOf, toViewModel, type Direction, type DiffMark, type DiffMarks, type PathStep } from './model';
+import { toolsPlace } from './toolbar';
+import { sceneOf, type Box, type PlacedAttachment, type Route, type Stub } from './routes';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
 
@@ -60,7 +61,7 @@ type Diffed = DiffMark | 'same';
 interface StepTools {
   /** Where the toolbar sits: above the card (lifted past the card's own stubs) or, when something else is in the way above, below it. */
   readonly place: 'above' | 'below';
-  readonly align: 'center' | 'start' | 'end';
+  readonly dx: number;
   readonly lift: number;
   readonly onDuplicate: (() => void) | undefined;
   readonly onDelete: (() => void) | undefined;
@@ -181,7 +182,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       </div>
       {/* After the card, so forward Tab reaches the card first; CSS keeps it above the card. */}
       {data.tools && (
-        <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place !== 'above' && `is-${data.tools.place}`, data.tools.align !== 'center' && `at-${data.tools.align}`)} style={data.tools.place === 'below' ? { top: NODE_H + data.tools.lift } : { top: -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
+        <div role="toolbar" aria-label={t.stepTools} className={cx('flows-canvas-steptools nodrag nopan', data.tools.place === 'below' && 'is-below')} style={{ left: data.tools.dx, top: data.tools.place === 'below' ? NODE_H + data.tools.lift : -data.tools.lift }} onClick={(event) => { event.stopPropagation(); }}>
           {data.tools.onDuplicate && <IconButton icon="copy" label={t.duplicate} onClick={data.tools.onDuplicate} />}
           {data.tools.onDelete && <IconButton icon="trash" label={t.deleteStep} onClick={data.tools.onDelete} />}
           {data.tools.onMakeStart && !data.start && <IconButton icon="flag" label={t.makeStart} onClick={data.tools.onMakeStart} />}
@@ -288,41 +289,6 @@ const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', Arrow
 /** The overview map's size and its gap to the canvas edge, in px. */
 const MINIMAP = { w: 132, h: 64, margin: 12 } as const;
 
-/** Toolbar box: about three icon buttons wide and 34 px tall. */
-const TOOLS = { w: 98, h: 34, gap: 6 } as const;
-
-interface ToolsAt { readonly place: 'above' | 'below'; readonly lift: number; readonly align: 'center' | 'start' | 'end' }
-
-/**
- * Where the selected step's toolbar goes: above the card (past its own stubs), below it (past its own stubs and attachment row) centred or lined up with the card's left or right edge. The spot that covers least wins, a card counting most, then a chip, then a stub, and
- * anything outside the drawing counts like a card. On a tie the earlier of: above centred, above end, above start, below.
- */
-function toolsPlace(n: { readonly id: string; readonly x: number; readonly y: number }, scene: Scene, nodes: readonly { readonly id: string; readonly x: number; readonly y: number }[], hasAttachments: boolean): ToolsAt {
-  const stubs = scene.stubs.filter((s) => s.bundle.from === n.id);
-  const up = TOOLS.gap + STUB_SLOT * stubs.filter((s) => s.above).length;
-  const down = TOOLS.gap + STUB_SLOT * stubs.filter((s) => !s.above).length + (hasAttachments ? ATTACH_BELOW : 0);
-  const weighted = [
-    ...nodes.filter((o) => o.id !== n.id).map((o) => ({ box: { x: o.x, y: o.y, w: NODE_W, h: NODE_H }, weight: 4 })),
-    ...scene.routes.map((r) => ({ box: r.chip, weight: 2 })),
-    ...scene.stubs.filter((s) => s.bundle.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),
-  ];
-  const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-  const bounds = scene.bounds;
-  const cost = (box: Box) => weighted.reduce((sum, o) => sum + area(box, o.box) * o.weight, 0) + (TOOLS.w * TOOLS.h - area(box, bounds)) * 4;
-  const xs = { center: n.x + NODE_W / 2 - TOOLS.w / 2, start: n.x, end: n.x + NODE_W - TOOLS.w } as const;
-  const candidates: { readonly at: ToolsAt; readonly box: Box }[] = [
-    ...(['center', 'end', 'start'] as const).map((align): { readonly at: ToolsAt; readonly box: Box } => ({ at: { place: 'above', lift: up, align }, box: { x: xs[align], y: n.y - up - TOOLS.h, w: TOOLS.w, h: TOOLS.h } })),
-    ...(['center', 'end', 'start'] as const).map((align): { readonly at: ToolsAt; readonly box: Box } => ({ at: { place: 'below', lift: down, align }, box: { x: xs[align], y: n.y + NODE_H + down, w: TOOLS.w, h: TOOLS.h } })),
-  ];
-  const price = (c: { readonly at: ToolsAt; readonly box: Box }) => cost(c.box);
-  let best = candidates[0];
-  let bestCost = best ? price(best) : 0;
-  for (const c of candidates.slice(1)) {
-    const k = price(c);
-    if (k < bestCost) { best = c; bestCost = k; }
-  }
-  return best?.at ?? { place: 'above', lift: up, align: 'center' };
-}
 
 interface ViewProps {
   readonly bounds: Box;

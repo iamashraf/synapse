@@ -134,12 +134,11 @@ describe('FlowCanvas', () => {
       expect(document.querySelectorAll('.flows-canvas-return')).toHaveLength(0);
     });
 
-    it('puts the step toolbar above the card, and moved aside, below or beside it when a stub or card of another step is in the way above', () => {
-      const { unmount } = render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly={false} selection={{ kind: 'node', id: 'front' }} onSelect={() => undefined} />);
-      expect(screen.getByRole('toolbar', { name: 'Step tools' }).className).not.toMatch(/is-below|at-start|at-end/);
-      unmount();
+    it('puts the step toolbar at a place worked out from what is around the card: a left offset in px and a lift', () => {
       render(<FlowCanvas graph={lostCardV5} layout={null} catalogue={fixtureCatalogue} readOnly={false} selection={{ kind: 'node', id: 'human' }} onSelect={() => undefined} />);
-      expect(screen.getByRole('toolbar', { name: 'Step tools' }).className).toMatch(/is-below|at-start|at-end/);
+      const bar = screen.getByRole('toolbar', { name: 'Step tools' });
+      expect(bar.style.left).toMatch(/^-?\d+(\.\d+)?px$/);
+      expect(bar.style.top).toMatch(/^-?\d+(\.\d+)?px$/);
     });
 
     it('draws the 4 return paths with showReturns', () => {

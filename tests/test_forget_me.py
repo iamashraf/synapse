@@ -694,3 +694,13 @@ def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tm
         os.close(fd)
     assert VoicePrints.load(path, key).has("C1001")
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}  # the retry finishes
+
+
+def test_forget_clears_the_call_summary_and_fences_later_writes(env_strong):
+    """A summary the worker was writing when the caller asked to be forgotten must not land after the forget (ADR 0083)."""
+    e = env_strong
+    put = lambda: e.c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["summary"]
+    assert forget(e).json() == {"done": True}
+    assert record(e)["summary"] == ""
+    assert put().status_code == 409 and record(e)["summary"] == ""

@@ -136,12 +136,12 @@
   },
   {
     "id": "sup-row",
-    "text": "There's the call, with its type and verification tier. The supervisor opens that row.",
+    "text": "There's the call, with its type and verification tier. The supervisor clicks that row.",
     "caption": "Open the call"
   },
   {
     "id": "sup-verified",
-    "text": "On the call page, Verification reads: voice, verified. No PIN was used.",
+    "text": "On the call page, the tier is voice verified. No PIN was used.",
     "caption": "Verification: voice_verified"
   },
   {

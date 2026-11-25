@@ -26,8 +26,6 @@ A customer phones the help page about a lost debit card. The assistant recognise
 - Ordering a replacement card. The previous demo (Lost card in chat) shows it.
 - The LLM cost of the call and the console audit log entry. The record shown is the call page.
 - A real bank. The bank is a sample service with no unfreeze.
-- Every word of the read-back. Its mute also covers "Shall I" right after the digits.
-- Perfect narration. "voice, verified" may be heard as "voice verify" and "opens that row" as "opens that room". Known minors, to fix on a future re-take.
 
 ## Product observation
 
@@ -46,7 +44,7 @@ Times are from `chapters.txt` written by the mux (seat start plus card time, abo
 
 ## Voices
 
-- Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json). Some words there are respelled for the narrator only ("kard", "the button Call us", "voice, verified"): Orpheus said "cart", "call less" and "voice verify". Captions keep the normal spelling.
+- Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json). Some words there are respelled for the narrator only ("kard", "the button Call us"): Orpheus said "cart" and "call less". Two supervisor lines were re-rendered after the take and swapped into the same cue slots (shorter than the slots, gap check re-run) because "voice verified" and "opens that row" were heard as "voice verify" and "opens that room"; they now read "the tier is voice verified" and "clicks that row", checked by whisper-large-v3-turbo on the final mix. Captions keep the normal spelling.
 - Customer: a synthetic voice (Kokoro `am_michael`) played into the call as the microphone, through the real call path. Lines are in `scripts/demo_caller_wavs.sh`.
 - Assistant: the product's own text-to-speech.
 - The narrator speaks only while the call is quiet: every line waits until the assistant has been silent for 1.5 s.
@@ -58,10 +56,10 @@ Synapse Bank, the customer ("Ana Demo") and the account are fictional. A "Demo d
 | Call recording clock (s), about 0.5 s later than the MP4 | MP4 time | What is muted |
 |---|---|---|
 | 78.9 to 81.4 | 1:17.5 to 1:21.6 | The customer saying the demo customer ID |
-| 94.4 to 96.9 | 1:33.9 to 1:36.4 | The assistant saying the card's last 4 digits in the read-back |
-| 117.0 to 119.4 | 1:56.5 to 1:58.9 | The same digits in "is now frozen" |
+| 94.6 to 96.3 | 1:34.0 to 1:35.8 | The assistant saying the card's last 4 digits in the read-back |
+| 117.1 to 119.1 | 1:56.6 to 1:58.6 | The same digits in "is now frozen" |
 
-The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text (whisper-small) word times on the call recording. Checked on the final MP4: speech-to-text of its whole audio hears neither the ID, the last 4 digits, the PIN nor a date of birth, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
+The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text word times on the call recording (whisper-small and whisper-large-v3-turbo). The read-back mute ends before "Shall I go ahead?", which stays audible. Checked on the final MP4: speech-to-text of its whole audio (both models) hears neither the ID, the last 4 digits, the PIN nor a date of birth, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
 
 ## Timing notes
 

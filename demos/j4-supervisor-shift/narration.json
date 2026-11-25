@@ -60,9 +60,19 @@
     "caption": "Queued: Asked for a person"
   },
   {
+    "id": "queue-waited",
+    "text": "Waited shows how long the customer has been waiting.",
+    "caption": "Waited"
+  },
+  {
     "id": "queue-ready",
     "text": "Ready agents reads zero. Nobody can take the chat.",
     "caption": "Ready agents: 0"
+  },
+  {
+    "id": "queue-agent",
+    "text": "Under Agents, the one agent still reads Not ready.",
+    "caption": "Agent: Not ready"
   },
   {
     "id": "queue-longest",
@@ -98,11 +108,6 @@
     "id": "wall-open",
     "text": "Now the Live wall. It lists calls and chats as they happen.",
     "caption": "Live wall"
-  },
-  {
-    "id": "wall-live",
-    "text": "The Live filter leaves out the ones that ended.",
-    "caption": "Filter: Live"
   },
   {
     "id": "wall-wait",

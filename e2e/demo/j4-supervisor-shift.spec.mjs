@@ -70,6 +70,12 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
     await n.clearCaption();
     await expect.poll(check, { message: what, timeout, intervals: [1000] }).toBe(true);
   };
+  // waits for `work` (a promise) under a line; if it has not settled 5 s after the line ends, the caption is cleared (no caption over 10 s)
+  const settle = async (work, line, target) => {
+    if (line) { if (target) await n.point(line, target, { hold: 1000 }); else await n.say(line); }
+    if (!(await Promise.race([work.then(() => true), pause(s, 5000).then(() => false)]))) await n.clearCaption();
+    return work;
+  };
   // the number in a Team strip tile, e.g. "1 Not ready" (as old 32)
   const teamCount = async (label) => {
     const tiles = (await s.getByTestId('team-count').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -82,7 +88,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
   // a line during the call starts only when the supervisor has heard nothing for 1.5 s (-1: nothing heard yet)
   const quiet = () => s.waitForFunction(() => { const q = window.__mix.quietMs(); return q === -1 || q >= 1500; }, null, { polling: 150, timeout: 60000 });
   const panel = s.getByRole('region', { name: 'Monitor this call' });
-  const status = panel.getByRole('status');
+  const status = panel.locator('span[role="status"]'); // the panel's own status line (a loading skeleton elsewhere is a status too)
   const stop = panel.getByRole('button', { name: 'Stop monitoring' });
   const endBtn = desk.getByRole('button', { name: 'End call', exact: true });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
@@ -124,11 +130,11 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await idsHidden('team');
       await n.point('team-strip', s.getByRole('list', { name: 'Agents by state' }), { hold: 1500 });
       const before = await teamCount('Not ready');
-      const refresh = s.getByText(/Refreshes every 10 seconds/);
-      const away = n.point('team-refresh', refresh, { hold: 1200 });
-      await setStatus(desk, kase.dir, 'Away', 'Break'); // offscreen: the cause is not narrated, only the counts it moves
+      const away = setStatus(desk, kase.dir, 'Away', 'Break'); // offscreen: the cause is not narrated, only the counts it moves
+      away.catch(() => {}); // awaited below
+      const risen = async () => (await teamCount('Not ready')) === before + 1;
+      await waitUnder('team-refresh', risen, 45000, 'Not ready rises by one', s.getByText(/Refreshes every 10 seconds/));
       await away;
-      await expect.poll(() => teamCount('Not ready'), { message: 'Not ready rises', timeout: 45000, intervals: [1000] }).toBe(before + 1);
       expect(await teamCount('Ready'), 'nobody is Ready').toBe(0);
       await kase.shot(s, '01-team');
       await n.point('team-not-ready', s.getByTestId('team-count').filter({ hasText: 'Not ready' }), { hold: 2000 });
@@ -145,9 +151,21 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await expect(s.getByTestId('queue-stat')).toHaveCount(4);
       const before = await liveIds(context, CONSOLE);
       const asking = callerAsksForPerson(chat, kase.dir, CALLER); // offscreen: the customer presses "Talk to a person"; the agent is Not ready, so the chat is queued
+      asking.catch(() => {}); // awaited below
       chatting = true;
       const waiting = s.getByTestId('queue-waiting-row');
-      await waitUnder('queue-empty', async () => (await waiting.count()) > 0, 120000, 'the chat is queued', s.getByText('Nobody is waiting. Callers who ask for a person appear here.'));
+      const asked = Date.now();
+      let nudged = false;
+      const queued = async () => {
+        if ((await waiting.count()) > 0) return true;
+        if (!nudged && Date.now() - asked > 45000) { // the assistant only asked a question: the customer says it once more (as j3's awaitOffer)
+          nudged = true;
+          await chat.locator('#msg').fill('Please connect me with a person.');
+          await chat.keyboard.press('Enter');
+        }
+        return false;
+      };
+      await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.getByText('Nobody is waiting. Callers who ask for a person appear here.'));
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
       await expect(chat.getByText(/in the queue for the team|member of our team for you/).first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 60000 });
@@ -159,8 +177,12 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await kase.shot(s, '02-queue');
       await n.point('queue-row', row, { hold: 2000, pad: 2 });
       const stat = (label) => s.getByTestId('queue-stat').filter({ hasText: label });
-      await expect(stat('Ready agents'), 'Ready agents reads 0').toHaveText(/\b0\b/);
+      await n.point('queue-waited', row.locator('td').nth(4), { hold: 1500 }); // the Waited cell
+      await expect(stat('Ready agents').locator('.queue-stat-v'), 'Ready agents reads 0').toHaveText('0');
       await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
+      const agentRow = s.getByTestId('queue-agent-row').filter({ hasText: 'Not ready' });
+      await expect(agentRow, 'the one agent reads Not ready').toHaveCount(1);
+      await n.point('queue-agent', agentRow, { hold: 1500, pad: 2 });
       await n.point('queue-longest', stat('Longest wait'), { hold: 1500 });
       // the Alerts list is fixed when its page loads: stay here until the alert exists, so it is in the list on arrival
       const alerted = async () => (await api('/api/alerts')).alerts.some((a) => a.call_id === chatId && a.kind === 'long_wait');
@@ -184,18 +206,19 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
 
     let callId;
     await test.step('the wall', async () => {
+      // offscreen, under the card and the next line: the waiting customer ends the chat, then the agent comes back Ready (the queued chat would otherwise be offered first)
+      const reset = (async () => {
+        await endCallerChat(chat);
+        chatting = false;
+        await expect.poll(async () => (await api('/api/queue/overview')).waiting.length, { message: 'the queue is empty again', timeout: 30000 }).toBe(0);
+        await setStatus(desk, kase.dir, 'Ready');
+        await expect(deskEmpty).toBeVisible();
+      })();
+      reset.catch(() => {}); // awaited below
       await chapterCard(s, n, { num: ++ch, title: 'The wall', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
-      // offscreen, under the card: the waiting customer ends the chat, then the agent comes back Ready (the queued chat would otherwise be offered first)
-      await endCallerChat(chat);
-      chatting = false;
-      await expect.poll(async () => (await api('/api/queue/overview')).waiting.length, { message: 'the queue is empty again', timeout: 30000 }).toBe(0);
-      await setStatus(desk, kase.dir, 'Ready');
-      await expect(deskEmpty).toBeVisible();
       await go('wall-open', nav('Live wall'));
       await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
-      const live = s.getByRole('group', { name: 'Filter calls by state' }).getByRole('button', { name: 'Live', exact: true });
-      await n.show('wall-live', live, () => live.click(), { actAt: 1200, hold: 1200, pad: 1 }); // pad 1: the buttons beside it stay clear
-      await expect(live).toHaveAttribute('aria-pressed', 'true');
+      await settle(reset);
       const before = await liveIds(context, CONSOLE);
       // offscreen: the caller phones the "Talk to a person" line; the desk accepts and joins at once (an accepted call with no audio goes back to the queue)
       calling = (async () => {
@@ -233,7 +256,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await expect(panel).toBeVisible({ timeout: 30000 });
       await idsHidden('call page');
       await n.point('monitor-panel', panel, { hold: 1500 });
-      if (!(await Promise.race([calling.then(() => true), pause(s, 500).then(() => false)]))) await n.say('wait-join');
+      if (!(await Promise.race([calling.then(() => true), pause(s, 500).then(() => false)]))) await settle(calling, 'wait-join');
       await calling; // the agent is on the call before anyone listens
       const listen = panel.getByRole('button', { name: /^Listen in/ });
       await n.show('listen', listen, async () => { await clearPointer(s); await listen.click(); }, { actAt: 1300, hold: 800 });
@@ -264,23 +287,29 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await pause(s, 1500);
       expect(await desk.evaluate((t) => window.__mix.lastLoud > t, start), 'the agent heard the whisper').toBe(true);
       expect(await caller.evaluate(([a, b]) => !(window.__mix.lastLoud > a && window.__mix.lastLoud < b + 1500), [start, end]), 'the caller did not hear the whisper').toBe(true);
-      await n.show('stop', stop, async () => { await clearPointer(s); await stop.click(); }, { actAt: 600, hold: 800 });
-      await expect(panel.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
-      // offscreen: the agent ends the call and saves the wrap-up
-      await endBtn.click();
-      await wrapUp.selectOption('resolved');
-      await saveWrap.click();
-      await expect(deskEmpty).toBeVisible({ timeout: 30000 });
-      logWrite(kase.dir, 'the phone call ended on the desk and wrapped up as resolved');
       const ended = s.getByTestId('call-detail-ended');
-      await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 30000 });
+      let ending;
+      await n.show('stop', stop, async () => {
+        await clearPointer(s); await stop.click();
+        ending = (async () => { // offscreen, under this line: the agent ends the call and saves the wrap-up
+          await endBtn.click();
+          await wrapUp.selectOption('resolved');
+          await saveWrap.click();
+          await expect(deskEmpty).toBeVisible({ timeout: 30000 });
+          logWrite(kase.dir, 'the phone call ended on the desk and wrapped up as resolved');
+          await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 30000 });
+        })();
+        ending.catch(() => {}); // awaited below
+      }, { actAt: 600, hold: 800 });
+      await expect(panel.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
+      await settle(ending);
       await n.point('call-ended', ended, { hold: 2000 });
     });
 
     await test.step('score a call', async () => {
       await chapterCard(s, n, { num: ++ch, title: 'Score a call', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       // the list is fixed when its page loads: the call must be the newest unreviewed one before the page opens
-      await expect.poll(async () => { const rows = await api('/api/reviews?state=unreviewed'); return [...rows].sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at))[0]?.call_id; },
+      await expect.poll(async () => { const { reviews } = await api('/api/reviews?state=unreviewed'); return [...reviews].sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at))[0]?.call_id; },
         { message: 'the call is the newest unreviewed call', timeout: 30000, intervals: [1000] }).toBe(callId);
       await go('quality-open', nav('Quality'));
       await expect(s.getByRole('heading', { name: 'Quality' })).toBeVisible();

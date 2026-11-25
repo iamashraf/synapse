@@ -14,8 +14,8 @@ A supervisor works through one shift on the console. They see an agent turn Not 
 | Chapter | Seat | Proof on screen |
 |---|---|---|
 | Who is ready | Supervisor | Team: the "Not ready" count goes up by one, and that agent's row reads Not ready |
-| Someone is waiting too long | Supervisor | Queue and agents: a row "Queued, Asked for a person" and "Ready agents 0". Alerts: "Long wait, The caller has waited a long time for a person.", then Open call lands on that chat's page, State Live |
-| The wall | Supervisor | Live wall, filter Live: a new row whose channel says Call |
+| Someone is waiting too long | Supervisor | Queue and agents: a row "Queued, Asked for a person" with its Waited time, "Ready agents 0" and the agent "Not ready". Alerts: "Long wait, The caller has waited a long time for a person.", then Open call lands on that chat's page, State Live |
+| The wall | Supervisor | Live wall: a new row whose channel says Call |
 | Listen in and whisper | Supervisor | "You are listening. Nobody can hear you.", the agent and the caller heard, then Whisper: "You are talking to the agent only." and the supervisor's whisper heard, then "Call ended" |
 | Score a call | Supervisor | Quality: "No AI verdict exists yet. Your score is the record.", the call just ended at the top, five items scored, Save score, "Scored by" |
 | Close | Supervisor | The end card |
@@ -58,9 +58,10 @@ Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on
 
 Filled in after the take. Known waits:
 
-- The chat takes model time to reach the queue. The narrator covers it with one line on the empty queue.
-- The Long wait alert comes 30 s after the chat is queued (the queue's target). The narrator covers about 20 s of it; the rest may be a silent stretch with no caption.
+- The chat takes model time to reach the queue. The narrator covers it with one line on the empty queue. If nothing is queued after 45 s, the customer asks once more.
+- The Long wait alert comes 30 s after the chat is queued (the queue's target). Six beats on the Queue page cover about 30 s; the spec stays on that page until the alert exists, so the Alerts list holds it when it opens.
 - The phone call takes model time to reach the agent. The narrator covers it with one wait line on the wall and one on the call page.
+- Any wait that outlasts its line by 5 to 6 s clears the caption, so no caption stays up over 10 s. `scripts/check_demo_gaps.mjs` lists each narration-free stretch over 3 s; copy them here.
 
 ## Reproduce
 

@@ -196,7 +196,9 @@ def test_the_policy_table_gives_console_no_worker_or_browser_route():
     for key, who in CALLSTATE.items():
         if key == "GET /demo/simulator":  # demo-flag-only: public simulator proxy, 404 unless demo posture
             continue
-        assert "console" not in who or "/staff" in key, key
+        # the console's /admin rights, each deliberate: erasure (superuser privacy page) and the supervisor's two unlocks
+        admin = {f"POST /admin/customers/{{customer_id}}/{a}" for a in ("forget", "dob_unlock", "pin_unlock")}
+        assert "console" not in who or "/staff" in key or key in admin, key
 
 
 def test_calls_routes_need_a_session(world):

@@ -20,7 +20,8 @@ from voiceprint_fakes import FakeEmbedder
 from livekit.agents import llm
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import http_memory_delete
-from test_callstate_policy import chain_rows, make_chain
+from test_callstate_policy import all_rows, chain_rows, make_chain, short_secret_text
+from synapse.demo_secrets import DEMO_DOBS
 from synapse.memory.app import create_app as create_memory
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.tls.asgi import PolicyMiddleware
@@ -456,6 +457,10 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
     assert rows("staff.customer_forget") == [("error", "partial: memory", "C1001", "retention"), ("ok", "", "C1001", "retention")]
     assert rows("staff.dob_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
     assert rows("staff.pin_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN}).get("/staff/customers/C1001/locks", headers=STAFF)
+    text = short_secret_text(all_rows(chain))
+    for secret in ("4821", "1111", DEMO_DOBS["C1001"].isoformat()):  # the keypad PIN, card digits and date of birth
+        assert secret not in text, secret
     assert STAFF["X-Staff-Token"] not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
 
 

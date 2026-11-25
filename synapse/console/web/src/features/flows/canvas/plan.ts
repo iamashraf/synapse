@@ -53,7 +53,9 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
   const drawn = bundles.filter((b) => !b.isReturn && positions[b.from] && positions[b.to]);
   const xs = [...new Set(Object.values(positions).map((p) => p.x))];
   const skips = (from: number, to: number) => xs.some((x) => x >= from + NODE_W && x + NODE_W <= to);
-  const isFold = (b: Bundle) => at(b.to).x === at(b.from).x && at(b.to).y > at(b.from).y;
+  // A fold runs straight down a column to the step below; when another card sits between them it goes round like any backward line.
+  const isFold = (b: Bundle) =>
+    at(b.to).x === at(b.from).x && at(b.to).y > at(b.from).y && !Object.entries(positions).some(([id, p]) => id !== b.from && id !== b.to && p.x === at(b.from).x && p.y > at(b.from).y && p.y < at(b.to).y);
   /** Left edge of the gap before x: the right edge of the nearest column left of it. */
   const gapLeft = (x: number) => {
     const lefts = xs.map((v) => v + NODE_W).filter((r) => r <= x);

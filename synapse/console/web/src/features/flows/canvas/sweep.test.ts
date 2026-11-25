@@ -75,3 +75,23 @@ describe('a step with more outcomes than the server allows (13 and more) still l
     for (const st of s.stubs) expect(st.box.x >= b.x - 0.01 && st.box.x + st.box.w <= b.x + b.w + 0.01).toBe(true);
   });
 });
+
+describe('a line down a column does not run through a card in between (editor can build it by dragging)', () => {
+  it('routes A to C around B when B sits between them in the same column', () => {
+    const graph = {
+      schema: 1, flow: 'col', description: '', start: 'a',
+      nodes: [{ id: 'a', type: 'end' }, { id: 'b', type: 'end' }, { id: 'c', type: 'end' }],
+      edges: [{ from: 'a', event: 'x', to: 'c' }, { from: 'a', event: 'y', to: 'b' }],
+    };
+    const at = { a: { x: 0, y: 0 }, b: { x: 0, y: 150 }, c: { x: 0, y: 300 } };
+    const s = sceneOf(graph, at, fixtureCatalogue);
+    const route = s.routes.find((r) => r.bundle.to === 'c');
+    expect(route).toBeDefined();
+    const b = { x: 0, y: 150, w: NODE_W, h: NODE_H };
+    for (const seg of segs(route?.path ?? '', 'r')) {
+      const box = seg.h ? { x: seg.a, y: seg.at, w: seg.b - seg.a, h: 0 } : { x: seg.at, y: seg.a, w: 0, h: seg.b - seg.a };
+      const through = box.x <= b.x + b.w && b.x <= box.x + box.w && box.y <= b.y + b.h && b.y <= box.y + box.h;
+      expect(through, `${JSON.stringify(box)} crosses B`).toBe(false);
+    }
+  });
+});

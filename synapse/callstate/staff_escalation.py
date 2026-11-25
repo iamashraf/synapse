@@ -20,6 +20,7 @@ from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
 from synapse.callstate.transcript import mask
+from synapse.callstate.transcript_routes import Window
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
@@ -54,14 +55,21 @@ ERRORS = {
     "no_human_agent": (409, "No person is on this call."),
     "monitor_busy": (409, "Two supervisors are already monitoring this call."),
     "rate_limited": (429, "Too many monitor requests. Try again in a minute."),
+    "bad_target": (422, "That queue cannot take a transfer."),
+    "target_unavailable": (409, "That queue cannot take the call right now."),
+    "transfer_limit": (409, "This call cannot be transferred again."),
+    "transfer_rate_limited": (429, "Too many transfer requests. Try again in a minute."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
-           "invalid_disposition": "invalid_disposition"}
+           "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
+           "transfer_limit": "transfer_limit"}
 # code -> the registered audit reason its terminal row carries
 AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
                 "media_unavailable": "state unavailable", "unavailable": "state unavailable",
                 "forbidden": "role not allowed", "not_monitorable": "call not monitorable", "no_human_agent": "no human agent",
-                "monitor_busy": "monitor limit", "rate_limited": "rate_limit"}
+                "monitor_busy": "monitor limit", "rate_limited": "rate_limit", "transfer_rate_limited": "rate_limit",
+                "bad_target": "escalation transfer refused", "target_unavailable": "escalation transfer refused",
+                "transfer_limit": "escalation transfer refused"}
 
 
 class MonitorBody(BaseModel):
@@ -180,6 +188,15 @@ class Page(BaseModel):  # the desk page's id, minted per page load: optional, a 
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: str = Field(max_length=32)
+
+
+class Transfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    qid: str = Field(max_length=64)  # the shape (QID) is checked in the handler: a bad one is 400 bad_request, not the 422 a pattern gives
+
+
+QID = re.compile(r"[a-z0-9_-]{1,32}")
+TRANSFERS_PER_MIN = 10  # per staff user: an engine refusal writes nothing, but each attempt is two audit rows
 
 
 class Say(BaseModel):
@@ -379,7 +396,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                             "reason": e.reason, "offer_expires": e.offer_expires,
                             "summary": mask_display(str((e.attachment or {}).get("summary", ""))),
                             "verification": mask_display(str((e.attachment or {}).get("verification") or _KEYPAD_NOTE.get((e.attachment or {}).get("keypad_misses"), ""))),
-                            "kind": e.kind}
+                            "kind": e.kind,
+                            "transferred_from": mask_display(str(v)) if (v := (e.attachment or {}).get("transferred_from")) else None}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.get("/staff/monitor")
@@ -416,7 +434,9 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             out = {"eid": e.eid, "call_id": e.call_id, "state": e.state if live else "wrap_up", "kind": e.kind,
                    "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}", "token": token,
                    "ws_url": os.environ.get("LIVEKIT_WS_URL") if token else None,
-                   "history": [], "history_dropped": 0}
+                   "history": [], "history_dropped": 0, "transferred": e.outcome == "transferred", "transferred_to": None}
+            if out["transferred"] and (n := eng.store.open_escalation_of(e.call_id)) is not None:
+                out["transferred_to"] = queue_name(n.qid)
             if e.kind == "chat":
                 out.update(history_of(e))
             return {"open": out, "presence": p and p.state, "reason": p and p.reason}
@@ -452,6 +472,29 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         rec.eid, rec.ok = eid, "escalation person turn"
         refusing(lambda: eng.say(user, eid, mask_display(body.text)))
         return {"ok": True}
+
+    def queue_name(qid):
+        return next((q.name for q in eng.store.queues() if q.qid == qid), None)
+
+    @r.get("/staff/escalations/{eid}/transfer_targets")
+    def transfer_targets(eid: str, user: str = Depends(user_of)):
+        return {"queues": [{"qid": q.qid, "name": q.name, "open": o, "staffed": s}
+                           for q, o, s in refusing(lambda: eng.transfer_targets(user, eid))]}
+
+    transfers = Window(TRANSFERS_PER_MIN, 60.0)
+
+    @r.post("/staff/escalations/{eid}/transfer")
+    def transfer(eid: str, body: Transfer, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        """The owner moves their live call to another queue; a retry after a lost answer gets the same answer."""
+        rec.eid, rec.ok = eid, "escalation transferred"
+        if not QID.fullmatch(body.qid):
+            raise Refused("bad_request")
+        if not transfers.admit(user, time.monotonic()):
+            raise Refused("transfer_rate_limited")
+        with eng.lock:  # the name read with the move: a queue edit cannot land between them
+            m = refusing(lambda: eng.transfer(user, eid, body.qid))
+            name = queue_name(body.qid)
+        return {"eid": m.eid, "state": "queued", "qid": body.qid, "name": name}  # the transfer's own result: a later offer is the receiving side's
 
     @r.post("/staff/escalations/{eid}/hand_back")
     def hand_back(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):

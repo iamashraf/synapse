@@ -19,7 +19,7 @@ from synapse.tracing import emit_span
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
 from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnavailable, NoHooks, Presence,
-                    PresenceEvent, QueueEvent, Snapshot, mode_of)
+                    PresenceEvent, Queue, QueueEvent, Snapshot, mode_of)
 from .router import pick_offers, pick_routed
 from .settings import Change, RoutingDoc, diff, validate_routing
 from .store import EscalationStore
@@ -337,7 +337,7 @@ class EscalationEngine:
             if q is None or qid == e.qid:
                 raise EscalationRefused("bad_target")
             open_now = is_open(parse_hours(q.hours), q.tz, now)
-            if not open_now or not any(p.user != user and pres.reachable(p, now) for p in self.store.all_presence()):
+            if not open_now or not self._staffed(user, now):
                 raise EscalationRefused("target_unavailable")
             if self.store.transfers_of(e.call_id) >= _MAX_TRANSFERS:
                 raise EscalationRefused("transfer_limit")
@@ -357,6 +357,20 @@ class EscalationEngine:
             op.post.append(lambda: self._emit(e.call_id, "escalation transferred"))
             return m
         return self._do(f)
+
+    def _staffed(self, user, now) -> bool:
+        """Someone other than `user` the router could offer to: what a transfer target needs, and what the target list shows."""
+        return any(p.user != user and pres.reachable(p, now) for p in self.store.all_presence())
+
+    def transfer_targets(self, user, eid) -> list[tuple[Queue, bool, bool]]:
+        """(queue, open now, staffed) for every queue but the escalation's own, by name; the owner of a live row only."""
+        with self.lock:
+            now, e = self.clock(), self.store.get(eid)
+            if e is None or e.owner != user or e.state != "live":
+                raise EscalationRefused("conflict")
+            staffed = self._staffed(user, now)
+            return [(q, is_open(parse_hours(q.hours), q.tz, now), staffed)
+                    for q in sorted(self.store.queues(), key=lambda q: q.name) if q.qid != e.qid]
 
     def call_ended(self, call_id) -> Moved | None:
         def f(op):

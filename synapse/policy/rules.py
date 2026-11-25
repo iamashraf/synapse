@@ -115,7 +115,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.chat_leg", "call.feedback",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
-          "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop"}
+          "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
                   audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.caller_verification", "staff.heartbeat", "staff.leaving", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))

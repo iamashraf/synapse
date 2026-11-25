@@ -92,6 +92,17 @@ def test_log_change_and_queue_replacement():
         s.queue_for("unmapped")
 
 
+def test_ensure_queue_adds_a_queue_once_and_leaves_the_rest():
+    s = EscalationStore(conn_at(":memory:"))
+    general, mapping = s.queues(), s.queue_map()
+    spec = dataclasses.replace(general[0], qid="specialists", name="Specialists")
+    with s.tx():
+        assert s.ensure_queue(spec) is True
+    with s.tx():
+        assert s.ensure_queue(dataclasses.replace(spec, name="Changed")) is False  # present: untouched
+    assert s.queues() == [*general, spec] and s.queue_map() == mapping
+
+
 def test_a_failed_write_raises_unavailable_and_changes_nothing():
     s = EscalationStore(conn_at(":memory:"))
     s.conn.execute("DROP TABLE directives")

@@ -98,7 +98,8 @@ def test_off_unless_the_flag_is_set(tmp_path, monkeypatch):
 @pytest.mark.parametrize("method,path", [("PUT", "/staff/presence"), ("POST", "/staff/heartbeat"),
                                          ("GET", "/staff/escalations/offers"), ("POST", "/staff/escalations/x/accept"),
                                          ("POST", "/staff/escalations/x/decline"), ("POST", "/staff/wrapup"),
-                                         ("POST", "/staff/leaving")])
+                                         ("POST", "/staff/leaving"), ("GET", "/staff/escalations/x/transfer_targets"),
+                                         ("POST", "/staff/escalations/x/transfer")])
 def test_wrong_or_missing_staff_token_is_403(w, method, path):
     for headers in ({}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}):
         assert w.c.request(method, path, json={}, headers=headers).status_code == 403
@@ -947,3 +948,234 @@ def test_person_turn_typed_while_the_worker_is_down_is_posted_after_resume_once(
     _run(_pump_until(_worker(w, cid), _record(w, cid)["directive_after"], posted2, 1, catch_up=True))
     assert posted2 == ["typed while the worker was down"]  # the old turn is replayed to call-state, which already holds it
     assert [m["text"] for m in _lines(w, call)] == ["old turn", "typed while the worker was down"]
+
+
+# ---- transfer to another queue (flow fixes Task 7) ---------------------------------------------------------------
+
+def _spec_queue(eng, **kw):
+    import dataclasses
+
+    from synapse.escalation.model import Queue
+    q = dataclasses.replace(Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0), **kw)
+    with eng.store.tx():
+        eng.store.put_queues([*(x for x in eng.store.queues() if x.qid != q.qid), q], eng.store.queue_map())
+
+
+def _transferable(w):
+    """ann live on CALL in `general`, bob ready, the `spec` queue exists."""
+    eid, eng = _live_and_back(w)
+    _spec_queue(eng)
+    w.ready("bob")
+    return eid, eng
+
+
+def _targets(w, eid, user="ann"):
+    return w.c.get(f"/staff/escalations/{eid}/transfer_targets", headers=w.h(user))
+
+
+def _transfer(w, eid, qid="spec", user="ann", **kw):
+    return w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": qid, **kw}, headers=w.h(user))
+
+
+def _esc_dump(eng):
+    q = lambda sql: eng.store.conn.execute(sql).fetchall()
+    return q("SELECT * FROM escalations ORDER BY eid"), q("SELECT * FROM presence ORDER BY user"), q("SELECT * FROM directives ORDER BY seq")
+
+
+def test_transfer_targets_list_the_other_queues_by_name_for_the_owner(w):
+    eid, eng = _transferable(w)
+    from synapse.escalation.model import Queue
+    with eng.store.tx():
+        eng.store.put_queues([*eng.store.queues(), Queue("aaa", "Billing", (), 0, 20, 180, 30, 120, {"mon": [["09:00", "09:01"]]}, "UTC", "", 0.0)],
+                             eng.store.queue_map())
+    r = _targets(w, eid)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"queues": [{"qid": "aaa", "name": "Billing", "open": False, "staffed": True},
+                                   {"qid": "spec", "name": "Specialists", "open": True, "staffed": True}]}  # not general, sorted by name
+
+
+def test_transfer_targets_staffed_uses_the_reachable_rule(w):
+    eid, eng = _transferable(w)
+    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("bob")).status_code == 200  # bob's page closed
+    assert _targets(w, eid).json()["queues"] == [{"qid": "spec", "name": "Specialists", "open": True, "staffed": False}]
+    err(_transfer(w, eid), 409, "target_unavailable")  # the same rule refuses the transfer (the engine's other_left case)
+
+
+def test_transfer_targets_refuse_a_non_owner_an_unknown_eid_and_a_call_not_live(w):
+    eid, eng = _transferable(w)
+    for r in (_targets(w, eid, "bob"), _targets(w, "f" * 12), _targets(w, "nope")):
+        err(r, 409, "conflict")
+        assert "Specialists" not in r.text
+    eng.hand_back(CALL)
+    err(_targets(w, eid), 409, "conflict")
+    err(w.c.get(f"/staff/escalations/{eid}/transfer_targets", headers={"X-Staff-Token": STAFF, "X-Staff-User": "caller-x"}), 400, "bad_request")
+
+
+def test_owner_transfer_moves_the_call_and_answers_the_new_row(w):
+    eid, eng = _transferable(w)
+    r = _transfer(w, eid)
+    assert r.status_code == 200, r.text
+    new = eng.store.open_escalation_of(CALL)
+    assert r.json() == {"eid": new.eid, "state": "queued", "qid": "spec", "name": "Specialists"}
+    old = eng.store.get(eid)
+    assert (old.state, old.outcome) == ("closed", "transferred") and eng.store.presence("ann").state == "wrap_up"
+    assert "escalation transferred" in {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
+
+
+def test_a_repeated_transfer_answers_the_same_and_writes_nothing(w):
+    eid, eng = _transferable(w)
+    first = _transfer(w, eid)
+    before = _esc_dump(eng)
+    again = _transfer(w, eid)
+    assert again.status_code == 200 and again.json() == first.json()
+    assert _esc_dump(eng) == before and eng.store.transfers_of(CALL) == 1
+
+
+@pytest.mark.parametrize("case,status,code,text", [
+    ("not_owner", 409, "conflict", "The request conflicts with the current state."),
+    ("unknown_eid", 409, "conflict", "The request conflicts with the current state."),
+    ("unknown_queue", 422, "bad_target", "That queue cannot take a transfer."),
+    ("same_queue", 422, "bad_target", "That queue cannot take a transfer."),
+    ("closed_queue", 409, "target_unavailable", "That queue cannot take the call right now."),
+    ("nobody_else", 409, "target_unavailable", "That queue cannot take the call right now."),
+    ("limit", 409, "transfer_limit", "This call cannot be transferred again.")])
+def test_a_refused_transfer_has_fixed_text_and_changes_nothing(w, monkeypatch, case, status, code, text):
+    eid, eng = _transferable(w)
+    user, qid = "ann", "spec"
+    if case == "not_owner":
+        user = "bob"
+    elif case == "unknown_eid":
+        eid = "f" * 12
+    elif case == "unknown_queue":
+        qid = "nope"
+    elif case == "same_queue":
+        qid = "general"
+    elif case == "closed_queue":
+        _spec_queue(eng, hours={"mon": [["09:00", "09:01"]]})  # 2033-05-18 is a Wednesday
+    elif case == "nobody_else":
+        assert w.c.put("/staff/presence", json={"state": "offline"}, headers=w.h("bob")).status_code == 200
+    elif case == "limit":
+        monkeypatch.setattr(eng.store, "transfers_of", lambda call_id: 3)
+    before = _esc_dump(eng)
+    r = _transfer(w, eid, qid, user)
+    err(r, status, code)
+    assert r.json()["error"]["message"] == text
+    assert _esc_dump(eng) == before
+    row = w.rows()[-1]
+    assert (row["action"], row["outcome"]) == ("staff.escalation_transfer", "refused")
+    if code != "conflict":
+        assert (row["reason"], row["resource"]) == ("escalation transfer refused", f"esc:{eid}")
+
+
+@pytest.mark.parametrize("body", [{"qid": "Spec"}, {"qid": "a b"}, {"qid": ""}, {"qid": "x" * 33}, {"qid": "spec/../x"}])
+def test_a_bad_queue_id_is_400_before_any_lookup(w, monkeypatch, body):
+    eid, eng = _transferable(w)
+    monkeypatch.setattr(eng, "transfer", lambda *a: pytest.fail("looked up"))
+    err(w.c.post(f"/staff/escalations/{eid}/transfer", json=body, headers=w.h()), 400, "bad_request")
+
+
+def test_a_transfer_body_with_an_extra_field_is_refused(w):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid, user_name="bob").status_code == 422
+    assert eng.store.get(eid).state == "live"
+
+
+def test_transfers_are_rate_limited_per_user(w, monkeypatch):
+    eid, eng = _transferable(w)
+    from synapse.escalation.engine import EscalationRefused
+
+    def refuse(*a):
+        raise EscalationRefused("bad_target")
+    monkeypatch.setattr(eng, "transfer", refuse)
+    codes = [_transfer(w, eid).json()["error"]["code"] for _ in range(11)]
+    assert codes[:10] == ["bad_target"] * 10 and codes[10] == "transfer_rate_limited"
+    r = _transfer(w, eid)
+    assert r.status_code == 429 and r.json()["error"]["message"] == "Too many transfer requests. Try again in a minute."
+    assert _transfer(w, eid, user="bob").json()["error"]["code"] == "bad_target"  # per user
+
+
+def test_wrapup_after_a_transfer_must_say_transferred(w):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid).status_code == 200
+    err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 422, "invalid_disposition")
+    assert w.c.post("/staff/wrapup", json={"disposition": "transferred"}, headers=w.h()).status_code == 200
+    assert eng.store.get(eid).outcome == "transferred"
+
+
+def test_the_offer_after_a_transfer_names_the_queue_it_came_from(w):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid).status_code == 200
+    eng.tick()
+    (o,) = w.c.get("/staff/escalations/offers", headers=w.h("bob")).json()["offers"]
+    assert o["transferred_from"] == "General" and o["trigger"] == "transfer"
+    assert "transfer_of" not in json.dumps(o) and eid not in json.dumps(o)
+
+
+def test_an_offer_not_transferred_has_no_transferred_from(w):
+    w.offer()
+    (o,) = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"]
+    assert o["transferred_from"] is None
+
+
+def test_the_transfer_link_never_reaches_the_caller_or_the_worker(w):
+    call, _client, eid = _escalated_chat(w, "chat")
+    cid, eng = call["call_id"], w.app.state.escalation
+    if eng.store.get(eid).state != "live":  # the helper raises the escalation as voice: live once the track is seen
+        eng.track_seen(cid)
+    _spec_queue(eng)
+    w.ready("bob")
+    assert _transfer(w, eid).status_code == 200
+    eng.tick()
+    assert (eng.store.open_escalation_of(cid).attachment or {}).get("transfer_of") == eid  # the link is there, staff side
+    keypad = {"X-Keypad-Token": w.app.state.calls[cid]["keypad_token"]}
+    worker = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    seen = [w.c.get(f"/calls/{cid}/caller/verification", headers=keypad), w.c.get(f"/calls/{cid}/transcript/export", headers=keypad),
+            w.c.get(f"/calls/{cid}/directives", headers=worker)]
+    for r in seen:
+        assert r.status_code == 200, r.text
+        assert "transfer_of" not in r.text and eid not in r.text
+    events = w.app.state.escalation.store.conn.execute("SELECT data FROM call_events WHERE call_id = ?", (cid,)).fetchall()
+    assert events and not any("transfer_of" in d for (d,) in events)
+
+
+def test_transfer_chain_rows_name_the_action_under_P4D(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    eid, _ = _transferable(w)
+    assert _targets(w, eid).status_code == 200
+    assert _transfer(w, eid).status_code == 200
+    rows = [r for r in chain_rows(chain) if r["action"] == "staff.escalation_transfer"]
+    assert [r["kind"] for r in rows] == ["attempt", "outcome"]
+    out = rows[-1]
+    assert (out["rule_id"], out["reason"], out["resource"]) == ("P4D", "escalation transferred", f"esc:{eid}")
+    assert not [r for r in chain_rows(chain) if r["action"] == "staff.transfer_targets" and r["kind"] == "outcome"]  # a read: no outcome row
+
+
+@pytest.mark.parametrize("seed", ["1", None])
+def test_the_demo_seed_adds_the_specialists_queue_at_start(tmp_path, monkeypatch, seed):
+    db = str(tmp_path / "state.db")
+    World(tmp_path, monkeypatch, state_db=db)  # an existing store: only general
+    if seed:
+        monkeypatch.setenv("SYNAPSE_DEMO_SEED", seed)
+    w = World(tmp_path, monkeypatch, state_db=db)
+    qs = {q.qid: q for q in w.app.state.escalation.store.queues()}
+    assert sorted(qs) == (["general", "specialists"] if seed else ["general"])
+    if seed:
+        from synapse.escalation.model import Queue
+        assert qs["specialists"] == Queue("specialists", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
+        assert "specialists" not in w.app.state.escalation.store.queue_map().values()  # only a transfer reaches it
+        World(tmp_path, monkeypatch, state_db=db)  # a second start adds nothing
+
+
+def test_the_transfer_routes_are_wired_to_P4D_and_the_console_identity_only(w):
+    from synapse.policy.routes import ESCALATION_ROUTES
+    from synapse.policy.rules import RULES
+    from synapse.tls.policies import CALLSTATE
+    p4d = next(r for r in RULES if r.id == "P4D")
+    for key, action in (("GET /staff/escalations/{eid}/transfer_targets", "staff.transfer_targets"),
+                        ("POST /staff/escalations/{eid}/transfer", "staff.escalation_transfer")):
+        assert ESCALATION_ROUTES[key].action == action and ESCALATION_ROUTES[key].listeners == {"internal"}
+        assert action in p4d.actions and p4d.identities == {"console"} and CALLSTATE[key] == {"console"}
+        method, path = key.split(" ", 1)
+        assert any(getattr(r, "path", None) == path and method in getattr(r, "methods", ()) for r in w.app.routes), key

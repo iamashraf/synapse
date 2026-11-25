@@ -55,6 +55,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from synapse.guard.email import mask_email
+from synapse.escalation.model import Queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask
@@ -2607,6 +2608,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher)
         app.router.routes.extend(esc_router.routes)
+        if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
+            with app.state.escalation.store.tx():
+                app.state.escalation.store.ensure_queue(Queue("specialists", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0))
 
     if test_posture:
         @app.post("/test/reset_bank")

@@ -171,7 +171,8 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         **{k: {"console"} for k in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers",
                                     "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline",
                                     "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine",
-                                    "GET /staff/monitor", "GET /staff/routing/mode", "PUT /staff/routing/mode")}}
+                                    "GET /staff/monitor", "GET /staff/routing/mode", "PUT /staff/routing/mode",
+                                    "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer")}}
 
 
 def test_staff_escalation_routes_allow_exactly_the_identities_rule_p4d_names():

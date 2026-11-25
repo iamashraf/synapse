@@ -123,6 +123,13 @@ class EscalationStore:
             self.conn.execute("INSERT INTO queue_map VALUES(?,?)", (agent, qid))
 
     @_guard
+    def ensure_queue(self, q: Queue) -> bool:
+        """Adds q when no queue has its qid; an existing one and the agent map stay as they are. True when added."""
+        return self.conn.execute("INSERT OR IGNORE INTO queues VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (q.qid, q.name, json.dumps(q.skills), q.priority, q.ring_s, q.max_wait_s, q.sl_target_s,
+                                  q.wrapup_s, json.dumps(q.hours), q.tz, q.changed_by, q.changed_at)).rowcount == 1
+
+    @_guard
     def queue_map(self) -> dict[str, str]:
         return dict(self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall())
 

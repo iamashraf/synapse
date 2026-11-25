@@ -34,7 +34,7 @@ _TEMPLATES = [
     # escalation: one fixed reason per state, and the staff steps
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
-    "escalation unstaffed", "escalation closed", "escalation transferred", "escalation offer accepted", "escalation offer declined",
+    "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation offer accepted", "escalation offer declined",
     "escalation wrap-up saved", "escalation person turn", "no such person turn", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line

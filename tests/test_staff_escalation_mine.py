@@ -96,6 +96,30 @@ def test_wrap_up_returns_the_returned_escalation_without_a_token(w):
     assert get(w).json()["open"] is None  # wrap-up saved: nothing to restore
 
 
+def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
+    from tests.test_staff_escalation import _spec_queue
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    o = get(w).json()["open"]
+    assert (o["transferred"], o["transferred_to"]) == (False, None)  # live: not transferred
+    _spec_queue(eng)
+    w.ready("bob")
+    assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
+    o = get(w).json()["open"]
+    assert (o["eid"], o["state"], o["transferred"], o["transferred_to"]) == (eid, "wrap_up", True, "Specialists")
+    assert "transfer_of" not in json.dumps(o)
+
+
+def test_wrap_up_after_a_hand_back_is_not_transferred(w):
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
+    o = get(w).json()["open"]
+    assert (o["transferred"], o["transferred_to"]) == (False, None)
+
+
 def test_ended_escalation_returns_no_token(w):
     eid = accept(w)
     eng = w.app.state.escalation

@@ -92,7 +92,7 @@ services:
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
       TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call
       TOOLS_AUDIT_DIR: /var/lib/synapse/tools-audit/chain  # the HMAC chain, one directory per worker process (the console verifies the same path)
-      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys  # demo only; see docs/decisions/NNNN-tools-chain-in-demo.md
+      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys  # demo only; see docs/decisions/0077-tools-chain-in-demo.md
       VOICEPRINT_MODEL: /app/models/wespeaker-resnet34-lm.onnx  # voice authentication is on where this file exists (CC-BY-4.0, see synapse/voiceprint/__init__.py); absent: keypad PIN only
     volumes:
       - ../results/stack/connectors:/run/connectors:ro

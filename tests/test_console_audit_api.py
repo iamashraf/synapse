@@ -116,3 +116,30 @@ def test_list_with_a_missing_root_reports_chain_ok_and_no_chain_rows(tmp_path):
     e.app.state.ctx.audit.write(7, "tools.canary_set", "tool:t", "success", reason="ok")
     j = e.sup.get("/api/audit").json()
     assert j["chain"] == "ok" and j["items"] and not [i for i in j["items"] if i["actor"] == "worker"]
+
+
+def locked_root(tmp_path):
+    (tmp_path / "up").mkdir()
+    (tmp_path / "up" / "chain").mkdir()
+    (tmp_path / "up").chmod(0)
+    return tmp_path / "up" / "chain"
+
+
+def test_an_unreadable_root_is_503_on_verify_and_unreadable_on_the_list(tmp_path):
+    e = rooted(tmp_path, locked_root(tmp_path))
+    try:
+        r = e.sup.get("/api/audit/verify")
+        assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+        assert e.sup.get("/api/audit").json()["chain"] == "unreadable"
+    finally:
+        (tmp_path / "up").chmod(0o700)
+
+
+def test_a_missing_root_with_a_bad_key_folder_is_still_unreadable(tmp_path):
+    e = rooted(tmp_path, tmp_path / "nope")
+    for f in (tmp_path / "keys").iterdir():
+        f.unlink()
+    (tmp_path / "keys" / "junk").write_text("x")
+    r = e.sup.get("/api/audit/verify")
+    assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+    assert e.sup.get("/api/audit").json()["chain"] == "unreadable"

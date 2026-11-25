@@ -126,7 +126,9 @@ def _chain_iter(root: Path, keys: Path):
     A write in flight (an unterminated last line) is not an error: the reader skips it."""
     try:  # shortcut: verifies and reads the whole tree per request, upgrade with a cached verified tail
         ring = KeyRing(keys)
-        if not root.is_dir():  # the agent has not written yet; the key ring above is still checked
+        try:
+            root.stat()
+        except FileNotFoundError:  # the agent has not written yet; the key ring above is still checked, any other OSError is unreadable
             return
         for d in chain_dirs(root):
             rep = verify_dir(d, ring, tolerate_tail=True)

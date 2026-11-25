@@ -1022,13 +1022,40 @@ def test_owner_transfer_moves_the_call_and_answers_the_new_row(w):
     assert "escalation transferred" in {x["reason"] for x in w.rows() if x.get("resource") == f"esc:{eid}"}
 
 
-def test_a_repeated_transfer_answers_the_same_and_writes_nothing(w):
+def test_a_repeated_transfer_answers_the_same_and_writes_only_its_repeat_row(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
     eid, eng = _transferable(w)
     first = _transfer(w, eid)
-    before = _esc_dump(eng)
+    before, legacy, chained = _esc_dump(eng), len(w.rows()), len(chain_rows(chain))
     again = _transfer(w, eid)
     assert again.status_code == 200 and again.json() == first.json()
     assert _esc_dump(eng) == before and eng.store.transfers_of(CALL) == 1
+    new_legacy = w.rows()[legacy:]
+    assert [(r["action"], r["outcome"], r["reason"], r["resource"]) for r in new_legacy] == [
+        ("staff.escalation_transfer", "ok", "escalation transfer repeat", f"esc:{eid}")]
+    new_chain = chain_rows(chain)[chained:]
+    assert [(r["kind"], r.get("reason")) for r in new_chain if r["kind"] == "outcome"] == [("outcome", "escalation transfer repeat")]
+    assert len(new_chain) == 2  # the attempt and its outcome, nothing else
+    every = [r for r in w.rows() if r.get("action") == "staff.escalation_transfer"]
+    assert [r["reason"] for r in every] == ["escalation transferred", "escalation transfer repeat"]
+
+
+def test_a_retry_after_the_new_row_ended_is_a_conflict(w):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid).status_code == 200
+    eng.call_ended(CALL)  # the transferred row closes: there is nothing left for the retry to match
+    err(_transfer(w, eid), 409, "conflict")
+
+
+def test_another_agent_replaying_a_finished_transfer_gets_the_same_409_as_no_row(w):
+    eid, eng = _transferable(w)
+    assert _transfer(w, eid).status_code == 200
+    a, b = _transfer(w, eid, user="bob"), _transfer(w, "f" * 12, user="bob")
+    err(a, 409, "conflict")
+    err(b, 409, "conflict")
+    assert {k: v for k, v in a.json()["error"].items() if k != "ref"} == {k: v for k, v in b.json()["error"].items() if k != "ref"}
 
 
 @pytest.mark.parametrize("case,status,code,text", [
@@ -1177,5 +1204,6 @@ def test_the_transfer_routes_are_wired_to_P4D_and_the_console_identity_only(w):
                         ("POST /staff/escalations/{eid}/transfer", "staff.escalation_transfer")):
         assert ESCALATION_ROUTES[key].action == action and ESCALATION_ROUTES[key].listeners == {"internal"}
         assert action in p4d.actions and p4d.identities == {"console"} and CALLSTATE[key] == {"console"}
+        assert all(r.identities == {"console"} for r in RULES if action in r.actions and r.effect != "deny"), action  # no second grant
         method, path = key.split(" ", 1)
         assert any(getattr(r, "path", None) == path and method in getattr(r, "methods", ()) for r in w.app.routes), key

@@ -196,7 +196,7 @@ class Transfer(BaseModel):
 
 
 QID = re.compile(r"[a-z0-9_-]{1,32}")
-TRANSFERS_PER_MIN = 10  # per staff user: an engine refusal writes nothing, but each attempt is two audit rows
+TRANSFERS_PER_MIN = 10  # per staff user: bounds the transfer attempts that reach the engine; each request still writes its own audit rows
 
 
 class Say(BaseModel):
@@ -435,7 +435,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                    "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}", "token": token,
                    "ws_url": os.environ.get("LIVEKIT_WS_URL") if token else None,
                    "history": [], "history_dropped": 0, "transferred": e.outcome == "transferred", "transferred_to": None}
-            if out["transferred"] and (n := eng.store.open_escalation_of(e.call_id)) is not None:
+            n = eng.store.open_escalation_of(e.call_id) if out["transferred"] else None
+            if n is not None and n.trigger == "transfer" and (n.attachment or {}).get("transfer_of") == e.eid:  # this person's own hop only
                 out["transferred_to"] = queue_name(n.qid)
             if e.kind == "chat":
                 out.update(history_of(e))
@@ -492,7 +493,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if not transfers.admit(user, time.monotonic()):
             raise Refused("transfer_rate_limited")
         with eng.lock:  # the name read with the move: a queue edit cannot land between them
+            done = (pre := eng.store.get(eid)) is not None and pre.state == "closed"  # the engine answers a closed row only as a retry
             m = refusing(lambda: eng.transfer(user, eid, body.qid))
+            if done:
+                rec.ok = "escalation transfer repeat"  # a retry moved nothing: not a second 'transferred'
+
             name = queue_name(body.qid)
         return {"eid": m.eid, "state": "queued", "qid": body.qid, "name": name}  # the transfer's own result: a later offer is the receiving side's
 

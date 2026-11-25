@@ -111,6 +111,39 @@ def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
     assert "transfer_of" not in json.dumps(o)
 
 
+def _ann_transfers_bob_lives(w):
+    from tests.test_staff_escalation import _spec_queue
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    _spec_queue(eng)
+    w.ready("bob")
+    assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
+    eng.tick()
+    new = eng.store.open_escalation_of(CALL).eid
+    assert w.c.post(f"/staff/escalations/{new}/accept", headers=w.h("bob")).status_code == 200
+    eng.track_seen(CALL)
+    assert get(w).json()["open"]["transferred_to"] == "Specialists"
+    return eng, new
+
+
+def test_each_wrap_up_names_only_its_own_hop_along_a_chain(w):
+    from tests.test_staff_escalation import _spec_queue
+    eng, new = _ann_transfers_bob_lives(w)
+    _spec_queue(eng, qid="third", name="Third")
+    assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("bob")).status_code == 200
+    assert get(w).json()["open"]["transferred_to"] is None  # ann never chose Third
+    assert (get(w, "bob").json()["open"]["transferred"], get(w, "bob").json()["open"]["transferred_to"]) == (True, "Third")
+
+
+def test_a_fresh_escalation_after_the_receiver_hands_back_is_not_the_first_persons_hop(w):
+    eng, new = _ann_transfers_bob_lives(w)
+    assert w.c.post(f"/staff/escalations/{new}/hand_back", headers=w.h("bob")).status_code == 200
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # the AI raises a new one
+    assert eng.store.open_escalation_of(CALL) is not None
+    assert get(w).json()["open"]["transferred_to"] is None
+
+
 def test_wrap_up_after_a_hand_back_is_not_transferred(w):
     eid = accept(w)
     eng = w.app.state.escalation

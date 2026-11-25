@@ -140,4 +140,18 @@ describe('audit page', () => {
     for (const l of ['Actor', 'Action', 'Resource', 'Outcome']) expect(screen.getByLabelText(l)).toBeTruthy();
     expect(screen.getByRole('search', { name: 'Filter the audit log' })).toBeTruthy();
   });
+
+  it('renders in fixture mode, with the refusals variants', async () => {
+    setTransport(fixtureTransport);
+    const first = open();
+    expect(await screen.findByRole('table', { name: 'Audit log' })).toBeTruthy();
+    expect(screen.getByText('call:~a1b2c3')).toBeTruthy();
+    expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
+    first.unmount();
+    const fetchJson = async (url: string, scenario?: TransportRequest['scenario']) => (await fixtureTransport({ method: 'GET', url, headers: {}, body: undefined, signal: new AbortController().signal, scenario })).json() as Promise<{ refusals: string; status: string }>;
+    const get = (scenario: 'refusals_unavailable' | 'refusals_off') => fetchJson('/api/audit?limit=25&offset=0', scenario);
+    expect((await get('refusals_unavailable')).refusals).toBe('unavailable');
+    expect((await get('refusals_off')).refusals).toBe('off');
+    expect((await fetchJson('/api/audit/verify')).status).toBe('verified');
+  });
 });

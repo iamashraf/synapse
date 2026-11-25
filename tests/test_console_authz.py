@@ -9,7 +9,7 @@ from synapse.console.users import User
 TABLE = {
     "agent": {"calls.read", "desk.handle", "sim.run"},
     "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"},
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run"},   # answer.* supervisor ONLY
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",

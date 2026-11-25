@@ -196,3 +196,148 @@ def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
     f.chmod(0o644)
     with pytest.raises(SecretFileError):
         answers_config(env)   # a group-readable token stops startup
+
+
+# ---- the review write (answer.review, supervisor only) --------------------------------------------------------------
+
+RPATH = f"/api/answers/{AID}/review"
+REVIEWED = {"answer_id": AID, "review": {"verdict": "correct", "reviewed_at": "2026-11-24T09:00:00Z"}}
+NOTE = "card 4111 1111 1111 1111 pin 4821 was wrong"
+
+
+@pytest.fixture
+def wr():
+    w = Upstream()
+    w.routes = {f"/answers/{AID}/review": (200, REVIEWED)}
+    return w
+
+
+@pytest.fixture
+def renv(tmp_path, up, wr):
+    e = Env(tmp_path, answers=AnswersConfig(up.client, writer=wr.client))
+    e.app.state.ctx.users.add_user("root", PW, "superuser")
+    e.root_client = e.session("root")
+    return e
+
+
+def review(c, body=None, path=RPATH, headers=True):
+    return c.post(path, json={"verdict": "correct"} if body is None else body, headers=c.h if headers else {})
+
+
+def rrows(e):
+    return [r for r in e.audit.rows if r["action"] == "answer.review"]
+
+
+def test_the_review_grant_is_supervisor_only():
+    assert {r for r, perms in ROLE_PERMISSIONS.items() if "answer.review" in perms} == {"supervisor"}
+
+
+def test_review_gating_supervisor_only_and_csrf_required(renv, wr):
+    assert review(renv.sup).status_code == 200
+    n = len(wr.seen)
+    for who in (renv.admin, renv.agent, renv.root_client):
+        r = review(who)
+        assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
+    assert review(renv.sup, headers=False).status_code == 403
+    assert len(wr.seen) == n   # a refused request never reaches the knowledge service
+
+
+def test_review_forwards_the_session_reviewer_and_stripped_note(renv, wr):
+    r = review(renv.sup, {"verdict": "incorrect", "note": "  " + NOTE + "  "})
+    assert r.status_code == 200 and r.json() == REVIEWED
+    req = wr.seen[-1]
+    assert req.method == "POST" and req.url.path == f"/answers/{AID}/review"
+    assert json.loads(req.content) == {"verdict": "incorrect", "reviewer": "sam", "note": NOTE}
+    assert "cookie" not in req.headers
+    for secret in ("4111", "4821"):
+        assert secret not in r.text   # the note is never echoed
+
+
+def test_review_reviewer_cannot_be_set_by_the_caller(renv, wr):
+    assert review(renv.sup, {"verdict": "correct", "reviewer": "alice"}).status_code == 422
+    assert wr.seen == []
+
+
+@pytest.mark.parametrize("bad", [{"verdict": "correct", "extra": 1}, {"verdict": "maybe"}, {"verdict": "correct", "note": "x" * 501},
+                                 {"verdict": "correct", "note": 5}, {}])
+def test_review_body_strict(renv, wr, bad):
+    r = review(renv.sup, bad)
+    assert r.status_code == 422 and wr.seen == [] and rrows(renv) == []
+
+
+def test_review_malformed_id_is_404_before_upstream(renv, wr):
+    for bad in ("not-an-id", "A" * 32, "a" * 31):
+        assert review(renv.sup, path=f"/api/answers/{bad}/review").status_code == 404
+    assert wr.seen == [] and rrows(renv) == []
+
+
+def test_review_uses_the_writer_client_not_the_reader(renv, up, wr):
+    n = len(up.seen)
+    assert review(renv.sup).status_code == 200
+    assert len(up.seen) == n and len(wr.seen) == 1
+
+
+def test_review_audit_rows_have_no_note_or_verdict(renv):
+    review(renv.sup, {"verdict": "incorrect", "note": NOTE})
+    rs = rrows(renv)
+    assert [(x["outcome"], x["reason"], x["resource"]) for x in rs] == [("attempt", "ok", f"answer:{AID}"), ("success", "reviewed", f"answer:{AID}")]
+    t = json.dumps(rs)
+    assert "4111" not in t and "4821" not in t and "wrong" not in t and "incorrect" not in t
+
+
+def test_review_rate_limit(renv, wr):
+    renv.app.state.ctx.limiter.limit = 100   # the app-wide write limit is also 30 a minute: lift it so the route's own limit answers
+    for _ in range(30):
+        assert review(renv.sup).status_code == 200
+    r = review(renv.sup)
+    assert r.status_code == 429 and r.json()["error"]["message"] == "Too many reviews. Try again in a minute."
+    assert len(wr.seen) == 30 and rrows(renv)[-1]["outcome"] == "denied" and rrows(renv)[-1]["reason"] == "rate_limit"
+
+
+def test_review_upstream_404_is_404(renv, wr):
+    wr.routes = {}
+    r = review(renv.sup)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "not found"
+
+
+def test_review_timeout_is_outcome_unknown(renv, wr):
+    wr.boom = httpx.ReadTimeout("/secret/host")
+    r = review(renv.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and "secret" not in r.text
+    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "outcome unknown"
+
+
+@pytest.mark.parametrize("route", [(500, {"detail": "/secret/db"}), (422, {"detail": "invalid request"}), (200, b"<html>"),
+                                   (200, {"answer_id": AID, "review": {"verdict": "maybe"}})])
+def test_review_upstream_failure_is_fixed_503_write_failed(renv, wr, route):
+    wr.routes[f"/answers/{AID}/review"] = route
+    r = review(renv.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down" and "secret" not in r.text
+    assert rrows(renv)[-1]["reason"] == "write failed"
+
+
+def test_review_mismatched_id_503(renv, wr):
+    wr.routes[f"/answers/{AID}/review"] = (200, {**REVIEWED, "answer_id": "b" * 32})
+    r = review(renv.sup)
+    assert r.status_code == 503 and "b" * 32 not in r.text
+    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "write failed"
+
+
+def test_review_not_configured_503(tmp_path, up):
+    e = Env(tmp_path, answers=AnswersConfig(up.client))
+    r = review(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured" and r.json()["error"]["message"] == "Reviews are not configured on this server."
+    assert up.seen == []
+
+
+def test_writer_client_uses_the_write_token_file(tmp_path):
+    from synapse.console.__main__ import answers_config
+    read, write = tmp_path / "r", tmp_path / "w"
+    for f, c in ((read, "r"), (write, "w")):
+        f.write_text(c * 48)
+        f.chmod(0o600)
+    env = {"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802", "CONSOLE_KNOWLEDGE_TOKEN_FILE": str(read), "CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE": str(write)}
+    cfg = answers_config(env)
+    assert cfg.writer.headers["authorization"] == "Bearer " + "w" * 48 and cfg.client.headers["authorization"] == "Bearer " + "r" * 48
+    assert answers_config({**env, "CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE": ""}).writer is None

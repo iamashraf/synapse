@@ -377,6 +377,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read",
       "flows.draft",
@@ -536,6 +537,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read"
     ]
@@ -725,6 +727,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read"
     ]

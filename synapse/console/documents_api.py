@@ -23,12 +23,12 @@ from .auth import Subject, audit, require
 from .calls_api import _trace
 from .errors import ApiError
 from .masking import Masked, safe
+from .names import APPROVER, approver_name
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,40}\.(pdf|docx|md|txt)")
-APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 MAX_UPLOAD = 2_000_000   # the knowledge service's cap on the decoded file
 MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 MAX_RESPONSE = 512 * 1024
@@ -95,12 +95,6 @@ class ItemList(BaseModel):
 
 
 masking.check_models([ItemList, Detail, Uploaded])
-
-
-def approver_name(user) -> str:
-    """The name the approval is recorded under: the user's name when it is a plain one, else user-<id>."""
-    name = user.name.lower()
-    return name if APPROVER.fullmatch(name) else f"user-{user.id}"
 
 
 def fail_reason(e: ApiError) -> str:

@@ -1309,7 +1309,7 @@ def test_an_overlong_or_unprintable_sid_header_is_refused_and_changes_nothing(tm
     assert verify(c, call).status_code == 200
     before = copy.deepcopy(c.app.state.calls[call["call_id"]])
     r = hit(c, call, route, sid)
-    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required", "code": "caller_sid_required"})
     assert c.app.state.calls[call["call_id"]] == before
 
 
@@ -1348,7 +1348,7 @@ def test_a_request_without_the_sid_is_refused_and_changes_nothing(tmp_path, rout
     assert verify(c, call).status_code == 200
     before = copy.deepcopy(c.app.state.calls[call["call_id"]])
     r = hit(c, call, route, sid=None)
-    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required", "code": "caller_sid_required"})
     assert c.app.state.calls[call["call_id"]] == before
     assert ("caller_check", "refused", "caller sid required") in [(x["action"], x["outcome"], x["reason"]) for x in rows(audit)]
 

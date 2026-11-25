@@ -380,3 +380,97 @@ async def test_the_retry_backs_off_1_2_4_8_then_stays_at_8(monkeypatch):
     stuck = {"mode": "waiting", "directives": [person(5)["directives"][0]]}
     await run_pump([stuck] * 8, person=sink([], [False] * 20), person_tries=7, backoff=1.0)
     assert [d for d in slept if d][:6] == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]
+
+
+# a turn parked after the fast cap is not abandoned: slow timer, a changed sid, never blocking, ends with the pump
+
+class Parked:
+    """A pump whose person sink fails until `ok` says otherwise; the directives client answers once and then idles."""
+
+    def __init__(self, **kw):
+        self.tries, self.ok, self.sid = [], False, None
+        self.later = []
+        parent = self
+
+        class C:
+            caller_sid = None
+            calls = 0
+
+            async def directives(self, after, wait, mode=None):
+                C.calls += 1
+                await asyncio.sleep(0.01)
+                every = [person(5)["directives"][0], {"seq": 6, "key": "queued"}]
+                return {"mode": "waiting", "directives": [d for d in every if d["seq"] > after]}  # as call-state answers
+
+        self.client = C()
+
+        async def deliver(seq, text):
+            self.tries.append(asyncio.get_running_loop().time())
+            return self.ok or self.client.caller_sid is not None and self.sid_ok
+
+        self.sid_ok = False
+        self.spoken = []
+
+        async def say(t):
+            self.spoken.append(t)
+
+        self.pump = DirectivePump(self.client, say, lambda m: None, person=deliver, person_tries=2, backoff=0, wait=0,
+                                  park_tick=0.01, **{"park_interval": 0.2, "park_jitter": 0.0, **kw})
+
+    async def run_for(self, seconds, then=None):
+        task = asyncio.create_task(self.pump.run())
+        await asyncio.sleep(seconds)
+        if then:
+            then()
+        return task
+
+
+async def test_a_parked_turn_does_not_block_later_directives_and_is_retried_on_a_slow_timer_not_in_a_loop():
+    p = Parked()
+    task = await p.run_for(0.7)
+    task.cancel()
+    assert len(p.spoken) == 1 and p.pump.after == 6  # the status line after the stuck turn was said
+    assert 3 <= len(p.tries) <= 6  # two fast tries, then about one per 0.2 s: never a tight loop
+    gaps = [b - a for a, b in zip(p.tries[2:], p.tries[3:])]
+    assert gaps and min(gaps) >= 0.15
+
+
+async def test_a_parked_turn_is_delivered_when_it_can_and_the_retries_stop():
+    p = Parked()
+    task = await p.run_for(0.3, then=lambda: setattr(p, "ok", True))
+    await asyncio.sleep(0.4)
+    seen = len(p.tries)
+    await asyncio.sleep(0.4)
+    task.cancel()
+    assert len(p.tries) == seen and p.pump._parked == {}
+
+
+async def test_a_parked_turn_is_tried_at_once_when_the_callers_sid_arrives():
+    p = Parked(park_interval=1000.0)
+    task = await p.run_for(0.3)
+    before = len(p.tries)
+    p.sid_ok = True
+    p.client.caller_sid = "PA_late"
+    await asyncio.sleep(0.2)
+    task.cancel()
+    assert len(p.tries) == before + 1 and p.pump._parked == {}
+
+
+async def test_cancelling_the_pump_stops_the_parked_retries():
+    p = Parked()
+    task = await p.run_for(0.3)
+    assert p.pump._parked
+    task.cancel()
+    await asyncio.sleep(0.05)
+    n = len(p.tries)
+    await asyncio.sleep(0.5)
+    assert len(p.tries) == n and p.pump._parker.done()
+
+
+async def test_a_turn_refused_for_good_while_parked_is_dropped_not_retried_forever():
+    p = Parked()
+    task = await p.run_for(0.3)
+    p.pump.person = lambda seq, text: asyncio.sleep(0, result=True)  # what person_line answers once the call has ended
+    await asyncio.sleep(0.5)
+    task.cancel()
+    assert p.pump._parked == {} and p.pump._parker.done()

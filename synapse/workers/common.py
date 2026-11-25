@@ -26,7 +26,6 @@ from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_heade
 from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
-PERSON_RETRY = {(403, "caller sid required"), (409, "reverify")}  # pinned against call-state's answers in test_staff_escalation
 # httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
 # the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
@@ -362,11 +361,12 @@ class CallStateClient:
         if r.status_code == 204:
             return True
         try:
-            detail = r.json().get("detail")
+            body = r.json()
+            sid = body.get("reverify") is True or body.get("code") == "caller_sid_required"  # machine fields only, never the words
         except Exception:
-            detail = None
-        # what can clear on a retry: the participant check (call-state's own fixed words), a busy or failing call-state
-        if r.status_code in (408, 429) or r.status_code >= 500 or (r.status_code, detail) in PERSON_RETRY:
+            sid = False
+        # what can clear on a retry: the participant check (a new sid, no sid), a busy or failing call-state
+        if r.status_code in (408, 429) or r.status_code >= 500 or (r.status_code in (403, 409) and sid):
             return False
         log.warning("person line refused for good: %d", r.status_code)  # a fenced token, a policy deny, an ended call: never the text
         return True

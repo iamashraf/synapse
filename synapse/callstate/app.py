@@ -297,6 +297,10 @@ def _insert_seed(db: sqlite3.Connection):
     _insert_accounts(db)
 
 
+class SidRequired(HTTPException):
+    """A worker request on a voice or chat+voice call carried no participant sid. The answer has a code a worker can match."""
+
+
 class Reverify(HTTPException):
     """A request carried a new participant's sid: the verification is dropped and the answer says so."""
 
@@ -798,6 +802,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def esc_refused(request, exc):
         return staff_escalation._fail(exc.detail)
 
+    @app.exception_handler(SidRequired)
+    def sid_required(request, exc):
+        return JSONResponse({"detail": "caller sid required", "code": "caller_sid_required"}, status_code=403)
+
     @app.exception_handler(Reverify)
     def reverify(request, exc):
         return JSONResponse({"detail": "reverify", "reverify": True}, status_code=409)
@@ -1195,7 +1203,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(409, "caller not joined")
         if not sid or len(sid) > 64 or not sid.isprintable():  # the same bound as the body sid
             audit(call, "caller_check", "refused", "caller sid required")
-            raise HTTPException(403, "caller sid required")
+            raise SidRequired(403, "caller sid required")
         if sid != call["caller_sid"]:
             if read:
                 raise HTTPException(403, "caller sid mismatch")

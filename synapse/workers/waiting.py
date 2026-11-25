@@ -1,5 +1,6 @@
 """Waiting mode: the cancel phrase, the turn gate and the directive pump."""
 import asyncio
+import random
 import logging
 import re
 import time
@@ -45,7 +46,8 @@ class DirectivePump:
     def __init__(self, client, say: Callable[[str], Awaitable[None]], on_mode: Callable[[str], None], *,
                  wait: float = 20.0, fail_safe: float = 60.0, clock=time.monotonic, backoff: float = 1.0,
                  dead_end: Callable[[], Awaitable[bool]] | None = None,
-                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False, person_tries: int = 10):
+                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False, person_tries: int = 10,
+                 park_interval: float = 30.0, park_jitter: float = 0.25, park_tick: float = 1.0):
         self.client, self.say, self.on_mode = client, say, on_mode
         # a person's typed chat reply: person(seq, text) delivers it as a person line (never spoken) and answers True once it is
         # settled; False keeps the directive and the pump asks for it again
@@ -61,6 +63,11 @@ class DirectivePump:
         self._held: str | None = None
         self.person_tries = person_tries  # tries per person turn: then the pump moves on and the turn stays open for the next worker
         self._tries: dict[int, int] = {}
+        # a turn the fast tries could not deliver is parked: retried on a slow timer (jittered) and at once when the caller's sid
+        # changes, without holding later directives, until it lands or the call ends (the sink answers True for a final refusal)
+        self.park_interval, self.park_jitter, self.park_tick = park_interval, park_jitter, park_tick
+        self._parked: dict[int, str] = {}
+        self._parker: asyncio.Task | None = None
         self._delay = backoff
 
     def consumed(self, seq: int) -> None:
@@ -68,6 +75,41 @@ class DirectivePump:
         self.after = max(self.after, seq)
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        finally:
+            if self._parker is not None:
+                self._parker.cancel()
+
+    def _park(self, seq: int, text: str) -> None:
+        self._parked[seq] = text
+        if self._parker is None or self._parker.done():
+            self._parker = asyncio.create_task(self._park_loop())
+
+    async def _park_loop(self) -> None:
+        sid = getattr(self.client, "caller_sid", None)
+        waited, due = 0.0, self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
+        while self._parked:
+            await asyncio.sleep(self.park_tick)
+            waited += self.park_tick
+            now_sid = getattr(self.client, "caller_sid", None)
+            if now_sid == sid and waited < due:
+                continue
+            sid, waited = now_sid, 0.0
+            due = self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
+            for seq, text in list(self._parked.items()):  # oldest first; one that still fails holds back only the ones after it
+                try:
+                    ok = await self.person(seq, text)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log.warning("a parked person turn was dropped: %s", type(e).__name__)
+                    ok = True
+                if not ok:
+                    break
+                del self._parked[seq]
+
+    async def _run(self) -> None:
         while True:
             try:
                 answer = await self.client.directives(self.after, self.wait, self.mode)
@@ -90,7 +132,8 @@ class DirectivePump:
                                 retry = True  # not delivered: later directives wait, so the order holds
                                 self._delay = min(self.backoff * 2 ** (n - 1), self.backoff * 8)
                                 break
-                            log.warning("a person turn was not delivered after %d tries; moving on, it stays open for the next worker", n)
+                            log.warning("a person turn was not delivered after %d tries; it is parked and retried slowly", n)
+                            self._park(d["seq"], d["text"])
                         self._tries.pop(d["seq"], None)
                         self.after = d["seq"]
                         continue

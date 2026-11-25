@@ -651,30 +651,31 @@ def _stub_client(status, body):
 
 
 @pytest.mark.parametrize("status,body", [(403, {"detail": "bad token"}), (403, {"detail": "denied by policy"}), (403, None),
-                                         (409, {"detail": "call ended"}), (422, {"detail": "no such person turn"}), (404, {"detail": "x"})])
+                                         (409, {"detail": "call ended"}), (422, {"detail": "no such person turn"}), (404, {"detail": "x"}),
+                                         (403, {"detail": "caller sid required"}), (409, {"detail": "reverify"})])  # words alone are not a code
 def test_a_refusal_that_will_not_change_settles_the_person_turn_without_a_retry(status, body, caplog):
     client, calls = _stub_client(status, body)
     assert _run(client.person_line(3, "secret words")) is True and len(calls) == 1
     assert "secret words" not in caplog.text and str(status) in caplog.text
 
 
-@pytest.mark.parametrize("status,body", [(403, {"detail": "caller sid required"}), (409, {"detail": "reverify", "reverify": True}),
+@pytest.mark.parametrize("status,body", [(403, {"detail": "caller sid required", "code": "caller_sid_required"}), (409, {"detail": "reverify", "reverify": True}),
                                          (429, {"detail": "slow"}), (503, {"detail": "seq repeat"})])
 def test_a_refusal_that_can_clear_is_retried(status, body):
     client, calls = _stub_client(status, body)
     assert _run(client.person_line(3, "x")) is False and len(calls) == 1
 
 
-def test_the_sid_refusal_strings_the_worker_retries_on_are_what_call_state_sends(w):
+def test_the_sid_refusal_codes_the_worker_retries_on_are_what_call_state_sends(w):
     call, _, eid = _escalated_chat(w, "chat+voice")
     cid = call["call_id"]
     assert _say(w, eid, "x").status_code == 200
     wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
     body = {"who": "person", "text": "x", "seq": 0, "directive": 3}
     r = w.c.post(f"/calls/{cid}/transcript", json=body, headers=wh)
-    assert (r.status_code, r.json()["detail"]) == (403, "caller sid required")
+    assert (r.status_code, r.json().get("code")) == (403, "caller_sid_required")
     r = w.c.post(f"/calls/{cid}/transcript", json=body, headers={**wh, "X-Caller-Sid": "PA_other"})
-    assert (r.status_code, r.json()["detail"]) == (409, "reverify")
+    assert (r.status_code, r.json().get("reverify")) == (409, True)
 
 
 def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_stays_open_for_the_next_worker(w):
@@ -707,6 +708,58 @@ def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_sta
     posted = []
     _run(_pump_until(_worker(w, cid), eng.directive_cursor(cid), posted, 2, catch_up=True))  # the next worker has the sid
     assert posted == ["stuck", "later"]
+
+
+def _parked_run(client, seconds, **kw):
+    """A real pump on `client` for a while; returns the pump."""
+    import asyncio
+
+    from synapse.workers.waiting import DirectivePump
+
+    async def go():
+        pump = DirectivePump(client, lambda t: asyncio.sleep(0), lambda m: None, person=client.person_line, wait=0, backoff=0,
+                             person_tries=2, park_tick=0.01, park_interval=0.1, park_jitter=0.0, **kw)
+        task = asyncio.create_task(pump.run())
+        await asyncio.sleep(seconds)
+        return pump, task
+    return go
+
+
+def test_a_parked_person_turn_is_delivered_when_the_caller_sid_arrives_later(w):
+    """chat+voice: the person typed before the caller joined the voice leg; the worker gets the sid a minute later."""
+    import asyncio
+    call, _, eid = _escalated_chat(w, "chat+voice")
+    cid = call["call_id"]
+    assert _say(w, eid, "typed early").status_code == 200
+    late = _worker(w, cid)
+    late.caller_sid = None
+
+    async def go():
+        pump, task = await _parked_run(late, 0.4)()
+        assert w.app.state.escalation.directive_state(cid, 3) == "open" and pump._parked  # parked, not abandoned
+        late.caller_sid = SID  # the participant joined
+        await asyncio.sleep(0.3)
+        task.cancel()
+        return pump
+    pump = _run(go())
+    assert w.app.state.escalation.directive_state(cid, 3) == "taken" and pump._parked == {}
+    assert [m["text"] for m in _lines(w, call)] == ["typed early"]
+
+
+def test_a_parked_person_turn_is_delivered_after_a_call_state_outage_longer_than_the_fast_cap(w):
+    import asyncio
+    call, _, eid = _escalated_chat(w, "chat")
+    cid = call["call_id"]
+    assert _say(w, eid, "through the outage").status_code == 200
+    client = _worker(w, cid, fail=5)  # five 500s: the two fast tries fail and the first slow ones too
+
+    async def go():
+        pump, task = await _parked_run(client, 1.0)()
+        task.cancel()
+        return pump
+    pump = _run(go())
+    assert pump.after >= 3 and w.app.state.escalation.directive_state(cid, 3) == "taken" and pump._parked == {}
+    assert [m["text"] for m in _lines(w, call)] == ["through the outage"]
 
 
 def test_person_line_on_an_ended_call_gives_up_instead_of_retrying_forever(w):

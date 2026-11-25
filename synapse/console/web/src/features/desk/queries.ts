@@ -53,6 +53,17 @@ export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
   }, [on, every, client]);
 }
 
+/** While `on`, tells the server when the page goes away (close, reload, navigate off), so a live chat goes back to the
+ *  assistant after the grace unless the next page beats first. `fetch` with keepalive, not sendBeacon: it carries the CSRF header. */
+export function useLeaving(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    const leave = () => { request(endpoints.agentLeaving, { keepalive: true }).catch(() => undefined); };
+    window.addEventListener('pagehide', leave);
+    return () => { window.removeEventListener('pagehide', leave); };
+  }, [on]);
+}
+
 /** Epoch ms, refreshed every second, for the offer countdown. */
 export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());

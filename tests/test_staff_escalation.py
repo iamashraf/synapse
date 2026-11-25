@@ -87,7 +87,8 @@ def test_off_unless_the_flag_is_set(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("method,path", [("PUT", "/staff/presence"), ("POST", "/staff/heartbeat"),
                                          ("GET", "/staff/escalations/offers"), ("POST", "/staff/escalations/x/accept"),
-                                         ("POST", "/staff/escalations/x/decline"), ("POST", "/staff/wrapup")])
+                                         ("POST", "/staff/escalations/x/decline"), ("POST", "/staff/wrapup"),
+                                         ("POST", "/staff/leaving")])
 def test_wrong_or_missing_staff_token_is_403(w, method, path):
     for headers in ({}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}):
         assert w.c.request(method, path, json={}, headers=headers).status_code == 403
@@ -118,6 +119,15 @@ def test_heartbeat_returns_state_and_reason(w):
 
 def test_heartbeat_without_presence_is_null(w):
     assert w.c.post("/staff/heartbeat", headers=w.h("nobody")).json() == {"ok": True, "presence": None, "reason": None}
+
+
+def test_leaving_declines_the_offer_and_sets_ready_to_not_ready(w):
+    eid = w.offer()
+    assert w.c.post("/staff/leaving", headers=w.h()).json() == {"ok": True}
+    assert w.app.state.escalation.store.get(eid).state == "queued"
+    p = w.app.state.escalation.store.presence("ann")
+    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+    assert w.c.post("/staff/leaving", headers=w.h("nobody")).json() == {"ok": True}
 
 
 def test_offers_list_is_for_that_agent_and_summary_is_masked(w):

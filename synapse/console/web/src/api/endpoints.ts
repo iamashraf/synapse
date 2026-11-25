@@ -94,6 +94,7 @@ export const endpoints = {
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),
   agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', parseHeartbeat),
+  agentLeaving: endpoint('agentLeaving', 'POST', '/api/agent/leaving', parseSayAck),
   agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
   agentMine: endpoint('agentMine', 'GET', '/api/agent/escalations/mine', parseRestore),
   agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
@@ -153,6 +154,7 @@ export const foundationRoutes: readonly Route[] = [
   // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
   contractRoute('PUT', '/api/agent/presence'),
   contractRoute('POST', '/api/agent/heartbeat'),
+  contractRoute('POST', '/api/agent/leaving'),
   contractRoute('GET', '/api/agent/escalations/offers'),
   contractRoute('GET', '/api/agent/escalations/mine'),
   contractRoute('POST', '/api/agent/escalations/{eid}/accept'),

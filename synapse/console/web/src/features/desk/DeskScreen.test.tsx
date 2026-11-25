@@ -2,10 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
+import { getCsrfToken } from '@/api/client';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { resetFixtureDesk, setFixtureDeskDelay } from '@/api/fixtures/desk';
 import { fixtureTransport } from '@/api/fixtures/transport';
-import type { Transport } from '@/api';
+import type { Transport, TransportRequest } from '@/api';
 import { renderApp } from '@/test/helpers';
 import { deskTestIds } from './testIds';
 
@@ -285,6 +286,39 @@ describe('desk follows the server presence', () => {
       await waitFor(() => { expect(pressed()).toBe('true'); });
       expect(screen.queryByText('You are Not ready')).toBeNull();
     });
+  });
+});
+
+describe('desk closing the page', () => {
+  function watchLeaving() {
+    const sent: TransportRequest[] = [];
+    const transport: Transport = (request) => {
+      if (request.url === '/api/agent/leaving') sent.push(request);
+      return fixtureTransport(request);
+    };
+    setTransport(transport);
+    return sent;
+  }
+
+  it('tells the server once on pagehide, with keepalive and the CSRF header', async () => {
+    const sent = watchLeaving();
+    await goReady();
+    await screen.findAllByTestId(deskTestIds.offer);
+    window.dispatchEvent(new Event('pagehide'));
+    await waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(sent[0]?.method).toBe('POST');
+    expect(sent[0]?.keepalive).toBe(true);
+    expect(sent[0]?.headers['X-CSRF-Token']).toBe(getCsrfToken());
+    expect(getCsrfToken()).toBeTruthy();
+  });
+
+  it('sends nothing while offline', async () => {
+    const sent = watchLeaving();
+    renderApp('/desk');
+    await screen.findByText('You are offline');
+    window.dispatchEvent(new Event('pagehide'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(sent).toHaveLength(0);
   });
 });
 

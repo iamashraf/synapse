@@ -1,7 +1,7 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say, end, restore (mine) and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end, restore (mine), leaving and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
@@ -114,6 +114,12 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.post("/heartbeat", response_model=HeartbeatOut)
     async def heartbeat(request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", "/staff/heartbeat")  # not audited, as in call-state: one row every few seconds
+
+    @r.post("/leaving")
+    async def leaving(request: Request, who: Subject = Depends(require(ACTION))):
+        # the desk page's pagehide: once per close, so audited here (call-state does not audit it, like the heartbeat)
+        await proxy(request, who, "POST", "/staff/leaving", audited="agent.leaving")
+        return {"ok": True}
 
     @r.get("/escalations/offers")
     async def offers(request: Request, who: Subject = Depends(require(ACTION))):

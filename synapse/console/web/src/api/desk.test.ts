@@ -70,10 +70,10 @@ describe('desk parsers', () => {
 });
 
 describe('desk endpoints', () => {
-  it('lists the nine gateway routes in foundationRoutes', () => {
-    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
+  it('lists the ten gateway routes in foundationRoutes', () => {
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'POST /api/agent/leaving', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
-    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentLeaving, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
       expect(wanted).toContain(`${e.method} ${e.path}`);
     }
   });
@@ -104,6 +104,7 @@ describe('desk fixtures', () => {
     expect(await request(endpoints.agentDecline, { params: { eid: 'a1b2c3d4e5f6' } })).toEqual({ eid: 'a1b2c3d4e5f6', state: 'declined' });
     expect(await request(endpoints.agentPresence, { body: { state: 'ready' } })).toEqual({ state: 'ready' });
     await request(endpoints.agentHeartbeat);
+    expect(await request(endpoints.agentLeaving)).toEqual({ ok: true });
     expect(await request(endpoints.agentWrapup, { body: { disposition: 'resolved' } })).toEqual({ state: 'ready', disposition: 'resolved' });
   });
   it('ends an accepted chat, and refuses to end one that was never accepted', async () => {

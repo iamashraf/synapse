@@ -13,17 +13,19 @@ export interface TransportRequest {
   readonly body: string | undefined;
   readonly signal: AbortSignal;
   readonly scenario: Scenario | undefined;
+  readonly keepalive?: boolean | undefined;
 }
 
 /** Anything that turns a request into a Response: `fetch` in production, the fixture adapter in fixture mode. */
 export type Transport = (request: TransportRequest) => Promise<Response>;
 
-export const fetchTransport: Transport = ({ method, url, headers, body, signal }) =>
+export const fetchTransport: Transport = ({ method, url, headers, body, signal, keepalive }) =>
   fetch(url, {
     method,
     headers,
     body: body ?? null,
     signal,
+    keepalive: keepalive ?? false,
     credentials: 'same-origin',
     cache: 'no-store',
     redirect: 'error',

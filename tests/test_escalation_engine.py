@@ -530,14 +530,93 @@ def test_queue_view_for_an_agent_shows_counts_and_own_offers_only_and_for_a_supe
     assert {e.eid for e in sup.escalations} == {a.eid, b.eid}
 
 
-def test_force_offline_ends_an_offer_the_user_holds(env):
+def chat_live(env, user="u1", call=CALL):
+    env.sign_in(user)
+    env.eng.trigger(call, "front_door", "caller_request", "asked_for_person", kind="chat")
+    env.eng.tick()
+    eid = env.store.open_escalation_of(call).eid
+    env.eng.accept(user, eid)
+    env.eng.track_seen(call)
+    return eid
+
+
+def test_chat_owner_silent_past_ttl_returns_to_ai_after_grace(env):
+    eid = chat_live(env)
+    env.t += 46  # the owner's last beat was at sign-in
+    env.eng.tick()
+    e = env.store.get(eid)
+    assert (e.state, e.media_lost_since) == ("live", env.t)
+    env.t += 20
+    env.eng.tick()
+    e = env.store.get(eid)
+    assert (e.state, e.outcome) == ("returned", "media_lost") and env.keys()[-1] == "back_to_ai"
+    moves = [(p["state"], p["reason"]) for _, _, p in env.sink.kinds("presence") if p["user"] == "u1"]
+    # the hand-back puts the owner in wrap-up; the same tick's expiry sweep then sees the stale beat
+    assert moves[-2:] == [("wrap_up", None), ("not_ready", "connection_lost")]
+    p = env.store.presence("u1")
+    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+
+
+def test_heartbeat_inside_the_grace_clears_it(env):
+    eid = chat_live(env)
+    env.eng.leaving("u1")
+    env.t += 2
+    env.eng.heartbeat("u1")  # the reload: the new page beats
+    env.t += 25
+    env.eng.tick()
+    e = env.store.get(eid)
+    assert (e.state, e.media_lost_since) == ("live", None)
+
+
+def test_leaving_on_a_live_chat_returns_it_after_the_grace_and_keeps_on_call(env):
+    eid = chat_live(env)
+    env.t += 3
+    env.eng.leaving("u1")
+    assert env.store.get(eid).media_lost_since == env.t and env.store.presence("u1").state == "on_call"
+    env.t += 20
+    env.eng.tick()
+    e = env.store.get(eid)
+    assert (e.state, e.outcome) == ("returned", "media_lost") and env.keys()[-1] == "back_to_ai"
+
+
+def test_voice_escalation_ignores_heartbeat_age(env):
+    eid = to_live(env)
+    env.t += 46
+    env.eng.tick()
+    assert (env.store.get(eid).state, env.store.get(eid).media_lost_since) == ("live", None)
+    lost = env.t
+    env.eng.media_lost(CALL, lost)
+    env.t += 1
+    env.eng.heartbeat("u1")
+    env.eng.tick()
+    assert env.store.get(eid).media_lost_since == lost  # only the room's media_ok clears it
+
+
+def test_leaving_declines_an_offer_and_sets_ready_to_not_ready(env):
     env.sign_in("u1")
     r = env.trigger()
     env.eng.tick()
-    env.eng.force_offline("u1")
+    env.eng.leaving("u1")
     e = env.store.get(r.eid)
     assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ("u1",))
-    assert env.store.presence("u1").state == "offline"
+    p = env.store.presence("u1")
+    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+
+
+def test_leaving_keeps_wrap_up(env):
+    chat_live(env)
+    env.eng.hand_back(CALL)
+    p = env.store.presence("u1")
+    assert p.state == "wrap_up"
+    env.eng.leaving("u1")
+    assert env.store.presence("u1") == p
+
+
+def test_leaving_on_a_live_voice_call_changes_nothing(env):
+    eid = to_live(env)
+    before, p = env.store.get(eid), env.store.presence("u1")
+    env.eng.leaving("u1")
+    assert env.store.get(eid) == before and env.store.presence("u1") == p
 
 
 def test_tick_is_idempotent_at_the_same_instant(env):

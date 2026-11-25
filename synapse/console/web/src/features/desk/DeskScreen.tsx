@@ -8,7 +8,7 @@ import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { lastBeatSeq, useNow, useOffers, useServerPresence } from './queries';
+import { lastBeatSeq, useLeaving, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -89,6 +89,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
   const server = useServerPresence();
   const offers = useOffers(presence === 'ready' && !taken);
+  useLeaving(presence !== 'offline');
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({

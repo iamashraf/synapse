@@ -229,6 +229,7 @@ const routes: readonly Route[] = [
     return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');
   }, 'desk.handle'),
   route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: fixtureHeartbeat() }), 'desk.handle'),
+  route('POST', '/api/agent/leaving', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/offers', ({ empty }) => ({ status: 200, body: { offers: empty ? [] : fixtureOffers() } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/mine', () => ({ status: 200, body: fixtureMine() }), 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/accept', ({ params }) => {

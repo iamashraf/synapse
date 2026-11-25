@@ -118,7 +118,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
-                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.caller_verification", "staff.heartbeat", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.caller_verification", "staff.heartbeat", "staff.leaving", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)

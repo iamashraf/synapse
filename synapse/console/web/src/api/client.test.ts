@@ -54,6 +54,20 @@ describe('request', () => {
     expect(calls[0]?.body).toBe('{"presence":"ready"}');
   });
 
+  it('passes keepalive to the transport only when asked, and fetch gets it', async () => {
+    const calls = fake(() => json(200, { presence: 'ready' }));
+    await request(endpoints.setMyPresence, { body: { presence: 'ready' } });
+    await request(endpoints.setMyPresence, { body: { presence: 'ready' }, keepalive: true });
+    expect([calls[0]?.keepalive, calls[1]?.keepalive]).toEqual([undefined, true]);
+    const { fetchTransport } = await import('./transport');
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(200, {}));
+    const sent = calls[1];
+    if (!sent) throw new Error('no request');
+    await fetchTransport(sent);
+    expect(spy.mock.calls[0]?.[1]?.keepalive).toBe(true);
+    spy.mockRestore();
+  });
+
   it('sends the CSRF token as exactly X-CSRF-Token on every non-GET method', async () => {
     setCsrfToken('tok');
     const calls = fake(() => json(200, { presence: 'ready' }));

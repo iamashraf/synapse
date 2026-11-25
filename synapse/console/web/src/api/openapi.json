@@ -3342,6 +3342,22 @@
         "summary": "Heartbeat"
       }
     },
+    "/api/agent/leaving": {
+      "post": {
+        "operationId": "leaving_api_agent_leaving_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Leaving"
+      }
+    },
     "/api/agent/presence": {
       "put": {
         "operationId": "presence_api_agent_presence_put",

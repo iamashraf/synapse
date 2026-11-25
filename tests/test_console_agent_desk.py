@@ -15,6 +15,7 @@ HEARTBEAT = {"ok": True, "presence": "not_ready", "reason": "missed_offer"}
 ACCEPTED = {"eid": EID, "state": "connecting", "token": JWT, "room": "call-" + "c" * 32, "identity": "agent-human-ann"}
 ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/presence"),
           ("POST", "/api/agent/heartbeat", None, "POST", "/staff/heartbeat"),
+          ("POST", "/api/agent/leaving", None, "POST", "/staff/leaving"),
           ("GET", "/api/agent/escalations/offers", None, "GET", "/staff/escalations/offers"),
           ("GET", "/api/agent/escalations/mine", None, "GET", "/staff/escalations/mine"),
           ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
@@ -25,7 +26,7 @@ ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/pres
 AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
            f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say",
            f"/staff/escalations/{EID}/hand_back": "agent.end",
-           "/staff/escalations/mine": "agent.restore"}
+           "/staff/escalations/mine": "agent.restore", "/staff/leaving": "agent.leaving"}
 
 
 def desk_rows(env):
@@ -104,6 +105,11 @@ def test_heartbeat_forwards_the_state_and_reason_and_nothing_else(desk):
     assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
     desk.answer = lambda req: httpx.Response(200, json={**HEARTBEAT, "token": "t" * 40, "user": "ann"})
     assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
+
+
+def test_leaving_answers_ok_and_nothing_else(desk):
+    desk.answer = lambda req: httpx.Response(200, json={"ok": True, "token": "t" * 40, "user": "ann"})
+    assert send(desk.env.agent, "POST", "/api/agent/leaving", None).json() == {"ok": True}
 
 
 def test_the_heartbeat_reply_has_a_response_model():

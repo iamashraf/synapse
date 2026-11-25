@@ -81,6 +81,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/audit/verify", "audit.read"),
     ("PUT", "/api/agent/presence", "desk.handle"),
     ("POST", "/api/agent/heartbeat", "desk.handle"),
+    ("POST", "/api/agent/leaving", "desk.handle"),
     ("GET", "/api/agent/escalations/offers", "desk.handle"),
     ("GET", "/api/agent/escalations/mine", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/accept", "desk.handle"),

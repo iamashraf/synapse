@@ -384,15 +384,19 @@ class EscalationEngine:
             return None
         return self._do(f)
 
-    def force_offline(self, user) -> None:
+    def leaving(self, user) -> None:
+        """The desk page is closing: drop the user's offers, start the grace on their live chat, and a ready user stops
+        taking offers. On call, wrap-up and offline stay: a reload restores the desk from them, and its next beat ends the grace."""
         def f(op):
+            now = self.clock()
             for e in self.store.all_open():
                 if e.state == "offered" and e.offered_to == user:
                     self._move(op, e, machine.Decline(user))
-            p = self.store.presence(user)
-            if p:
-                self._put_presence(op, replace(p, state="offline", reason=None, since=self.clock(),
-                                               wrapup_until=None, wrapup_extended=False))
+                elif e.state == "live" and e.kind == "chat" and e.owner == user and e.media_lost_since is None:
+                    self.store.put(replace(e, media_lost_since=now))
+            p = self.store.presence(user)  # read after the declines: a declined offer has moved it
+            if p and p.state == "ready":
+                self._put_presence(op, replace(p, state="not_ready", reason="connection_lost", since=now))
         self._do(f)
 
     def _wrapping(self, user) -> Presence:
@@ -445,6 +449,17 @@ class EscalationEngine:
         due("offered", lambda e: machine.RingExpired(e.offered_to), lambda e: (e.offer_expires or now + 1) <= now)
         due("connecting", lambda e: machine.ConnectTimeout(), lambda e: (e.connect_deadline or now + 1) <= now)
         due("queued", lambda e: machine.MaxWait(), lambda e: (e.max_wait_at or now + 1) <= now)
+        # a chat has no room to report its person gone: a silent owner (no beat for the TTL) starts the same grace;
+        # a beat after the grace started (a reload) ends it. Voice rows keep the room's own media_lost/media_ok.
+        for e in self.store.all_open():
+            if e.state != "live" or e.kind != "chat" or not e.owner:
+                continue
+            p = self.store.presence(e.owner)
+            gone = p is None or now - p.last_heartbeat >= pres.HEARTBEAT_TTL
+            if gone and e.media_lost_since is None:
+                self.store.put(replace(e, media_lost_since=now))
+            elif not gone and e.media_lost_since is not None and p.last_heartbeat > e.media_lost_since:
+                self.store.put(replace(e, media_lost_since=None))
         due("live", lambda e: machine.MediaLost(),
             lambda e: e.media_lost_since is not None and now - e.media_lost_since >= _MEDIA_LOST_S)
         due("queued", lambda e: machine.ReassureDue(),

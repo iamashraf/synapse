@@ -357,6 +357,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         seen = eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
         return {"ok": True, "presence": seen[0] if seen else None, "reason": seen[1] if seen else None}
 
+    @r.post("/staff/leaving")
+    def leaving(user: str = Depends(user_of)):
+        eng.leaving(user)  # not audited, like the heartbeat; an escalation it moves writes its own rows
+        return {"ok": True}
+
     @r.get("/staff/escalations/offers")
     def offers(user: str = Depends(user_of)):
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,

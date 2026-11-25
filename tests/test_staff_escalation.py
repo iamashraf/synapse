@@ -306,6 +306,25 @@ def test_transferred_on_a_call_that_was_not_transferred_is_422(w):
     assert eng.store.presence("ann").state == "wrap_up" and eng.store.get(eid).outcome == "handed_back"
 
 
+def test_the_receiving_person_sees_the_same_context_after_a_transfer(w):
+    from synapse.escalation.model import Queue
+    eid, eng = _live_and_back(w)
+    with eng.store.tx():
+        eng.store.put_queues([*eng.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
+                             eng.store.queue_map())
+    w.ready("bob")
+    w.app.state.escalation.tick()
+    before = {k: v for k, v in eng.store.get(eid).attachment.items()}
+    new = eng.transfer("ann", eid, "spec").eid
+    eng.tick()
+    r = w.c.get("/staff/escalations/offers", headers=w.h("bob"))
+    assert r.status_code == 200, r.text
+    (o,) = r.json()["offers"]
+    assert (o["eid"], o["trigger"], o["kind"]) == (new, "transfer", eng.store.get(eid).kind)
+    assert o["summary"] == before["summary"] and o["verification"] == before.get("verification", "")
+    assert "4111" not in json.dumps(o)
+
+
 def test_a_worker_cannot_send_the_transfer_trigger(w):
     call = w.c.post("/calls", json={"channel": "chat"}).json()
     cid = call["call_id"]

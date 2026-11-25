@@ -1022,6 +1022,7 @@ def test_transfer_audits_escalation_transferred_once(env, monkeypatch, caplog):
     env.eng.transfer("ann", eid, "spec")
     assert [a.reason for a in env.audit[n:]] == ["escalation closed", "escalation queued", "escalation transferred"]
     assert all(a.call_id == CALL for a in env.audit[n:]) and "escalation audit failed" not in caplog.text
+    assert reasons.registered("escalation transferred")
 
 
 def take(env, user, eid):

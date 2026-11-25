@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from console_fixtures import ORIGIN, PIN, PW, FakeCallState, Env
 from synapse.console.audit import REASONS
 from synapse.console.calls_api import CallsConfig
-from synapse.console.callstate_client import CallStateDown, HttpCallState, Refused
+from synapse.console.callstate_client import CallStateDown, HttpCallState
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 CID = "C4821"
@@ -199,30 +199,32 @@ def test_a_malformed_locks_answer_is_dependency_down(tmp_path):  # a read change
     clean(e, r)
 
 
-def test_a_call_state_refusal_is_refused_denied_and_its_text_stays_there(tmp_path):
-    e = world(tmp_path)
-    e.cs.raise_ = Refused(403, "forbidden", f"no for {CID} pin {PIN}")
-    r = unlock(e.sup)
-    assert r.status_code == 503 and "no for" not in r.text
-    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("refused", "denied")]
-    clean(e, r)
-
-
 def test_not_configured(tmp_path):
     e = Env(tmp_path)
     assert locks(e.sup).status_code == 503 and unlock(e.sup).status_code == 503
 
 
 # ---- rate limit --------------------------------------------------------------------------------------------------
-def test_ten_lock_requests_a_minute_per_session_shared_by_both_routes(tmp_path):  # mutants: no limit; the app's 30; one per route
+def test_three_unlocks_a_minute_per_session_and_reads_do_not_spend_them(tmp_path):  # mutants: no limit; the app's 30; one shared limiter
     e = world(tmp_path)
-    assert [locks(e.sup).status_code for _ in range(5)] + [unlock(e.sup).status_code for _ in range(5)] == [200] * 10
-    a, b = locks(e.sup), unlock(e.sup)
-    assert a.status_code == b.status_code == 429 and a.headers["Retry-After"] == "60"
-    assert a.json()["error"]["message"] == "Too many lock requests. Try again in a minute."
-    assert len(e.cs.requests) == 10
-    assert [(x["outcome"], x["reason"]) for x in rows(e)][-2:] == [("denied", "rate_limit")] * 2
-    clean(e, a, b)
+    assert [locks(e.sup).status_code for _ in range(10)] == [200] * 10  # ten reads still leave every unlock
+    assert [unlock(e.sup).status_code for _ in range(3)] == [200] * 3
+    r = unlock(e.sup)
+    assert r.status_code == 429 and r.headers["Retry-After"] == "60"
+    assert r.json()["error"]["message"] == "Too many unlocks. Try again in a minute."
+    assert len(e.cs.unlocks) == 3
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")][-1] == ("denied", "rate_limit")
+    clean(e, r)
+
+
+def test_ten_lock_reads_a_minute_per_session(tmp_path):
+    e = world(tmp_path)
+    assert [locks(e.sup).status_code for _ in range(10)] == [200] * 10
+    r = locks(e.sup)
+    assert r.status_code == 429 and r.json()["error"]["message"] == "Too many lock checks. Try again in a minute."
+    assert len(e.cs.reads) == 10 and unlock(e.sup).status_code == 200  # a full read limit leaves the unlocks
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.locks_read")][-1] == ("denied", "rate_limit")
+    clean(e, r)
 
 
 def test_invalid_requests_do_not_spend_the_limit(tmp_path):
@@ -240,8 +242,8 @@ def test_no_id_or_pin_in_the_logs(tmp_path, caplog):  # mutant: the id logged on
         unlock(e.sup)
         e.cs.raise_, e.cs.down = None, True
         locks(e.sup), unlock(e.sup)
-        for _ in range(6):
-            locks(e.sup)
+        for _ in range(2):
+            unlock(e.sup)  # the 4th and 5th unlock: the 429 path
     assert "rate_limit" in json.dumps(e.audit.rows)  # the 429 path ran
     assert CID not in caplog.text and PIN not in caplog.text and "C4822" not in caplog.text
 
@@ -274,3 +276,63 @@ def test_client_refuses_an_unknown_kind():
     cs = HttpCallState("http://cs.test", staff_token="t" * 40, client=httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))))
     with pytest.raises(KeyError):
         asyncio.run(cs.unlock(CID, "card"))
+
+
+# ---- through the real client: what a supervisor sees for each upstream answer --------------------------------------
+def real(tmp_path, handler):
+    cs = HttpCallState("http://cs.test", staff_token="t" * 40, client=httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(handler)))
+    return Env(tmp_path, calls=CallsConfig(client=cs))
+
+
+def answer(status=200, body=None, exc=None):
+    def handler(req):
+        if exc is not None:
+            raise exc("planted " + PIN, request=req)
+        return httpx.Response(status, json={"unlocked": True, "pin_locked": False, "dob_locked": False} if body is None else body)
+    return handler
+
+
+@pytest.mark.parametrize("handler", [answer(500), answer(502), answer(503), answer(504), answer(exc=httpx.ReadTimeout), answer(exc=httpx.WriteTimeout),
+                                     answer(body={"nonsense": CID}), answer(body=[CID])],
+                         ids=["500", "502", "503", "504", "read_timeout", "write_timeout", "bad_shape", "not_a_dict"])
+def test_unlock_after_the_request_went_out_is_outcome_unknown(tmp_path, handler):  # call-state commits the unlock before its own audit row
+    e = real(tmp_path, handler)
+    r = unlock(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown"
+    assert r.json()["error"]["message"] == "The unlock result is not known. Check the lock status before trying again."
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("failure", "outcome unknown")]
+    clean(e, r)
+
+
+def test_unlock_that_never_reached_call_state_is_down(tmp_path):
+    e = real(tmp_path, answer(exc=httpx.ConnectError))
+    r = unlock(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("failure", "call_state_unavailable")]
+    clean(e, r)
+
+
+@pytest.mark.parametrize("handler", [answer(500), answer(504), answer(exc=httpx.ReadTimeout), answer(body={"pin_locked": "yes"})])
+def test_a_failed_lock_read_is_down(tmp_path, handler):  # a read changed nothing
+    e = real(tmp_path, handler)
+    r = locks(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+    assert rows(e, "customer.locks_read")[-1]["reason"] == "call_state_unavailable"
+    clean(e, r)
+
+
+def test_an_upstream_403_is_not_configured(tmp_path):  # call-state refusing the console identity: the staff token setting, never a 401/403 to the user
+    e = real(tmp_path, answer(403, {"error": {"code": "forbidden", "message": f"no for {CID}"}}))
+    r = unlock(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured" and "no for" not in r.text
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("failure", "call_state_unavailable")]
+    clean(e, r)
+
+
+def test_no_id_in_any_log_record_through_the_real_client(tmp_path, caplog):  # httpx's INFO line carries the upstream path
+    e = real(tmp_path, answer())
+    with caplog.at_level(logging.DEBUG):
+        assert locks(e.sup).status_code == 200 and unlock(e.sup).status_code == 200
+        unlock(e.sup, {**OK, "confirm_customer_id": "C4822"})
+    assert all(CID not in r.getMessage() and PIN not in r.getMessage() and "C4822" not in r.getMessage() for r in caplog.records)
+    assert CID not in caplog.text

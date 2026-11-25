@@ -47,7 +47,11 @@ def _refusal(r: httpx.Response) -> tuple[int, str, str, str] | None:
 
 
 class CallStateDown(Exception):
-    pass
+    """`status` is call-state's HTTP status when it answered with one, else None (transport, bad JSON, wrong shape)."""
+
+    def __init__(self, cause: str, status: int | None = None):
+        super().__init__(cause)
+        self.status = status
 
 
 class NotConfigured(CallStateDown):
@@ -133,7 +137,7 @@ class HttpCallState:
         if ok_404 and r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise CallStateDown(f"status {r.status_code}")
+            raise CallStateDown(f"status {r.status_code}", status=r.status_code)
         try:
             body = r.json()
         except ValueError:

@@ -2,7 +2,7 @@
 
 The lock read forwards to call-state's `GET /staff/customers/{id}/locks` (two booleans; an unknown id reads as not locked),
 and the unlock to `POST /admin/customers/{id}/pin_unlock` or `/dob_unlock`. The id travels in the body, never the console URL.
-An unlock needs `confirm: true` and the id typed a second time. Both routes share 10 requests a minute per session.
+An unlock needs `confirm: true` and the id typed a second time. Per session: 10 reads and 3 unlocks a minute.
 The customer id goes upstream and nowhere else: not echoed, not logged, not in the audit row (only a two-digit tail).
 """
 import json
@@ -16,13 +16,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from .agent_api import SENT
 from .auth import Subject, audit, require
 from .calls_api import _trace
-from .callstate_client import CallStateDown, NotConfigured, Refused
+from .callstate_client import CallStateDown, NotConfigured
 from .errors import ApiError
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 ACTION = "customers.unlock"
 CUSTOMER_ID = r"^C[0-9]{4}$"
+SENT_UNLOCK = SENT | {"WriteTimeout"}  # transport causes after (part of) the unlock request went out
 
 
 class LocksIn(BaseModel):
@@ -62,7 +63,8 @@ def build_router(calls) -> APIRouter:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry the upstream path (the customer id)
     r = APIRouter(prefix="/api/customers")
     client = calls.client
-    limiter = RateLimit(time.time, limit=10)  # both routes, per session: below the app's 30 so this message is the one seen
+    # per session, both below the app's 30 so these messages are the ones seen; reads never spend the unlocks
+    locks_limiter, unlock_limiter = RateLimit(time.time, limit=10), RateLimit(time.time, limit=3)
 
     def unavailable(e: Exception) -> ApiError:
         log.warning(json.dumps({"event": "customer_locks_upstream_failed", "error_type": type(e).__name__}))
@@ -70,23 +72,23 @@ def build_router(calls) -> APIRouter:
             return ApiError(503, "not_configured", "Customer locks are not configured on this server.")
         return ApiError(503, "dependency_down", "The lock service is not available right now. Nothing was confirmed.")
 
-    def gate(request: Request, who: Subject, action: str, cid: str) -> tuple:
+    def gate(request: Request, who: Subject, action: str, cid: str, limiter: RateLimit, words: str) -> tuple:
         ctx, res = request.app.state.ctx, f"customer:C**{cid[-2:]}"
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
             audit(ctx, who.user.id, action, res, "denied", "rate_limit")
-            raise ApiError(429, "rate_limited", "Too many lock requests. Try again in a minute.", headers={"Retry-After": "60"})
+            raise ApiError(429, "rate_limited", f"Too many {words}. Try again in a minute.", headers={"Retry-After": "60"})
         return ctx, res
 
     @r.post("/locks", response_model=LocksOut)
     async def locks(body: LocksIn, request: Request, who: Subject = Depends(require(ACTION))):
-        ctx, res = gate(request, who, "customer.locks_read", body.customer_id)
+        ctx, res = gate(request, who, "customer.locks_read", body.customer_id, locks_limiter, "lock checks")
         try:
             with _trace(request):
                 raw = await client.customer_locks(body.customer_id)
             out = LocksOut.model_validate({"customer": res[9:], "pin_locked": raw["pin_locked"], "dob_locked": raw["dob_locked"]})
-        except (CallStateDown, Refused, ValidationError, KeyError, TypeError) as e:  # a read changed nothing: always "not available"
+        except (CallStateDown, ValidationError, KeyError, TypeError) as e:  # a read changed nothing: always "not available"
             audit(ctx, who.user.id, "customer.locks_read", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         audit(ctx, who.user.id, "customer.locks_read", res, "success", "ok")
@@ -94,21 +96,18 @@ def build_router(calls) -> APIRouter:
 
     @r.post("/unlock", response_model=UnlockOut)
     async def unlock(body: UnlockIn, request: Request, who: Subject = Depends(require(ACTION))):
-        ctx, res = gate(request, who, "customer.unlock", body.customer_id)
+        ctx, res = gate(request, who, "customer.unlock", body.customer_id, unlock_limiter, "unlocks")
         audit(ctx, who.user.id, "customer.unlock", res, "attempt", "ok")
         try:
             with _trace(request):
                 raw = await client.unlock(body.customer_id, body.kind)
             out = UnlockOut.model_validate({"customer": res[9:], "kind": body.kind, "unlocked": raw["unlocked"]})
-        except Refused as e:
-            log.info(json.dumps({"event": "customer_unlock_refused", "code": e.code, "upstream_ref": e.ref}))
-            audit(ctx, who.user.id, "customer.unlock", res, "refused", "denied")
-            raise unavailable(e) from None
         except (CallStateDown, ValidationError, KeyError, TypeError) as e:
-            if not isinstance(e, CallStateDown) or str(e) in SENT:  # the request went out: call-state may have lifted the lock
+            # the request went out: call-state commits the unlock before its own audit row, so even a 5xx may follow a lifted lock
+            if not isinstance(e, CallStateDown) or (e.status or 0) >= 500 or str(e) in SENT_UNLOCK:
                 log.warning(json.dumps({"event": "customer_unlock_outcome_unknown", "error_type": type(e).__name__}))
                 audit(ctx, who.user.id, "customer.unlock", res, "failure", "outcome unknown")
-                raise ApiError(503, "outcome_unknown", "The unlock result is not known. Check the locks again before retrying.") from None
+                raise ApiError(503, "outcome_unknown", "The unlock result is not known. Check the lock status before trying again.") from None
             audit(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         audit(ctx, who.user.id, "customer.unlock", res, "success" if out.unlocked else "failure", "unlocked" if out.unlocked else "was_not_locked")

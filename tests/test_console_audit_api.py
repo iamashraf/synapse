@@ -1,5 +1,6 @@
 """GET /api/audit and /api/audit/verify: audit.read (supervisor + superuser only), masked, bounded, tamper-aware."""
 import json
+import os
 import time
 
 import pytest
@@ -119,6 +120,8 @@ def test_list_with_a_missing_root_reports_chain_ok_and_no_chain_rows(tmp_path):
 
 
 def locked_root(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("chmod(0) does not stop root from reading")
     (tmp_path / "up").mkdir()
     (tmp_path / "up" / "chain").mkdir()
     (tmp_path / "up").chmod(0)

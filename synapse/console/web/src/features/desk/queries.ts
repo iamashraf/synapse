@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type Heartbeat } from '@/api';
+import { apiQuery, endpoints, isApiError, request, type Heartbeat } from '@/api';
 
 export const OFFER_POLL_MS = 3000;
 /** call-state signs an agent out after 45 s without a heartbeat. */
@@ -22,9 +22,17 @@ export function useTransferTargets(eid: string) {
   return useQuery({ ...apiQuery(endpoints.agentTransferTargets, { params: { eid } }), staleTime: 0, gcTime: 0, retry: false });
 }
 
-/** Moves the call to the queue `qid`. The answer's eid is the NEW escalation in that queue, never this desk's own call. */
-export function useTransfer(eid: string) {
-  return useMutation({ mutationFn: (qid: string) => request(endpoints.agentTransfer, { params: { eid }, body: { qid } }) });
+/** Moves the call to the queue `qid`. The answer's eid is the NEW escalation in that queue, never this desk's own call.
+ *  `onMoved` is an option of the mutation itself, so it runs even if the dialog that asked has gone. */
+export function useTransfer(eid: string, onMoved: (name: string | null) => void, onSettled?: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (qid: string) => request(endpoints.agentTransfer, { params: { eid }, body: { qid } }),
+    onSuccess: (out) => { onMoved(out.name); },
+    // A queue that stopped taking calls is read again, so the list tells the truth. Other refusals leave the list as it is.
+    onError: (error) => { if (isApiError(error) && (error.code === 'target_unavailable' || error.code === 'bad_target')) void client.invalidateQueries({ queryKey: apiQuery(endpoints.agentTransferTargets, { params: { eid } }).queryKey }); },
+    onSettled: () => { onSettled?.(); },
+  });
 }
 
 export const TRANSCRIPT_POLL_MS = 2500;

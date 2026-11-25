@@ -26,7 +26,7 @@ function historyTurns(handoff: AcceptHandoff): Turn[] {
   return handoff.kind === 'chat' ? handoff.history.map((line) => ({ at: line.ts, who: line.role, text: line.text })) : [];
 }
 
-function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice }) {
+function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice; readonly onJoined: (joined: boolean) => void }) {
   const session = useRef<VoiceSession | undefined>(undefined);
   const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
   const [muted, setMuted] = useState(false);
@@ -37,6 +37,7 @@ function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff
     mounted.current = true;
     return () => { mounted.current = false; void session.current?.leave(); session.current = undefined; };
   }, []);
+  useEffect(() => { onJoined(state === 'joined'); }, [state, onJoined]);
   const join = () => {
     setState('joining');
     setProblem(undefined);
@@ -133,8 +134,11 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, ca
   const ended = detail.data?.state === 'ended';
   const end = useEnd(handoff.eid);
   const [transferring, setTransferring] = useState(false);
-  // Live is what the call's own record says. A failed read leaves it to the server, which refuses a call that cannot move.
-  const notLive = ended ? m.transfer.notLive : detail.isPending ? m.transfer.connecting : undefined;
+  const [audioOn, setAudioOn] = useState(false);
+  // A voice call goes live on the agent's own audio: until then (or while the server still says connecting) there is nothing to move.
+  // A failed read of the call's record leaves the rest to the server, which refuses a call that cannot move.
+  const connected = handoff.kind !== 'voice' || audioOn || handoff.state === 'live';
+  const notLive = ended ? m.transfer.notLive : !connected ? m.transfer.joinFirst : detail.isPending ? m.transfer.connecting : undefined;
   const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
   const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
   return (
@@ -143,13 +147,13 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, ca
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
           {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
-          {canTransfer && <Button icon="users" {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
+          {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
       {canTransfer && <TransferDialog open={transferring} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
-      {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
+      {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} onJoined={setAudioOn} />}
       {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
       <Panel title={m.call.transcriptTitle}>
         <p className="xs muted">{m.call.transcriptCaption}</p>

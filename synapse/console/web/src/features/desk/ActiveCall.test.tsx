@@ -135,4 +135,21 @@ describe('ActiveCall transfer button', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Transfer' }));
     await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
   });
+  it('on a voice call stays blocked, with its reason, until the audio is joined', async () => {
+    setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('a1b2c3d4e5f6');
+    const user = userEvent.setup();
+    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'connecting' }} joinVoice={() => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() })} onWrapUp={() => undefined} canTransfer />);
+    await waitFor(() => { expect(screen.getByText('Join the audio first.')).toBeTruthy(); });
+    expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Join audio' }));
+    await screen.findByText('You are on the call.');
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBeNull(); });
+    await user.click(screen.getByRole('button', { name: 'Leave audio' }));
+    await waitFor(() => { expect(screen.getByText('Join the audio first.')).toBeTruthy(); });
+  });
+  it('on a restored voice call the server already calls live, needs no join', async () => {
+    setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('a1b2c3d4e5f6');
+    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'live' }} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} canTransfer />);
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBeNull(); });
+  });
 });

@@ -9,6 +9,8 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { deskTestIds } from './testIds';
 
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
 beforeEach(() => {
   setFixtureUser('agent');
   setFixtureDeskDelay(0);
@@ -75,5 +77,29 @@ describe('transfer on the desk', () => {
     await user.click(screen.getByRole('button', { name: 'End call' }));
     const select = await screen.findByRole('combobox', { name: 'How did it end' });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Resolved', 'Callback needed', 'No answer']);
+  });
+
+  it('puts focus on Save wrap-up after a transfer and after End call', async () => {
+    const { user } = await takeChat();
+    await transferTo(user, 'Cards');
+    await screen.findByText('Transferred to Cards.');
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
+  });
+  it('after End call focus lands on Save wrap-up too', async () => {
+    const { user } = await takeChat();
+    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await screen.findByRole('combobox', { name: 'How did it end' });
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
+  });
+  it('goes to wrap-up when Keep the call follows a lost answer for a call that did move', async () => {
+    setTransport(async (request) => {
+      const answer = await fixtureTransport(request);
+      return request.method === 'POST' && request.url.endsWith('/transfer') ? json(503, { error: { code: 'outcome_unknown', message: 'x', ref: 'e-1' } }) : answer;
+    });
+    const { user } = await takeChat();
+    await transferTo(user, 'Cards');
+    await user.click(await screen.findByRole('button', { name: 'Keep the call' }));
+    await screen.findByText('Transferred to Cards.');
+    expect(screen.queryByTestId(deskTestIds.active)).toBeNull();
   });
 });

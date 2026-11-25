@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
@@ -23,9 +24,28 @@ beforeEach(() => {
 function show(over: { onClose?: () => void; onTransferred?: (name: string | null) => void } = {}) {
   const onClose = over.onClose ?? vi.fn();
   const onTransferred = over.onTransferred ?? vi.fn();
-  renderWithProviders(<TransferDialog open eid={EID} onClose={onClose} onTransferred={onTransferred} />);
-  return { onClose, onTransferred };
+  let set: (open: boolean) => void = () => undefined;
+  function Host() {
+    const [open, setOpen] = useState(true);
+    set = (next) => { act(() => { setOpen(next); }); };
+    return <TransferDialog open={open} eid={EID} onClose={onClose} onTransferred={onTransferred} />;
+  }
+  renderWithProviders(<Host />);
+  return { onClose, onTransferred, set: (open: boolean) => { set(open); } };
 }
+/** The transfer reaches the server and moves the call, but the answer is lost. */
+const movedButLost: Transport = async (request) => {
+  const answer = await fixtureTransport(request);
+  return request.method === 'POST' && request.url.endsWith('/transfer')
+    ? json(503, { error: { code: 'outcome_unknown', message: 'x', ref: 'e-1' } })
+    : answer;
+};
+const held = () => {
+  let release: () => void = () => undefined;
+  const transport: Transport = (request) => (request.method === 'POST' && request.url.endsWith('/transfer')
+    ? new Promise<Response>((resolve) => { release = () => { void fixtureTransport(request).then(resolve); }; }) : fixtureTransport(request));
+  return { transport, release: () => { release(); } };
+};
 const queue = (name: string) => screen.findByRole('radio', { name: new RegExp(`^${name}`) });
 
 describe('TransferDialog', () => {
@@ -164,5 +184,109 @@ describe('TransferDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await queue('Cards');
     expect(within(screen.getByRole('group', { name: 'Queue' })).getAllByRole('radio').length).toBeGreaterThan(1);
+  });
+
+  it('cannot be closed while the request runs, says so, and still finishes the transfer', async () => {
+    const slow = held();
+    setTransport(slow.transport);
+    const user = userEvent.setup();
+    const { onClose, onTransferred } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('button', { name: 'Transferring' });
+    expect(screen.getByRole('status').textContent).toContain('Transferring');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Keep the call' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Keep the call' }).getAttribute('aria-disabled')).toBe('true');
+    slow.release();
+    await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
+  });
+
+  it('tells the desk the call moved even if the dialog was taken away while the request ran', async () => {
+    const slow = held();
+    setTransport(slow.transport);
+    const user = userEvent.setup();
+    const { onTransferred, set } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('button', { name: 'Transferring' });
+    set(false);
+    slow.release();
+    await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
+  });
+
+  it('locks the queue once the result is not known, and Try again sends the same one', async () => {
+    const posts: unknown[] = [];
+    let lose = true;
+    setTransport(async (request) => {
+      if (request.method === 'POST' && request.url.endsWith('/transfer')) posts.push(JSON.parse(String(request.body)));
+      return lose ? movedButLost(request) : fixtureTransport(request);
+    });
+    const user = userEvent.setup();
+    const { onTransferred } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('radio', { name: /^General/ }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: /^General/ }));
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: /^Cards/ }).checked).toBe(true);
+    lose = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
+    expect(posts).toEqual([{ qid: 'cards' }, { qid: 'cards' }]);
+  });
+
+  it('after an unknown result, Keep the call asks the server where the call is and hands the move to the desk', async () => {
+    setTransport(movedButLost);
+    const user = userEvent.setup();
+    const { onClose, onTransferred } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    await user.click(screen.getByRole('button', { name: 'Keep the call' }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => { expect(onTransferred).toHaveBeenCalledWith('Cards'); });
+  });
+
+  it('after an unknown result where the call did not move, the desk stays on the call and the choice is free again', async () => {
+    setFixtureTransferFailure('unknown');
+    const user = userEvent.setup();
+    const { onTransferred, set } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    await user.click(screen.getByRole('button', { name: 'Keep the call' }));
+    await waitFor(() => { expect(screen.getByRole('radio', { name: /^General/ }).getAttribute('aria-disabled')).toBeNull(); });
+    set(false); set(true);
+    await queue('General');
+    expect(onTransferred).not.toHaveBeenCalled();
+  });
+
+  it('keeps the minute-long block when the dialog is closed and opened again', async () => {
+    setFixtureTransferFailure('rate_limited');
+    const user = userEvent.setup();
+    const { set } = show();
+    await user.click(await queue('Cards'));
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await screen.findByText('Too many transfers.');
+    set(false); set(true);
+    await queue('Cards');
+    expect(screen.getByText('Wait a minute, then try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('says the call is not connected yet when the queues are refused with a conflict', async () => {
+    setTransport((request) => (request.url.endsWith('/transfer-targets') ? Promise.resolve(json(409, { error: { code: 'conflict', message: 'x', ref: 'e-1' } })) : fixtureTransport(request)));
+    show();
+    expect(await screen.findByText('This call is not connected yet.')).toBeTruthy();
+    expect(screen.queryByText('The queues could not be loaded.')).toBeNull();
+  });
+
+  it('marks an unavailable queue in neutral tone, never the lock or verified colours', async () => {
+    show();
+    const why = (await screen.findByText('Closed now')).closest('.pill');
+    expect(why?.className).toContain('unverified');
+    expect(document.querySelector('.tq-opt .pill.locked, .tq-opt .pill.verified')).toBeNull();
   });
 });

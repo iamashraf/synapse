@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { request } from './client';
 import { endpoints, foundationRoutes } from './endpoints';
 import { setFixtureUser } from './fixtures/control';
-import { resetFixtureDesk, setFixtureDeskDelay } from './fixtures/desk';
+import { resetFixtureDesk, setFixtureDeskDelay, setFixtureTransferredRowEnded } from './fixtures/desk';
 import { parseAcceptHandoff, parseOffer, parseOfferList, parseRestore, parseTransferOut, parseTransferTargets } from './schemas';
 import { ShapeError } from './validate';
 
@@ -190,6 +190,26 @@ describe('transfer wire shapes', () => {
     expect(out.eid).not.toBe('b2c3d4e5f6a1'); // the NEW escalation, never the desk's own
     const mine = await request(endpoints.agentMine);
     expect(mine.open).toMatchObject({ wrapUp: true, transferred: true, transferredTo: 'Cards' });
+    // a repeat while the new row is open answers queued with that row's eid, as the server does
+    expect(await request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'cards' } })).toEqual(out);
+    // another queue after the move is a conflict: the call is no longer this person's
+    await expect(request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'general' } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    // only after the new row has ended does the repeat answer transferred with the old eid
+    setFixtureTransferredRowEnded(true);
     expect(await request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'cards' } })).toMatchObject({ eid: 'b2c3d4e5f6a1', state: 'transferred' });
+  });
+  it.each([
+    ['transfer_conflict', 409, 'conflict'], ['transfer_bad_target', 422, 'bad_target'], ['transfer_target_unavailable', 409, 'target_unavailable'],
+    ['transfer_limit', 409, 'transfer_limit'], ['transfer_rate_limited', 429, 'transfer_rate_limited'], ['transfer_unknown', 503, 'outcome_unknown'],
+  ] as const)('the %s scenario answers the refusal, whatever the call', async (scenario, status, code) => {
+    setFixtureUser('agent'); resetFixtureDesk();
+    await expect(request(endpoints.agentTransfer, { params: { eid: 'b2c3d4e5f6a1' }, body: { qid: 'cards' }, scenario })).rejects.toMatchObject({ status, code });
+  });
+  it('can offer a call another queue transferred, with the queue it came from', async () => {
+    setFixtureUser('agent'); setFixtureDeskDelay(0); resetFixtureDesk();
+    window.history.replaceState(null, '', '/desk?transferred=1');
+    const { offers } = await request(endpoints.agentOffers);
+    window.history.replaceState(null, '', '/');
+    expect(offers.find((o) => o.trigger === 'transfer')).toMatchObject({ transferredFrom: 'General', kind: 'chat' });
   });
 });

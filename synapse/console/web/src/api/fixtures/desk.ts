@@ -1,6 +1,8 @@
 /** Fixture data for the agent desk (/api/agent/*): one voice offer and one chat offer with a masked history. */
 const VOICE = 'a1b2c3d4e5f6';
 const CHAT = 'b2c3d4e5f6a1';
+/** A chat another queue's agent transferred. Offered only with `?transferred=1`, so the usual two offers stay two. */
+const MOVED = 'd4e5f6a1b2c3';
 
 /** Offers show up this long after the first look, so fixture mode shows one arriving. Tests set 0. */
 let delayMs = 3000;
@@ -8,7 +10,7 @@ let firstLook: number | undefined;
 const resolved = new Set<string>();
 const accepted = new Set<string>();
 /** The one escalation this session holds, as GET .../mine would report it after a reload. */
-let held: { eid: string; wrap: boolean; body: Record<string, unknown>; movedTo?: { qid: string; name: string } } | undefined;
+let held: { eid: string; wrap: boolean; body: Record<string, unknown>; movedTo?: { qid: string; name: string; eid: string; ended: boolean } } | undefined;
 
 /** The queues a transfer can go to: two that can take the call, one with nobody signed in, one closed. */
 const TARGETS = [
@@ -42,16 +44,33 @@ export function fixtureTransferTargets(eid: string): FixtureAnswer {
   return { status: 200, body: { queues: TARGETS } };
 }
 
+/** The call's new row in the target queue has ended since (the server then answers a repeat `transferred`). */
+export function setFixtureTransferredRowEnded(ended: boolean): void {
+  if (held?.movedTo) held.movedTo.ended = ended;
+}
+
+/** The refusal a scenario asks for (`transfer_conflict`, `transfer_unknown`, ...). */
+export function fixtureTransferRefusal(scenario: string): FixtureAnswer | undefined {
+  const kind = scenario.replace(/^transfer_/, '');
+  const map: Readonly<Record<string, TransferFailure>> = { conflict: 'conflict', bad_target: 'bad_target', target_unavailable: 'target_unavailable', limit: 'transfer_limit', rate_limited: 'rate_limited', unknown: 'unknown' };
+  const failure = map[kind];
+  return failure === undefined ? undefined : REFUSALS[failure];
+}
+
 /** POST .../transfer. Success moves the call: the answer carries the NEW escalation's eid, and the held one goes to wrap-up as transferred. */
 export function fixtureTransfer(eid: string, qid: unknown): FixtureAnswer {
-  if (held?.eid === eid && held.movedTo) return { status: 200, body: { eid, state: 'transferred', qid: held.movedTo.qid, name: held.movedTo.name } }; // a repeat is answered, never moved twice
+  const moved = held?.eid === eid ? held.movedTo : undefined;
+  if (moved) { // a repeat is answered for the SAME queue only, and never moves the call twice
+    if (moved.qid !== qid) return REFUSALS.conflict;
+    return { status: 200, body: moved.ended ? { eid, state: 'transferred', qid: moved.qid, name: moved.name } : { eid: moved.eid, state: 'queued', qid: moved.qid, name: moved.name } };
+  }
   if (transferFailure) return REFUSALS[transferFailure];
   const target = TARGETS.find((t) => t.qid === qid);
   if (held?.eid !== eid || held.wrap) return REFUSALS.conflict;
   if (!target) return REFUSALS.bad_target;
   if (!target.open || !target.staffed) return REFUSALS.target_unavailable;
   held.wrap = true;
-  held.movedTo = { qid: target.qid, name: target.name };
+  held.movedTo = { qid: target.qid, name: target.name, eid: 'c3d4e5f6a1b2', ended: false };
   return { status: 200, body: { eid: 'c3d4e5f6a1b2', state: 'queued', qid: target.qid, name: target.name } };
 }
 
@@ -86,6 +105,9 @@ export function fixtureOffers(): readonly Record<string, unknown>[] {
   return [
     { eid: VOICE, call_id: 'a210', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: expires, summary: 'Caller reports a lost card and wants a person.', verification: 'verified: keypad', kind: 'voice' },
     { eid: CHAT, call_id: 'k1c7', priority: 'high', trigger: 'policy', reason: 'fraud_suspected', offer_expires: expires, summary: 'Chat about an unrecognised payment.', kind: 'chat' },
+    ...(new URLSearchParams(window.location.search).get('transferred') === '1'
+      ? [{ eid: MOVED, call_id: 'm9x2', priority: 'normal', trigger: 'transfer', reason: 'moved to this queue', offer_expires: expires, summary: 'Chat about a card that was not delivered.', kind: 'chat', transferred_from: 'General' }]
+      : []),
   ].filter((offer) => !resolved.has(offer.eid));
 }
 
@@ -101,7 +123,7 @@ export function fixtureResolve(eid: string): void {
 /** Accept's wire body. The token is a placeholder, not a credential. */
 export function fixtureAccept(eid: string): Record<string, unknown> | undefined {
   const base = { eid, state: 'accepted', identity: 'agent-human-ava' };
-  if (eid !== VOICE && eid !== CHAT) return undefined;
+  if (eid !== VOICE && eid !== CHAT && eid !== MOVED) return undefined;
   accepted.add(eid);
   const body = acceptBody(eid, base);
   held = { eid, wrap: false, body };

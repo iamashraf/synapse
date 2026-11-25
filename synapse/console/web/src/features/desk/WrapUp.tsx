@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { endpoints, isApiError, request, type WrapupBody } from '@/api';
 import { Banner, Button, Field, Panel, Select } from '@/ui';
 import { messages as m } from './messages';
+import { deskTestIds } from './testIds';
 
 type Disposition = WrapupBody['disposition'];
 const order = ['resolved', 'callback_needed', 'no_answer'] as const;
@@ -17,6 +18,8 @@ interface WrapUpProps {
 /** The server refuses (409) until the call has ended: that is shown as "not yet", never as a failure. */
 export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
   const [value, setValue] = useState<Disposition>('resolved');
+  const saveRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { saveRef.current?.focus(); }, []); // the call view is gone: keep focus on the page, at the way forward
   const save = useMutation({
     mutationFn: (disposition: Disposition) => request(endpoints.agentWrapup, { body: { disposition } }),
     onSuccess: onSaved,
@@ -28,7 +31,7 @@ export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(transferred ? 'transferred' : value); }}>
         <p className="sm">{transferred ? m.wrapup.transferredLead : m.wrapup.lead}</p>
         {save.isError && <Banner tone={notYet ? 'warning' : 'danger'} role="alert" title={problem.title}>{problem.body}</Banner>}
-        {transferred ? <p><b>{m.wrapup.transferredTo(transferred.name)}</b></p> : (
+        {transferred ? <p data-testid={deskTestIds.wrapupTransferred}><b>{m.wrapup.transferredTo(transferred.name)}</b></p> : (
           <Field label={m.wrapup.disposition}>
             {(control) => (
               <Select {...control} value={value} onChange={(e) => { setValue(e.target.value as Disposition); }}>
@@ -38,7 +41,7 @@ export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
           </Field>
         )}
         <div className="row g2">
-          <Button type="submit" variant="primary" loading={save.isPending}>{save.isPending ? m.wrapup.saving : m.wrapup.save}</Button>
+          <Button ref={saveRef} type="submit" variant="primary" loading={save.isPending}>{save.isPending ? m.wrapup.saving : m.wrapup.save}</Button>
           {!transferred && <Button onClick={onBack}>{m.wrapup.back}</Button>}
         </div>
       </form>

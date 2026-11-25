@@ -4,7 +4,8 @@ import type { Method } from './endpoints';
  * Lets a screen ask the fixture API for a state: a slow answer, an empty list, an error, a 403.
  * The real transport ignores it, so it never reaches the gateway.
  */
-export type Scenario = 'slow' | 'hang' | 'empty' | 'error' | 'forbidden' | 'unavailable' | 'flows_busy' | 'reload_pending' | 'expired' | 'lost_race' | 'session_expired' | 'down';
+export type Scenario = 'slow' | 'hang' | 'empty' | 'error' | 'forbidden' | 'unavailable' | 'flows_busy' | 'reload_pending' | 'expired' | 'lost_race' | 'session_expired' | 'down'
+  | 'transfer_conflict' | 'transfer_bad_target' | 'transfer_target_unavailable' | 'transfer_limit' | 'transfer_rate_limited' | 'transfer_unknown';
 
 export interface TransportRequest {
   readonly method: Method;

@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureTransfer, fixtureTransferTargets, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -306,6 +306,10 @@ function handle(request: TransportRequest): Reply {
   if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
   if (request.scenario === 'flows_busy') return failure(409, 'flows_busy', 'The flows are being changed by someone else. Try again in a moment.');
   if (request.scenario === 'down' && path.startsWith('/api/agent/')) return failure(503, 'dependency_down', 'The agent desk is not available right now.');
+  if (request.scenario?.startsWith('transfer_') && path.endsWith('/transfer')) {
+    const refused = fixtureTransferRefusal(request.scenario);
+    if (refused) return refused;
+  }
   if (path.endsWith('/accept')) {
     if (request.scenario === 'lost_race') return failure(403, 'not_offered_to_you', 'This handoff is no longer offered to you.');
     if (request.scenario === 'session_expired') return failure(409, 'session_expired', 'Your session expired. Set Ready again.');

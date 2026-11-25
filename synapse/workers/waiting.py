@@ -68,6 +68,7 @@ class DirectivePump:
         self.park_interval, self.park_jitter, self.park_tick = park_interval, park_jitter, park_tick
         self._parked: dict[int, str] = {}
         self._parker: asyncio.Task | None = None
+        self._wake = asyncio.Event()
         self._delay = backoff
 
     def consumed(self, seq: int) -> None:
@@ -85,15 +86,28 @@ class DirectivePump:
         self._parked[seq] = text
         if self._parker is None or self._parker.done():
             self._parker = asyncio.create_task(self._park_loop())
+            self._parker.add_done_callback(self._parker_done)
+        else:
+            self._wake.set()  # a turn behind a parked one: try now, the oldest goes first
+
+    @staticmethod
+    def _parker_done(t: asyncio.Task) -> None:
+        if not t.cancelled() and t.exception() is not None:
+            log.error("the parked person turn retry stopped: %s", type(t.exception()).__name__)  # the type only, never the text
 
     async def _park_loop(self) -> None:
         sid = getattr(self.client, "caller_sid", None)
         waited, due = 0.0, self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
         while self._parked:
-            await asyncio.sleep(self.park_tick)
+            try:
+                await asyncio.wait_for(self._wake.wait(), self.park_tick)
+                woken = True
+            except asyncio.TimeoutError:
+                woken = False
+            self._wake.clear()
             waited += self.park_tick
             now_sid = getattr(self.client, "caller_sid", None)
-            if now_sid == sid and waited < due:
+            if not woken and now_sid == sid and waited < due:
                 continue
             sid, waited = now_sid, 0.0
             due = self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
@@ -126,6 +140,10 @@ class DirectivePump:
                     if d["seq"] <= self.after:
                         continue
                     if d["key"] == "person_say":
+                        if self._parked and isinstance(d.get("text"), str) and d["text"]:
+                            self._park(d["seq"], d["text"])  # an older turn is parked: this one waits behind it, oldest first
+                            self.after = d["seq"]
+                            continue
                         if self.person is not None and isinstance(d.get("text"), str) and d["text"] and not await self.person(d["seq"], d["text"]):
                             n = self._tries[d["seq"]] = self._tries.get(d["seq"], 0) + 1
                             if n < self.person_tries:

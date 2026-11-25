@@ -474,3 +474,85 @@ async def test_a_turn_refused_for_good_while_parked_is_dropped_not_retried_forev
     await asyncio.sleep(0.5)
     task.cancel()
     assert p.pump._parked == {} and p.pump._parker.done()
+
+
+class Feed:
+    """call-state's directives: whatever has been added with seq > after."""
+
+    def __init__(self):
+        self.items = []
+
+    async def directives(self, after, wait, mode=None):
+        await asyncio.sleep(0.01)
+        return {"mode": "waiting", "directives": [d for d in self.items if d["seq"] > after]}
+
+
+def turn(seq, text):
+    return {"seq": seq, "key": "person_say", "display_name": "Ann", "text": text}
+
+
+async def test_person_turns_land_oldest_first_while_one_is_parked_and_status_lines_still_flow():
+    feed, order, spoken, down = Feed(), [], [], {"on": True}
+
+    async def deliver(seq, text):
+        if down["on"] and seq == 5:  # only turn 5 is refused (a call-state that is back for the next turn must not overtake it)
+            return False
+        order.append(seq)
+        return True
+
+    async def say(t):
+        spoken.append(t)
+
+    pump = DirectivePump(feed, say, lambda m: None, person=deliver, person_tries=2, backoff=0, wait=0, park_tick=0.01,
+                         park_interval=0.15, park_jitter=0.0)
+    feed.items = [turn(5, "first")]
+    task = asyncio.create_task(pump.run())
+    await asyncio.sleep(0.1)
+    assert pump._parked == {5: "first"}  # past the fast cap
+    feed.items += [turn(6, "second"), {"seq": 7, "key": "queued"}]  # typed while 5 is parked, and a status line
+    await asyncio.sleep(0.1)
+    assert order == [] and len(spoken) == 1 and pump.after == 7  # 6 did not overtake 5; the status line was not held back
+    down["on"] = False
+    await asyncio.sleep(0.4)
+    task.cancel()
+    assert order == [5, 6] and pump._parked == {}
+
+
+async def test_a_turn_typed_while_one_is_parked_is_parked_without_its_own_tries_and_the_parker_runs_at_once():
+    feed, tries = Feed(), []
+
+    async def deliver(seq, text):
+        tries.append(seq)
+        return seq != 5 or len(tries) > 6
+
+    pump = DirectivePump(feed, lambda t: asyncio.sleep(0), lambda m: None, person=deliver, person_tries=2, backoff=0, wait=0,
+                         park_tick=0.5, park_interval=1000.0, park_jitter=0.0)
+    feed.items = [turn(5, "first")]
+    task = asyncio.create_task(pump.run())
+    await asyncio.sleep(0.2)
+    n = len(tries)
+    feed.items += [turn(6, "second")]
+    await asyncio.sleep(0.2)  # the parker's own tick is 0.5 s: only a wake gets it moving this soon
+    task.cancel()
+    assert 6 not in tries[n:n + 1] and tries[n] == 5 and len(tries) > n  # 6 never tried before 5; the new park woke the parker
+
+
+async def test_a_crashed_parker_is_logged_by_type_only(caplog):
+    class Boom:
+        @property
+        def caller_sid(self):
+            raise KeyError("secret words")
+
+        async def directives(self, *a, **k):
+            await asyncio.sleep(0.01)
+            return {"mode": "waiting", "directives": []}
+
+    async def say(t):
+        pass
+
+    pump = DirectivePump(Boom(), say, lambda m: None, person=lambda s, t: asyncio.sleep(0, result=False), park_tick=0.01)
+    task = asyncio.create_task(pump.run())
+    pump._park(5, "secret words")
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert "KeyError" in caplog.text and "secret words" not in caplog.text

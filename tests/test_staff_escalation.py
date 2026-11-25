@@ -702,7 +702,7 @@ def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_sta
         task.cancel()
         return pump
     pump = _run(go())
-    assert tries.count(3) == 4 and pump.after == 4  # four tries on the first turn, then the second was tried too, nothing spins
+    assert tries.count(3) >= 4 and 4 not in tries and pump.after == 4  # four tries on the first turn; the second waits behind it unattempted
     eng = w.app.state.escalation
     assert eng.directive_state(cid, 3) == "open" and eng.directive_state(cid, 4) == "open"
     posted = []
@@ -760,6 +760,22 @@ def test_a_parked_person_turn_is_delivered_after_a_call_state_outage_longer_than
     pump = _run(go())
     assert pump.after >= 3 and w.app.state.escalation.directive_state(cid, 3) == "taken" and pump._parked == {}
     assert [m["text"] for m in _lines(w, call)] == ["through the outage"]
+
+
+def test_two_person_turns_typed_during_an_outage_land_in_the_order_they_were_typed(w):
+    import asyncio
+    call, _, eid = _escalated_chat(w, "chat")
+    cid = call["call_id"]
+    assert _say(w, eid, "turn one").status_code == 200
+    assert _say(w, eid, "turn two").status_code == 200
+    client = _worker(w, cid, fail=2)  # turn one fails its two fast tries and is parked; call-state is back for turn two
+
+    async def go():
+        pump, task = await _parked_run(client, 0.8)()
+        task.cancel()
+        return pump
+    pump = _run(go())
+    assert pump._parked == {} and [m["text"] for m in _lines(w, call)] == ["turn one", "turn two"]
 
 
 def test_person_line_on_an_ended_call_gives_up_instead_of_retrying_forever(w):

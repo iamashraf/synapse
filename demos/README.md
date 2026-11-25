@@ -10,7 +10,7 @@ Each demo is one narrated story on a live local stack, from the customer's first
 | `j1` | [Lost card in chat](j1-lost-card-chat/README.md) | Skimmer, buyer, risk | 4 min | Recorded and approved |
 | `j2` | [Lost card by phone](j2-lost-card-call/README.md) | Buyer, operations | 3.3 min | Recorded (voice auth, 3:17), approved |
 | `j3` | [A person takes over](j3-person-takes-over/README.md) (the agent desk) | Human agent, operations | 4 min | Spec and narration ready; recording pending |
-| `j4` | A supervisor's shift | Supervisor, operations | 5 min | Planned |
+| `j4` | [A supervisor's shift](j4-supervisor-shift/README.md) | Supervisor, operations | 5 min | Spec and narration ready; recording pending |
 | `j5` | [Answers from approved documents](j5-answers-from-documents/README.md) | Risk, admin | 3.5 min | Spec and narration ready; recording pending |
 | `j6` | What the AI may do, and the record | Compliance, risk, security | 4.5 min | Planned |
 | `j7` | Build and publish a flow | Admin | 5 min | On hold for the flow editor redesign |

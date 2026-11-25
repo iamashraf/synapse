@@ -4,7 +4,7 @@
 # The customer ID line is spoken from the seeded callers file; the text goes in over stdin, so it is in no argument list and never printed.
 # The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
-# DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam); it needs no persona.
+# DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam; the j4 supervisor's whisper in SUP_VOICE, default bf_emma); it needs no persona.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
 set -eu
@@ -36,6 +36,8 @@ if [ "$SET" = person ]; then # the lines of 03-talk-to-person.spec.mjs
    printf '%s' "Hello, this is the agent desk. How can I help you today?" | speak staff-hello
    printf '%s' "Of course. I will look into that charge for you." | speak staff-help
    printf '%s' "You are welcome. Have a good day." | speak staff-bye)
+  (VOICE="${SUP_VOICE:-bf_emma}"
+   printf '%s' "Remember to ask which date the charge was on." | speak sup-whisper) # j4: heard by the agent only
   exit 0
 fi
 # the lines of 02-call.spec.mjs (LINES), by file name

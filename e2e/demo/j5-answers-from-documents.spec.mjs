@@ -98,7 +98,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, t
     await na.marker();
 
     await test.step('open: the outcome, the title, the problem', async () => {
-      await card(a, { title: 'An answer from a document approved today', subtitle: 'Then checked by a supervisor', tag: 'Demo data' }, { n: na, say: ['cold-1', 'cold-2'] });
+      await card(a, { title: 'An answer from a document approved today', subtitle: 'Then opened by a supervisor', tag: 'Demo data' }, { n: na, say: ['cold-1', 'cold-2'] });
       await captionPx(a);
       await card(a, { title: 'Answers from approved documents', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: na, say: ['title', 'problem', 'seats'] });
     });
@@ -146,7 +146,9 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, t
       logWrite(kase.dir, `approve ${DOC}`);
       await na.show('confirm', yes, async () => { await clearPointer(a); await yes.click(); }, { actAt: 1300, hold: 800 }); // released first: the dialog closes on the click
       const done = a.getByText('Approved. The knowledge agent can now find it.');
-      await expect(done).toBeVisible({ timeout: 30000 });
+      // approving rebuilds the search index: a wait line only if the banner is not up in 3 s, then the caption clears so none stays over 10 s
+      if (!(await done.waitFor({ timeout: 3000 }).then(() => true, () => false))) { await na.say('wait-approve'); await na.clearCaption(); }
+      await expect(done).toBeVisible({ timeout: 60000 });
       approved = true;
       await expect(a.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
       await kase.shot(a, '02-approved');
@@ -189,7 +191,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, t
 
     await test.step('4 check the answer', async () => {
       // off camera: the answer row is written after the chat; reload until it is there, before this seat's marker
-      await expect(async () => { await s.reload(); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 60000, intervals: [2000] });
+      await expect(async () => { await s.reload(); await expect(answers).toBeVisible({ timeout: 15000 }); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 60000, intervals: [2000] }); // the table renders once its rows are fetched
       await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
       await mark(s);
       await s.bringToFront();
@@ -218,7 +220,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, t
 
     await test.step('close: recap, then what this does not show', async () => {
       await ns.say('recap');
-      const tail = { title: 'Answers from approved documents', subtitle: 'What this does not show: search settings, a question asked before approval, a refused answer, a document for verified callers only, the audit log, a phone call.', tag: 'Demo data' };
+      const tail = { title: 'Answers from approved documents', subtitle: 'What this does not show: search settings, a question asked before approval, a refused answer, marking an answer correct, a document for verified callers only, the audit log, a phone call.', tag: 'Demo data' };
       await card(s, tail, { n: ns, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
       await pause(s, 800);
     });

@@ -26,6 +26,7 @@ The spec asserts each claim the narration makes. It refuses the take if a docume
 - Search settings (how many passages an answer reads). Old demo 17 covered them; they belong in the docs.
 - A question asked before approval. The draft panel says the assistant cannot find a draft; the take does not test it.
 - A refused answer ("Not in my sources"), a rejected draft, and a document for verified callers only.
+- Marking an answer Correct or Incorrect. The row stays "Unreviewed"; the console has no review action yet.
 - The audit log entry for the approval (`j6`), and a phone call.
 
 ## Chapters
@@ -51,7 +52,7 @@ Sources and the answer pills are 12 px; the spec zooms them (1.4 and 1.25) with 
 
 ## Timing notes
 
-Filled in after the take. Known wait: the reply to the question takes model time. One or two wait lines cover it, then the caption clears so none stays up over 10 s. The spec does not ask again on camera: a reply without sources fails the take.
+Filled in after the take. Known waits: approving rebuilds the search index, and the reply to the question takes model time. Wait lines cover each, then the caption clears so none stays up over 10 s. The spec does not ask again on camera: a reply without sources fails the take.
 
 ## Reproduce
 

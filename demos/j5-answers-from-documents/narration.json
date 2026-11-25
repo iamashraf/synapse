@@ -6,8 +6,8 @@
   },
   {
     "id": "cold-2",
-    "text": "Then a supervisor checked what the answer relied on.",
-    "caption": "A supervisor checked it"
+    "text": "Then a supervisor opened the answer and the passage it relied on.",
+    "caption": "A supervisor opened it"
   },
   {
     "id": "title",
@@ -78,6 +78,11 @@
     "id": "confirm",
     "text": "Then presses Approve in the dialog.",
     "caption": "Approve"
+  },
+  {
+    "id": "wait-approve",
+    "text": "Approving takes a few seconds.",
+    "caption": "Approving"
   },
   {
     "id": "approved",
@@ -151,8 +156,8 @@
   },
   {
     "id": "recap",
-    "text": "So: approved by a person, quoted to a customer, checked by a supervisor.",
-    "caption": "Approved, quoted, checked"
+    "text": "So: approved by a person, quoted to a customer, open to a supervisor.",
+    "caption": "Approved, quoted, on record"
   },
   {
     "id": "limits",

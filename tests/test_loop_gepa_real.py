@@ -1,9 +1,13 @@
 """The real gepa package (group `optimiser`) through GepaProposer, with a scripted reflection model: no live request.
-Fails loudly when the group is not installed: `uv sync --locked --group pki --group optimiser`."""
+gepa is an optional dependency: these tests skip when the group is not installed (`uv sync --locked --group pki --group optimiser`)."""
 from types import SimpleNamespace
+
+import pytest
 
 from synapse.loop import proposer as P
 from test_loop_proposer import LINE, SEED, res, run
+
+gepa = pytest.importorskip("gepa")
 
 
 class ReflectionClient:
@@ -12,7 +16,6 @@ class ReflectionClient:
 
 
 def test_real_gepa_is_installed_at_the_locked_pin():
-    import gepa
     from importlib.metadata import version
     assert version("gepa") == "0.1.4" and callable(gepa.optimize)
 

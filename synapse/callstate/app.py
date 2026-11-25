@@ -1818,6 +1818,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def forget_customer(cid):
         """Memory first, then the voiceprint (the caller's way back in): a failure leaves everything after it in place.
         Every step is idempotent, so a retry repeats only what remains. Returns the answer and the audit reason."""
+        with lock:  # first, and kept on a partial: a summary in flight on a live call of this customer must not land after it (ADR 0083)
+            for live in [c["id"] for c in calls.values() if c["customer_id"] == cid and c["state"] != "ended"]:
+                with mutate(live) as c:
+                    c["record"].summary, c["summary_off"] = "", True  # stored: a restart keeps the fence
         deleted = None
         for _ in range(2):  # one retry
             try:
@@ -1848,8 +1852,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
-            # shortcut: the fence is in the cache only (not a stored column), so a call-state restart lifts it; a store column if that matters
-            call["record"].summary, call["summary_off"] = "", True  # ADR 0083: a summary in flight must not land after the forget
         result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
         if not result["done"]:

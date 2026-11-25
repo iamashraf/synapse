@@ -704,3 +704,44 @@ def test_forget_clears_the_call_summary_and_fences_later_writes(env_strong):
     assert forget(e).json() == {"done": True}
     assert record(e)["summary"] == ""
     assert put().status_code == 409 and record(e)["summary"] == ""
+
+
+def reopen(e, tmp_path, mem):
+    """The same state file in a new call-state: a restart."""
+    from test_voice_callstate import NoDispatch
+    from synapse.callstate.app import create_app
+    app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), voiceprints=VoicePrints({}),
+                     state_db=str(tmp_path / "a.db"), memory_delete=mem)
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def test_the_forget_fence_on_the_summary_survives_a_call_state_restart(env_strong, tmp_path, mem):
+    e = env_strong
+    assert forget(e).json() == {"done": True}
+    c = reopen(e, tmp_path, mem)
+    assert c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth).status_code == 409
+    assert c.get(f"/calls/{e.id}/record", headers=e.auth).json()["summary"] == ""
+
+
+def test_a_staff_forget_clears_the_summary_of_a_live_call_and_fences_later_writes(env_strong, tmp_path, mem):
+    e = env_strong
+    put = lambda c=e.c: c.put(f"/calls/{e.id}/summary", json={"text": "The caller lost a card in Paris."}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["summary"]
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert record(e)["summary"] == ""
+    assert put().status_code == 409 and record(e)["summary"] == ""
+    assert put(reopen(e, tmp_path, mem)).status_code == 409  # durable
+
+
+def test_a_staff_forget_answers_and_audits_the_same_with_or_without_a_live_call(tmp_path, mem):
+    """No oracle: whether the customer is on a call now changes neither the answer nor the audit row."""
+    rows = []
+    for name, live in (("x", True), ("y", False)):
+        assert save(mem.c, "a", SAVED).status_code == 200  # something to forget each time
+        e = make_env(tmp_path, memory_delete=mem, name=name)
+        if live:
+            assert keypad(e).status_code == 200
+        n = len(audit(e))
+        assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+        rows.append([{k: v for k, v in r.items() if k not in ("at", "ts", "time", "seq", "prev", "hash")} for r in audit(e)[n:]])
+    assert rows[0] == rows[1]

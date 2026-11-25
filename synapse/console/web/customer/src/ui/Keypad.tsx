@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { t } from '../messages';
 import { Icon } from './Icon';
+import { Alert } from './parts';
 
 export interface PinEntry {
   readonly pin: string;
@@ -17,6 +18,7 @@ export function Keypad({ mode, onDtmf, onPin, wrong = false }: { mode: 'dtmf' | 
   const digits = useRef('');
   const idRef = useRef<HTMLInputElement>(null);
   const last4Ref = useRef<HTMLInputElement>(null);
+  const wrongId = useId();
   const [count, setCount] = useState(0);
   const [pressed, setPressed] = useState('');
 
@@ -31,7 +33,7 @@ export function Keypad({ mode, onDtmf, onPin, wrong = false }: { mode: 'dtmf' | 
   }, []);
 
   useEffect(() => {
-    if (wrong) idRef.current?.focus(); // a wrong PIN: back to the first field, next to the alert
+    if (wrong) idRef.current?.focus(); // a wrong PIN: back to the first field, under the message in this pad
   }, [wrong]);
 
   const press = (key: string) => {
@@ -65,10 +67,11 @@ export function Keypad({ mode, onDtmf, onPin, wrong = false }: { mode: 'dtmf' | 
 
   const label = pin ? (count ? t('kp_digits', count) : t('kp_none')) : `${t('kp_dtmf_out')} ${pressed || t('kp_none')}`;
   return (
-    <div className={`kp ${pin ? 'secure' : ''}`.trim()} role="group" aria-label={pin ? t('kp_pin_h') : t('kp_h')}>
+    <div className={`kp ${pin ? 'secure' : ''}`.trim()} role="group" aria-label={pin ? t('kp_pin_h') : t('kp_h')} aria-describedby={pin && wrong ? wrongId : undefined}>
       {pin ? (
         <>
           <div className="row"><b><Icon name="lock" /> {t('kp_pin_h')}</b></div>
+          {wrong ? <div id={wrongId}><Alert tone="danger" icon="lock" role="alert" title={t('e_wrong_pin_h')}>{t('e_wrong_pin')}</Alert></div> : null}
           <p className="hint">{t('kp_pin_p')}</p>
           <div className="fields">
             <label>{t('kp_id')}<input ref={idRef} className="in secure" type="password" autoComplete="off" /></label>

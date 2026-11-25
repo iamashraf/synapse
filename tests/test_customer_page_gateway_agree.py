@@ -36,3 +36,14 @@ def test_every_gateway_error_code_is_a_page_code():
     page = re.search(r"const CODES[^=]*= new Set<ErrorCode>\(\[(.*?)\]\)", (SRC / "transport/realTransport.ts").read_text()).group(1)
     page_codes = set(re.findall(r"'(\w+)'", page))
     assert {c for _, c in [*MAPPED.values(), *KEYPAD.values()]} <= page_codes and "wrong_pin" in page_codes
+
+
+def test_every_literal_gateway_code_is_a_page_code_or_allowed():
+    """Every code in a Fail(...) or err(...) call. not_found is allowed: the page has no code for it and falls back to
+    `unavailable` through its status table (404 is not in BY_STATUS)."""
+    src = (SRC.parent.parent.parent.parent / "customer/app.py").read_text()
+    literals = set(re.findall(r"\b(?:Fail|err)\(\s*\d+,\s*\"(\w+)\"", src))
+    page = re.search(r"const CODES[^=]*= new Set<ErrorCode>\(\[(.*?)\]\)", (SRC / "transport/realTransport.ts").read_text()).group(1)
+    allowed = set(re.findall(r"'(\w+)'", page)) | {"not_found"}
+    assert literals and literals <= allowed, literals - allowed
+    assert "404" not in (SRC / "transport/realTransport.ts").read_text().split("BY_STATUS")[1].split("\n")[0]

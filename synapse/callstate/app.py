@@ -80,6 +80,7 @@ from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, t
 
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
+VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the customer gateway tells it from a missing peer identity by this text
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
@@ -217,6 +218,11 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
 
 def _scrypt(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def _burn_scrypt() -> None:
+    """The cost of one PIN check, on the answers that skip it (a locked account, an unknown id): no timing tells the three apart."""
+    _scrypt("0000", bytes(16))
 
 
 def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
@@ -1397,16 +1403,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         audit(call, "verify", "refused", "already verified")
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                        _burn_scrypt()
                     deny(d)
                 allowed = True
 
                 def bad_credentials():
                     audit(call, "verify", "refused", "bad credentials")
                     decider.outcome(request, subject, "call.verify", ok=False, reason="bad credentials", call_id=call_id, customer=known)
-                    raise HTTPException(401, "verification failed")
+                    raise HTTPException(401, VERIFY_FAILED)
 
                 if row is None:
-                    # unknown account: same answer as a wrong PIN, nothing to count against
+                    # unknown account: same answer, same cost and same third-miss escalation as a known one (no account oracle)
+                    _burn_scrypt()
+                    call["probe_misses"] = call.get("probe_misses", 0) + 1
+                    if call["probe_misses"] == MAX_FAILURES:
+                        fire.append((call["record"].active, "account_locked", "account_locked"))
                     bad_credentials()
                 salt, pin_hash, failures = row
                 ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)

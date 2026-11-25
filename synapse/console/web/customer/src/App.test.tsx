@@ -331,35 +331,46 @@ describe('PIN keypad', () => {
     expect(transport.submitSecret).not.toHaveBeenCalled();
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
-  it('a wrong PIN keeps the pad open, says so plainly and puts focus back in the first field', async () => {
-    const { transport, emit, open, user } = setup();
-    transport.keypad.mockRejectedValueOnce(new TransportError('wrong_pin'));
-    open('chat');
-    emit({ type: 'expect', kind: 'pin' });
-    const pad = screen.getByRole('group', { name: 'Enter your PIN on this keypad' });
+  const fillAndSend = async (user: ReturnType<typeof userEvent.setup>, pad: HTMLElement) => {
     for (const d of ['4', '8', '2', '1']) await user.click(within(pad).getByRole('button', { name: d }));
     await user.type(within(pad).getByLabelText('Customer ID'), 'C1042');
     await user.type(within(pad).getByLabelText('Last 4 digits of your card'), '7788');
     await user.click(within(pad).getByRole('button', { name: 'Send PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That PIN or card number did not match. Try again, or ask to speak to a person.');
-    expect(screen.getByRole('group', { name: 'Enter your PIN on this keypad' })).toBeInTheDocument();
+  };
+  const padOf = () => screen.getByRole('group', { name: 'Enter your PIN on this keypad' });
+  const expectWrong = async () => {
+    const alert = await within(padOf()).findByRole('alert');
+    expect(alert).toHaveTextContent('That PIN did not match');
+    expect(alert).toHaveTextContent('That PIN or card number did not match. Try again, or ask to speak to a person.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(document.getElementById(padOf().getAttribute('aria-describedby') ?? '')?.contains(alert)).toBe(true);
     expect(screen.getByLabelText('Customer ID')).toHaveFocus();
-    expect(screen.queryByText(/expired/i)).not.toBeInTheDocument();
-  });
-  it('a wrong PIN on a voice call reopens the pad the caller opened', async () => {
+    expect(screen.queryByText(/expired|could not reach|could not place/i)).not.toBeInTheDocument();
+  };
+  it('a wrong PIN in chat keeps the pad open with the message inside it, focus in the first field, twice in a row', async () => {
     const { transport, emit, open, user } = setup();
-    transport.keypad.mockRejectedValueOnce(new TransportError('wrong_pin'));
+    transport.keypad.mockRejectedValueOnce(new TransportError('wrong_pin')).mockRejectedValueOnce(new TransportError('wrong_pin'));
+    open('chat');
+    emit({ type: 'expect', kind: 'pin' });
+    await fillAndSend(user, padOf());
+    await expectWrong();
+    screen.getByRole('button', { name: '1' }).focus();
+    await fillAndSend(user, padOf());
+    await waitFor(() => { expect(transport.keypad).toHaveBeenCalledTimes(2); });
+    await expectWrong();
+  });
+  it('a wrong PIN on a voice call reopens the pad the caller opened, twice in a row', async () => {
+    const { transport, emit, open, user } = setup();
+    transport.keypad.mockRejectedValueOnce(new TransportError('wrong_pin')).mockRejectedValueOnce(new TransportError('wrong_pin'));
     open('call');
     emit({ type: 'call', state: 'live' });
     await user.click(screen.getByRole('button', { name: 'Enter PIN' }));
-    const pad = screen.getByRole('group', { name: 'Enter your PIN on this keypad' });
-    for (const d of ['4', '8', '2', '1']) await user.click(within(pad).getByRole('button', { name: d }));
-    await user.type(within(pad).getByLabelText('Customer ID'), 'C1042');
-    await user.type(within(pad).getByLabelText('Last 4 digits of your card'), '7788');
-    await user.click(within(pad).getByRole('button', { name: 'Send PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('did not match');
-    expect(screen.getByRole('group', { name: 'Enter your PIN on this keypad' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Customer ID')).toHaveFocus();
+    await fillAndSend(user, padOf());
+    await expectWrong();
+    screen.getByRole('button', { name: '1' }).focus();
+    await fillAndSend(user, padOf());
+    await waitFor(() => { expect(transport.keypad).toHaveBeenCalledTimes(2); });
+    await expectWrong();
   });
   it('Send PIN does nothing with fewer than 4 digits, and the keypad works from the keyboard', async () => {
     const { transport, emit, open, user } = setup();

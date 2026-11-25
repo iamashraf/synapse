@@ -198,7 +198,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
         {whoPill}
       </header>
       <div className="pb" ref={body} tabIndex={-1}>
-        {state.error && state.tab === 'call' ? <ErrorAlert code={state.error} title={t('err_call_h')} onDismiss={actions.dismissError} /> : null}
+        {state.error && state.error !== 'wrong_pin' && state.tab === 'call' ? <ErrorAlert code={state.error} title={t('err_call_h')} onDismiss={actions.dismissError} /> : null}{/* wrong_pin shows inside the PIN pad */}
         {content}
       </div>
     </section>

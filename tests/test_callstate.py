@@ -104,6 +104,26 @@ def test_lockout_persists_across_calls(env):
     assert verify(c, a).status_code == 403
 
 
+def test_locked_and_unknown_ids_do_the_same_scrypt_work_as_a_wrong_pin(env, monkeypatch):
+    """No timing oracle: unknown, locked and wrong-PIN answers each cost one scrypt, and the bodies do not change."""
+    import synapse.callstate.app as cs
+    c, _, _ = env
+    n = []
+    real = cs._scrypt
+    monkeypatch.setattr(cs, "_scrypt", lambda *a: (n.append(1), real(*a))[1])
+    call = mk(c)
+    r_wrong = verify(c, call, pin="0000")
+    assert (r_wrong.status_code, len(n)) == (401, 1)
+    n.clear()
+    r_unknown = verify(c, call, pin="0000", cid="C9999")
+    assert (r_unknown.status_code, r_unknown.json(), len(n)) == (401, r_wrong.json(), 1)
+    verify(c, call, pin="0000")
+    verify(c, call, pin="0000")  # locked now
+    n.clear()
+    r_locked = verify(c, mk(c), pin="4821")
+    assert (r_locked.status_code, r_locked.json(), len(n)) == (403, {"detail": cs.HTTP["account locked"][1]}, 1)
+
+
 def test_wrong_keypad_token(env):
     c, _, _ = env
     call = mk(c)

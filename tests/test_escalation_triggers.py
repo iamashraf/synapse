@@ -47,6 +47,19 @@ def test_third_wrong_pin_locks_and_opens_one_escalation_first_two_open_nothing(w
     assert open_esc(w, call).eid == e.eid
 
 
+def test_third_wrong_pin_on_an_unknown_id_opens_the_same_escalation(w):
+    """No account oracle: a queue event after the third miss must not tell a real id from an invented one."""
+    call = new(w)
+    for _ in range(2):
+        assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
+        assert open_esc(w, call) is None
+    assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
+    e = open_esc(w, call)
+    assert e and e.trigger == "account_locked" and e.priority == "normal"
+    assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
+    assert open_esc(w, call).eid == e.eid
+
+
 def test_an_engine_failure_never_changes_the_original_answer(w, monkeypatch):
     call = new(w)
     w.app.state.calls[call["call_id"]]["record"].hops = 6

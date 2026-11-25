@@ -49,8 +49,8 @@ HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", 
 # call-state status -> (status, code) for the browser; upstream text never travels on
 MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"), 404: (503, "unavailable"),
           405: (503, "unavailable"), 409: (409, "conflict"), 413: (413, "too_long"), 422: (422, "refused"), 429: (429, "rate")}
-# the PIN pad alone: a wrong PIN (401) and a locked account (403 "account locked") look the same and keep the session
-KEYPAD = {401: (422, "wrong_pin")}
+# the PIN pad alone: (status, call-state detail) -> answer. A wrong PIN, an unknown id and a locked account look the same and keep the session
+KEYPAD = {(401, "verification failed"): (422, "wrong_pin"), (403, "account locked"): (422, "wrong_pin")}
 SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
 
 
@@ -63,10 +63,10 @@ def _fail_from(r: httpx.Response, keypad: bool = False) -> Fail:
     status, code = MAPPED.get(r.status_code, (503, "unavailable"))
     if keypad:
         try:
-            locked = r.status_code == 403 and r.json().get("detail") == "account locked"
+            detail = r.json().get("detail")
         except (ValueError, AttributeError):
-            locked = False
-        status, code = KEYPAD.get(401 if locked else r.status_code, (status, code))
+            detail = None
+        status, code = KEYPAD.get((r.status_code, detail), (status, code))
     retry = r.headers.get("retry-after", "")
     return Fail(status, code, {"Retry-After": retry} if status == 429 and retry.isdigit() else None)
 

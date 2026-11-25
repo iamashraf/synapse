@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { testQueryClient } from '@/test/helpers';
-import { useHeartbeat, useServerPresence } from './queries';
+import { useHeartbeat, useLeaving, useServerPresence } from './queries';
 
 let client = testQueryClient();
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -54,5 +54,42 @@ describe('useHeartbeat', () => {
     await vi.advanceTimersByTimeAsync(10); // the cache tells its observers on the next tick
     expect(result.current).toMatchObject({ presence: 'not_ready', reason: 'missed_offer' });
     expect(result.current?.seq).toBeGreaterThan(first?.seq ?? 0);
+  });
+});
+
+describe('useLeaving and the page id', () => {
+  beforeEach(() => { vi.useFakeTimers(); client = testQueryClient(); });
+  afterEach(() => { vi.useRealTimers(); setTransport(undefined); });
+
+  const pageOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as { page?: unknown }).page;
+
+  it('beats and leaves with one page id, then a page kept for back/forward beats with a new one', async () => {
+    const sent: { url: string; page: unknown; keepalive: boolean | undefined }[] = [];
+    setTransport((request) => {
+      sent.push({ url: request.url, page: pageOf(request.body), keepalive: request.keepalive });
+      return reply(request.url.endsWith('/leaving') ? { ok: true } : { ok: true, presence: 'ready', reason: null });
+    });
+    renderHook(() => { useHeartbeat(true, 1000); useLeaving(true); }, { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(1000);
+    const [first, leave, next] = sent;
+    expect(first?.page).toMatch(/^[0-9a-f]{32}$/);
+    expect(leave).toEqual({ url: '/api/agent/leaving', page: first?.page, keepalive: true });
+    expect(next?.url).toBe('/api/agent/heartbeat');
+    expect(next?.page).toMatch(/^[0-9a-f]{32}$/);
+    expect(next?.page).not.toBe(first?.page);
+  });
+
+  it('posts nothing while off, and stops listening when switched off', async () => {
+    const sent: string[] = [];
+    setTransport((request) => { sent.push(request.url); return reply({ ok: true }); });
+    const { rerender } = renderHook(({ on }) => { useLeaving(on); }, { initialProps: { on: false }, wrapper });
+    window.dispatchEvent(new Event('pagehide'));
+    rerender({ on: true });
+    rerender({ on: false });
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent).toEqual([]);
   });
 });

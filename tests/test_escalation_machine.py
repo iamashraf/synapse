@@ -69,6 +69,11 @@ def test_R5_decline_returns_to_queued_agent_ready_and_remembers_the_decline():
     assert mv.effects == (m.SetPresence("ann", "ready"), m.AddDeclined("ann"))
 
 
+def test_R5_a_decline_because_the_page_left_does_not_bar_the_agent():
+    mv = do("offered", m.Decline("ann", left=True), esc("offered", offered_to="ann"))
+    assert (mv.new_state, mv.row, mv.effects) == ("queued", "R5", (m.SetPresence("ann", "ready"),))
+
+
 def test_R6_ring_expiry_returns_to_queued_agent_not_ready_missed_offer():
     mv = do("offered", m.RingExpired("ann"), esc("offered", offered_to="ann"))
     assert (mv.new_state, mv.row) == ("queued", "R6")

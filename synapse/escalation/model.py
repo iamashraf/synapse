@@ -103,6 +103,8 @@ class Presence:
     display_name: str
     wrapup_until: float | None
     wrapup_extended: bool
+    left_at: float | None = None  # a desk page said it was closing; a beat from another page clears it
+    left_page: str | None = None  # that page's id: its own late beats do not count
 
 
 @dataclass(frozen=True)

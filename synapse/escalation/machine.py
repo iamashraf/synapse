@@ -17,6 +17,7 @@ class Offer:
 @dataclass(frozen=True)
 class Decline:
     user: str
+    left: bool = False  # the desk page closed: back to the queue without barring the agent, who may be back after a reload
 
 @dataclass(frozen=True)
 class RingExpired:
@@ -177,7 +178,7 @@ def _trigger_open(state, ev: Trigger, e, ctx):
 
 _HANDLERS = {
     ("queued", "Offer"): lambda s, ev, e, c: Move("offered", (SetPresence(ev.user, "reserved"), Deadline("ring", c.now + c.snap.ring_s)), "R4"),
-    ("offered", "Decline"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "ready"), AddDeclined(ev.user)), "R5"),
+    ("offered", "Decline"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "ready"),) + (() if ev.left else (AddDeclined(ev.user),)), "R5"),
     ("offered", "RingExpired"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "not_ready", "missed_offer"), AddDeclined(ev.user)), "R6"),
     ("offered", "Accept"): lambda s, ev, e, c: Move("connecting", (MintToken(ev.user), Say("accepted"), Deadline("connect", c.now + CONNECT_S)), "R7"),
     ("connecting", "TrackSeen"): lambda s, ev, e, c: Move("live", (SetMode("passive"),) + _agent(e.owner, "on_call") + ((OnLive(e.owner),) if e.owner else ()), "R8"),

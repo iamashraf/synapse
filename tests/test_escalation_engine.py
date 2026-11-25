@@ -559,9 +559,9 @@ def test_chat_owner_silent_past_ttl_returns_to_ai_after_grace(env):
 
 def test_heartbeat_inside_the_grace_clears_it(env):
     eid = chat_live(env)
-    env.eng.leaving("u1")
+    env.eng.leaving("u1", "p1")
     env.t += 2
-    env.eng.heartbeat("u1")  # the reload: the new page beats
+    env.eng.heartbeat("u1", "p2")  # the reload: the new page beats
     env.t += 25
     env.eng.tick()
     e = env.store.get(eid)
@@ -592,15 +592,122 @@ def test_voice_escalation_ignores_heartbeat_age(env):
     assert env.store.get(eid).media_lost_since == lost  # only the room's media_ok clears it
 
 
-def test_leaving_declines_an_offer_and_sets_ready_to_not_ready(env):
-    env.sign_in("u1")
-    r = env.trigger()
+def state_of(p):
+    return (p.state, p.reason, p.since, p.wrapup_until, p.wrapup_extended)
+
+
+def held_offer(env, user="u1", call=CALL):
+    env.sign_in(user)
+    r = env.eng.trigger(call, "front_door", "caller_request", "asked_for_person")
     env.eng.tick()
-    env.eng.leaving("u1")
-    e = env.store.get(r.eid)
-    assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ("u1",))
+    assert env.store.get(r.eid).offered_to == user
+    return r.eid
+
+
+@pytest.mark.parametrize("mode", [0, 1, 2])
+def test_reload_keeps_ready_and_the_held_offer_comes_back(env, mode):
+    env.store.set_setting("routing_mode", mode)
+    eid = held_offer(env)
+    env.eng.leaving("u1", "p1")
+    e = env.store.get(eid)
+    assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ())  # back to the queue, the agent not barred
+    assert env.store.presence("u1").state == "ready"
+    env.eng.tick()
+    assert env.store.get(eid).state == "queued"  # not offered to a page that is gone
+    env.t += 2
+    env.eng.heartbeat("u1", "p2")  # the reloaded page
+    env.eng.tick()
+    assert env.store.get(eid).offered_to == "u1"
+    env.t += 30
+    env.eng.heartbeat("u1", "p2")
+    env.eng.tick()
+    assert env.store.presence("u1").reason != "connection_lost"
+
+
+def test_leaving_twice_declines_the_held_offer_once(env):
+    eid = held_offer(env)
+    env.eng.leaving("u1", "p1")
+    env.eng.leaving("u1", "p1")
+    assert [p["state"] for c, _, p in env.sink.kinds("escalation") if p["eid"] == eid][-1:] == ["queued"]
+    assert sum(1 for c, _, p in env.sink.kinds("escalation") if p["eid"] == eid and p["state"] == "queued") == 2  # trigger + one decline
+
+
+def test_no_beat_within_the_window_demotes_a_ready_user(env):
+    env.sign_in("u1")
+    env.eng.leaving("u1", "p1")
+    env.t += 19
+    env.eng.tick()
+    assert env.store.presence("u1").state == "ready"
+    env.t += 1
+    env.eng.tick()
     p = env.store.presence("u1")
-    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+    assert (p.state, p.reason, p.left_at, p.left_page) == ("not_ready", "connection_lost", None, None)
+
+
+def test_a_beat_from_the_page_that_left_is_ignored(env):
+    env.sign_in("u1")
+    env.eng.leaving("u1", "p1")
+    env.t += 2
+    env.eng.heartbeat("u1", "p1")  # the closing page's last beat, landing late
+    env.t += 18
+    env.eng.tick()
+    assert (env.store.presence("u1").state, env.store.presence("u1").reason) == ("not_ready", "connection_lost")
+
+
+@pytest.mark.parametrize("page", ["p2", None], ids=["another-tab", "no-page"])
+def test_a_beat_from_another_page_keeps_the_agent_ready(env, page):
+    env.sign_in("u1")
+    env.eng.leaving("u1", "p1")  # a duplicate tab closes
+    env.t += 2
+    env.eng.heartbeat("u1", page)  # the working tab beats
+    env.t += 30
+    env.eng.tick()
+    p = env.store.presence("u1")
+    assert (p.state, p.left_at, p.left_page) == ("ready", None, None)
+
+
+def test_a_hand_move_after_leaving_clears_the_mark(env):
+    env.sign_in("u1")
+    env.eng.leaving("u1", "p1")
+    env.t += 2
+    env.sign_in("u1", "not_ready", "break")
+    env.sign_in("u1")
+    env.t += 30
+    env.eng.tick()
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_leaving_demotes_only_a_ready_user(env):
+    env.sign_in("u1", "not_ready", "break")
+    before = state_of(env.store.presence("u1"))
+    env.eng.leaving("u1", "p1")
+    env.t += 20
+    env.eng.tick()
+    assert state_of(env.store.presence("u1")) == before
+
+
+def test_the_chat_returns_after_the_grace_even_when_the_closing_page_beats_late(env):
+    eid = chat_live(env)
+    env.eng.leaving("u1", "p1")
+    env.t += 2
+    env.eng.heartbeat("u1", "p1")
+    env.t += 18
+    env.eng.tick()
+    assert env.store.get(eid).state == "returned"
+
+
+def test_one_agent_leaving_leaves_other_agents_chat_and_offer_alone(env):
+    chat = chat_live(env, "bob", CALL)
+    offer = held_offer(env, "carol", CALL2)
+    env.sign_in("ann")
+    env.eng.leaving("ann", "p1")
+    assert env.store.get(chat).media_lost_since is None
+    assert (env.store.get(offer).state, env.store.get(offer).offered_to) == ("offered", "carol")
+    env.t += 20
+    env.eng.heartbeat("bob")
+    env.eng.heartbeat("carol")
+    env.eng.tick()
+    assert env.store.get(chat).state == "live"
 
 
 def test_leaving_keeps_wrap_up(env):
@@ -608,15 +715,15 @@ def test_leaving_keeps_wrap_up(env):
     env.eng.hand_back(CALL)
     p = env.store.presence("u1")
     assert p.state == "wrap_up"
-    env.eng.leaving("u1")
-    assert env.store.presence("u1") == p
+    env.eng.leaving("u1", "p1")
+    assert state_of(env.store.presence("u1")) == state_of(p)
 
 
 def test_leaving_on_a_live_voice_call_changes_nothing(env):
     eid = to_live(env)
     before, p = env.store.get(eid), env.store.presence("u1")
-    env.eng.leaving("u1")
-    assert env.store.get(eid) == before and env.store.presence("u1") == p
+    env.eng.leaving("u1", "p1")
+    assert env.store.get(eid) == before and state_of(env.store.presence("u1")) == state_of(p)
 
 
 def test_tick_is_idempotent_at_the_same_instant(env):

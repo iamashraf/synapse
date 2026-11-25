@@ -26,12 +26,24 @@ export function useCallTranscript(id: string) {
     refetchInterval: (q) => (q.state.data?.state === 'ended' || q.state.errorUpdateCount >= 3 ? false : TRANSCRIPT_POLL_MS) });
 }
 
+/** This page's id, sent with each beat and with leaving, so call-state can ignore the late beats of a page that left.
+ *  getRandomValues, not randomUUID: the console may be served without a secure context. */
+const newPage = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+let page = newPage();
+
 const PRESENCE_KEY = ['desk', 'presence'] as const;
 /** The last accepted heartbeat reply. `seq` is the number its beat was sent with. */
 export interface ServerPresence extends Heartbeat { readonly seq: number }
 let beats = 0;
 /** The number the latest beat was sent with. The desk notes it at a click, so a reply to an earlier beat cannot undo the click. */
 export const lastBeatSeq = (): number => beats;
+
+/** The desk's own status change, noted as the server's latest word under the current beat number, so the shell knows at
+ *  once (a reply to an older beat cannot undo it, and the desk does not apply it twice). */
+export function useNotePresence(): (presence: Heartbeat['presence'], reason: string | null) => void {
+  const client = useQueryClient();
+  return (presence, reason) => { client.setQueryData<ServerPresence>(PRESENCE_KEY, { presence, reason, seq: beats }); };
+}
 
 /** What the server last said the agent's state is, from the heartbeat. */
 export function useServerPresence(): ServerPresence | undefined {
@@ -45,7 +57,7 @@ export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
     if (!on) return;
     const beat = () => {
       const seq = ++beats;
-      request(endpoints.agentHeartbeat).then((reply) => { client.setQueryData<ServerPresence>(PRESENCE_KEY, { ...reply, seq }); }).catch(() => undefined);
+      request(endpoints.agentHeartbeat, { body: { page } }).then((reply) => { client.setQueryData<ServerPresence>(PRESENCE_KEY, { ...reply, seq }); }).catch(() => undefined);
     };
     beat();
     const timer = setInterval(beat, every);
@@ -58,7 +70,10 @@ export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
 export function useLeaving(on: boolean): void {
   useEffect(() => {
     if (!on) return;
-    const leave = () => { request(endpoints.agentLeaving, { keepalive: true }).catch(() => undefined); };
+    const leave = () => {
+      request(endpoints.agentLeaving, { body: { page }, keepalive: true }).catch(() => undefined);
+      page = newPage(); // a page kept for back/forward comes back as a new page: its beats must count
+    };
     window.addEventListener('pagehide', leave);
     return () => { window.removeEventListener('pagehide', leave); };
   }, [on]);

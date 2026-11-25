@@ -40,6 +40,11 @@ class HeartbeatOut(BaseModel):  # the web reads the presence from this reply; an
     reason: str | None
 
 
+class Page(BaseModel):  # the desk page's id (call-state's shape); optional: a page built before it sends no body
+    model_config = ConfigDict(extra="forbid")
+    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+
+
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
@@ -112,13 +117,13 @@ def build_router(calls: CallsConfig) -> APIRouter:
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
     @r.post("/heartbeat", response_model=HeartbeatOut)
-    async def heartbeat(request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "POST", "/staff/heartbeat")  # not audited, as in call-state: one row every few seconds
+    async def heartbeat(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", "/staff/heartbeat", body.model_dump() if body else None)  # not audited, as in call-state: one row every few seconds
 
     @r.post("/leaving")
-    async def leaving(request: Request, who: Subject = Depends(require(ACTION))):
+    async def leaving(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION))):
         # the desk page's pagehide: once per close, so audited here (call-state does not audit it, like the heartbeat)
-        await proxy(request, who, "POST", "/staff/leaving", audited="agent.leaving")
+        await proxy(request, who, "POST", "/staff/leaving", body.model_dump() if body else None, audited="agent.leaving")
         return {"ok": True}
 
     @r.get("/escalations/offers")

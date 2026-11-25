@@ -370,33 +370,37 @@ class EscalationEngine:
                 base, state=state, reason=reason, since=base.since if (base.state, base.reason) == (state, reason) else now,
                 last_heartbeat=now, last_idle_at=now if state == "ready" and base.state != "ready" else base.last_idle_at,
                 skills=base.skills if skills is None else tuple(skills), team=team or base.team,
-                display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False))
+                display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False,
+                left_at=None, left_page=None))  # a hand move comes from an open page
         self._do(f)
 
-    def heartbeat(self, user) -> tuple[str, str | None] | None:
-        """Refresh the beat and answer the state and reason the desk should show; None when the user has no presence row."""
+    def heartbeat(self, user, page: str | None = None) -> tuple[str, str | None] | None:
+        """Refresh the beat and answer the state and reason the desk should show; None when the user has no presence row.
+        A late beat from the page that said it was leaving is not a sign of life; a beat from any other page clears the mark."""
         def f(op):
             p = self.store.presence(user)
             if p:
-                p = replace(p, last_heartbeat=self.clock())
-                self.store.put_presence(p)
+                if not (page is not None and page == p.left_page):
+                    p = replace(p, last_heartbeat=self.clock(), left_at=None, left_page=None)
+                    self.store.put_presence(p)
                 return p.state, p.reason
             return None
         return self._do(f)
 
-    def leaving(self, user) -> None:
-        """The desk page is closing: drop the user's offers, start the grace on their live chat, and a ready user stops
-        taking offers. On call, wrap-up and offline stay: a reload restores the desk from them, and its next beat ends the grace."""
+    def leaving(self, user, page: str | None = None) -> None:
+        """The desk page `page` is closing (or reloading): its held offers go back to the queue without barring the user,
+        and the grace starts on their live chat. The user is marked: no offers until another page beats, and a ready user
+        is set not_ready after the grace without one (the tick). State is never changed here: a reload restores the desk from it."""
         def f(op):
             now = self.clock()
             for e in self.store.all_open():
                 if e.state == "offered" and e.offered_to == user:
-                    self._move(op, e, machine.Decline(user))
+                    self._move(op, e, machine.Decline(user, left=True))
                 elif e.state == "live" and e.kind == "chat" and e.owner == user and e.media_lost_since is None:
                     self.store.put(replace(e, media_lost_since=now))
             p = self.store.presence(user)  # read after the declines: a declined offer has moved it
-            if p and p.state == "ready":
-                self._put_presence(op, replace(p, state="not_ready", reason="connection_lost", since=now))
+            if p:
+                self.store.put_presence(replace(p, left_at=now, left_page=page))
         self._do(f)
 
     def _wrapping(self, user) -> Presence:
@@ -440,6 +444,11 @@ class EscalationEngine:
                     self._put_presence(op, n)
 
         silent()
+        for p in self.store.all_presence():  # a page left and no other page beat within the grace
+            if p.left_at is not None and now - p.left_at >= _MEDIA_LOST_S:
+                gone = p.state == "ready"  # a counted beat would have cleared the mark
+                self._put_presence(op, replace(p, left_at=None, left_page=None,
+                                               **({"state": "not_ready", "reason": "connection_lost", "since": now} if gone else {})))
 
         def due(state, make, test):
             for e in self.store.all_open():
@@ -471,7 +480,8 @@ class EscalationEngine:
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         fb = self.store.setting("skill_fallback_s")
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
-        queues, agents = {q.qid: q for q in self.store.queues()}, self.store.all_presence()
+        queues = {q.qid: q for q in self.store.queues()}
+        agents = [a for a in self.store.all_presence() if a.left_at is None]  # a marked user's page has gone: no offer until one beats
         fb = 60 if fb is None else fb
         if not mode:
             for eid, user in pick_offers(queued, agents, queues, now, fallback_s=fb):

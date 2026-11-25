@@ -312,6 +312,22 @@ describe('desk closing the page', () => {
     expect(getCsrfToken()).toBeTruthy();
   });
 
+  it('tells the server from a console page other than the desk, once a beat says the agent is on', async () => {
+    const sent: TransportRequest[] = [];
+    let beats = 0;
+    setTransport((request) => {
+      if (request.url === '/api/agent/leaving') sent.push(request);
+      if (request.url === '/api/agent/heartbeat') { beats += 1; return Promise.resolve(json(200, { ok: true, presence: 'on_call', reason: null })); }
+      return fixtureTransport(request);
+    });
+    renderApp('/nowhere');
+    await waitFor(() => { expect(beats).toBeGreaterThan(0); });
+    await new Promise((done) => setTimeout(done, 20)); // the reply reaches the cache
+    window.dispatchEvent(new Event('pagehide'));
+    await waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(screen.queryByText('You are offline')).toBeNull(); // not the desk
+  });
+
   it('sends nothing while offline', async () => {
     const sent = watchLeaving();
     renderApp('/desk');

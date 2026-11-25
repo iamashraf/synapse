@@ -11,11 +11,12 @@ from synapse.console.callstate_client import HttpCallState
 
 EID = "a1b2c3d4e5f6"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudC1odW1hbi1hbm4ifQ.c2lnbmF0dXJlXzEyMzQ1Njc4OTA"
+PAGE = "0123456789abcdef" * 2
 HEARTBEAT = {"ok": True, "presence": "not_ready", "reason": "missed_offer"}
 ACCEPTED = {"eid": EID, "state": "connecting", "token": JWT, "room": "call-" + "c" * 32, "identity": "agent-human-ann"}
 ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/presence"),
-          ("POST", "/api/agent/heartbeat", None, "POST", "/staff/heartbeat"),
-          ("POST", "/api/agent/leaving", None, "POST", "/staff/leaving"),
+          ("POST", "/api/agent/heartbeat", {"page": PAGE}, "POST", "/staff/heartbeat"),
+          ("POST", "/api/agent/leaving", {"page": PAGE}, "POST", "/staff/leaving"),
           ("GET", "/api/agent/escalations/offers", None, "GET", "/staff/escalations/offers"),
           ("GET", "/api/agent/escalations/mine", None, "GET", "/staff/escalations/mine"),
           ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
@@ -105,6 +106,16 @@ def test_heartbeat_forwards_the_state_and_reason_and_nothing_else(desk):
     assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
     desk.answer = lambda req: httpx.Response(200, json={**HEARTBEAT, "token": "t" * 40, "user": "ann"})
     assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
+
+
+@pytest.mark.parametrize("path", ["/api/agent/heartbeat", "/api/agent/leaving"])
+def test_the_page_id_is_optional_and_a_bad_one_never_reaches_call_state(desk, path):
+    c = desk.env.agent
+    for body in ({"page": "x"}, {"page": PAGE.upper()}, {"page": PAGE, "user": "bob"}, {"page": 5}):
+        assert send(c, "POST", path, body).status_code == 422
+    assert desk.seen == []
+    assert send(c, "POST", path, None).status_code == 200  # a page built before the id: no body
+    assert desk.seen[0][3] in (b"", b"null")
 
 
 def test_leaving_answers_ok_and_nothing_else(desk):

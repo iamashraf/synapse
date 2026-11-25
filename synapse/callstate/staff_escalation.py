@@ -171,6 +171,11 @@ class Escalate(BaseModel):
     attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
 
 
+class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
+    model_config = ConfigDict(extra="forbid")
+    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+
+
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: str = Field(max_length=32)
@@ -353,13 +358,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         return {"state": body.state}
 
     @r.post("/staff/heartbeat")
-    def heartbeat(user: str = Depends(user_of)):
-        seen = eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
+    def heartbeat(body: Page | None = None, user: str = Depends(user_of)):
+        seen = eng.heartbeat(user, body.page if body else None)  # not audited: one row a few seconds per agent would drown the log
         return {"ok": True, "presence": seen[0] if seen else None, "reason": seen[1] if seen else None}
 
     @r.post("/staff/leaving")
-    def leaving(user: str = Depends(user_of)):
-        eng.leaving(user)  # not audited, like the heartbeat; an escalation it moves writes its own rows
+    def leaving(body: Page | None = None, user: str = Depends(user_of)):
+        eng.leaving(user, body.page if body else None)  # not audited, like the heartbeat; an escalation it moves writes its own rows
         return {"ok": True}
 
     @r.get("/staff/escalations/offers")

@@ -103,8 +103,8 @@ describe('desk fixtures', () => {
   it('declines, sets presence, heartbeats and wraps up', async () => {
     expect(await request(endpoints.agentDecline, { params: { eid: 'a1b2c3d4e5f6' } })).toEqual({ eid: 'a1b2c3d4e5f6', state: 'declined' });
     expect(await request(endpoints.agentPresence, { body: { state: 'ready' } })).toEqual({ state: 'ready' });
-    await request(endpoints.agentHeartbeat);
-    expect(await request(endpoints.agentLeaving)).toEqual({ ok: true });
+    await request(endpoints.agentHeartbeat, { body: { page: 'a'.repeat(32) } });
+    expect(await request(endpoints.agentLeaving, { body: { page: 'a'.repeat(32) } })).toEqual({ ok: true });
     expect(await request(endpoints.agentWrapup, { body: { disposition: 'resolved' } })).toEqual({ state: 'ready', disposition: 'resolved' });
   });
   it('ends an accepted chat, and refuses to end one that was never accepted', async () => {

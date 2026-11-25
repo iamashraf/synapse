@@ -7,7 +7,7 @@ import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
-import type { AcceptBody, AgentPresenceAck, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, PageBody, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -93,8 +93,8 @@ export const endpoints = {
   agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state']; readonly reason?: string }>(
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),
-  agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', parseHeartbeat),
-  agentLeaving: endpoint('agentLeaving', 'POST', '/api/agent/leaving', parseSayAck),
+  agentHeartbeat: endpoint<'/api/agent/heartbeat', ReturnType<typeof parseHeartbeat>, PageBody>('agentHeartbeat', 'POST', '/api/agent/heartbeat', parseHeartbeat),
+  agentLeaving: endpoint<'/api/agent/leaving', ReturnType<typeof parseSayAck>, PageBody>('agentLeaving', 'POST', '/api/agent/leaving', parseSayAck),
   agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
   agentMine: endpoint('agentMine', 'GET', '/api/agent/escalations/mine', parseRestore),
   agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),

@@ -129,6 +129,21 @@ def test_sql_is_parameterised():
         assert literal(c.args[0]), ast.unparse(c)
 
 
+def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_path):
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("""CREATE TABLE presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL, last_heartbeat REAL, last_idle_at REAL,
+        skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL, wrapup_extended INT)""")
+    c.execute("""INSERT INTO presence VALUES('ann', 'ready', NULL, 1.0, 1.0, 1.0, '[]', 't1', 'Ann', NULL, 0)""")
+    c.close()
+    for _ in range(2):  # opening again is a no-op
+        s = EscalationStore(conn_at(p))
+        old = s.presence("ann")
+        assert (old.state, old.left_at, old.left_page) == ("ready", None, None)
+    s.put_presence(dataclasses.replace(old, left_at=5.0, left_page="a" * 32))
+    assert (s.presence("ann").left_at, s.presence("ann").left_page) == (5.0, "a" * 32)
+
+
 def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
     p = str(tmp_path / "old.db")
     c = conn_at(p)

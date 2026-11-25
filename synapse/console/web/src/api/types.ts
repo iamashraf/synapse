@@ -117,6 +117,10 @@ export type WrapupAck = Infer<typeof parseWrapupAck>;
 export interface SayBody {
   readonly text: string;
 }
+/** The desk page's id, sent with a heartbeat and with leaving. */
+export interface PageBody {
+  readonly page: string;
+}
 export interface WrapupBody {
   readonly disposition: WrapupAck['disposition'];
 }

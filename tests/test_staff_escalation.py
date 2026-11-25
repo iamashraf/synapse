@@ -121,13 +121,53 @@ def test_heartbeat_without_presence_is_null(w):
     assert w.c.post("/staff/heartbeat", headers=w.h("nobody")).json() == {"ok": True, "presence": None, "reason": None}
 
 
-def test_leaving_declines_the_offer_and_sets_ready_to_not_ready(w):
+PAGE, PAGE2 = "a" * 32, "b" * 32
+
+
+def test_leaving_sends_the_offer_back_and_the_closing_page_beat_does_not_count(w):
     eid = w.offer()
-    assert w.c.post("/staff/leaving", headers=w.h()).json() == {"ok": True}
-    assert w.app.state.escalation.store.get(eid).state == "queued"
-    p = w.app.state.escalation.store.presence("ann")
+    eng = w.app.state.escalation
+    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h()).json() == {"ok": True}
+    assert (eng.store.get(eid).state, eng.store.get(eid).declined_by) == ("queued", ())
+    w.t += 2
+    assert w.c.post("/staff/heartbeat", json={"page": PAGE}, headers=w.h()).json()["presence"] == "ready"
+    w.t += 18
+    eng.tick()
+    p = eng.store.presence("ann")
     assert (p.state, p.reason) == ("not_ready", "connection_lost")
-    assert w.c.post("/staff/leaving", headers=w.h("nobody")).json() == {"ok": True}
+    assert w.c.post("/staff/leaving", headers=w.h("nobody")).json() == {"ok": True}  # no body, no presence row
+
+
+def test_a_beat_from_the_reloaded_page_keeps_the_agent_ready(w):
+    w.ready()
+    w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h())
+    w.t += 2
+    w.c.post("/staff/heartbeat", json={"page": PAGE2}, headers=w.h())
+    w.t += 18
+    w.app.state.escalation.tick()
+    assert w.app.state.escalation.store.presence("ann").state == "ready"
+
+
+@pytest.mark.parametrize("path", ["/staff/leaving", "/staff/heartbeat"])
+@pytest.mark.parametrize("body", [{"page": "x"}, {"page": "A" * 32}, {"page": PAGE, "x": 1}, {"page": 5}])
+def test_a_bad_page_id_is_refused(w, path, body):
+    w.ready()
+    assert w.c.post(path, json=body, headers=w.h()).status_code == 422
+
+
+def test_ann_leaving_leaves_bobs_chat_and_carols_offer_alone(w):
+    eng = w.app.state.escalation
+    w.ready("bob")
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", kind="chat")
+    eng.tick()
+    chat = eng.store.open_escalation_of(CALL).eid
+    eng.accept("bob", chat)
+    eng.track_seen(CALL)
+    offer = w.offer("carol", "d" * 32)
+    w.ready("ann")
+    assert w.c.post("/staff/leaving", json={"page": PAGE}, headers=w.h("ann")).status_code == 200
+    assert (eng.store.get(chat).state, eng.store.get(chat).media_lost_since) == ("live", None)
+    assert (eng.store.get(offer).state, eng.store.get(offer).offered_to) == ("offered", "carol")
 
 
 def test_offers_list_is_for_that_agent_and_summary_is_masked(w):

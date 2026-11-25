@@ -168,7 +168,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"},
         "GET /staff/simulator/phone/{call_id}": {"console"},
         # the 12 staff escalation routes: rule P4D names the console identity only (call-state checks X-Staff-Token and the role)
-        **{k: {"console"} for k in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        **{k: {"console"} for k in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers",
                                     "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline",
                                     "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine",
                                     "GET /staff/monitor", "GET /staff/routing/mode", "PUT /staff/routing/mode")}}

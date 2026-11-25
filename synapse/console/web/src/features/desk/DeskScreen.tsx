@@ -8,7 +8,7 @@ import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { lastBeatSeq, useLeaving, useNow, useOffers, useServerPresence } from './queries';
+import { lastBeatSeq, useNotePresence, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -89,12 +89,15 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
   const server = useServerPresence();
   const offers = useOffers(presence === 'ready' && !taken);
-  useLeaving(presence !== 'offline');
+  const notePresence = useNotePresence();
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
     mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
-    onSuccess: (ack, sent) => { setPresence(ack.state); setAwayWhy(sent === 'not_ready' ? reason : undefined); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq()); },
+    onSuccess: (ack, sent) => {
+      setPresence(ack.state); setAwayWhy(sent === 'not_ready' ? reason : undefined); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq());
+      notePresence(ack.state, sent === 'not_ready' ? reason : null); // the shell arms leaving at once, not at the next beat
+    },
     onError: (error) => {
       setFailures(failures + 1);
       setNotice(presenceNotice(error, { onCall: taken !== undefined, failures: failures + 1, isAgent }));

@@ -181,25 +181,6 @@
         "title": "AlertView",
         "type": "object"
       },
-      "ApproveIn": {
-        "additionalProperties": false,
-        "properties": {
-          "confirm": {
-            "title": "Confirm",
-            "type": "boolean"
-          },
-          "confirm_id": {
-            "title": "Confirm Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "confirm",
-          "confirm_id"
-        ],
-        "title": "ApproveIn",
-        "type": "object"
-      },
       "AssignBody": {
         "additionalProperties": false,
         "properties": {
@@ -854,6 +835,25 @@
           "detail"
         ],
         "title": "CheckOut",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_id": {
+            "title": "Confirm Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm",
+          "confirm_id"
+        ],
+        "title": "ConfirmIn",
         "type": "object"
       },
       "ConnectorIn": {
@@ -4349,7 +4349,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ApproveIn"
+                "$ref": "#/components/schemas/ConfirmIn"
               }
             }
           },
@@ -4376,6 +4376,53 @@
           }
         },
         "summary": "Approve"
+      }
+    },
+    "/api/documents/{doc_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_api_documents__doc_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw"
       }
     },
     "/api/events": {

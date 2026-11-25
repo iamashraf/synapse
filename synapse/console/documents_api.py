@@ -1,10 +1,12 @@
 """Documents for the retrieval index: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
-POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve). Admin only.
+POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve), POST /api/documents/{id}/withdraw (document.withdraw).
+Admin only.
 
 An upload waits as a draft in the knowledge service, which does not retrieve it. Approve makes it retrievable; reject deletes it.
+Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.
 The knowledge service takes the console identity plus a write bearer of its own. Every action writes an attempt row and a result row
 (the document id and a short hash, never its text). Every string leaves through the models below, masked; the file's text is never
-echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503.
+echoed beyond the short masked preview the service sends. Any upstream failure is one fixed 503 (a withdraw whose rollback failed has its own).
 """
 import json
 import logging
@@ -20,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
-from .calls_api import _trace
+from .calls_api import Stamp, _trace
 from .errors import ApiError
 from .masking import Masked, safe
 from .names import APPROVER, approver_name
@@ -34,6 +36,8 @@ MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 MAX_RESPONSE = 512 * 1024
 UNKNOWN = "The result is not known: the service did not answer in time. Check the document list before trying again."
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
+# knowledge's 503 `rollback failed`: the withdraw happened but the index could not be rebuilt
+ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
 # what the knowledge service may refuse with -> (the person's message, the registered audit reason)
 REFUSALS = {
     "invalid name": ("The file name must be lowercase letters, digits and dashes, start with a letter, and end in .pdf, .docx, .md or .txt.", "invalid name"),
@@ -45,6 +49,7 @@ REFUSALS = {
     "corrupt": ("The file could not be read.", "corrupt"),
     "invalid document": ("The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.", "invalid document"),
     "already exists": ("A document with this name already exists.", "already exists"),
+    "in use": ("Another document points to this one as its replacement. Withdraw or change that document first.", "in use"),
     "too many documents": ("There are too many documents waiting or approved.", "refused"),
     "timeout": ("The file took too long to read.", "refused"),
 }
@@ -62,7 +67,7 @@ class UploadIn(BaseModel):
     audience: Literal["public", "verified"]
 
 
-class ApproveIn(BaseModel):
+class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirm: StrictBool
     confirm_id: str
@@ -75,7 +80,7 @@ class Item(BaseModel):
     effective_date: safe(r"\d{4}-\d\d-\d\d")
     chars: int = Field(ge=0, le=10**8)
     sha256: safe(r"[0-9a-f]{64}")
-    status: Literal["draft", "approved"]
+    status: Literal["draft", "approved", "withdrawn"]
     builtin: bool
 
 
@@ -83,6 +88,8 @@ class Detail(Item):
     approved_by: safe(APPROVER.pattern)
     sections: int = Field(ge=0, le=10**6)
     preview: Masked
+    withdrawn_by: safe(APPROVER.pattern) | None = None
+    withdrawn_at: Stamp = None
 
 
 class Uploaded(Detail):
@@ -98,14 +105,14 @@ masking.check_models([ItemList, Detail, Uploaded])
 
 
 def fail_reason(e: ApiError) -> str:
-    return "outcome unknown" if e.code == "outcome_unknown" else "write failed"
+    return {"outcome_unknown": "outcome unknown", ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code, "write failed")
 
 
 def build_router(cfg: DocumentsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
-    limiter = RateLimit(time.time, limit=10)   # uploads and approvals together: 10 a minute per session
+    limiter = RateLimit(time.time, limit=10)   # every document write together: 10 a minute per session (under the app-wide 30)
 
-    async def call(request: Request, method: str, path: str, **kw) -> httpx.Response:
+    async def call(request: Request, method: str, path: str, ok=(200, 404, 422), **kw) -> httpx.Response:
         if cfg.client is None:
             raise ApiError(503, "not_configured", "Documents are not configured on this server.")
         try:
@@ -116,7 +123,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             if method != "GET" and isinstance(e, httpx.TimeoutException):   # the service may have finished after we gave up
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise ApiError(503, *DOWN) from None
-        if resp.status_code not in (200, 404, 422) or len(resp.content) > MAX_RESPONSE:
+        if resp.status_code not in ok or len(resp.content) > MAX_RESPONSE:
             log.warning(json.dumps({"event": "documents_upstream_failed", "status": resp.status_code}))
             raise ApiError(503, *DOWN)
         return resp
@@ -184,7 +191,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         return out
 
     @r.post("/documents/{doc_id}/approve")
-    async def approve(doc_id: str, body: ApproveIn, request: Request, who: Subject = Depends(require("document.approve"))):
+    async def approve(doc_id: str, body: ConfirmIn, request: Request, who: Subject = Depends(require("document.approve"))):
         check_id(doc_id)
         if body.confirm is not True or body.confirm_id != doc_id:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
@@ -205,6 +212,43 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             audit(ctx, who.user.id, "document.approve", res, "failure", reason)
             raise err
         audit(ctx, who.user.id, "document.approve", f"{res}:{out['sha256'][:16]}", "success", "approved")
+        return out
+
+    @r.post("/documents/{doc_id}/withdraw")
+    async def withdraw(doc_id: str, body: ConfirmIn, request: Request, who: Subject = Depends(require("document.withdraw"))):
+        check_id(doc_id)
+        if body.confirm is not True or body.confirm_id != doc_id:
+            raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
+        ctx, res = request.app.state.ctx, f"document:{doc_id}"
+        if not limiter.allow(who.sid):
+            audit(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
+        audit(ctx, who.user.id, "document.withdraw", res, "attempt", "ok")
+        try:
+            resp = await call(request, "POST", f"/documents/{doc_id}/withdraw", ok=(200, 404, 422, 503), json={"withdrawn_by": approver_name(who.user)})
+            if resp.status_code == 503:
+                try:
+                    rollback_failed = resp.json() == {"detail": "rollback failed"}
+                except ValueError:
+                    rollback_failed = False
+                log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
+                raise ApiError(503, *(ROLLBACK_FAILED if rollback_failed else DOWN))
+            if resp.status_code == 200:   # knowledge said done: a body that does not show it withdrawn is unknown, not "nothing changed"
+                try:
+                    out = Detail.model_validate(resp.json()).model_dump()
+                except (ValueError, ValidationError):
+                    out = None
+                if out is None or out["id"] != doc_id or out["status"] != "withdrawn":
+                    log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
+                    raise ApiError(503, "outcome_unknown", UNKNOWN)
+        except ApiError as e:
+            audit(ctx, who.user.id, "document.withdraw", res, "failure", fail_reason(e))
+            raise
+        if resp.status_code != 200:
+            err, reason = refusal(resp)
+            audit(ctx, who.user.id, "document.withdraw", res, "failure", reason)
+            raise err
+        audit(ctx, who.user.id, "document.withdraw", f"{res}:{out['sha256'][:16]}", "success", "withdrawn")
         return out
 
     @r.delete("/documents/{doc_id}")

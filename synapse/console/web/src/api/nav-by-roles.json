@@ -101,7 +101,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "admin+agent": {
@@ -222,7 +223,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "admin+supervisor": {
@@ -392,7 +394,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "agent": {

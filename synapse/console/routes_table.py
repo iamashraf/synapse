@@ -11,7 +11,7 @@ ROLE_PERMISSIONS = {
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "sim.run"),
+              "document.read", "document.approve", "document.withdraw", "sim.run"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
@@ -108,6 +108,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/documents/{doc_id}", "document.read"),
     ("POST", "/api/documents", "document.approve"),
     ("POST", "/api/documents/{doc_id}/approve", "document.approve"),
+    ("POST", "/api/documents/{doc_id}/withdraw", "document.withdraw"),
     ("DELETE", "/api/documents/{doc_id}", "document.approve"),
     ("POST", "/api/admin/erasure", "erasure.run"),
     ("GET", "/api/admin/erasure/summary", "erasure.run"),

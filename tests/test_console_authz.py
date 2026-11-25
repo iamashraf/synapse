@@ -13,7 +13,7 @@ TABLE = {
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "sim.run"},   # admin ONLY: no other role holds either
+              "document.read", "document.approve", "document.withdraw", "sim.run"},   # admin ONLY: no other role holds any
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
 }

@@ -131,6 +131,7 @@ def test_each_wrap_up_names_only_its_own_hop_along_a_chain(w):
     from tests.test_staff_escalation import _spec_queue
     eng, new = _ann_transfers_bob_lives(w)
     _spec_queue(eng, qid="third", name="Third")
+    w.ready("carol")  # ann is in wrap-up: someone ready must staff the target
     assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("bob")).status_code == 200
     assert get(w).json()["open"]["transferred_to"] is None  # ann never chose Third
     assert (get(w, "bob").json()["open"]["transferred"], get(w, "bob").json()["open"]["transferred_to"]) == (True, "Third")

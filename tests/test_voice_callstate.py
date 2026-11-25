@@ -611,7 +611,9 @@ def test_route_permissions_for_the_voice_routes():
     for key in ("POST /calls/{call_id}/voice/verify", "POST /calls/{call_id}/dob",
                 "POST /calls/{call_id}/reset_verification", "DELETE /calls/{call_id}/voiceprint"):
         assert CALLSTATE[key] == AGENTS
-    assert CALLSTATE["POST /admin/customers/{customer_id}/forget"] == {"retention"}
+    for key in ("forget", "dob_unlock", "pin_unlock"):  # retention, and the console's erasure and lock pages
+        assert CALLSTATE[f"POST /admin/customers/{{customer_id}}/{key}"] == {"retention", "console"}, key
+    assert CALLSTATE["GET /staff/customers/{customer_id}/locks"] == {"console"}  # staff only: never a customer route
 
 
 def test_every_voice_route_has_a_policy_row(env):
@@ -685,3 +687,217 @@ def test_dob_unlock_needs_the_staff_token(env):
         assert staff.post("/admin/customers/C1001/dob_unlock", headers=h).status_code == 403
     assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # plain HTTP, no peer: the decider
     assert staff.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": True}
+
+
+# ---- the keypad (PIN) lock: it ends 24 h after the last wrong PIN, or by a staff unlock ----
+
+class Wall:
+    """The injected wall clock: the PIN lock is stored in the bank file and outlives a restart."""
+
+    def __init__(self):
+        self.t = 1_800_000_000.0
+
+    def __call__(self):
+        return self.t
+
+
+def pin(env, p="4821"):
+    """One keypad attempt on a fresh call (the per-call miss count and its escalation stay out of the way)."""
+    return keypad(second_call(env), pin=p)
+
+
+def pin_env(tmp_path, **kw):
+    w = Wall()
+    return make_env(tmp_path, wall_clock=w, **kw), w
+
+
+def staff_as(env, peer):
+    return TestClient(Peer(env.app, peer), base_url=ORIGIN, headers={"Origin": ORIGIN, **STAFF})
+
+
+def pin_row(env):
+    return env.app.state.bank.execute("SELECT failures, pin_failure_at FROM customers WHERE id='C1001'").fetchone()
+
+
+def test_three_wrong_pins_lock_and_the_right_pin_stays_refused(tmp_path):
+    env, w = pin_env(tmp_path)
+    for _ in range(3):
+        assert pin(env, "0000").status_code == 401
+    r = pin(env)
+    assert (r.status_code, r.json()) == (401, {"detail": "verification failed"})
+    assert pin_row(env) == (3, w.t)
+
+
+def test_the_pin_lock_ends_24_h_after_the_last_miss_not_the_first(tmp_path):
+    from synapse.callstate.app import PIN_LOCK_DECAY
+    env, w = pin_env(tmp_path)
+    pin(env, "0000")
+    w.t += 3600
+    pin(env, "0000")
+    w.t += 3600
+    pin(env, "0000")
+    last = w.t
+    w.t = last + PIN_LOCK_DECAY / 2
+    assert pin(env).status_code == 401  # a try while locked checks no PIN and does not move the lock on
+    assert pin_row(env) == (3, last)
+    w.t = last + PIN_LOCK_DECAY - 1
+    assert pin(env).status_code == 401
+    w.t = last + PIN_LOCK_DECAY
+    assert pin(env).status_code == 200
+    assert pin_row(env) == (0, None)
+
+
+def test_two_misses_yesterday_and_one_today_do_not_lock_and_counting_starts_again(tmp_path):
+    env, w = pin_env(tmp_path)
+    pin(env, "0000")
+    pin(env, "0000")
+    w.t += 86400
+    assert pin(env, "0000").status_code == 401
+    assert pin_row(env) == (1, w.t)  # the two old misses lapsed: this is the first again
+    pin(env, "0000")
+    assert pin(env).status_code == 200
+    w.t += 60
+    for _ in range(3):
+        pin(env, "0000")
+    assert pin(env).status_code == 401  # three fresh misses lock again
+
+
+def test_a_decayed_lock_then_a_wrong_pin_answers_and_costs_like_any_wrong_pin(tmp_path, monkeypatch):
+    import synapse.callstate.app as cs
+    env, w = pin_env(tmp_path)
+    for _ in range(3):
+        pin(env, "0000")
+    wrong = pin(env, "1234")
+    w.t += 86400
+    n = []
+    real = cs._scrypt
+    monkeypatch.setattr(cs, "_scrypt", lambda *a: (n.append(1), real(*a))[1])
+    r = pin(env, "1234")
+    assert (r.status_code, r.json(), len(n)) == (wrong.status_code, wrong.json(), 1)
+    assert pin_row(env) == (1, w.t)
+
+
+def test_a_lock_from_before_the_column_stays_then_ends_24_h_after_the_migration(tmp_path):
+    env, w = pin_env(tmp_path)
+    bank = env.app.state.bank
+    bank.execute("ALTER TABLE customers DROP COLUMN pin_failure_at") if "pin_failure_at" in {
+        r[1] for r in bank.execute("PRAGMA table_info(customers)")} else None
+    bank.execute("UPDATE customers SET failures=3 WHERE id='C1001'")
+    bank.execute("UPDATE customers SET failures=1 WHERE id='C1002'")
+    w.t += 5000  # the deploy
+    again = make_env(tmp_path, wall_clock=w)  # a restart on the same bank file runs the migration
+    assert again.app.state.bank.execute("SELECT id, failures, pin_failure_at FROM customers WHERE failures>0 ORDER BY id").fetchall() == [
+        ("C1001", 3, w.t), ("C1002", 1, w.t)]  # the old lock and the old miss count from the migration
+    deploy = w.t
+    import synapse.callstate.app as cs
+    cs._migrate(again.app.state.bank, PEPPER, now=deploy + 99)  # idempotent: a second start moves nothing
+    assert pin_row(again) == (3, deploy)
+    w.t = deploy + 86399
+    assert pin(again).status_code == 401
+    w.t = deploy + 86400
+    assert pin(again).status_code == 200
+
+
+def test_pin_unlock_lifts_the_lock_and_the_right_pin_then_verifies(tmp_path):
+    env, w = pin_env(tmp_path)
+    for _ in range(3):
+        pin(env, "0000")
+    for peer in ("retention", "console"):
+        assert staff_as(env, peer).post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": peer == "retention"}
+    assert pin_row(env) == (0, None)
+    assert pin(env).status_code == 200
+    rows = [r for r in audit(env) if r["action"] == "pin_unlock"]
+    assert [(r["outcome"], r["reason"], r["actor"]) for r in rows] == [
+        ("allowed", "unlocked", "retention"), ("refused", "was not locked", "console")]
+
+
+def test_pin_unlock_of_an_unknown_a_not_locked_or_a_decayed_customer_answers_alike_and_changes_nothing(tmp_path):
+    env, w = pin_env(tmp_path)
+    console = staff_as(env, "console")
+    pin(env, "0000")
+    pin(env, "0000")
+    before = pin_row(env)
+    a = console.post("/admin/customers/C1001/pin_unlock")
+    b = console.post("/admin/customers/C9999/pin_unlock")
+    assert (a.status_code, a.json()) == (b.status_code, b.json()) == (200, {"unlocked": False})
+    assert pin_row(env) == before  # a refused unlock does not reset two misses
+    pin(env, "0000")
+    w.t += 86400
+    assert console.post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": False}  # the lock already ended
+    rows = [(r["outcome"], r["reason"], r["customer_id"]) for r in audit(env) if r["action"] == "pin_unlock"]
+    assert rows == [("refused", "was not locked", "C1001"), ("refused", "was not locked", "C9999"), ("refused", "was not locked", "C1001")]
+
+
+def test_pin_unlock_touches_only_the_pin_lock_and_dob_unlock_only_the_dob_lock(tmp_path):
+    env, w = pin_env(tmp_path)
+    _lock_dob(env)
+    for _ in range(3):
+        pin(env, "0000")
+    bank = env.app.state.bank
+    bank.execute("UPDATE customers SET voice_failures=2, voice_failure_at=7 WHERE id='C1001'")
+    bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+
+    def other_state():
+        return (bank.execute("SELECT dob_failures, dob_failure_at, dob_locked_at, voice_failures, voice_failure_at, contact, dob_hash "
+                             "FROM customers WHERE id='C1001'").fetchone(),
+                bank.execute("SELECT * FROM dob_failure_log ORDER BY at").fetchall(),
+                bank.execute("SELECT * FROM voice_consent").fetchall(), bank.execute("SELECT * FROM voice_optout").fetchall(),
+                bank.execute("SELECT * FROM cards ORDER BY card_id").fetchall(), env.vp.has("C1001"))
+    before = other_state()
+    console = staff_as(env, "console")
+    assert console.post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": True}
+    assert other_state() == before
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": False, "dob_locked": True}
+    for _ in range(3):
+        pin(env, "0000")
+    assert console.post("/admin/customers/C1001/dob_unlock").json() == {"unlocked": True}
+    assert pin_row(env) == (3, w.t)  # the dob unlock left the PIN lock
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": True, "dob_locked": False}
+
+
+def test_locks_reports_each_lock_and_false_for_an_unknown_id(tmp_path):
+    env, w = pin_env(tmp_path)
+    console = staff_as(env, "console")
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": False, "dob_locked": False}
+    for _ in range(3):
+        pin(env, "0000")
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": True, "dob_locked": False}
+    _lock_dob(env)
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": True, "dob_locked": True}
+    assert console.get("/staff/customers/C9999/locks").json() == {"pin_locked": False, "dob_locked": False}
+    w.t += 86400
+    assert console.get("/staff/customers/C1001/locks").json() == {"pin_locked": False, "dob_locked": True}  # decayed, not yet written back
+    assert not [r for r in audit(env) if "lock" in r["action"] and r["action"] != "dob_locked"]  # a read writes no row
+    assert console.get("/staff/customers/C1001/locks", headers={"X-Staff-Token": "x" * 40}).status_code == 403
+    assert console.get("/staff/customers/1001/locks").status_code == 422
+
+
+def test_pin_unlock_needs_a_staff_peer_and_the_staff_token(tmp_path):
+    env, w = pin_env(tmp_path)
+    for _ in range(3):
+        pin(env, "0000")
+    for peer in ("agent", "memory", "browser", "e2e"):
+        assert staff_as(env, peer).post("/admin/customers/C1001/pin_unlock").status_code == 403, peer
+    assert env.c.post("/admin/customers/C1001/pin_unlock", headers=STAFF).status_code == 403  # no peer: no stand-in for retention
+    console = TestClient(Peer(env.app, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for h in ({}, {"X-Staff-Token": "x" * 40}):
+        assert console.post("/admin/customers/C1001/pin_unlock", headers=h).status_code == 403
+    assert pin_row(env)[0] == 3
+    assert staff_as(env, "console").post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": True}
+
+
+def test_no_pin_card_digits_or_date_in_any_lock_audit_row(tmp_path):
+    env, w = pin_env(tmp_path)
+    _lock_dob(env)
+    for p in ("0000", "9876", "5555"):
+        pin(env, p)
+    console = staff_as(env, "console")
+    console.get("/staff/customers/C1001/locks")
+    console.post("/admin/customers/C1001/pin_unlock")
+    console.post("/admin/customers/C1001/dob_unlock")
+    pin(env)
+    rows = [{k: v for k, v in r.items() if k not in ("ts", "call_id", "trace_id")} for r in audit(env)]  # random ids may hold any digits
+    assert any(r["action"] == "pin_unlock" for r in rows)
+    text = json.dumps(rows)
+    for secret in ("4821", "0000", "9876", "5555", "1111", DOB, WRONG_DOB, STAFF["X-Staff-Token"]):
+        assert secret not in text, secret

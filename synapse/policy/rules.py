@@ -91,13 +91,13 @@ RULES: tuple[Rule, ...] = (
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
-                   "staff.demo_simulator", "staff.call_actions_read"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+                   "staff.demo_simulator", "staff.call_actions_read", "staff.customer_locks"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
 
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # full forget: retention, and the console (its superuser-only /admin/privacy page); no call binding
-    Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
+    Rule("P34", F({"staff.dob_unlock", "staff.pin_unlock"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # lifts a date-of-birth or keypad lock; audited. console: the supervisor's lock page
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
     # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
     Rule("P36", F({"staff.events_read", "staff.signal_write"}), listeners=INTERNAL, identities=F({"observer"})),
@@ -113,7 +113,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.caller_verify_start", "call.caller_verify_code",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback",
-          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
+          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer"}
 ACTIONS: dict[str, ActionSpec] = {

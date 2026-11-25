@@ -191,12 +191,38 @@ def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env
     assert c.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     assert audit(env_strong)[-1]["actor"] == "console"
-    dob = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
-    assert dob.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # the grant is for this one route
+    unlock = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for kind in ("dob", "pin"):  # the console's lock page may lift either lock too (nothing is locked here)
+        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers=STAFF).json() == {"unlocked": False}
+
+
+@pytest.mark.parametrize("kind", ["dob", "pin"])
+def test_the_unlocks_accept_retention_and_the_console_and_no_other_peer(env_strong, kind):
+    """The real route policy and decider: P34 names retention and the console (the supervisor's lock page), nobody else."""
+    path = f"/admin/customers/C1001/{kind}_unlock"
+    for peer in ("agent", "memory", "callstate", "browser", "observer", "e2e", "knowledge", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path, headers=STAFF).status_code == 403, peer
+    for peer in ("retention", "console"):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403  # still needs the staff token
+        assert c.post(path, headers=STAFF).json() == {"unlocked": False}
+    assert [r["actor"] for r in audit(env_strong) if r["action"] == f"{kind}_unlock"] == ["retention", "console"]
+
+
+def test_the_lock_read_is_the_consoles_alone(env_strong):
+    """Staff only: no customer (browser), worker or retention peer reaches it, and the console still needs the staff token."""
+    path = "/staff/customers/C1001/locks"
+    for peer in ("agent", "memory", "browser", "observer", "e2e", "retention", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.get(path, headers=STAFF).status_code == 403, peer
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.get(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403
+    assert c.get(path, headers=STAFF).json() == {"pin_locked": False, "dob_locked": False}
 
 
 def test_admin_forget_and_unlock_with_no_peer_are_refused_on_plain_http(env_strong, mem):
-    for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock"):
+    for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock", "/admin/customers/C1001/pin_unlock"):
         assert env_strong.c.post(path, headers=STAFF).status_code == 403  # even with the staff token: no stand-in for retention
     assert mem.rows() != [] and "C1001" in env_strong.vp._t
     assert env_strong.c.get("/healthz").status_code == 200  # an unaffected static route still works with no peer
@@ -423,9 +449,13 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)  # not locked: refused
     e.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
+    c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)  # not locked: refused
+    e.app.state.bank.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id='C1001'", (time.time(),))
+    c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)
     rows = lambda a: [(r["decision"], r["reason"], r["customer"], r["subject"]["identity"]) for r in chain_rows(chain, kind="outcome", action=a)]
     assert rows("staff.customer_forget") == [("error", "partial: memory", "C1001", "retention"), ("ok", "", "C1001", "retention")]
     assert rows("staff.dob_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    assert rows("staff.pin_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
     assert STAFF["X-Staff-Token"] not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
 
 

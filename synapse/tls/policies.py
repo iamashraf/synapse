@@ -63,6 +63,7 @@ CALLSTATE = _table({
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
+    "GET /staff/customers/{customer_id}/locks": {"console"},
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},  # the observer service writes a fixed-enum signal; nothing else of call-state
     "POST /staff/flows/reload": {"console"},
@@ -80,8 +81,9 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/caller/chat/verify/code": {"browser"},
     "GET /calls/{call_id}/caller/demo-phone": {"browser"},  # demo only (SYNAPSE_SIMULATOR=1); policy_for drops it while the route is absent
     "POST /calls/{call_id}/chat/expect": AGENTS,  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
-    "POST /admin/customers/{customer_id}/forget": {"retention", "console"},  # console: the superuser-only erasure page (erasure.run); dob_unlock stays retention only
-    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
+    "POST /admin/customers/{customer_id}/forget": {"retention", "console"},  # console: the superuser-only erasure page (erasure.run)
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},  # console: the supervisor's lock page (customers.unlock)
+    "POST /admin/customers/{customer_id}/pin_unlock": {"retention", "console"},
     "POST /calls/{call_id}/escalate": AGENTS,  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": AGENTS,
     "POST /calls/{call_id}/escalation/media": AGENTS,

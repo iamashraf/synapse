@@ -38,5 +38,7 @@ export default defineConfig(({ mode }) => ({
     // Without this, Vitest hands `?raw` CSS imports back empty, and the token scans would pass vacuously.
     css: true,
     restoreMocks: true,
+    // The token, stat and heading guards read src/ through import.meta.glob; a cached transform keeps a stale file list, so a new file would skip the scan.
+    fsModuleCache: false,
   },
 }));

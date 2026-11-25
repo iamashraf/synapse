@@ -237,3 +237,42 @@ def test_a_stale_temp_file_is_swept_and_a_fresh_one_kept(files):
     assert not old.exists() and new.exists()
     lock = seed.parent / ".vp.lock"
     assert lock.exists() and lock.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_store_moved_aside_is_not_recreated_with_stale_templates(files):
+    seed, key = files
+    VoicePrints({"C1001": unit(0), "C1002": unit(1)}).save(seed, KEY)
+    vp = VoicePrints.load(seed, key)
+    seed.rename(seed.parent / "aside.bin")  # what `enrol` tells an operator to do to start over
+    vp.delete("C1002")
+    assert not seed.exists() and not vp.has("C1001")  # gone is empty: A's stale copy is never written back
+
+
+def test_a_store_built_before_its_file_exists_reads_and_erases_the_file_later(files):
+    seed, key = files
+    vp = VoicePrints(path=seed, key_file=key)  # call-state on empty folders: the key file may not exist yet either
+    assert not vp.has("C1001")
+    VoicePrints(path=seed, key=KEY).enrol("C1001", [unit(0)])
+    assert vp.has("C1001") and vp.delete("C1001") and not VoicePrints.load(seed, key).has("C1001")
+
+
+def test_a_held_store_lock_times_out_and_changes_nothing(files, monkeypatch):
+    import fcntl
+    import time
+    seed, key = files
+    VoicePrints({"C1001": unit(0)}).save(seed, KEY)
+    vp = VoicePrints.load(seed, key)
+    before = seed.read_bytes()
+    monkeypatch.setattr(VoicePrints, "_LOCK_WAIT", 0.3)
+    fd = os.open(seed.parent / ".vp.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(TimeoutError):
+            vp.delete("C1001")
+        with pytest.raises(TimeoutError):
+            vp.enrol("C1002", [unit(1)])
+        assert time.monotonic() - t0 < 3
+    finally:
+        os.close(fd)
+    assert seed.read_bytes() == before and vp.has("C1001")

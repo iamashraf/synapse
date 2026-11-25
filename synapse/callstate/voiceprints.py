@@ -95,16 +95,20 @@ def _sweep(folder: Path) -> None:
 
 
 class VoicePrints:
-    """Every change re-reads the sealed file under a lock (a thread lock, plus flock on `<folder>/.vp.lock` for other
-    processes), applies itself to what the file holds, and replaces the file atomically. Reads reload when the file changed,
-    so a template another writer added or removed is seen without a restart; a file that no longer opens fails closed."""
+    """Every change re-reads the sealed file under flock on `<folder>/.vp.lock` (each change opens its own descriptor, so the
+    flock serialises this process's threads as well as other processes), applies itself to what the file holds, and replaces
+    the file atomically. Reads reload when the file changed, so a template another writer added or removed is seen without a
+    restart. A file that does not open fails closed: nobody matches, and a change raises instead of answering from memory."""
+
+    _LOCK_WAIT = 5.0  # seconds to wait for another writer; then TimeoutError, so a hung writer never stalls call-state
 
     def __init__(self, templates: Mapping[str, np.ndarray] | None = None, path: Path | None = None,
-                 key: bytes | None = None):
+                 key: bytes | None = None, key_file: str | Path | None = None):
         self._t = {cid: _unit(v) for cid, v in (templates or {}).items()}
-        self.path, self._key = (Path(path) if path is not None else None), key
-        self._mu = threading.Lock()
-        self._seen = _sig(self.path) if self.path is not None else None
+        self.path, self._key, self._key_file = (Path(path) if path is not None else None), key, key_file
+        self._mu = threading.Lock()  # guards the read-side reload only
+        self._seen = None  # the file state self._t reflects; None until a load or a write (a file found then is read, not trusted)
+        self._bad = None  # the file state that failed to open (reads stay empty without retrying it)
 
     def __repr__(self) -> str:
         return f"VoicePrints({len(self._t)} customers)"
@@ -122,45 +126,68 @@ class VoicePrints:
         _sweep(path.parent)
         return vp
 
+    def _k(self) -> bytes:
+        if self._key is None:
+            if not self._key_file:
+                raise ValueError("no key file configured")
+            self._key = read_key_file(self._key_file)
+        return self._key
+
     @contextlib.contextmanager
     def _locked(self):
-        with self._mu:
-            if self.path is None:
+        if self.path is None:
+            with self._mu:
                 yield
-                return
-            fd = os.open(self.path.parent / ".vp.lock", os.O_RDWR | os.O_CREAT, 0o600)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX)  # shortcut: flock across containers on a shared virtiofs mount is unverified; the thread lock, re-read and atomic replace hold in-process
-                _sweep(self.path.parent)
-                yield
-            finally:
-                os.close(fd)
+            return
+        fd = os.open(self.path.parent / ".vp.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            deadline = time.monotonic() + self._LOCK_WAIT
+            while True:  # shortcut: flock across containers on a shared virtiofs mount is unverified; the re-read and atomic replace hold in-process
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("voiceprint store busy") from None
+                    time.sleep(0.05)
+            _sweep(self.path.parent)
+            yield
+        finally:
+            os.close(fd)
 
     def _current(self) -> dict:
-        """Under the lock: what the file holds now (memory when there is no file yet)."""
-        if self.path is None or self._seen == _sig(self.path) or not self.path.exists():
+        """Under the lock: what the file holds now. No file: empty once a file was seen (moved aside), else memory."""
+        if self.path is None:
             return dict(self._t)
-        return _read(self.path, self._key)
+        sig = _sig(self.path)
+        if sig is None:
+            return {} if self._seen is not None else dict(self._t)
+        if sig == self._seen:
+            return dict(self._t)
+        return _read(self.path, self._k())
 
     def _commit(self, templates: dict) -> None:
         if self.path is not None:
-            VoicePrints(templates).save(self.path, self._key)
-            self._seen = _sig(self.path)
+            VoicePrints(templates).save(self.path, self._k())
+            self._seen, self._bad = _sig(self.path), None
         self._t = templates
 
     def _templates(self) -> dict:
-        """For reads: reload when another writer replaced the file. A file that no longer opens or is gone: nobody matches."""
-        if self.path is not None and self._key is not None and _sig(self.path) != self._seen:
+        """For reads: reload when another writer replaced the file. A file that does not open or is gone: nobody matches."""
+        if self.path is None:
+            return self._t
+        sig = _sig(self.path)
+        if sig != self._seen and (sig is None or sig != self._bad):
             with self._mu:
-                sig = _sig(self.path)
-                if sig != self._seen:
+                if sig is None:
+                    self._t, self._seen = {}, None
+                else:
                     try:
-                        self._t = _read(self.path, self._key) if sig is not None else {}
-                    except Exception as e:  # the type only
+                        self._t, self._seen = _read(self.path, self._k()), sig
+                    except Exception as e:  # the type only; _seen stays put, so a change re-reads the file and fails closed
                         log.error("voiceprint store reload refused: %s", type(e).__name__)
-                        self._t = {}
-                    self._seen = sig
-        return self._t
+                        self._t, self._bad = {}, sig
+        return {} if sig is not None and sig == self._bad else self._t
 
     def has(self, customer_id: str) -> bool:
         return customer_id in self._templates()
@@ -191,7 +218,7 @@ class VoicePrints:
     def enrol(self, customer_id: str, vecs) -> None:
         """Store the mean of the unit-normalised samples. Sealed to disk first: a failed write stores nothing (ValueError
         with no store path or key, since an enrolment that could not survive a restart is refused, not half-made)."""
-        if self.path is None or self._key is None:
+        if self.path is None or (self._key is None and not self._key_file):
             raise ValueError("no sealed store to enrol into")
         if not len(vecs):
             raise ValueError("no samples")

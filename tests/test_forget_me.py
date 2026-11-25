@@ -573,10 +573,11 @@ def test_a_bad_store_or_key_fails_closed_with_a_secret_free_error(tmp_path, mem,
     with caplog.at_level("ERROR", logger="synapse.callstate"):
         e = seeded_env(tmp_path, mem)
     refused = [r.getMessage() for r in caplog.records if "voiceprint seed refused" in r.getMessage()]
-    assert len(refused) == 1 and re.fullmatch(r"voiceprint seed refused: [A-Za-z]+", refused[0]), refused  # the type name only
+    assert len(refused) == 1 and re.fullmatch(r"voiceprint seed refused: [A-Za-z]+; nobody matches and an erasure ends partial until it opens", refused[0]), refused  # the type name only
     assert secret.hex() not in caplog.text and str(path) not in refused[0]
     assert voice(e, "C1001", unit(0)).json()["verified"] is False  # nobody enrolled
-    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+    assert r == {"done": False, "remaining": ["voiceprint"]}  # the file may hold the id: never "done" for a store that does not open
     assert path.read_bytes() == before  # an unloaded store is never rewritten
 
 
@@ -615,7 +616,7 @@ def test_empty_store_and_key_folders_start_call_state_with_nobody_enrolled(tmp_p
     assert "voiceprint seed refused" not in caplog.text  # an absent store is "nobody enrolled", not an error
     assert voice(e, "C1001", unit(0)).json()["verified"] is False
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
-    assert list((tmp_path / "voiceprint").iterdir()) == []  # a forget never creates a store
+    assert [p.name for p in (tmp_path / "voiceprint").iterdir()] == [".vp.lock"]  # a forget never creates a store, only its lock file
 
 
 def test_concurrent_console_erasures_of_one_customer_all_end_done(tmp_path, mem, sealed):
@@ -656,3 +657,38 @@ def test_an_erasure_after_an_out_of_process_re_enrol_removes_it_from_the_file(tm
     r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
     assert r == {"done": True} and not VoicePrints.load(path, key).has("C1001")
     assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"][-1] == "memory=0 voiceprint=True"  # it found the file's copy
+
+
+def test_a_store_written_after_call_state_started_without_one_is_erased_from_the_file(tmp_path, mem, monkeypatch):
+    """call-state started on empty folders; the enrol script then made the key and the store. A forget must act on the file."""
+    store, keys = tmp_path / "voiceprint", tmp_path / "voiceprint-key"
+    store.mkdir(mode=0o700)
+    keys.mkdir(mode=0o700)
+    path, key = store / "voiceprints.sealed", keys / "key"
+    monkeypatch.setenv("VOICEPRINT_SEED", str(path))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(key))
+    e = seeded_env(tmp_path, mem)
+    key.write_bytes(bytes(range(32)))
+    key.chmod(0o600)
+    VoicePrints(path=path, key=bytes(range(32))).enrol("C1001", [unit(0)])  # what `enrol` runs in its own container
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert not VoicePrints.load(path, key).has("C1001")
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"] == ["memory=1 voiceprint=True"]
+
+
+def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tmp_path, mem, sealed, monkeypatch):
+    import fcntl
+    import os
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    monkeypatch.setattr(VoicePrints, "_LOCK_WAIT", 0.3)
+    fd = os.open(path.parent / ".vp.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)  # a hung writer in another container
+    try:
+        t0 = time.monotonic()
+        r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+        assert r == {"done": False, "remaining": ["voiceprint"]} and time.monotonic() - t0 < 5
+    finally:
+        os.close(fd)
+    assert VoicePrints.load(path, key).has("C1001")
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}  # the retry finishes

@@ -694,12 +694,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     seeded = voiceprints is None
     if voiceprints is None:
         voiceprints = VoicePrints()  # fails closed: nobody is enrolled unless the sealed seed loads
-        seed = os.environ.get("VOICEPRINT_SEED")
-        if seed and Path(seed).exists():
-            try:
-                voiceprints = VoicePrints.load(Path(seed), os.environ.get("VOICEPRINT_KEY_FILE"))
-            except Exception as e:
-                log.error("voiceprint seed refused: %s", type(e).__name__)
+        seed, key_file = os.environ.get("VOICEPRINT_SEED"), os.environ.get("VOICEPRINT_KEY_FILE")
+        if seed:
+            # bound to the file even when it is absent or refused: a store written later is read, and an erasure acts on the
+            # file (a file that still does not open fails the erasure as partial, never a false "done")
+            voiceprints = VoicePrints(path=Path(seed), key_file=key_file)
+            if Path(seed).exists():
+                try:
+                    voiceprints = VoicePrints.load(Path(seed), key_file)
+                except Exception as e:
+                    log.error("voiceprint seed refused: %s; nobody matches and an erasure ends partial until it opens", type(e).__name__)
 
     memory_delete = memory_delete or http_memory_delete()
 

@@ -35,6 +35,21 @@ if [ -f "$VP/voiceprints.sealed" ]; then
     [ -r "$WAVS/enrol-$i.wav" ] || { echo "no $WAVS/enrol-$i.wav: C2001 cannot be re-enrolled, so nothing was changed. Make the WAVs (demos/reseed-demo-callers.md, Voice enrolment) or set VOICE_WAV_DIR" >&2; exit 1; }
   done
 fi
+# a re-enrol ends with a recreate of call-state, on the overlays the running stack uses (as scripts/synapse rotate checks): a plain
+# recreate of an mTLS stack would drop the mTLS overlay, and the stack mounts this checkout's .secrets/demo. Checked here, before any change,
+# so a refusal never leaves a reseeded bank with a store call-state has not loaded. A podman that does not answer refuses (fails closed).
+mtls="${STACK_MTLS:-0}"; want="$mtls"
+if [ -f "$VP/voiceprints.sealed" ] && [ "${DEMO_RESEED_NO_RECREATE:-}" != 1 ]; then
+  names="$(command podman ps --format '{{.Names}}')" \
+    || { echo "podman ps failed: cannot tell which overlays the stack runs, so nothing was changed (DEMO_RESEED_NO_RECREATE=1 reseeds without the recreate)" >&2; exit 1; }
+  if printf '%s\n' "$names" | grep -q '^synapse-'; then
+    if printf '%s\n' "$names" | grep -qx 'synapse-langfuse-tls-1'; then want=1; else want=0; fi
+  fi
+  [ "$want" = "$mtls" ] || { echo "the running stack uses STACK_MTLS=$want but this shell has STACK_MTLS=$mtls, so nothing was changed. Rerun with STACK_MTLS=$want" >&2; exit 1; }
+  [ "$(cd "$SECRETS" && pwd -P)" = "$(cd "$ROOT/.secrets/demo" 2>/dev/null && pwd -P || true)" ] \
+    || { echo "call-state mounts $ROOT/.secrets/demo, not $SECRETS, so nothing was changed. Run the reseed from the checkout that holds the store, or set DEMO_RESEED_NO_RECREATE=1" >&2; exit 1; }
+fi
+cmd="STACK_DEMO=1 STACK_MTLS=$want scripts/stack.sh recreate callstate"
 
 echo "1/6 backup"
 cp -p "$SEED" "$BK/seed-callers-backup-$TS.env"
@@ -88,26 +103,11 @@ print('card_orders',c.execute('select count(*) from card_orders where customer_i
 command podman ps --format '{{.Names}} {{.Status}}' | grep callstate || true
 
 [ "$reenrolled" = 1 ] || { echo "done; $voice, call-state not recreated"; exit 0; }
-# call-state reads the store at start only. Recreate it on the overlays the running stack uses (as scripts/synapse rotate checks):
-# a plain recreate of an mTLS stack would drop the mTLS overlay. Compose mounts this checkout's .secrets/demo, so the store must be that one.
-names="$(command podman ps --format '{{.Names}}' 2>/dev/null || true)"
-mtls="${STACK_MTLS:-0}"
-if printf '%s\n' "$names" | grep -q '^synapse-'; then
-  if printf '%s\n' "$names" | grep -qx 'synapse-langfuse-tls-1'; then want=1; else want=0; fi
-else
-  want="$mtls"
-fi
-cmd="STACK_DEMO=1 STACK_MTLS=$want scripts/stack.sh recreate callstate"
+# call-state reloads a changed store on read, but one that started with no store holds none: the recreate makes it load the file
 if [ "${DEMO_RESEED_NO_RECREATE:-}" = 1 ]; then
-  echo "DEMO_RESEED_NO_RECREATE=1: call-state still holds the old store; run: $cmd"
+  echo "DEMO_RESEED_NO_RECREATE=1: call-state was not recreated; if it started with no store it has not loaded this one. Run: $cmd"
   echo "done; C2001 voice re-enrolled, call-state not recreated"
   exit 0
-fi
-if [ "$want" != "$mtls" ]; then
-  echo "the running stack uses STACK_MTLS=$want but this shell has STACK_MTLS=$mtls: call-state was not recreated. Run: $cmd" >&2; exit 1
-fi
-if [ "$(cd "$SECRETS" && pwd -P)" != "$(cd "$ROOT/.secrets/demo" 2>/dev/null && pwd -P || true)" ]; then
-  echo "call-state mounts $ROOT/.secrets/demo, not $SECRETS: call-state was not recreated. From the checkout that holds the store, run: $cmd" >&2; exit 1
 fi
 echo "recreate callstate (it loads the re-enrolled store)"
 STACK_DEMO=1 STACK_MTLS="$want" "$ROOT/scripts/stack.sh" recreate callstate \

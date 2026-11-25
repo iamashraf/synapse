@@ -54,8 +54,8 @@ def test_no_node_image_in_compose():
 
 def test_web_bundles_come_from_the_image_not_a_host_build():
     assert not [v for v in svc("console")["volumes"] if "web/dist" in v]
-    ig = (ROOT / ".gitignore").read_text().splitlines()
-    assert "synapse/console/web/dist/" in ig and "synapse/console/web/node_modules/" in ig
+    for built in ("synapse/console/web/dist/index.html", "synapse/console/web/node_modules"):  # what git ignores, however the line is spelled
+        assert subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", "--no-index", built]).returncode == 0, built
     s = STACK.read_text()
     assert "npm ci" not in s and "build_console_web" not in s and "build_customer_web" not in s
 

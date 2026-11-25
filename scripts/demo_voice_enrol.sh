@@ -84,8 +84,8 @@ for name,p,want in (('same voice','/wav/id.wav',True),('stranger','/stranger/id.
     for opus in (False,True):
         x=pcm(p); x=opus_roundtrip(x) if opus else x
         v=E.embed_utterance(x,16000); assert v is not None, f'{p} gave no embedding (under 1.5 s after trim)'
-        s=vp.score(cid,v); good=(s>=T)==want; ok&=good
-        print(f\"{'pass' if good else 'FAIL'} {name}{' (opus)' if opus else ''}: margin {s-T:+.3f}\")
+        s=vp.score(cid,v); good=(s is not None and s>=T)==want; ok&=good
+        print(f\"{'pass' if good else 'FAIL'} {name}{' (opus)' if opus else ''}: {'not enrolled' if s is None else f'margin {s-T:+.3f}'}\")
 sys.exit(0 if ok else 1)" "$CID"
   ;;
 *) echo "usage: $0 enrol WAV_DIR | reenrol WAV_DIR | check WAV_DIR STRANGER_WAV_DIR" >&2; exit 64 ;;

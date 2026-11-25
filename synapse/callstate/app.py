@@ -1797,13 +1797,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 log.warning("forget: memory delete failed: %s", type(e).__name__)
         if deleted is None:
             return {"done": False, "remaining": ["memory"]}, "partial: memory"
-        try:
-            had_voiceprint = voiceprints.delete(cid)
-        except Exception as e:
-            log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
-            return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
-        revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
-        bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
+        with lock:  # the lock the enrol and in-call forget routes hold (mutate): no enrol lands between the delete and the consent rows
+            try:
+                had_voiceprint = voiceprints.delete(cid)
+            except Exception as e:
+                log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
+                return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
+            revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
+            bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")

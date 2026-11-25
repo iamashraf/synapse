@@ -27,7 +27,7 @@ Then `scripts/demo_reseed.sh` runs steps 1 to 5 below, and the voice steps when 
 DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh
 ```
 
-Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it to a directory outside the repo. From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo` and `VOICE_WAV_DIR=<main repo>/results/demo-out/wav-voice`; the secrets and WAVs are not inside a worktree. The script then refuses to recreate call-state and prints the command to run from the main repo.
+Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it to a directory outside the repo. Backups hold the erased callers' consent rows and tombstones, so they are personal data: keep only the last backup you need to restore, and delete older `state-backup-*.db` and `seed-callers-backup-*.env` files by hand (at most 7 days old). From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo` and `VOICE_WAV_DIR=<main repo>/results/demo-out/wav-voice`; the secrets and WAVs are not inside a worktree. The script then refuses to recreate call-state and prints the command to run from the main repo.
 
 By hand, each step is a throwaway container: `podman run --rm --network none --read-only --tmpfs /tmp --user app`, with `<state volume>` mounted at `/state`.
 
@@ -95,8 +95,9 @@ What to know:
 | 5/6 voice consent | Grants consent again (call_id `seed`), as call-state does at start. A failure prints a warning; recreate call-state with `STACK_DEMO=1` to grant it |
 | Last, only after `re-enrolled` | `STACK_DEMO=1 STACK_MTLS=<running> scripts/stack.sh recreate callstate`, so call-state loads the store. The stale-image guard still applies |
 
-- `DEMO_RESEED_NO_RECREATE=1` skips the recreate and prints the command.
-- The script refuses the recreate, prints the command and exits 1 when your shell's `STACK_MTLS` differs from the running stack, or when `SECRETS_DIR` is not this checkout's `.secrets/demo`.
+- Before any change, the script exits 1 and changes nothing when `podman ps` fails, when your shell's `STACK_MTLS` differs from the running stack, or when `SECRETS_DIR` is not this checkout's `.secrets/demo`.
+- `DEMO_RESEED_NO_RECREATE=1` skips those checks and the recreate, and prints the command.
+- Call-state rereads the store when the file changes, so an erasure always acts on what the file holds. The recreate covers a call-state that started with no store.
 - The last line says `done; C2001 voice re-enrolled`, or names what was skipped.
 
 ### One-time key move (stacks enrolled before the key had its own folder)

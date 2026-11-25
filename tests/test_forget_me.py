@@ -517,7 +517,8 @@ def test_console_erasure_against_a_writable_sealed_store_completes(tmp_path, mem
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     assert not VoicePrints.load(path, key).has("C1001")  # gone from the file, not only from memory
     assert path.stat().st_mode & 0o777 == 0o600 and key.read_bytes() == key_before
-    assert sorted(p.name for p in path.parent.iterdir()) == ["voiceprints.sealed"]  # no temp file left behind
+    assert sorted(p.name for p in path.parent.iterdir()) == [".vp.lock", "voiceprints.sealed"]  # no temp file left behind
+    assert (path.parent / ".vp.lock").stat().st_mode & 0o777 == 0o600
     assert voice(second_call(e), "C1001", unit(0)).json()["verified"] is False
     assert console(e).get("/staff/customers/C1001/voice", headers=STAFF).json() == {"enrolled": False, "consent": False}
     assert [r["reason"] for r in audit(e) if r["action"] == "forget_me"] == ["memory=1 voiceprint=True"]
@@ -615,3 +616,43 @@ def test_empty_store_and_key_folders_start_call_state_with_nobody_enrolled(tmp_p
     assert voice(e, "C1001", unit(0)).json()["verified"] is False
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     assert list((tmp_path / "voiceprint").iterdir()) == []  # a forget never creates a store
+
+
+def test_concurrent_console_erasures_of_one_customer_all_end_done(tmp_path, mem, sealed):
+    import threading
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    start, out = threading.Barrier(4), []
+
+    def erase():
+        c = console(e)
+        start.wait()
+        out.append(c.post("/admin/customers/C1001/forget", headers=STAFF).json())
+    ts = [threading.Thread(target=erase) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert out == [{"done": True}] * 4  # none reports a false "partial: voiceprint"
+    assert not VoicePrints.load(path, key).has("C1001")
+
+
+def test_the_erasure_holds_the_call_lock_while_it_deletes_the_template_and_consent(tmp_path, mem, sealed, monkeypatch):
+    e = seeded_env(tmp_path, mem)
+    held = []
+    real = VoicePrints.delete
+
+    def spy(self, cid):
+        held.append(e.app.state.lock._is_owned())  # an enrol (inside mutate) cannot interleave
+        return real(self, cid)
+    monkeypatch.setattr(VoicePrints, "delete", spy)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert held == [True]
+
+
+def test_an_erasure_after_an_out_of_process_re_enrol_removes_it_from_the_file(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    VoicePrints.load(path, key).enrol("C1001", [unit(0)])  # `reenrol` in its own container; call-state not recreated
+    r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+    assert r == {"done": True} and not VoicePrints.load(path, key).has("C1001")
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"][-1] == "memory=0 voiceprint=True"  # it found the file's copy

@@ -1,6 +1,7 @@
 /** Lines, chips, return stubs and attachment circles of the redesigned canvas, drawn from step positions. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
 import {
+  canonical,
   ATTACH_BELOW, ATTACH_GAP, ATTACH_R, ATTACH_STEP, attachmentsOf, LABEL_W, bundlesOf, NODE_H, CHIP_H, chipText, groupBy, NODE_W, planOf, STUB_H, STUB_SLOT, stubText, textWidth,
   type Attachment, type Bundle, type Point, type Positions,
 } from './model';
@@ -85,7 +86,8 @@ const hits = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a
  * so a hand-dragged layout gets the same rules; no overlap is promised for it, only for layoutFlow positions.
  * Bundles whose ends have no position are left out.
  */
-export function sceneOf(graph: FlowGraph, positions: Positions, catalogue?: Catalogue, options?: { readonly showReturns?: boolean }): Scene {
+export function sceneOf(input: FlowGraph, positions: Positions, catalogue?: Catalogue, options?: { readonly showReturns?: boolean }): Scene {
+  const graph = canonical(input);
   const bundles = bundlesOf(graph);
   const attached = attachmentsOf(graph, catalogue);
   const plan = planOf(graph, positions, bundles, attached);

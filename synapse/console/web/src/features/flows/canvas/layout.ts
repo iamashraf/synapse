@@ -1,6 +1,6 @@
 /** Positions for a whole flow: layers by longest path, folded tails, gaps sized from the routing plan. Pure. */
 import type { Catalogue, FlowGraph } from '@/api';
-import { attachmentsOf, bundlesFrom, chipText, groupBy, stubText, textWidth, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
+import { attachmentsOf, canonical, bundlesFrom, chipText, groupBy, stubText, textWidth, walk, type Attachment, type Bundle, type FlowLayoutResult, type Walk } from './bundles';
 import { ATTACH_BELOW, FOLD_WIDTH, ATTACH_R, ATTACH_STEP, BAND_GAP, CHIP_H, LABEL_W, LANE, LAYERS_PER_BAND, MIN_GAP, NODE_H, NODE_W, PROVISIONAL, ROW_SPACE, STUB_SLOT } from './constants';
 import { planOf, rowReach } from './plan';
 
@@ -170,7 +170,8 @@ function place(graph: FlowGraph, layers: readonly (readonly string[])[], folds: 
 }
 
 /** Three-ish columns for the redesigned canvas: bundles, returns dropped, tail folded when wider than FOLD_WIDTH, wrapped in bands of 8 layers. */
-export function layoutFlow(graph: FlowGraph, catalogue?: Catalogue): FlowLayoutResult {
+export function layoutFlow(input: FlowGraph, catalogue?: Catalogue): FlowLayoutResult {
+  const graph = canonical(input);
   const walked = walk(graph);
   const bundles = bundlesFrom(graph, walked.returns);
   const attachments = attachmentsOf(graph, catalogue);

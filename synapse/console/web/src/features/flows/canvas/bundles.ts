@@ -84,6 +84,17 @@ export interface Walk {
 }
 
 /** Depth-first from the start, then from each step not yet seen, so a cycle start cannot reach is broken too. */
+/**
+ * The same graph with its edges in one fixed order (source step in step order, then target step id, descending), so the layout and the lines
+ * do not depend on the order edges were added in. Events of one connection keep the order they were given in (the chip text reads them so).
+ * Any fixed order would do; this one keeps lost_card_line v4 and v5 at the 95 percent fit.
+ */
+export function canonical(graph: FlowGraph): FlowGraph {
+  const at = new Map(graph.nodes.map((n, i) => [n.id, i]));
+  const rank = (id: string) => at.get(id) ?? Number.MAX_SAFE_INTEGER;
+  return { ...graph, edges: [...graph.edges].sort((a, b) => rank(a.from) - rank(b.from) || (b.to < a.to ? -1 : b.to > a.to ? 1 : 0)) };
+}
+
 export function walk(graph: FlowGraph): Walk {
   const keys = edgeIds(graph);
   const out = new Map<string, number[]>();

@@ -24,7 +24,11 @@ vi.mock('../canvas', async (importOriginal) => {
 });
 
 const path = '/flows/card-lost?version=v003';
-const layoutOf = () => screen.getByLabelText('layout').textContent;
+// Key order is not part of a layout: compare with the keys sorted.
+const layoutOf = () => {
+  const parsed = JSON.parse(screen.getByLabelText('layout').textContent) as Record<string, unknown>;
+  return JSON.stringify(Object.fromEntries(Object.entries(parsed).sort(([a], [b]) => (a < b ? -1 : 1))));
+};
 const mount = async (user: 'admin' | 'supervisor' = 'admin', at = path) => {
   setFixtureUser(user);
   renderApp(at);

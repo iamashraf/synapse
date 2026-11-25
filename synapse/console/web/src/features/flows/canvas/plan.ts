@@ -96,7 +96,20 @@ export function planOf(graph: FlowGraph, positions: Positions, bundles: readonly
     const centre = at(to).y + NODE_H / 2;
     const side = (b: Bundle) => Math.sign(at(b.from).y + NODE_H / 2 - centre);
     const sorted = [...list].sort((a, b) => side(a) - side(b) || (side(a) < 0 ? at(b.from).x - at(a.from).x : at(a.from).x - at(b.from).x) || at(a.from).y - at(b.from).y);
-    spread(sorted.length, 20).forEach((offset, i) => { const b = sorted[i]; if (b) entry.set(b.id, centre + offset); });
+    const offsets = spread(sorted.length, 20);
+    // Sources in the target's own row: the nearest enters straight (the middle offset), the next above it, the next below, so its run does not lie on another line's final run.
+    const level = sorted.filter((b) => side(b) === 0).sort((a, b) => at(b.from).x - at(a.from).x);
+    if (level.length > 2) {
+      const from = sorted.findIndex((b) => side(b) === 0);
+      // All sources level with the target: slots centre-out (0, above, below, ...), so the nearest line runs straight in.
+      const step = Math.min(20, 24 / Math.ceil((level.length - 1) / 2));
+      const slots = level.length === sorted.length ? level.map((_, i) => (i === 0 ? 0 : (i % 2 === 1 ? -1 : 1) * step * Math.ceil(i / 2))) : offsets.slice(from, from + level.length);
+      const order = [...slots].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+      level.forEach((b, i) => { entry.set(b.id, centre + (order[i] ?? 0)); });
+      sorted.forEach((b, i) => { if (side(b) !== 0) entry.set(b.id, centre + (offsets[i] ?? 0)); });
+    } else {
+      offsets.forEach((offset, i) => { const b = sorted[i]; if (b) entry.set(b.id, centre + offset); });
+    }
   }
 
   const legs = new Map<string, Leg>();

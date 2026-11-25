@@ -79,6 +79,36 @@ def test_unknown_customer_answers_like_a_wrong_date(env):
     assert start(env, cid="C9999").json() == {"verified": False, "attempts_left": 2}
 
 
+def _five_misses_then_right(tmp_path, cid):
+    """Five wrong dates for one id across three calls (2, 2, 1), then a fourth call with the right date."""
+    e = make_env(tmp_path)
+    out = []
+    for n in (2, 2, 1):
+        out += [start(e, cid=cid, dob=WRONG_DOB).json() for _ in range(n)]
+        e = second_call(e)
+    out.append(start(e, cid=cid).json())
+    return e, out
+
+
+def test_lock_moment_answers_like_an_unknown_id(tmp_path):
+    """The 5th miss in a day locks a known id silently: the caller sees the unknown id's sequence, at the lock and after."""
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    known_env, known = _five_misses_then_right(tmp_path / "a", "C1001")
+    _, unknown = _five_misses_then_right(tmp_path / "b", "C9999")
+    assert known == unknown == [{"verified": False, "attempts_left": n} for n in (2, 1, 2, 1, 2, 2)]
+    assert known_env.app.state.bank.execute("SELECT dob_locked_at FROM customers WHERE id='C1001'").fetchone()[0]
+    assert known_env.id not in known_env.app.state.otp_outbox  # locked: the right date sends no code
+
+
+def test_unknown_typed_id_is_not_stored(tmp_path):
+    """dob_failure_log keeps a known id only: a typed unknown id still counts per call, with no id."""
+    e = make_env(tmp_path)
+    start(e, cid="C9999", dob=WRONG_DOB)
+    start(e, cid="C1001", dob=WRONG_DOB)
+    assert e.app.state.bank.execute("SELECT customer_id FROM dob_failure_log ORDER BY at").fetchall() == [(None,), ("C1001",)]
+    assert start(e, cid="C9999", dob=WRONG_DOB).json() == {"verified": False, "attempts_left": 0}
+
+
 def test_otp_expires(tmp_path):
     clk = Clock()
     e = make_env(tmp_path, clock=clk)

@@ -1577,13 +1577,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def dob_miss(call, cid, call_id):
         """A wrong date, an unknown or locked customer: one answer, one row, one count (the S3 counters, as /dob)."""
         now = time.time()
-        bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid, call_id, now))
+        known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() is not None
+        bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid if known else None, call_id, now))  # a typed unknown id is never stored
         audit(call, "chat_verify_start", "refused", REASON_NO_MATCH)
-        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() and not dob_locked(cid) and \
-                dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
+        if known and not dob_locked(cid) and dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
             bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
             audit(call, "dob_locked", "allowed", "locked until staff unlock")
-            return {"verified": False, "attempts_left": 0}
+        # the lock is silent: the per-call count, as an unknown id gets, so the lock moment is no account oracle
         return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
     def kill_code(call_id) -> None:

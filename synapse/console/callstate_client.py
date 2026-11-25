@@ -23,18 +23,26 @@ MIN_SECRET = 32
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
                       "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited"})
+# the transfer refusals: the console's own status and words, so call-state's text never travels on
+OWN_REFUSALS = {"bad_target": (422, "That queue cannot take a transfer."),
+                "target_unavailable": (409, "That queue cannot take the call right now."),
+                "transfer_limit": (409, "This call cannot be transferred again."),
+                "transfer_rate_limited": (429, "Too many transfers. Try again in a minute.")}
 
 
-def _refusal(r: httpx.Response) -> tuple[str, str, str] | None:
-    """(code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there);
-    anything else keeps the usual mapping."""
+def _refusal(r: httpx.Response) -> tuple[int, str, str, str] | None:
+    """(status, code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there)
+    or OWN_REFUSALS (the console's words); anything else keeps the usual mapping."""
     try:
         e = r.json()["error"]
         code, message = e["code"], e["message"]
     except (ValueError, KeyError, TypeError):
         return None
     ref = e.get("ref")
-    return (code, message, ref if isinstance(ref, str) and len(ref) <= 32 else "") if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
+    ref = ref if isinstance(ref, str) and len(ref) <= 32 else ""
+    if code in OWN_REFUSALS:
+        return OWN_REFUSALS[code][0], code, OWN_REFUSALS[code][1], ref
+    return (r.status_code, code, message, ref) if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
 
 
 class CallStateDown(Exception):
@@ -111,7 +119,7 @@ class HttpCallState:
             except httpx.HTTPError as e:
                 raise CallStateDown(type(e).__name__) from None
             if user is not None and r.status_code != 200 and (refusal := _refusal(r)):
-                raise Refused(r.status_code, *refusal)
+                raise Refused(*refusal)
             if r.status_code in (401, 403):
                 if attempt == 0 and self._file:
                     self._reload()  # rotation: one re-read, one retry when it changed

@@ -5,7 +5,7 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle", "sim.run"),
+    "agent": ("calls.read", "desk.handle", "desk.transfer", "sim.run"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
@@ -88,6 +88,8 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/agent/escalations/{eid}/decline", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/say", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/end", "desk.handle"),
+    ("GET", "/api/agent/escalations/{eid}/transfer-targets", "desk.transfer"),
+    ("POST", "/api/agent/escalations/{eid}/transfer", "desk.transfer"),
     ("POST", "/api/agent/wrapup", "desk.handle"),
     ("POST", "/api/studio/chat/sessions", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),

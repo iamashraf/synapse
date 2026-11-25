@@ -1,28 +1,32 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say, end, restore (mine), leaving and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
 import logging
 import re
+import time
 import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from . import masking
 from .auth import Subject, audit, require
 from .calls_api import CallsConfig, _cause, _down as _calls_down
 from .callstate_client import CallStateDown, Refused
 from .errors import ApiError
+from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
 ACTION = "desk.handle"
 CALL_ID = re.compile(r"[0-9a-f]{32}")
+QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
+TRANSFER = "agent.transfer"
 
 
 class Presence(BaseModel):  # the same fields and limits as call-state's
@@ -66,6 +70,30 @@ class Say(BaseModel):  # the same cap as call-state's; the text is shown to the 
         if not v:
             raise ValueError("empty")  # the 422 body names the field and kind only, never the input
         return v
+
+
+class TransferIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    qid: str = Field(pattern=QID)
+
+
+class TransferOut(BaseModel):
+    """call-state's answer, or `state: "transferred"` when a retry found the earlier transfer had landed (no new eid or queue id then)."""
+    eid: str = Field(pattern=r"^[0-9a-f]{12}$")
+    state: Literal["queued", "transferred"]
+    qid: str | None = Field(None, pattern=QID)
+    name: str | None = Field(None, max_length=64)
+
+
+class Target(BaseModel):
+    qid: str = Field(pattern=QID)
+    name: str = Field(max_length=64)
+    open: StrictBool
+    staffed: StrictBool
+
+
+class Targets(BaseModel):
+    queues: list[Target] = Field(max_length=20)
 
 
 def _down(*a) -> ApiError:
@@ -131,7 +159,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
         out = await proxy(request, who, "GET", "/staff/escalations/offers")
         try:
             return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", ""))),
-                                 "verification": masking.mask_text(str(o.get("verification", "")))} for o in out["offers"]]}
+                                 "verification": masking.mask_text(str(o.get("verification", ""))),
+                                 **({"transferred_from": masking.mask_text(str(v))} if (v := o.get("transferred_from")) else {})}
+                                for o in out["offers"]]}
         except (KeyError, TypeError, AttributeError):
             raise _down(request, who, None, "down", ACTION) from None
 
@@ -157,6 +187,51 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def end(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
         # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check)
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", audited="agent.end")
+
+    @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
+    async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
+        out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets")  # a read: not audited
+        try:
+            return Targets.model_validate(out)
+        except ValidationError:
+            raise _down(request, who, None, "down", "desk.transfer") from None
+
+    transfers = RateLimit(time.time, limit=5)  # per session: below call-state's 10 and the app's 30, so the desk sees this message
+
+    @r.post("/escalations/{eid}/transfer", response_model=TransferOut)
+    async def transfer(eid: str, body: TransferIn, request: Request, who: Subject = Depends(require("desk.transfer"))):
+        ctx, res = request.app.state.ctx, f"esc:{eid_of(eid)}"  # the audit rows name the escalation, never the queue
+        if client is None:
+            raise _down(request, who, None, "missing", TRANSFER, res)
+        if not transfers.allow(who.sid):
+            audit(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit")
+            raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
+        audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok")
+        try:
+            out = TransferOut.model_validate(await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump()))
+        except Refused as e:
+            log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
+            if e.code == "conflict" and (done := await landed(eid, who)):
+                _outcome(request, who, TRANSFER, "success", "transfer_confirmed", resource=res)
+                return done
+            _outcome(request, who, TRANSFER, "failure", "denied", resource=res)
+            raise ApiError(e.status, e.code, e.message) from None
+        except (CallStateDown, ValidationError) as e:
+            log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            raise _down(request, who, None, _cause(e), TRANSFER, res) from None
+        _outcome(request, who, TRANSFER, "success", "transferred", resource=res)
+        return out
+
+    async def landed(eid: str, who: Subject) -> TransferOut | None:
+        """A retry whose first try moved the call gets a conflict once the new row has ended: /mine still says so.
+        Only three keys are read; the body (a live voice call's token) is neither kept nor logged, and any failure is no."""
+        try:
+            o = (await client.desk("GET", "/staff/escalations/mine", who.user.name))["open"]
+            if o["eid"] == eid and o["transferred"] is True:
+                return TransferOut(eid=eid, state="transferred", name=o.get("transferred_to"))
+        except (CallStateDown, Refused, ValidationError, KeyError, TypeError):
+            pass
+        return None
 
     @r.post("/wrapup")
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):
@@ -206,9 +281,10 @@ def build_router(calls: CallsConfig) -> APIRouter:
     return r
 
 
-def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str, call_id: str | None = None) -> None:
+def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str, call_id: str | None = None,
+             resource: str | None = None) -> None:
     """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, outcome, call_id=call_id, reason=reason)
+        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason)
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

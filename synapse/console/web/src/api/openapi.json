@@ -2219,6 +2219,53 @@
         "title": "Summary",
         "type": "object"
       },
+      "Target": {
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "qid": {
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
+          },
+          "staffed": {
+            "title": "Staffed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "qid",
+          "name",
+          "open",
+          "staffed"
+        ],
+        "title": "Target",
+        "type": "object"
+      },
+      "Targets": {
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "maxItems": 20,
+            "title": "Queues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues"
+        ],
+        "title": "Targets",
+        "type": "object"
+      },
       "TeamBody": {
         "additionalProperties": false,
         "properties": {
@@ -2473,6 +2520,69 @@
           "text"
         ],
         "title": "TranscriptItem",
+        "type": "object"
+      },
+      "TransferIn": {
+        "additionalProperties": false,
+        "properties": {
+          "qid": {
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "qid"
+        ],
+        "title": "TransferIn",
+        "type": "object"
+      },
+      "TransferOut": {
+        "description": "call-state's answer, or `state: \"transferred\"` when a retry found the earlier transfer had landed (no new eid or queue id then).",
+        "properties": {
+          "eid": {
+            "pattern": "^[0-9a-f]{12}$",
+            "title": "Eid",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "transferred"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "eid",
+          "state"
+        ],
+        "title": "TransferOut",
         "type": "object"
       },
       "UploadIn": {
@@ -3341,6 +3451,94 @@
           }
         },
         "summary": "Say"
+      }
+    },
+    "/api/agent/escalations/{eid}/transfer": {
+      "post": {
+        "operationId": "transfer_api_agent_escalations__eid__transfer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfer"
+      }
+    },
+    "/api/agent/escalations/{eid}/transfer-targets": {
+      "get": {
+        "operationId": "transfer_targets_api_agent_escalations__eid__transfer_targets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Targets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfer Targets"
       }
     },
     "/api/agent/heartbeat": {

@@ -357,6 +357,13 @@
       },
       {
         "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
+      },
+      {
+        "group": "People",
         "icon": "users",
         "id": "users",
         "label": "Users",
@@ -514,6 +521,13 @@
         "id": "simulator",
         "label": "Caller simulator",
         "path": "/simulator"
+      },
+      {
+        "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
       },
       {
         "group": "People",
@@ -706,6 +720,13 @@
         "id": "simulator",
         "label": "Caller simulator",
         "path": "/simulator"
+      },
+      {
+        "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
       },
       {
         "group": "People",

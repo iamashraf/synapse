@@ -132,6 +132,7 @@ NAV = (
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
     ("privacy", "Privacy", "People", "list", "erasure.run", "/admin/privacy", None),
+    ("customers", "Customer locks", "People", "lock", "customers.unlock", "/customers/locks", None),
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),

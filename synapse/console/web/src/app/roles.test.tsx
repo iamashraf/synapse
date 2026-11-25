@@ -50,10 +50,10 @@ describe('each role sees exactly its nav items', () => {
   const tail = ['Panel states', 'Settings'];
   it.each([
     ['agent', ['Desk', 'My calls']],
-    ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
+    ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
     ['admin', ['Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Documents', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Documents', 'Phone numbers', 'Simulator', 'Users']],
-    ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Documents', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
+    ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Audit log', 'LLM cost', 'Quality', 'Answers', 'Flows', 'Phone numbers', 'Simulator', 'Users', 'Customer locks']],
   ] as const)('%s', async (user, expected) => {
     await openAs(user, '/settings');
     expect([...links()].sort()).toEqual([...expected, ...tail].sort());

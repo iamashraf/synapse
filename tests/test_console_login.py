@@ -104,7 +104,7 @@ def test_login_me_logout_cycle(env):
 
 NAV = {
     "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "settings", "simulator", "tools", "users"],  # v1.6b: no calls view for an admin
-    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "flows", "lines", "quality", "queue", "simulator", "team", "users"],
+    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "flows", "lines", "quality", "queue", "simulator", "team", "users"],
     "agent": ["desk", "mycalls"],
 }
 
@@ -116,7 +116,7 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents"}.get(i["id"], "/" + i["id"])
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents", "customers": "/customers/locks"}.get(i["id"], "/" + i["id"])
     assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 

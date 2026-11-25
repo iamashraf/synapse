@@ -80,6 +80,7 @@ export const PERMISSIONS = [
   'document.approve',
   'erasure.run',
   'audit.read',
+  'customers.unlock',
   'tools.read',
   'tools.draft',
   'tools.transition',

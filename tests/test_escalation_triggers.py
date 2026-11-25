@@ -1,5 +1,7 @@
 """T8 triggers in call-state: hop limit and account lock open an escalation; the original answer never changes.
 Flag (piece 9 /interventions) and the 8c knowledge worker are not in this tree."""
+import json
+
 import pytest
 
 from tests.test_callstate import handoff, verify, worker
@@ -47,17 +49,73 @@ def test_third_wrong_pin_locks_and_opens_one_escalation_first_two_open_nothing(w
     assert open_esc(w, call).eid == e.eid
 
 
-def test_third_wrong_pin_on_an_unknown_id_opens_the_same_escalation(w):
-    """No account oracle: a queue event after the third miss must not tell a real id from an invented one."""
-    call = new(w)
-    for _ in range(2):
-        assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
-        assert open_esc(w, call) is None
-    assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
+def _world(tmp_path, monkeypatch, name):
+    (tmp_path / name).mkdir()
+    monkeypatch.setenv("STATE_DB", str(tmp_path / name / "state.db"))  # a bank of its own: the lock counters of one run never leak into the next
+    return World(tmp_path / name, monkeypatch)
+
+
+def _miss(w, call, cid):
+    """One keypad miss as the customer's gateway would show it: wrong PIN, unknown id and locked answer are one class."""
+    r = verify(w.c, call, pin="0000", cid=cid)
+    assert (r.status_code, r.json()["detail"]) in {(401, "verification failed"), (403, "account locked")}
+    return ("wrong_pin", {k: v for k, v in r.headers.items() if k in ("content-type", "www-authenticate")})
+
+
+def _seen(w, call, r):
     e = open_esc(w, call)
-    assert e and e.trigger == "account_locked" and e.priority == "normal"
-    assert verify(w.c, call, pin="0000", cid="C9999").status_code == 401
-    assert open_esc(w, call).eid == e.eid
+    return (r, e is not None, e and (e.state, e.trigger, e.reason, e.priority, e.kind))
+
+
+def _run(tmp_path, monkeypatch, name, ids, primer=0):
+    """Misses `ids` in order on a new call after `primer` misses of C1001 on another one; the customer-visible view after each."""
+    w = _world(tmp_path, monkeypatch, name)
+    if primer:
+        old = new(w)
+        for _ in range(primer):
+            _miss(w, old, "C1001")
+    call = new(w)
+    seen = [_seen(w, call, _miss(w, call, cid)) for cid in ids]
+    return seen, open_esc(w, call)
+
+
+KINDS = {"known": ([("C1001",) * 3], 0), "unknown": ([("C9999",) * 3], 0), "locked": ([("C1001",) * 3], 3), "earlier": ([("C1001",) * 3], 2)}
+
+
+def test_the_customer_sees_the_same_at_every_miss_whatever_the_id(tmp_path, monkeypatch):
+    """Probe 3 and 2: a known id with earlier failures, a locked id and an invented id are one customer-visible story."""
+    runs = {k: _run(tmp_path, monkeypatch, k, v[0][0], v[1]) for k, v in KINDS.items()}
+    views = {k: [x for x in r[0]] for k, r in runs.items()}
+    first = views["known"]
+    assert [x[1] for x in first] == [False, False, True]  # nothing before the third miss, one escalation at it
+    assert all(v == first for v in views.values()), views
+
+
+def test_mixed_ids_on_one_call_count_one_counter(tmp_path, monkeypatch):
+    """Probe 1: two invented ids, then a candidate: the third miss escalates whatever the candidate is."""
+    runs = {"invented": _run(tmp_path, monkeypatch, "i", ("C9990", "C9991", "C9992")),
+            "known": _run(tmp_path, monkeypatch, "k", ("C9990", "C9991", "C1001")),
+            "locked": _run(tmp_path, monkeypatch, "l", ("C9990", "C9991", "C1001"), primer=3)}
+    assert runs["invented"][0] == runs["known"][0] == runs["locked"][0]
+    assert [x[1] for x in runs["known"][0]] == [False, False, True]
+
+
+def test_staff_alone_learn_the_class_and_never_the_typed_id(tmp_path, monkeypatch):
+    got = {k: _run(tmp_path, monkeypatch, k, ids, primer)[1].attachment for k, (ids, primer) in
+           {"real": (("C1001",) * 3, 0), "invented": (("C9999",) * 3, 0), "locked": (("C1001",) * 3, 3)}.items()}
+    assert got == {"real": {"keypad_misses": "id verified"}, "invented": {"keypad_misses": "id not verified"},
+                   "locked": {"keypad_misses": "account locked"}}
+    assert "9999" not in json.dumps(got)
+
+
+def test_a_restart_keeps_the_miss_count(tmp_path, monkeypatch):
+    from synapse.callstate.store import Store
+    w = _world(tmp_path, monkeypatch, "r")
+    call = new(w)
+    _miss(w, call, "C9999")
+    _miss(w, call, "C1001")
+    assert w.app.state.calls[call["call_id"]]["keypad_misses"] == 2
+    assert Store(str(tmp_path / "r" / "state.db")).load_calls()[call["call_id"]]["keypad_misses"] == 2
 
 
 def test_an_engine_failure_never_changes_the_original_answer(w, monkeypatch):

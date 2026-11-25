@@ -1393,6 +1393,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
                                    (body.customer_id,)).fetchone()
                 known = body.customer_id if row else None  # an unknown id is probe text: never in a row
+                def keypad_miss(klass):
+                    """The one customer-visible trace of a keypad miss: a per-call count, a person after the third. What the id was
+                    (real, invented, locked) goes to staff in the attachment alone, as a class and never as the typed text."""
+                    call["keypad_misses"] = call.get("keypad_misses", 0) + 1
+                    if call["keypad_misses"] == MAX_FAILURES:
+                        fire.append((call["record"].active, "account_locked", "account_locked", {"keypad_misses": klass}))
+
                 res = Resource("call", call_id, owner=call["customer_id"], attrs={
                     "customer_id": body.customer_id, "locked": row is not None and row[2] >= MAX_FAILURES})
                 d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call)),
@@ -1404,6 +1411,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
                         _burn_scrypt()
+                        keypad_miss("account locked")
                     deny(d)
                 allowed = True
 
@@ -1415,9 +1423,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if row is None:
                     # unknown account: same answer, same cost and same third-miss escalation as a known one (no account oracle)
                     _burn_scrypt()
-                    call["probe_misses"] = call.get("probe_misses", 0) + 1
-                    if call["probe_misses"] == MAX_FAILURES:
-                        fire.append((call["record"].active, "account_locked", "account_locked"))
+                    keypad_miss("id not verified")
                     bad_credentials()
                 salt, pin_hash, failures = row
                 ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
@@ -1425,8 +1431,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
                     bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
-                    if failures + 1 >= MAX_FAILURES:
-                        fire.append((call["record"].active, "account_locked", "account_locked"))
+                    keypad_miss("id verified")
                     bad_credentials()
                 bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
                              (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
@@ -2285,14 +2290,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def escalate_after(call_id):
         """Yields a list of (agent, trigger, reason) to raise once the handler's change and audit row are done, refusal or not.
         An engine failure is logged by class and never changes the original answer."""
-        fire: list[tuple[str, str, str]] = []
+        fire: list[tuple] = []
         try:
             yield fire
         finally:
             if (eng := getattr(app.state, "escalation", None)) is not None:
-                for agent, trig, why in fire:
+                for agent, trig, why, *attach in fire:
                     try:
-                        eng.trigger(call_id, agent, trig, why)
+                        eng.trigger(call_id, agent, trig, why, **({"attachment": attach[0]} if attach else {}))
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 

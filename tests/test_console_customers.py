@@ -1,6 +1,7 @@
 """POST /api/customers/locks and /unlock: supervisor only (customers.unlock), the id in the body, a tail in the audit rows, never echoed."""
 import asyncio
 import json
+import logging
 import re
 
 import httpx
@@ -228,6 +229,21 @@ def test_invalid_requests_do_not_spend_the_limit(tmp_path):
     e = world(tmp_path)
     assert [unlock(e.sup, {**OK, "confirm_customer_id": "C4822"}).status_code for _ in range(12)] == [422] * 12
     assert unlock(e.sup).status_code == 200
+
+
+def test_no_id_or_pin_in_the_logs(tmp_path, caplog):  # mutant: the id logged on a failure path
+    e = world(tmp_path)
+    with caplog.at_level(logging.DEBUG):
+        unlock(e.sup, {**OK, "confirm_customer_id": "C4822"})
+        locks(e.sup), unlock(e.sup)
+        e.cs.raise_ = CallStateDown("ReadTimeout")
+        unlock(e.sup)
+        e.cs.raise_, e.cs.down = None, True
+        locks(e.sup), unlock(e.sup)
+        for _ in range(6):
+            locks(e.sup)
+    assert "rate_limit" in json.dumps(e.audit.rows)  # the 429 path ran
+    assert CID not in caplog.text and PIN not in caplog.text and "C4822" not in caplog.text
 
 
 # ---- the client: the kind picks the upstream path ----------------------------------------------------------------

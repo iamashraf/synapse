@@ -22,7 +22,7 @@ REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "
                      "egress_refused", "transition_refused", "ground_pass", "ground_fail",
                      "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed",
                      "tool_tier", "tool_cap", "tool_denied", "tool_config_invalid",
-                     "transferred", "transfer_confirmed",  # a desk transfer; confirmed: a retry found the earlier one had landed
+                     "transferred",  # a desk transfer
                      "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                      "ingested", "approved", "rejected", "outcome unknown", "write failed",  # document routes, as the knowledge service answers
                      "invalid name", "unsupported type", "too large", "too many pages", "archive too large", "encrypted", "corrupt",

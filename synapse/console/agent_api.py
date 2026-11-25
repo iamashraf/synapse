@@ -27,6 +27,8 @@ ACTION = "desk.handle"
 CALL_ID = re.compile(r"[0-9a-f]{32}")
 QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
 TRANSFER = "agent.transfer"
+UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
+SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}  # CallStateDown causes after the request went out
 NOT_NOW = "This call cannot be transferred right now."  # the transfer routes' words for any other refusal: call-state's never travel on
 
 
@@ -79,11 +81,12 @@ class TransferIn(BaseModel):
 
 
 class TransferOut(BaseModel):
-    """call-state's answer, or `state: "transferred"` when a retry found the earlier transfer had landed (no new eid or queue id then)."""
+    """call-state's answer: `queued` with the NEW eid (the target queue's row, never the desk's own call), or `transferred` with the
+    old eid when a retry finds the new row has ended since. Either way the call moved."""
     eid: str = Field(pattern=r"^[0-9a-f]{12}$")
     state: Literal["queued", "transferred"]
-    qid: str | None = Field(None, pattern=QID)
-    name: str | None = Field(None, max_length=64)
+    qid: str = Field(pattern=QID)
+    name: str | None = Field(None, max_length=64)  # None when the queue was removed since
 
 
 class Target(BaseModel):
@@ -117,11 +120,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None, role: str | None = None, call_id: str | None = None) -> dict:
+                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
         if audited:
             audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id)
         if client is None:
-            raise _down(request, who, call_id, "missing", audited or ACTION)
+            raise _down(request, who, call_id, "missing", audited or action)
         try:
             out = await client.desk(method, path, who.user.name, body, role)
         except Refused as e:
@@ -131,7 +134,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e), audited or ACTION) from None
+            raise _down(request, who, call_id, _cause(e), audited or action) from None
         if audited:
             _outcome(request, who, audited, "success", "ok", call_id)
         return out
@@ -192,7 +195,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
     async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
         try:
-            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets")  # a read: not audited
+            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets", action="desk.transfer")  # a read: not audited
         except ApiError as x:
             if x.code in REFUSALS:  # a call-state refusal, not the console's own 404 or 503
                 x.message = NOT_NOW
@@ -214,30 +217,21 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
         audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok")
         try:
-            out = TransferOut.model_validate(await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump()))
+            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump())
+            out = TransferOut.model_validate(raw)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
-            if e.code == "conflict" and (done := await landed(eid, who)):
-                _outcome(request, who, TRANSFER, "success", "transfer_confirmed", resource=res)
-                return done
-            _outcome(request, who, TRANSFER, "failure", "denied", resource=res)
-            raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW) from None
+            _outcome(request, who, TRANSFER, "refused", "denied", resource=res)
+            raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW,
+                           headers={"Retry-After": "60"} if e.status == 429 else None) from None
         except (CallStateDown, ValidationError) as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            if isinstance(e, ValidationError) or str(e) in SENT:  # call-state may have moved the call
+                _outcome(request, who, TRANSFER, "failure", "outcome unknown", resource=res)
+                raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise _down(request, who, None, _cause(e), TRANSFER, res) from None
         _outcome(request, who, TRANSFER, "success", "transferred", resource=res)
         return out
-
-    async def landed(eid: str, who: Subject) -> TransferOut | None:
-        """A retry whose first try moved the call gets a conflict once the new row has ended: /mine still says so.
-        Only three keys are read; the body (a live voice call's token) is neither kept nor logged, and any failure is no."""
-        try:
-            o = (await client.desk("GET", "/staff/escalations/mine", who.user.name))["open"]
-            if o["eid"] == eid and o["transferred"] is True:
-                return TransferOut(eid=eid, state="transferred", name=o.get("transferred_to"))
-        except (CallStateDown, Refused, ValidationError, KeyError, TypeError):
-            pass
-        return None
 
     @r.post("/wrapup")
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):

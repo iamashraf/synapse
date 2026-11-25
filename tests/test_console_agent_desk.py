@@ -374,7 +374,7 @@ def test_transfer_refusals_carry_the_code_and_the_consoles_own_text(desk, code, 
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
     e = r.json()["error"]
     assert (r.status_code, e["code"], e["message"]) == (status, code, text) and "1234" not in r.text
-    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("failure", "denied")]
+    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("refused", "denied")]
 
 
 def test_transfer_targets_refusal_passes_the_code_through(desk):
@@ -408,48 +408,57 @@ def test_transfer_rate_limit_is_the_consoles_own_and_below_call_states(desk):
     assert xfer_rows(desk.env)[-1]["outcome"] == "denied" and xfer_rows(desk.env)[-1]["reason"] == "rate_limit"
 
 
-def mine_after(open_):
-    """call-state: the transfer is refused as a conflict; /mine then answers `open_`."""
-    def answer(req):
-        if req.url.path.endswith("/transfer"):
-            return refuse("conflict", message="The request conflicts with the current state.")(req)
-        return httpx.Response(200, json={"open": open_, "presence": "wrap_up", "reason": None})
-    return answer
+REPEAT = {"eid": EID, "state": "transferred", "qid": "specialists", "name": "Specialists"}
 
 
-DONE = {"eid": EID, "call_id": "c" * 32, "state": "wrap_up", "kind": "voice", "token": JWT, "transferred": True, "transferred_to": None}
-
-
-def test_a_retry_conflict_after_the_transfer_landed_is_the_transfer_result(desk, caplog):
-    caplog.set_level(logging.DEBUG)
-    desk.answer = mine_after(DONE)
+def test_a_repeat_after_the_new_row_ended_is_call_states_transferred_answer(desk):
+    desk.answer = lambda req: httpx.Response(200, json=REPEAT)
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
-    assert r.status_code == 200 and r.json() == {"eid": EID, "state": "transferred", "qid": None, "name": None}
-    assert [p for _, p, _, _ in desk.seen] == [f"/staff/escalations/{EID}/transfer", "/staff/escalations/mine"]
-    assert desk.seen[1][2]["x-staff-user"] == "ann"
-    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("success", "transfer_confirmed")]
-    assert not [x for x in desk.env.audit.rows if x["action"] == "agent.restore"]
-    assert JWT not in r.text and JWT not in caplog.text
+    assert r.status_code == 200 and r.json() == REPEAT
+    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("success", "transferred")]
 
 
-def test_a_reconciled_transfer_names_the_queue_when_call_state_still_knows_it(desk):
-    desk.answer = mine_after({**DONE, "transferred_to": "Specialists"})
-    assert send(desk.env.agent, "POST", XFER, {"qid": "specialists"}).json()["name"] == "Specialists"
-
-
-@pytest.mark.parametrize("open_", [None, {**DONE, "transferred": False}, {**DONE, "eid": "0" * 12}, {**DONE, "transferred": "yes"}])
-def test_a_conflict_without_a_landed_transfer_stays_a_conflict(desk, open_):
-    desk.answer = mine_after(open_)
+def test_a_conflict_is_a_conflict_with_no_second_read(desk):
+    desk.answer = refuse("conflict")
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
-    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("failure", "denied")]
+    e = r.json()["error"]
+    assert (r.status_code, e["code"], e["message"]) == (409, "conflict", "This call cannot be transferred right now.")
+    assert len(desk.seen) == 1 and "1234" not in r.text
+    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("refused", "denied")]
 
 
-@pytest.mark.parametrize("mine", [httpx.Response(500), httpx.Response(200, json=[1]), httpx.Response(200, json={"open": "x"})])
-def test_a_conflict_whose_re_read_fails_stays_a_conflict(desk, mine):
-    desk.answer = lambda req: refuse("conflict")(req) if req.url.path.endswith("/transfer") else mine
+@pytest.mark.parametrize("answer", [
+    lambda req: httpx.Response(200, json={"eid": "nope", "state": "queued", "qid": "specialists", "name": "x"}),
+    lambda req: httpx.Response(200, json={**MOVED, "state": "live"}),
+    lambda req: httpx.Response(200, text="not json"),
+    lambda req: (_ for _ in ()).throw(httpx.ReadTimeout("slow")),
+])
+def test_an_answer_lost_after_call_state_may_have_acted_is_outcome_unknown(desk, answer):
+    desk.answer = answer
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict" and "1234" not in r.text
+    e = r.json()["error"]
+    assert (r.status_code, e["code"]) == (503, "outcome_unknown") and "safe" in e["message"]
+    assert [(x["outcome"], x["reason"]) for x in xfer_rows(desk.env)] == [("attempt", "ok"), ("failure", "outcome unknown")]
+
+
+def test_call_states_own_transfer_rate_limit_carries_retry_after(desk):
+    desk.answer = refuse("transfer_rate_limited", status=429)
+    r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
+    assert r.status_code == 429 and r.headers["retry-after"] == "60"
+
+
+def test_transfer_rate_limit_is_per_session(desk):
+    desk.answer = lambda req: httpx.Response(200, json=MOVED)
+    for _ in range(5):
+        send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
+    other = desk.env.session("ann")  # the same person on a second page: its own count
+    assert send(other, "POST", XFER, {"qid": "specialists"}).status_code == 200
+
+
+def test_transfer_targets_down_rows_name_desk_transfer(desk):
+    desk.answer = lambda req: httpx.Response(500)
+    assert send(desk.env.agent, "GET", TARGETS, None).status_code == 503
+    assert [x["action"] for x in desk.env.audit.rows if x["outcome"] == "failure"] == ["desk.transfer"]
 
 
 @pytest.mark.parametrize("who", ["sup", "admin", "su"])
@@ -479,6 +488,9 @@ def test_offers_keep_transferred_from_masked(desk):
                                                                      "kind": "chat", "transferred_from": f"General {CARD}"}]})
     o, = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None).json()["offers"]
     assert o["trigger"] == "transfer" and o["transferred_from"].startswith("General") and CARD not in o["transferred_from"]
+
+
+DONE = {"eid": EID, "call_id": "c" * 32, "state": "wrap_up", "kind": "voice", "token": None, "transferred": True}
 
 
 def test_mine_keeps_the_transfer_keys(desk):

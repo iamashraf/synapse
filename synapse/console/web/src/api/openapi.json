@@ -2538,7 +2538,7 @@
         "type": "object"
       },
       "TransferOut": {
-        "description": "call-state's answer, or `state: \"transferred\"` when a retry found the earlier transfer had landed (no new eid or queue id then).",
+        "description": "call-state's answer: `queued` with the NEW eid (the target queue's row, never the desk's own call), or `transferred` with the\nold eid when a retry finds the new row has ended since. Either way the call moved.",
         "properties": {
           "eid": {
             "pattern": "^[0-9a-f]{12}$",
@@ -2558,16 +2558,9 @@
             "title": "Name"
           },
           "qid": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9_-]{1,32}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qid"
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
           },
           "state": {
             "enum": [
@@ -2580,7 +2573,8 @@
         },
         "required": [
           "eid",
-          "state"
+          "state",
+          "qid"
         ],
         "title": "TransferOut",
         "type": "object"

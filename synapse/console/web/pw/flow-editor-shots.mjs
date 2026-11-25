@@ -91,7 +91,7 @@ const screens = {
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
   diff: {
     path: '/flows/lost_card_line?version=v005&view=changes',
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
+    prepare: async (page) => { await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
     mockup: 'diff',
     zoom: { min: 95 },
     effective: true,
@@ -99,13 +99,13 @@ const screens = {
   versions: {
     path: '/flows/lost_card_line?version=v005&view=versions',
     // The screen keeps its view when only the query changes, so the view is chosen from the switch.
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Versions' }).click(); await page.getByRole('table', { name: 'Versions of lost_card_line' }).waitFor(); },
+    prepare: async (page) => { await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Versions' }).click(); await page.getByRole('table', { name: 'Versions of lost_card_line' }).waitFor(); },
     mockup: 'versions',
     canvas: false,
   },
   publish: {
     path: '/flows/lost_card_line?version=v005',
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Editor' }).click(); },
+    prepare: async (page) => { await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Editor' }).click(); },
     before: async (page) => { await page.getByRole('button', { name: 'Publish v5' }).click(); await page.getByText('To undo: open Versions, then Roll back to v4.').waitFor(); },
     after: async (page) => { await page.keyboard.press('Escape'); },
     mockup: 'publish',

@@ -1,0 +1,11 @@
+/* IBM Plex, self-hosted for the console and the customer page (design language 4.1, approved 2026-11-13).
+   The woff2 files in IBM-Plex/ are IBM's release files, unmodified and under their original names
+   (not subset or re-encoded: "Plex" is an OFL Reserved Font Name). Licence: IBM-Plex/LICENSE.txt (OFL 1.1),
+   versions and sha256 in THIRD_PARTY_NOTICES.md. Vite emits them as files; the CSP allows font-src 'self'.
+   font-display: swap and no preload: text paints at once in the fallback stack from tokens.css. */
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("./IBM-Plex/IBMPlexSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("./IBM-Plex/IBMPlexSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("./IBM-Plex/IBMPlexSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("./IBM-Plex/IBMPlexMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("./IBM-Plex/IBMPlexMono-Medium.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("./IBM-Plex/IBMPlexMono-SemiBold.woff2") format("woff2"); }

@@ -5,9 +5,8 @@
    A theme is one file with these same token names. To re-theme: change the values here (or add a
    second file with another [data-theme] block). No component names a colour, a font or a size.
 
-   Fonts: IBM Plex is named first in --font-sans and --font-mono and falls back to the system stack.
-   To self-host it, put the woff2 files in src/styles/fonts/ and declare the @font-face rules in
-   src/styles/fonts.css (see README, "Fonts"). Nothing else changes. */
+   Fonts: IBM Plex is named first in --font-sans and --font-mono and falls back to the system stack
+   while it loads. The self-hosted files and @font-face rules live in fonts/plex.css (see README, "Fonts"). */
 :root {
   color-scheme: light;
   /* surfaces */

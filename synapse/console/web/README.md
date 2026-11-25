@@ -35,7 +35,7 @@ src/
   ui/         shared components, icons, the router runtime
   features/   one folder per feature (states/ is the reference)
   admin/      admin features, a separate chunk later
-  styles/     tokens.css, base.css, fonts.css
+  styles/     tokens.css, base.css
   test/       test setup and helpers
 ```
 
@@ -100,7 +100,7 @@ BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs editor readonly conflic
 
 ## Fonts
 
-Tokens name IBM Plex first and fall back to the system fonts. To self-host Plex, put the four woff2 files in `src/styles/fonts/` and add the `@font-face` rules in `src/styles/fonts.css` (the file explains how). No component changes.
+IBM Plex Sans and Mono (400, 500, 600) are self-hosted in `fonts/IBM-Plex/` and declared in `fonts/plex.css`, which the console and the customer page both import. The files are IBM's unmodified release files: never subset, re-encode or rename them ("Plex" is a Reserved Font Name under the OFL). `THIRD_PARTY_NOTICES.md` lists their versions and sha256, and `fonts/plex.test.ts` checks it. Both builds copy `LICENSE.txt` next to the fonts in `assets/`.
 
 ## Security
 

@@ -68,7 +68,7 @@ describe('validate and save draft', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
-  const staleSave = async () => {
+  const staleSave = async (message = /Ari Admin saved v4 at \d{1,2}:\d{2}( [AP]M)?\. Your edits are not saved and are still here\./) => {
     await open('/flows/card-lost?version=v003');
     await addSay();
     // someone else saves first: the fixture's latest moves to v004
@@ -78,7 +78,7 @@ describe('validate and save draft', () => {
     const height = () => document.querySelector('.flows-editor-stage')?.getBoundingClientRect().height;
     const before = height();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+( [AP]M)?)?\. Your edits are not saved and are still here\./)).toBeTruthy();
+    expect(await screen.findByText(message)).toBeTruthy();
     expect(height()).toBe(before);
   };
 
@@ -89,6 +89,17 @@ describe('validate and save draft', () => {
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(saveButton().getAttribute('aria-disabled')).toBe('true');
     expect(screen.getAllByText('A newer version was saved. Choose one of the two actions.').length).toBeGreaterThan(0);
+  });
+
+  it('says Someone when the newest version has no author or time the page can read', async () => {
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (req.method !== 'GET' || !req.url.endsWith('/api/flows')) return res;
+      const body = (await res.json()) as { items: { versions: Record<string, unknown>[] }[] };
+      for (const item of body.items) for (const v of item.versions) { v['by'] = ''; v['created_at'] = 'not a time'; }
+      return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
+    });
+    await staleSave(/^Someone saved v4\. Your edits are not saved and are still here\./);
   });
 
   it('"See what changed" opens Changes from the open version to the newest and the edit is still there on return', async () => {
@@ -122,7 +133,7 @@ describe('validate and save draft', () => {
     await waitFor(() => { expect(screen.getByRole('option', { name: /^v4/ })).toBeTruthy(); });
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+( [AP]M)?)?\. Your edits are not saved/)).toBeTruthy();
+    expect(await screen.findByText(/Ari Admin saved v4 at \d{1,2}:\d{2}( [AP]M)?\. Your edits are not saved/)).toBeTruthy();
   });
 
   it('shows the issues of a refused save and keeps the edits', async () => {

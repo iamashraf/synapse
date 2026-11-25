@@ -47,6 +47,8 @@ interface Props {
   readonly barEnd?: ReactNode;
   /** The Changes view: the version to compare with, the version list for its select, and what sits at the foot of the list. */
   readonly changes?: undefined | { readonly from: string; /** The version Changes shows, when it is not the open one (after a conflict). */ readonly to?: string | undefined; readonly versions: readonly FlowVersionInfo[]; readonly onFrom: (version: string) => void; readonly foot: ReactNode };
+  /** The tab panel the view tabs control: its id and the id of the selected tab. */
+  readonly panel?: { readonly id: string; readonly labelledBy: string } | undefined;
   /** The Versions view, in place of the stage. The editor stays mounted behind it. */
   readonly versions?: ReactNode;
 }
@@ -56,13 +58,14 @@ const isTextEntry = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 /** One version: the bar, the canvas (or the step list) with floating tools, a closable dock, live region. The canvas only gets callbacks. */
-export function FlowEditable({ flow, version, barStart, barEnd, versions, ...rest }: Props) {
+export function FlowEditable({ flow, version, barStart, barEnd, versions, panel, ...rest }: Props) {
   // The bar is the same element while the version loads, fails or changes: the Editor portals its editing controls into the slot.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
     <PanelErrorBoundary what="the flow editor">
       <div className="flows-editable">
         <EditorBar start={barStart} end={barEnd}><span ref={setSlot} className="flows-bar-slot" /></EditorBar>
+        <div className="flows-editable-panel" {...(panel ? { role: 'tabpanel', id: panel.id, 'aria-labelledby': panel.labelledBy } : {})}>
         {/* The Editor stays mounted behind the Versions view, so edits and undo survive. */}
         <div className="flows-editable-data" hidden={rest.view === 'versions'}>
           <VersionData flow={flow} version={version}>
@@ -70,6 +73,7 @@ export function FlowEditable({ flow, version, barStart, barEnd, versions, ...res
           </VersionData>
         </div>
         {rest.view === 'versions' && versions}
+        </div>
       </div>
     </PanelErrorBoundary>
   );

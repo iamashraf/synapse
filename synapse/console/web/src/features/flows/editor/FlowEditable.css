@@ -3,3 +3,4 @@
 .flows-bar-slot { display: contents; }
 .flows-editable-data { display: contents; }
 .flows-editable-data[hidden] { display: none; }
+.flows-editable-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }

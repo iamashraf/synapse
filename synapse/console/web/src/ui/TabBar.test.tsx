@@ -6,7 +6,7 @@ import { TabBar } from './TabBar';
 
 function Harness() {
   const [value, setValue] = useState<'a' | 'b' | 'c'>('a');
-  return <TabBar label="Views" value={value} onChange={setValue} options={[{ value: 'a', label: 'One' }, { value: 'b', label: 'Two' }, { value: 'c', label: 'Three' }]} />;
+  return <TabBar panelId="p" label="Views" value={value} onChange={setValue} options={[{ value: 'a', label: 'One' }, { value: 'b', label: 'Two' }, { value: 'c', label: 'Three' }]} />;
 }
 
 describe('TabBar', () => {
@@ -15,6 +15,8 @@ describe('TabBar', () => {
     expect(screen.getByRole('tablist', { name: 'Views' })).toBeTruthy();
     const tab = (name: string) => screen.getByRole('tab', { name });
     expect(tab('One').getAttribute('aria-selected')).toBe('true');
+    expect(tab('One').getAttribute('aria-controls')).toBe('p');
+    expect(tab('Two').id).toBe('p-tab-b');
     expect(tab('Two').getAttribute('tabindex')).toBe('-1');
     tab('One').focus();
     await userEvent.keyboard('{ArrowRight}');

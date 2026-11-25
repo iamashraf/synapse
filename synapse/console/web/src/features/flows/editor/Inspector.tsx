@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
-import { Icon, Pill, TabBar, SkeletonRows, UntrustedText, stepTypeLabel } from '@/ui';
+import { Icon, Pill, TabBar, tabId, SkeletonRows, UntrustedText, stepTypeLabel } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import { Connections } from './Connections';
@@ -50,6 +50,7 @@ function Validity({ issues }: { readonly issues: readonly CanvasIssue[] }) {
 /** The right panel: the selected step, as Parameters or Connections, from the catalogue. An edge selection shows its source step on Connections. It edits only the graph, through `edit`. */
 export function Inspector({ graph, catalogue, selection, select, issues, edit, reason, tab, onTab, focusEdge, connect, pendingTarget }: Props) {
   const reasonId = useId();
+  const panelId = useId();
   const readOnly = edit === undefined;
   const why = readOnly ? m.readOnly(reason ?? '') : undefined;
   const note = why === undefined ? null : <p className="flows-inspector-reason" id={reasonId}><Icon name="lock" size="sm" /> {why}</p>;
@@ -77,10 +78,12 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
           <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>
         {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}
-        <TabBar label={m.panel} value={shown} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }]} />
-        {shown === 'parameters'
-          ? (type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>)
-          : <Connections key={n.id} node={n} graph={graph} catalogue={cat} edit={edit} connect={connect} reason={why} issues={issues} focusEdge={focusEdge} pendingTarget={pendingTarget} />}
+        <TabBar panelId={panelId} label={m.panel} value={shown} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }]} />
+        <div role="tabpanel" id={panelId} aria-labelledby={tabId(panelId, shown)}>
+          {shown === 'parameters'
+            ? (type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>)
+            : <Connections key={n.id} node={n} graph={graph} catalogue={cat} edit={edit} connect={connect} reason={why} issues={issues} focusEdge={focusEdge} pendingTarget={pendingTarget} />}
+        </div>
       </>
     );
   }

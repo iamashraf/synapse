@@ -19,7 +19,7 @@ export { Panel } from './Panel';
 export { PanelErrorBoundary } from './PanelErrorBoundary';
 export { Badge, Pill } from './Pill';
 export { Segmented } from './Segmented';
-export { TabBar } from './TabBar';
+export { TabBar, tabId } from './TabBar';
 export { Skeleton, SkeletonRows } from './Skeleton';
 export { EmptyState, ErrorState, ForbiddenNotice, ForbiddenState } from './States';
 export { Stepper } from './Stepper';

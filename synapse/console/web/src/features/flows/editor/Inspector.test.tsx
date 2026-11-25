@@ -342,6 +342,13 @@ describe('Inspector header and tabs', () => {
     expect(p.queryByRole('combobox', { name: 'Line' })).toBeNull();
   });
 
+  it('has a tab panel that the selected tab controls and that is named by it', () => {
+    render(<Harness graph={lostCardV5} start={{ kind: 'node', id: 'freeze_confirm' }} />);
+    const tab = within(panel()).getByRole('tab', { name: 'Parameters' });
+    const tabpanel = within(panel()).getByRole('tabpanel', { name: 'Parameters' });
+    expect(tab.getAttribute('aria-controls')).toBe(tabpanel.id);
+  });
+
   it('deletes the step, not the edge, when an edge is the selection', async () => {
     render(<Harness graph={lostCardV5} start={{ kind: 'edge', id: 'freeze_confirm:no:lost_card' }} />);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));

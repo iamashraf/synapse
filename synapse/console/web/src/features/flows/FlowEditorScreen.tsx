@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { roleName, rolesFor, useCan, useMe } from '@/auth';
-import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, TabBar, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
+import { Button, tabId, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, TabBar, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
 import { PublishControls } from './components/PublishControls';
 import { VersionsView } from './components/VersionsView';
 import type { EditorView } from './editor/EditorBar';
@@ -37,6 +37,7 @@ export default function FlowEditorScreen() {
   const me = useMe();
   const query = useFlows();
   const can = useCan();
+  const panelId = useId();
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
   const [view, setView] = useState(viewFromUrl);
@@ -150,6 +151,7 @@ export default function FlowEditorScreen() {
       </Tooltip>
       {!dirty && <span className="flows-editor-saved">{messages.editor.bar.saved(savedWhen(info.createdAt))}</span>}
       <TabBar
+        panelId={panelId}
         label={messages.editor.bar.view.label}
         value={view}
         onChange={switchView}
@@ -178,7 +180,7 @@ export default function FlowEditorScreen() {
   const versionsView = <VersionsView flow={flow} version={version} dirty={dirty} onOpen={(next) => { show(next, 'editor'); }} onReview={(next) => { show(next, 'changes'); }} />;
   return (
     <div className="flows-editor">
-      <FlowEditable flow={name} version={version} view={view} barStart={start} barEnd={end} changes={view === 'changes' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onCompareNewest={compareNewest} readOnlyReason={editable ? undefined : reason} />
+      <FlowEditable flow={name} version={version} view={view} panel={{ id: panelId, labelledBy: tabId(panelId, view) }} barStart={start} barEnd={end} changes={view === 'changes' ? changes : undefined} versions={versionsView} onDirtyChange={setDirty} onSaved={saved} onCompareNewest={compareNewest} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

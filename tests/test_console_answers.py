@@ -203,8 +203,8 @@ def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
 RPATH = f"/api/answers/{AID}/review"
 REVIEWED = {"answer_id": AID, "review": {"verdict": "correct", "reviewed_at": "2026-11-24T09:00:00Z"}}
 NOTE = "card 4111 1111 1111 1111 pin 4821 was wrong"
-NOT_SAVED = "The review was not saved. Nothing was changed."
-UNKNOWN = "The result is not known: the service did not answer in time. Check the answer before trying again."
+NOT_SAVED = "Nothing was changed."   # the web banner supplies its own title "The review was not saved."
+UNKNOWN = "The service did not answer in time. Check the answer before trying again."   # the web banner supplies its own title
 
 
 @pytest.fixture

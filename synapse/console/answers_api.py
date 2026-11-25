@@ -38,8 +38,8 @@ Status = safe(r"[a-z][a-z_]{0,19}")
 CallId = safe(r"[A-Za-z0-9_-]{1,64}")
 Check = Literal["pass", "fail", "not_run"]
 DOWN = ("dependency_down", "Answers are not available right now.")
-UNKNOWN = "The result is not known: the service did not answer in time. Check the answer before trying again."
-NOT_SAVED = ("dependency_down", "The review was not saved. Nothing was changed.")
+UNKNOWN = "The service did not answer in time. Check the answer before trying again."
+NOT_SAVED = ("dependency_down", "Nothing was changed.")
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Field, formatDateTime, Panel, Segmented, UntrustedText, useToast } from '@/ui';
 import { messages as m } from './messages';
@@ -13,6 +13,7 @@ const p = m.panel;
 export function ReviewPanel({ a }: { readonly a: AnswerDetail }) {
   const [verdict, setVerdict] = useState<ReviewBody['verdict'] | ''>('');
   const [note, setNote] = useState('');
+  const noteInfo = useId();
   const save = useReview(a.answer_id);
   const toast = useToast();
   const unknown = save.isError && isApiError(save.error) && save.error.code === 'outcome_unknown';
@@ -22,7 +23,7 @@ export function ReviewPanel({ a }: { readonly a: AnswerDetail }) {
   };
   return (
     <Panel title={p.title}>
-      <form className="col g3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <form className="col g3 an-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {a.review !== null && (
           <p className="row an-pills sm">
             {p.latest} <ReviewPill review={a.review} />
@@ -31,15 +32,14 @@ export function ReviewPanel({ a }: { readonly a: AnswerDetail }) {
         )}
         {save.isError && (
           <Banner tone={unknown ? 'warning' : 'danger'} role="alert" title={unknown ? p.unknown : p.failed}>
-            {isApiError(save.error) && save.error.serverMessage !== undefined ? <UntrustedText text={save.error.serverMessage} /> : unknown ? p.unknownBody : p.nothingChanged}
+            {isApiError(save.error) && save.error.serverMessage !== undefined ? <UntrustedText text={save.error.serverMessage} srLabel={p.serverMessage} /> : unknown ? p.unknownBody : p.nothingChanged}
           </Banner>
         )}
         <Segmented label={p.verdict} value={verdict} options={options} onChange={setVerdict} />
         <Field label={p.note} hint={p.hint}>
-          {(c) => <textarea {...c} className="an-note" rows={3} value={note} maxLength={MAX} autoComplete="off" onChange={(e) => { setNote(e.target.value); }} />}
+          {(c) => <textarea {...c} aria-describedby={`${c['aria-describedby'] ?? ''} ${noteInfo}`.trim()} className="in an-note" rows={3} value={note} maxLength={MAX} autoComplete="off" onChange={(e) => { setNote(e.target.value); }} />}
         </Field>
-        <span className="sm muted">{p.count(note.length)}</span>
-        <p className="sm muted">{p.neverShown}</p>
+        <p className="sm muted" id={noteInfo}><span>{p.count(note.trim().length)}</span>. {p.neverShown}</p>
         <div className="row g2">
           <Button type="submit" variant="primary" loading={save.isPending} {...(verdict === '' ? { disabledReason: p.needVerdict } : {})}>{save.isPending ? p.saving : p.save}</Button>
         </div>

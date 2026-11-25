@@ -46,13 +46,10 @@ async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown>
 /** Every wire answer the fixtures can give, for the masking test. */
 export const allAnswersWire = (): unknown => [{ answers: all.map(summary) }, ...all];
 
-/** The list rows as the route serves them, for tests. */
-export const fixtureRows = ({ unreviewed }: { unreviewed: boolean }) => all.filter((a) => !unreviewed || a.review === null).map(summary);
-
 const reviewFailures: Partial<Record<Scenario, [number, string, string]>> = {
   reviewRateLimited: [429, 'rate_limited', 'Too many reviews. Try again in a minute.'],
-  reviewNotSaved: [503, 'dependency_down', 'The review was not saved. Nothing was changed.'],
-  reviewUnknown: [503, 'outcome_unknown', 'The result is not known: the service did not answer in time. Check the answer before trying again.'],
+  reviewNotSaved: [503, 'dependency_down', 'Nothing was changed.'],
+  reviewUnknown: [503, 'outcome_unknown', 'The service did not answer in time. Check the answer before trying again.'],
   reviewForbidden: [403, 'forbidden', 'You cannot review answers.'],
 };
 

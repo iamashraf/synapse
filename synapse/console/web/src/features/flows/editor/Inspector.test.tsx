@@ -48,8 +48,7 @@ interface HarnessProps { readonly graph?: FlowGraph; readonly catalogue?: Catalo
 function Harness({ graph = cardLost, catalogue = fixtureCatalogue, reason, start }: HarnessProps) {
   const ed = useFlowEditor({ graph, layout: null, key: 'k' }, catalogue);
   const [tab, setTab] = useState<InspectorTab>('parameters');
-  const removeEdge = (id: string, from: string) => { ed.select({ kind: 'edge', id }); ed.remove(); ed.select({ kind: 'node', id: from }); };
-  const edit: InspectorEdit | undefined = reason === undefined ? { updateNode: ed.updateNode, updateEdge: ed.updateEdge, setStart: ed.setStart, remove: ed.remove, removeEdge } : undefined;
+  const edit: InspectorEdit | undefined = reason === undefined ? { updateNode: ed.updateNode, updateEdge: ed.updateEdge, setStart: ed.setStart, remove: ed.remove, removeEdge: ed.removeEdge } : undefined;
   const selection = ed.state.selection.kind === null && start ? start : ed.state.selection;
   return (
     <>
@@ -318,10 +317,10 @@ describe('Inspector header and tabs', () => {
   it('switches Parameters and Connections in a group named Step panel', async () => {
     render(<Harness graph={lostCardV5} start={{ kind: 'node', id: 'freeze_confirm' }} />);
     const p = within(panel());
-    const tabs = within(p.getByRole('group', { name: 'Step panel' }));
-    expect(tabs.getByRole('button', { name: 'Parameters' }).getAttribute('aria-pressed')).toBe('true');
+    const tabs = within(p.getByRole('tablist', { name: 'Step panel' }));
+    expect(tabs.getByRole('tab', { name: 'Parameters' }).getAttribute('aria-selected')).toBe('true');
     expect(p.queryByRole('group', { name: 'yes to freeze' })).toBeNull();
-    await userEvent.click(tabs.getByRole('button', { name: 'Connections' }));
+    await userEvent.click(tabs.getByRole('tab', { name: 'Connections' }));
     expect(p.getByRole('group', { name: 'yes to freeze' })).toBeTruthy();
     expect(p.queryByRole('combobox', { name: 'Line' })).toBeNull();
   });
@@ -365,7 +364,7 @@ describe('Inspector header and tabs', () => {
 
 describe('Inspector connections', () => {
   const freeze = { kind: 'node', id: 'freeze_confirm' } as const;
-  const open = async () => { await userEvent.click(within(panel()).getByRole('button', { name: 'Connections' })); return within(panel()); };
+  const open = async () => { await userEvent.click(within(panel()).getByRole('tab', { name: 'Connections' })); return within(panel()); };
 
   it('shows one row per outgoing edge with its event, target, line and a delete button', async () => {
     render(<Harness graph={lostCardV5} start={freeze} />);
@@ -493,7 +492,7 @@ describe('Inspector connections', () => {
     expect(graphOut().edges).toHaveLength(1);
     expect(panel().contains(document.activeElement)).toBe(true);
     await userEvent.click(within(screen.getByRole('tree')).getByText('bye, End'));
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Connections' }));
+    await userEvent.click(within(panel()).getByRole('tab', { name: 'Connections' }));
     const from = within(panel()).getByRole('group', { name: 'Comes from' });
     expect(within(from).getByText('choice_a from greet')).toBeTruthy();
   });
@@ -505,7 +504,7 @@ describe('Inspector connections', () => {
     expect(p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' }).getAttribute('aria-disabled')).toBe('true');
     expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'Line' }).getAttribute('aria-disabled')).toBe('true');
     expect(p.getByRole<HTMLInputElement>('checkbox', { name: 'Required' }).getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(p.getByRole('button', { name: 'Connections' }));
+    await userEvent.click(p.getByRole('tab', { name: 'Connections' }));
     const del = p.getByRole('button', { name: 'Delete edge ok to bye' });
     expect(del.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(del);

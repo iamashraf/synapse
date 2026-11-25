@@ -95,7 +95,7 @@ describe('flow editing', () => {
     expect(found[0]).toMatch(/^Step human/);
     await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect((await screen.findByRole('group', { name: 'Step panel' })).closest('.flows-dock')?.textContent).toContain('human');
+    expect((await screen.findByRole('tablist', { name: 'Step panel' })).closest('.flows-dock')?.textContent).toContain('human');
   });
 
   it('returns focus to the button that opened it on Escape', async () => {
@@ -111,7 +111,7 @@ describe('flow editing', () => {
   it('walks bar, canvas tools, canvas, dock with Tab, and focus never lands on the page body', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
-    await screen.findByRole('group', { name: 'Step panel' });
+    await screen.findByRole('tablist', { name: 'Step panel' });
     (document.activeElement as HTMLElement).blur();
     const part = (el: Element) => (
       el.closest('[role="toolbar"][aria-label="Flow"]') ? 'bar'
@@ -362,7 +362,7 @@ describe('flow editing', () => {
     expect(labels.every((l) => l.tabIndex === -1)).toBe(true);
     fireEvent.click(labels[0] ?? document.body);
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
-    expect(within(panel).getByRole('group', { name: 'Step panel' }).querySelector('[aria-pressed="true"]')?.textContent).toBe('Connections');
+    expect(within(panel).getByRole('tablist', { name: 'Step panel' }).querySelector('[aria-selected="true"]')?.textContent).toBe('Connections');
     await waitFor(() => { expect(document.activeElement?.getAttribute('role')).toBe('group'); });
     expect(panel.contains(document.activeElement)).toBe(true);
   });
@@ -476,12 +476,12 @@ describe('flow editing', () => {
     await screen.findByRole('group', { name: 'Flow canvas' });
     const before = nodes().length;
     await addSay();
-    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Versions' }));
     expect(document.querySelector('.flows-editable-data')?.hasAttribute('hidden')).toBe(true);
     expect(screen.queryByRole('group', { name: 'Flow canvas' })).toBeNull();
     expect(screen.getByRole('table', { name: 'Versions of card-lost' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v003&view=versions');
-    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
     expect(document.querySelector('.flows-editable-data')?.hasAttribute('hidden')).toBe(false);
     expect(nodes()).toHaveLength(before + 1);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);

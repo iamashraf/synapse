@@ -106,8 +106,8 @@ export type KindGroup = 'entry' | 'neutral' | 'verify' | 'agent' | 'human' | 'to
 
 const kinds: Readonly<Record<string, { readonly group: KindGroup; readonly icon: IconName }>> = {
   entry: { group: 'entry', icon: 'phone' },
-  say: { group: 'neutral', icon: 'speaker' },
-  collect: { group: 'neutral', icon: 'keypad' },
+  say: { group: 'entry', icon: 'speaker' },
+  collect: { group: 'entry', icon: 'keypad' },
   route: { group: 'neutral', icon: 'branch' },
   condition: { group: 'neutral', icon: 'branch' },
   wait: { group: 'neutral', icon: 'timer' },

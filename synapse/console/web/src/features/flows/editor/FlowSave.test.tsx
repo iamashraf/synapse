@@ -78,7 +78,7 @@ describe('validate and save draft', () => {
     const height = () => document.querySelector('.flows-editor-stage')?.getBoundingClientRect().height;
     const before = height();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Someone saved v4\. Your edits are not saved and are still here\./)).toBeTruthy();
+    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+)?\. Your edits are not saved and are still here\./)).toBeTruthy();
     expect(height()).toBe(before);
   };
 
@@ -96,7 +96,7 @@ describe('validate and save draft', () => {
     await userEvent.click(screen.getByRole('button', { name: 'See what changed in v4' }));
     expect(await screen.findByText(/Changes? from v3 to v4|v3.*v4/)).toBeTruthy();
     expect(window.location.search).toBe('?version=v003&view=changes&compare=v003');
-    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^say-?\d*, Say$/ })).toBeTruthy();
   });
@@ -122,7 +122,7 @@ describe('validate and save draft', () => {
     await waitFor(() => { expect(screen.getByRole('option', { name: /^v4/ })).toBeTruthy(); });
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Someone saved v4\. Your edits are not saved/)).toBeTruthy();
+    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+)?\. Your edits are not saved/)).toBeTruthy();
   });
 
   it('shows the issues of a refused save and keeps the edits', async () => {

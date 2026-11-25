@@ -248,7 +248,7 @@ export const messages = {
       notSaved: 'Not saved.',
       keep: 'Your edits are still here.',
       conflict: {
-        title: (version: string) => `Someone saved ${version}. Your edits are not saved and are still here.`,
+        title: (version: string, by = '', clock = '') => `${by === '' ? 'Someone' : by} saved ${version}${clock === '' ? '' : ` at ${clock}`}. Your edits are not saved and are still here.`,
         see: (version: string) => `See what changed in ${version}`,
         saveMine: (mine: string) => `Save mine as ${mine} and compare`,
         blocked: 'A newer version was saved. Choose one of the two actions.',

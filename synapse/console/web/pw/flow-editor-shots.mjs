@@ -35,7 +35,7 @@ const screens = {
   settings: { path: '/flows/lost_card_line?version=v005', prepare: pickLostCard, mockup: 'editor', zoom: { min: 95 } },
   connections: {
     path: '/flows/lost_card_line?version=v005',
-    prepare: async (page) => { await page.locator('.flows-canvas-node', { hasText: /^freeze_confirm/ }).first().click(); await page.getByRole('group', { name: 'Step panel' }).getByRole('button', { name: 'Connections' }).click(); },
+    prepare: async (page) => { await page.locator('.flows-canvas-node', { hasText: /^freeze_confirm/ }).first().click(); await page.getByRole('tablist', { name: 'Step panel' }).getByRole('tab', { name: 'Connections' }).click(); },
     mockup: 'settings',
     zoom: { min: 95 },
   },
@@ -51,7 +51,7 @@ const screens = {
     path: '/flows/lost_card_line?version=v005',
     prepare: async (page) => {
       await page.locator('.flows-canvas-node', { hasText: /^freeze(?!_)/ }).first().click();
-      await page.getByRole('group', { name: 'Step panel' }).getByRole('button', { name: 'Parameters' }).click(); // the tab outlives a selection
+      await page.getByRole('tablist', { name: 'Step panel' }).getByRole('tab', { name: 'Parameters' }).click(); // the tab outlives a selection
       await page.getByRole('textbox', { name: 'Action' }).fill('');
       await page.keyboard.press('Tab');
       const pill = page.getByRole('button', { name: /^\d+ problems?$/ });
@@ -94,7 +94,7 @@ const screens = {
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
   diff: {
     path: '/flows/lost_card_line?version=v005&view=changes',
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click(); await page.getByRole('heading', { name: 'Changes from v4 to v5' }).waitFor(); await page.waitForTimeout(400); },
     mockup: 'diff',
     zoom: { min: 95 },
     effective: true,
@@ -102,13 +102,13 @@ const screens = {
   versions: {
     path: '/flows/lost_card_line?version=v005&view=versions',
     // The screen keeps its view when only the query changes, so the view is chosen from the switch.
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Versions' }).click(); await page.getByRole('table', { name: 'Versions of lost_card_line' }).waitFor(); },
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Versions' }).click(); await page.getByRole('table', { name: 'Versions of lost_card_line' }).waitFor(); },
     mockup: 'versions',
     canvas: false,
   },
   publish: {
     path: '/flows/lost_card_line?version=v005',
-    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Editor' }).click(); },
+    prepare: async (page) => { await page.getByRole('group', { name: 'View' }).getByRole('tab', { name: 'Editor' }).click(); },
     before: async (page) => { await page.getByRole('button', { name: 'Publish v5' }).click(); await page.getByText('To undo: open Versions, then Roll back to v4.').waitFor(); },
     after: async (page) => { await page.keyboard.press('Escape'); },
     mockup: 'publish',

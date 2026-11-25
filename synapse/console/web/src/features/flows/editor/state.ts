@@ -36,6 +36,8 @@ export type Action =
   | { readonly type: 'addStep'; readonly stepType: StepType | undefined; readonly typeName: string; readonly position?: Position }
   | { readonly type: 'connect'; readonly from: string; readonly to: string; readonly event: string }
   | { readonly type: 'deleteSelection' }
+  /** Delete one edge and select the step it left, as one undo step. */
+  | { readonly type: 'deleteEdge'; readonly id: string; readonly from: string }
   | { readonly type: 'moveNode'; readonly id: string; readonly position: Position }
   | { readonly type: 'commitMove' }
   | { readonly type: 'updateNode'; readonly id: string; readonly patch: Readonly<Record<string, JsonValue>> }
@@ -171,6 +173,11 @@ export function reduce(state: EditorState, action: Action): EditorState {
         return commit(state, { graph: { ...graph, edges: graph.edges.filter((_, i) => i !== index) }, selection: none }, messages.editor.notice.edgeDeleted);
       }
       return state;
+    }
+    case 'deleteEdge': {
+      const index = edgeIds(graph).indexOf(action.id);
+      if (index < 0) return state;
+      return commit(state, { graph: { ...graph, edges: graph.edges.filter((_, i) => i !== index) }, selection: { kind: 'node', id: action.from } }, messages.editor.notice.edgeDeleted);
     }
     case 'moveNode':
       if (!graph.nodes.some((n) => n.id === action.id)) return state;

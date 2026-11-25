@@ -76,8 +76,8 @@ describe('flow editor bar', () => {
     renderApp('/flows/card-lost');
     const bar = await screen.findByRole('toolbar', { name: 'Flow' });
     expect(within(bar).getByRole('heading', { level: 1, name: 'card-lost' })).toBeTruthy();
-    const view = within(bar).getByRole('group', { name: 'View' });
-    expect(within(view).getAllByRole('button').map((b) => b.textContent)).toEqual(['Editor', 'Changes', 'Versions']);
+    const view = within(bar).getByRole('tablist', { name: 'View' });
+    expect(within(view).getAllByRole('tab').map((b) => b.textContent)).toEqual(['Editor', 'Changes', 'Versions']);
     expect(within(bar).queryByRole('button', { name: 'Runs' })).toBeNull();
   });
 
@@ -129,7 +129,7 @@ describe('Changes view', () => {
     setFixtureUser('admin');
     renderApp('/flows/lost_card_line?version=v005');
     await canvas();
-    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     return screen.findByRole('region', { name: 'Changes' });
   };
 
@@ -179,9 +179,9 @@ describe('Changes view', () => {
     const before = within(screen.getByRole('group', { name: 'Flow canvas' })).getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End|Say)/ }).length;
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     expect(await screen.findByText('Unsaved edits are not shown here. Save draft to include them.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Editor' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
     expect(screen.queryByText('Unsaved edits are not shown here. Save draft to include them.')).toBeNull();
     expect(within(await canvas()).getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End|Say)/ })).toHaveLength(before + 1);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(false);
@@ -238,7 +238,7 @@ describe('Versions view', () => {
     setFixtureUser('admin');
     renderApp('/flows/lost_card_line?version=v005');
     await canvas();
-    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Versions' }));
     expect(await screen.findByRole('table', { name: 'Versions of lost_card_line' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Flow canvas' })).toBeNull();
   });
@@ -249,7 +249,7 @@ describe('Versions view', () => {
     await canvas();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Versions' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Versions' }));
     await screen.findByRole('table', { name: 'Versions of lost_card_line' });
     const row = rowOf('v4');
     await userEvent.click(within(row).getByRole('button', { name: 'Open' }));

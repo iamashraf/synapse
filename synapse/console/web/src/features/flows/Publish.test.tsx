@@ -149,7 +149,7 @@ describe('publish, reject and compare', () => {
 
   it('compares two versions read only, on the canvas, with the list in the dock', async () => {
     await open('supervisor', '/flows/card-lost?version=v003');
-    await userEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     const dock = await screen.findByRole('region', { name: 'Changes' });
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
     expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v002');

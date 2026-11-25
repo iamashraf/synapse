@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowLayout, type FlowVersionInfo } from '@/api';
 import { useMe } from '@/auth';
-import { Button, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, useToast } from '@/ui';
+import { Button, IconButton, IdText, PanelErrorBoundary, Pill, formatClock, formatVersion, timeMs, useToast } from '@/ui';
 import { FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
 import { ChangeList } from '../components/ChangeList';
 import { diffMarks } from '../diff';
@@ -108,7 +108,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   /** The newest version when a save was refused for being behind it. */
-  const [conflict, setConflict] = useState<{ readonly version: string; readonly sha256: string } | null>(null);
+  const [conflict, setConflict] = useState<{ readonly version: string; readonly sha256: string; readonly by: string; readonly createdAt: string } | null>(null);
   const { graph: draft, layout: draftLayout } = state;
   const written = useRef(state.layout);
   // Layout is kept per user in this browser: after a drag ends, a tidy, or an undo of either (an undo back to the first layout writes it too).
@@ -133,7 +133,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       if (found.kind === 'stale') {
         // Read the list directly: refreshing the shared one would make this version read only under the edits.
         const newest = await request(endpoints.flows).then((list) => newestFirst(list.items.find((item) => item.name === flow)?.versions ?? [])[0], () => undefined);
-        if (newest !== undefined && newest.version !== version) setConflict({ version: newest.version, sha256: newest.sha256 });
+        if (newest !== undefined && newest.version !== version) setConflict({ version: newest.version, sha256: newest.sha256, by: newest.by, createdAt: newest.createdAt });
       }
       setProblem(found);
     } finally {
@@ -240,8 +240,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
     </>
   );
-  const removeEdge = (id: string, from: string) => { selectInEditor({ kind: 'edge', id }); removeSelection(); selectInEditor({ kind: 'node', id: from }); };
-  const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge };
+  const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge: editor.removeEdge };
   const addFromFlyout = (type: string) => { editor.addStep(type); closeFlyout(); };
   const connectFrom = (from: string, to: string) => { select({ kind: 'node', id: from }); setTab('connections'); setPending({ from, to }); };
   // The bar shows one status: the Save reason text when there are no edits, else the Unsaved pill or the check text. Quiet check text is announced, not shown.
@@ -251,6 +250,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
     <>
       <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undo} />
       <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redo} />
+      {search}
       {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
@@ -265,7 +265,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   );
   return (
     <div className="flows-editable-body">
-      {slot !== null && !inVersions && createPortal(<>{search}{middle}</>, slot)}
+      {slot !== null && !inVersions && createPortal(middle, slot)}
       <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
       <div
         ref={stage}
@@ -318,11 +318,11 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                 actions={
                   <>
                     <Button size="sm" onClick={() => { onCompareNewest(conflict.version); }}>{sv.conflict.see(formatVersion(conflict.version))}</Button>
-                    <Button size="sm" variant="primary" loading={saving} onClick={() => { void save(conflict); }}>{sv.conflict.saveMine(formatVersion(nextVersion(conflict.version)))}</Button>
+                    <Button size="sm" variant="primary" loading={saving} onClick={() => { void save({ version: conflict.version, sha256: conflict.sha256 }); }}>{sv.conflict.saveMine(formatVersion(nextVersion(conflict.version)))}</Button>
                   </>
                 }
               >
-                {sv.conflict.title(formatVersion(conflict.version))}
+                {sv.conflict.title(formatVersion(conflict.version), conflict.by, timeMs(conflict.createdAt) === null ? '' : formatClock(conflict.createdAt))}
               </Strip>
             )}
             {problem && !conflict && (

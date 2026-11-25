@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { roleName, rolesFor, useCan, useMe } from '@/auth';
-import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, Segmented, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
+import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, TabBar, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
 import { PublishControls } from './components/PublishControls';
 import { VersionsView } from './components/VersionsView';
 import type { EditorView } from './editor/EditorBar';
@@ -138,7 +138,7 @@ export default function FlowEditorScreen() {
         <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>
       </Tooltip>
       {!dirty && <span className="flows-editor-saved">{messages.editor.bar.saved(savedWhen(info.createdAt))}</span>}
-      <Segmented
+      <TabBar
         label={messages.editor.bar.view.label}
         value={view}
         onChange={switchView}

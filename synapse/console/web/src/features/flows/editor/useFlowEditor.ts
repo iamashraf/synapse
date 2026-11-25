@@ -25,6 +25,7 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
     ),
     connect: useCallback((from: string, to: string, event: string) => { dispatch({ type: 'connect', from, to, event }); }, []),
     remove: useCallback(() => { dispatch({ type: 'deleteSelection' }); }, []),
+    removeEdge: useCallback((id: string, from: string) => { dispatch({ type: 'deleteEdge', id, from }); }, []),
     move: useCallback((id: string, position: Position) => { dispatch({ type: 'moveNode', id, position }); }, []),
     moveEnd: useCallback(() => { dispatch({ type: 'commitMove' }); }, []),
     updateNode: useCallback((id: string, patch: Readonly<Record<string, JsonValue>>) => { dispatch({ type: 'updateNode', id, patch }); }, []),

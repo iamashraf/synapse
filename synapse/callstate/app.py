@@ -1919,20 +1919,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def staff_voice_status(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
         """The admin console's view of a customer's voice opt-in: two booleans, never a template."""
         staff_check(x_staff_token)
-        return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
+        with lock:  # the shared connection, as staff_typed: a write on it at the same moment raises InterfaceError
+            return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
 
     @app.get("/staff/customers/{customer_id}/locks")
     def staff_customer_locks(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
         """The console's lock view for an id staff typed: two booleans. An unknown id reads as not locked, so it tells nothing."""
         staff_check(x_staff_token)
-        return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
+        with lock:  # the shared connection, as staff_typed
+            return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
 
     @app.get("/staff/voice/summary")
     def staff_voice_summary(x_staff_token: str = Header("")):
         """Aggregate counts for the admin console; no customer id, no per-customer row."""
         staff_check(x_staff_token)
         n = lambda st: bank.execute("SELECT COUNT(*) FROM voice_optout WHERE status=?", (st,)).fetchone()[0]  # noqa: E731
-        return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
+        with lock:  # the shared connection, as staff_typed
+            return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):

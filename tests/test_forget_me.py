@@ -745,3 +745,35 @@ def test_a_staff_forget_answers_and_audits_the_same_with_or_without_a_live_call(
         assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
         rows.append([{k: v for k, v in r.items() if k not in ("at", "ts", "time", "seq", "prev", "hash")} for r in audit(e)[n:]])
     assert rows[0] == rows[1]
+
+
+@pytest.mark.parametrize("path", ["/staff/customers/C1001/locks", "/staff/customers/C1001/voice", "/staff/voice/summary"])
+def test_a_staff_read_during_another_route_s_write_never_errors(tmp_path, mem, sealed, path):
+    """The staff reads share call-state's SQLite connection with every write: each must take the call lock, as the
+    erasure's customer read does, or a write on the connection at the same moment raises InterfaceError."""
+    import threading
+    e = seeded_env(tmp_path, mem)
+    want = console(e).get(path, headers=STAFF).json()
+    app, stop, errors = e.app, threading.Event(), []
+
+    def write():  # what any mutating route does: a transaction on the shared connection under the call lock
+        while not stop.is_set():
+            with app.state.lock, app.state.store.tx():
+                app.state.bank.execute("UPDATE customers SET failures=failures WHERE id='C1001'")
+
+    def read():
+        c = console(e)
+        for _ in range(150):
+            try:
+                if (r := c.get(path, headers=STAFF)).status_code != 200 or r.json() != want:
+                    errors.append(r.status_code)
+            except Exception as x:  # noqa: BLE001
+                errors.append(type(x).__name__)
+    w = threading.Thread(target=write)
+    w.start()
+    rs = [threading.Thread(target=read) for _ in range(4)]
+    [t.start() for t in rs]
+    [t.join() for t in rs]
+    stop.set()
+    w.join()
+    assert errors == []

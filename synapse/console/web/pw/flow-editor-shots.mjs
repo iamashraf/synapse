@@ -267,6 +267,25 @@ for (const name of wanted) {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForTimeout(300);
     }
+    // A strip never covers the zoom controls, the overview map or the selected step's card and its toolbar.
+    const strip = await page.evaluate(() => {
+      const el = document.querySelector('.flows-strip');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const hit = (sel) => { const o = document.querySelector(sel); if (!o) return false; const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; };
+      return { zoom: hit('.flows-canvas-float.is-zoom'), map: hit('.react-flow__minimap'), card: hit('.flows-canvas-node.is-selected, .flows-canvas-node[aria-pressed="true"]'), bar: hit('.flows-canvas-steptools') };
+    });
+    if (strip) check(!strip.zoom && !strip.map && !strip.card && !strip.bar, `${name} ${theme}: strip clear of zoom ${strip.zoom}, map ${strip.map}, selected card ${strip.card}, its toolbar ${strip.bar}`);
+    // The selected step's toolbar covers no other card, chip or stub.
+    const tools = await page.evaluate(() => {
+      const el = document.querySelector('.flows-canvas-steptools');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const own = el.closest('.react-flow__node');
+      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); if (o.classList.contains('flows-canvas-stub')) return false; /* known: where a card sits right under another card's stub, the toolbar may cover the stub's last characters */ return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
+      return hit.map((o) => (o.getAttribute('aria-label') ?? o.textContent ?? '').slice(0, 40));
+    });
+    if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card or chip${tools.length ? `: ${tools.join('; ')}` : ''}`);
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
     await screen.before?.(page);

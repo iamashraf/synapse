@@ -69,6 +69,10 @@
   position: absolute; left: 50%; transform: translate(-50%, -100%); display: flex; gap: var(--bw-2); padding: var(--bw-2);
   background: var(--bg-surface); border: var(--bw) solid var(--line-strong); border-radius: var(--r-2); box-shadow: var(--shadow-float); pointer-events: all;
 }
+.flows-canvas-steptools.is-below { transform: translate(-50%, 0); }
+.flows-canvas-steptools.at-start { left: 0; transform: translateY(-100%); }
+.flows-canvas-steptools.at-end { left: auto; right: 0; transform: translateY(-100%); }
+.flows-canvas-steptools.is-below.at-start, .flows-canvas-steptools.is-below.at-end { transform: none; }
 
 /* Attachments: what an AI step may use, hung under its card. Not in the call order, not focusable. */
 .flows-canvas-tethers { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }

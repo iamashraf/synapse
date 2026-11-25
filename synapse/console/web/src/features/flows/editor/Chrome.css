@@ -25,6 +25,8 @@
 .flows-stage-tools:empty { display: none; }
 .flows-stage-float { position: absolute; bottom: var(--s-3); left: calc(var(--s-3) + 11rem); /* beside the zoom controls, at the foot: a strip never covers the step that is selected */ z-index: var(--z-top); right: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
 .flows-stage-float:empty { display: none; }
+/* With the overview map (132 px and a 12 px margin) in the corner, the strips stop short of it. */
+.flows-stage-main:has(.react-flow__minimap) .flows-stage-float { right: calc(var(--s-3) + 144px); }
 .flows-strip { border-radius: var(--r-3); box-shadow: var(--shadow-float); background: var(--bg-surface); }
 
 .flows-dock { flex: none; position: relative; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--bg-surface); border-left: var(--bw) solid var(--line); }

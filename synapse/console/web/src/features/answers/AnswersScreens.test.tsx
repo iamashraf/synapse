@@ -227,7 +227,7 @@ describe('review panel', () => {
     await userEvent.type(noteBox(), 'my draft');
     await userEvent.click(save());
     const alert = await screen.findByRole('alert');
-    expect((alert.textContent ?? '').replace(/\s+/g, '')).toBe(whole.replace(/\s+/g, ''));
+    expect(alert.textContent.replace(/\s+/g, '')).toBe(whole.replace(/\s+/g, ''));
     expect(noteBox().value).toBe('my draft');
     expect(within(screen.getByRole('group', { name: 'Verdict' })).getByRole('button', { name: 'Incorrect' }).getAttribute('aria-pressed')).toBe('true');
   });

@@ -97,6 +97,7 @@ MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {
     "GET /answers": RouteSpec("knowledge.answers_read", _I, static=True),  # the console identity only
     "GET /answers/{answer_id}": RouteSpec("knowledge.answers_read", _I, static=True),
+    "POST /answers/{answer_id}/review": RouteSpec("knowledge.answers_review", _I, static=True),  # the console identity only, and the write bearer on top
     "GET /documents": RouteSpec("knowledge.documents_read", _I, static=True),  # the console identity only, and a write bearer on top
     "GET /documents/{doc_id}": RouteSpec("knowledge.documents_read", _I, static=True),
     "POST /documents": RouteSpec("knowledge.documents_write", _I, static=True),

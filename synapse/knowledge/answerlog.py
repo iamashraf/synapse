@@ -125,15 +125,18 @@ class AnswerLog:
             rows = db.execute(f"{sql} ORDER BY {order} LIMIT ?", (*args, max(1, min(int(limit), 1000)))).fetchall()
             return [self._row(r, db.execute(self._LATEST, (r["answer_id"],)).fetchone()) for r in rows]
 
-    def review(self, answer_id: str, verdict: Literal["correct", "incorrect"], reviewer: str, note: str = "") -> None:
+    def review(self, answer_id: str, verdict: Literal["correct", "incorrect"], reviewer: str, note: str = "") -> str:
+        """Append a review (the latest wins); returns its reviewed_at."""
         if verdict not in ("correct", "incorrect") or not REVIEWER.fullmatch(reviewer) or len(note) > 500:
             raise ValueError("invalid review")
         with self._db() as db:
             if db.execute("SELECT 1 FROM answers WHERE answer_id = ?", (answer_id,)).fetchone() is None:
                 raise KeyError(answer_id)
+            at = datetime.now(UTC).isoformat(timespec="seconds")
             db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, ?, ?, ?, ?)",
-                       (answer_id, verdict, reviewer, mask_display(note), datetime.now(UTC).isoformat(timespec="seconds")))
+                       (answer_id, verdict, reviewer, mask_display(note), at))
         log.info("answer_log review answer_id=%s verdict=%s", answer_id, verdict)
+        return at
 
     def purge(self, days: int = 90) -> int:
         cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")

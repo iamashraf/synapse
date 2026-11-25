@@ -102,7 +102,7 @@ RULES: tuple[Rule, ...] = (
     # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
     Rule("P36", F({"staff.events_read", "staff.signal_write"}), listeners=INTERNAL, identities=F({"observer"})),
     Rule("P37", F({"knowledge.answers_read"}), listeners=INTERNAL, identities=F({"console"})),  # the answers page reads the log: read-only, no call binding
-    Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write"}), listeners=INTERNAL, identities=F({"console"})),  # the documents page: drafts, approve; the service adds its own bearer
+    Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"}), listeners=INTERNAL, identities=F({"console"})),  # console writes behind the write bearer: drafts, approve, answer review; the service adds its own bearer
     Rule("P28", F({"staff.manage"}), effect="deny"),
 ) + ESCALATION_RULES
 

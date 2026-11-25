@@ -399,8 +399,8 @@ for who, subj in (("the agent", AGENT_CAP), ("callstate", Subject("callstate", "
                   ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal"))):
     add("P37", f"answers read from {who}", subj, KA, Resource("knowledge"), ctx(), False, "P29", "identity not allowed")
 
-# P38 the documents page: the console identity only, internal listener only, for the reads and for upload, approve, reject
-for act in ("knowledge.documents_read", "knowledge.documents_write"):
+# P38 the documents page and the answer review: the console identity only, internal listener only, for the reads and for upload, approve, reject, review
+for act in ("knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"):
     add("P38", f"{act} from the console", Subject("console", "internal"), act, Resource("knowledge"), ctx(), True)
     add("P38", f"{act} on public", Subject("console", "public"), act, Resource("knowledge"), ctx(), False, "P29", "wrong listener")
     for who, subj in (("the agent", AGENT_CAP), ("callstate", Subject("callstate", "internal")), ("memory", MEMORY_CAP), ("studio", Subject("studio", "internal")),

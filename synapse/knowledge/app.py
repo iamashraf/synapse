@@ -44,6 +44,7 @@ MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
 ANSWER_ID = re.compile(r"[0-9a-f]{32}")
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
+REVIEW_PATH = re.compile(r"/answers/[^/]+/review")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
@@ -124,6 +125,13 @@ class ApproveBody(BaseModel):
     approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
 
 
+class ReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    verdict: Literal["correct", "incorrect"]
+    reviewer: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+    note: str = Field("", max_length=500)   # stored masked for the tuning export; never returned
+
+
 class RouteBodyLimit:
     """ASGI middleware: the body cap is larger for /answers than for the rest."""
 
@@ -174,13 +182,15 @@ class ReadGate:
 
 
 class WriteGate(ReadGate):
-    """The same check for every /documents route, any method, with its own token (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open it."""
+    """The same check for every /documents route, any method, and POST /answers/{id}/review, with its own token
+    (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open them."""
 
     def __init__(self, app, token: str | None):
         super().__init__(app, token if token and len(token) >= MIN_READ_TOKEN else None)   # a short token is no token
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and (scope["path"] == "/documents" or scope["path"].startswith("/documents/")):
+        path = scope["path"] if scope["type"] == "http" else ""
+        if path == "/documents" or path.startswith("/documents/") or (scope.get("method") == "POST" and REVIEW_PATH.fullmatch(path)):
             if self.token is None:
                 return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
             header = dict(scope["headers"]).get(b"authorization", b"")
@@ -409,6 +419,22 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         if row is None:   # a malformed id and a missing one look the same
             return JSONResponse({"detail": "not found"}, status_code=404)
         return answer_view(row, True)
+
+    @app.post("/answers/{answer_id}/review")
+    def review_answer(answer_id: str, body: ReviewBody):
+        """Latest wins. The write bearer only (WriteGate); the answer carries no reviewer and no note."""
+        try:
+            if not ANSWER_ID.fullmatch(answer_id):
+                raise KeyError(answer_id)
+            reviewed_at = answer_log.review(answer_id, body.verdict, body.reviewer, body.note)
+        except KeyError:   # a malformed id and a missing one look the same
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        except ValueError:
+            return JSONResponse({"detail": "invalid request"}, status_code=422)
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
+        return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
 
     docstore = docstore or DocStore(*_dirs())
 

@@ -45,7 +45,7 @@ class DirectivePump:
     def __init__(self, client, say: Callable[[str], Awaitable[None]], on_mode: Callable[[str], None], *,
                  wait: float = 20.0, fail_safe: float = 60.0, clock=time.monotonic, backoff: float = 1.0,
                  dead_end: Callable[[], Awaitable[bool]] | None = None,
-                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False):
+                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False, person_tries: int = 10):
         self.client, self.say, self.on_mode = client, say, on_mode
         # a person's typed chat reply: person(seq, text) delivers it as a person line (never spoken) and answers True once it is
         # settled; False keeps the directive and the pump asks for it again
@@ -59,6 +59,9 @@ class DirectivePump:
         self._tripped = False
         self.malformed = 0
         self._held: str | None = None
+        self.person_tries = person_tries  # tries per person turn: then the pump moves on and the turn stays open for the next worker
+        self._tries: dict[int, int] = {}
+        self._delay = backoff
 
     def consumed(self, seq: int) -> None:
         """A tool already spoke directives up to seq."""
@@ -82,8 +85,13 @@ class DirectivePump:
                         continue
                     if d["key"] == "person_say":
                         if self.person is not None and isinstance(d.get("text"), str) and d["text"] and not await self.person(d["seq"], d["text"]):
-                            retry = True  # not delivered: later directives wait, so the order holds
-                            break
+                            n = self._tries[d["seq"]] = self._tries.get(d["seq"], 0) + 1
+                            if n < self.person_tries:
+                                retry = True  # not delivered: later directives wait, so the order holds
+                                self._delay = min(self.backoff * 2 ** (n - 1), self.backoff * 8)
+                                break
+                            log.warning("a person turn was not delivered after %d tries; moving on, it stays open for the next worker", n)
+                        self._tries.pop(d["seq"], None)
                         self.after = d["seq"]
                         continue
                     self.after = d["seq"]
@@ -109,7 +117,7 @@ class DirectivePump:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
             if retry:
-                await asyncio.sleep(self.backoff)
+                await asyncio.sleep(self._delay)
 
     async def _failed(self, e: Exception) -> None:
         now = self.clock()

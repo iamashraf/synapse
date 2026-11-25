@@ -638,6 +638,77 @@ def test_a_person_line_without_a_caller_sid_on_chat_voice_is_not_settled(w):
     assert _run(nosid.person_line(3, "x")) is False and w.app.state.escalation.directive_state(cid, 3) == "open"  # 403 caller sid required
 
 
+def _stub_client(status, body):
+    import httpx
+
+    from synapse.workers.common import CallStateClient
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(status, json=body, request=request) if body is not None else httpx.Response(status, text="no", request=request)
+    return CallStateClient("c" * 32, "t", agent="front_door", base_url=ORIGIN, transport=httpx.MockTransport(handler)), calls
+
+
+@pytest.mark.parametrize("status,body", [(403, {"detail": "bad token"}), (403, {"detail": "denied by policy"}), (403, None),
+                                         (409, {"detail": "call ended"}), (422, {"detail": "no such person turn"}), (404, {"detail": "x"})])
+def test_a_refusal_that_will_not_change_settles_the_person_turn_without_a_retry(status, body, caplog):
+    client, calls = _stub_client(status, body)
+    assert _run(client.person_line(3, "secret words")) is True and len(calls) == 1
+    assert "secret words" not in caplog.text and str(status) in caplog.text
+
+
+@pytest.mark.parametrize("status,body", [(403, {"detail": "caller sid required"}), (409, {"detail": "reverify", "reverify": True}),
+                                         (429, {"detail": "slow"}), (503, {"detail": "seq repeat"})])
+def test_a_refusal_that_can_clear_is_retried(status, body):
+    client, calls = _stub_client(status, body)
+    assert _run(client.person_line(3, "x")) is False and len(calls) == 1
+
+
+def test_the_sid_refusal_strings_the_worker_retries_on_are_what_call_state_sends(w):
+    call, _, eid = _escalated_chat(w, "chat+voice")
+    cid = call["call_id"]
+    assert _say(w, eid, "x").status_code == 200
+    wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    body = {"who": "person", "text": "x", "seq": 0, "directive": 3}
+    r = w.c.post(f"/calls/{cid}/transcript", json=body, headers=wh)
+    assert (r.status_code, r.json()["detail"]) == (403, "caller sid required")
+    r = w.c.post(f"/calls/{cid}/transcript", json=body, headers={**wh, "X-Caller-Sid": "PA_other"})
+    assert (r.status_code, r.json()["detail"]) == (409, "reverify")
+
+
+def test_a_worker_that_can_never_deliver_gives_up_after_the_cap_and_the_turn_stays_open_for_the_next_worker(w):
+    import asyncio
+
+    from synapse.workers.waiting import DirectivePump
+    call, _, eid = _escalated_chat(w, "chat+voice")
+    cid = call["call_id"]
+    assert _say(w, eid, "stuck").status_code == 200
+    assert _say(w, eid, "later").status_code == 200
+    nosid = _worker(w, cid)
+    nosid.caller_sid = None
+    tries = []
+
+    async def person(seq, text):
+        tries.append(seq)
+        return await nosid.person_line(seq, text)
+
+    async def go():
+        pump = DirectivePump(nosid, lambda t: asyncio.sleep(0), lambda m: None, person=person, wait=0, backoff=0, person_tries=4)
+        task = asyncio.create_task(pump.run())
+        while pump.after < 4:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        return pump
+    pump = _run(go())
+    assert tries.count(3) == 4 and pump.after == 4  # four tries on the first turn, then the second was tried too, nothing spins
+    eng = w.app.state.escalation
+    assert eng.directive_state(cid, 3) == "open" and eng.directive_state(cid, 4) == "open"
+    posted = []
+    _run(_pump_until(_worker(w, cid), eng.directive_cursor(cid), posted, 2, catch_up=True))  # the next worker has the sid
+    assert posted == ["stuck", "later"]
+
+
 def test_person_line_on_an_ended_call_gives_up_instead_of_retrying_forever(w):
     call, client, eid = _escalated_chat(w, "chat")
     assert _say(w, eid, "too late").status_code == 200

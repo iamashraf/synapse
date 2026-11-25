@@ -356,8 +356,27 @@ async def test_catch_up_is_not_over_while_a_person_turn_is_still_being_retried()
     first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
     pump, _, spoken, _ = await run_pump([first, first], person=sink([], [False, False]), catch_up=True, backoff=0)
     assert pump.catch_up is True and spoken == []  # nothing said while the person turn is stuck
+
+
 async def test_a_held_status_line_is_not_said_before_a_failed_person_turn_and_not_again_after_the_retry():
     got = []
     first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
     pump, _, spoken, _ = await run_pump([first, first], person=sink(got, [False, True]), catch_up=True, backoff=0)
     assert len(spoken) == 1
+
+
+async def test_a_person_turn_that_never_lands_stops_blocking_after_the_cap_and_stays_open(caplog):
+    got = []
+    stuck = {"mode": "waiting", "directives": [person(5)["directives"][0], {"seq": 6, "key": "queued"}]}
+    pump, _, spoken, _ = await run_pump([stuck] * 5, person=sink(got, [False] * 20), person_tries=3, backoff=0)
+    assert len(got) == 3 and pump.after == 6 and len(spoken) == 1  # three tries, then the later directive flows
+    assert sum("not delivered" in r.message for r in caplog.records) == 1 and "hello there" not in caplog.text
+
+
+async def test_the_retry_backs_off_1_2_4_8_then_stays_at_8(monkeypatch):
+    from synapse.workers import waiting
+    slept, real = [], asyncio.sleep
+    monkeypatch.setattr(waiting.asyncio, "sleep", lambda d: (slept.append(d), real(0))[1])
+    stuck = {"mode": "waiting", "directives": [person(5)["directives"][0]]}
+    await run_pump([stuck] * 8, person=sink([], [False] * 20), person_tries=7, backoff=1.0)
+    assert [d for d in slept if d][:6] == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]

@@ -8,6 +8,9 @@ import type { FlowGraph } from '../types';
 type Row = readonly [string, string, string] | readonly [string, string, string, string];
 interface Raw { readonly schema: number; readonly flow: string; readonly description: string; readonly start: string; readonly nodes: FlowGraph['nodes']; readonly edges: readonly Row[] }
 
+/** The tracked flow files this was made from. */
+export const realFlowFiles: readonly string[] = ["flows/account_line/v001.yaml", "flows/account_line/v002.yaml", "flows/chat_to_call_line/v001.yaml", "flows/chat_to_call_line/v002.yaml", "flows/dispute_line/v001.yaml", "flows/general_line/v001.yaml", "flows/general_line/v002.yaml", "flows/lost_card_line/v001.yaml", "flows/lost_card_line/v002.yaml", "flows/lost_card_line/v003.yaml", "flows/lost_card_line/v004.yaml", "flows/lost_card_line/v005.yaml", "flows/main_line/v001.yaml", "flows/main_line/v002.yaml", "flows/main_line/v003.yaml", "flows/main_line/v004.yaml", "flows/main_line/v005.yaml", "flows/person_line/v001.yaml", "flows/product_line/v001.yaml", "flows/product_line/v002.yaml", "flows/replace_card_line/v001.yaml", "flows/replace_card_line/v002.yaml"];
+
 /** SHA-256 of the source files, sorted by path, each as `path NUL content NUL`. */
 export const realFlowsDigest = 'c970a6728d0207fc697a08397dc22ab5a74eb892b27bd971f094269afe4cca33';
 

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { allRealFlows, realFlowsDigest } from './allRealFlows';
+import { allRealFlows, realFlowFiles, realFlowsDigest } from './allRealFlows';
 
-// Every committed flow version, read as text (demo flows are the owner's drafts and are left out).
+// The tracked flow versions the fixture was made from, read as text. A draft the running stack writes into flows/ is not in the list, so it cannot fail the suite;
+// a listed file that changes does. A newly committed version needs the generator run (it lists tracked files), which `git ls-files flows` shows.
 const files = import.meta.glob(['../../../../../../flows/*/v*.yaml', '!../../../../../../flows/demo_*/**'], { query: '?raw', import: 'default', eager: true });
-const named = Object.entries(files).map(([path, text]): [string, string] => [path.replace(/^(\.\.\/)+/, ''), text]);
+const named = Object.entries(files).map(([path, text]): [string, string] => [path.replace(/^(\.\.\/)+/, ''), text]).filter(([path]) => realFlowFiles.includes(path));
 
 /** The generator's digest: SHA-256 over `path NUL content NUL`, sorted by path. */
 async function digest(entries: readonly (readonly [string, string])[]): Promise<string> {
@@ -24,6 +25,10 @@ describe('allRealFlows.ts', () => {
     expect(swapped).not.toBe(first[1]);
     expect(await digest([[first[0], swapped], ...rest])).not.toBe(realFlowsDigest);
     expect(await digest([[first[0], `${first[1]} `], ...rest])).not.toBe(realFlowsDigest);
+  });
+
+  it('finds every file it lists (a listed flow file that was removed or renamed is noticed)', () => {
+    expect(named.map(([path]) => path).sort()).toEqual([...realFlowFiles].sort());
   });
 
   it('has one flow per source file', () => {

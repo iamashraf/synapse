@@ -19,6 +19,7 @@ def chat_call(e, channel="chat"):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
     monkeypatch.setenv("SYNAPSE_SIMULATOR", "1")
     f = tmp_path / "staff_token"
     f.write_text(STAFF)

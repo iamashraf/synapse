@@ -250,6 +250,7 @@ def test_customer_sse_grounding_is_title_only_and_cited_only(tmp_path):  # mutan
 def test_the_state_frame_names_the_secret_the_worker_asked_for_and_clears_it(tmp_path, monkeypatch):
     """The page shows its secret form from `expect`; without it the form never opens on a chat call."""
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
     app = make_app(tmp_path)
     call = new_call(app)
     h = {"Authorization": f"Bearer {call['worker_token']}"}

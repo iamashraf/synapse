@@ -53,6 +53,7 @@ from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
+from .otp_sender import DEMO_CONTACTS, CodeSender, SendFailed, sender_from_env
 from .store import Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
@@ -87,8 +88,6 @@ MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
 OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
-DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102", "C2001": "+44 7700 900201",
-                 "C2002": "+44 7700 900202", "C2003": "+44 7700 900203"}  # the registered contact the code is "sent" to
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
@@ -669,7 +668,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                lister: RoomLister | None = None, watch: bool = True, dispatch_sleep: Callable[[float], None] = time.sleep,
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
-               guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time) -> FastAPI:
+               guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
+               otp_sender: CodeSender | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -728,6 +728,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
     chat_verify = os.environ.get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker may ask for a secret in chat; off: a number is always refused
+    sender = otp_sender if otp_sender is not None else sender_from_env(os.environ)  # tests inject one
+    if chat_verify and sender is None:  # fail closed: a code nobody can receive is a dead verification path
+        raise ValueError("SYNAPSE_CHAT_VERIFY=1 needs a one-time code sender: set OTP_SENDER (demo_phone in the demo stack)")
     chat_raw: dict[tuple[str, int], tuple[str, str, float]] = {}  # (call, row id) -> (kind, raw text, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
@@ -1564,7 +1567,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"verified": False, "attempts_left": 0}
             return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
-    app.state.otp_outbox = {}  # call id -> the code last "sent"; the demo phone. Memory only: no db, log, audit row or trace sees it
+    app.state.otp_outbox = getattr(sender, "outbox", {})  # the demo sender's: call id -> the code last sent. Memory only: no db, log, audit row or trace sees it
 
     def dob_miss(call, cid, call_id):
         """A wrong date, an unknown or locked customer: one answer, one row, one count (the S3 counters, as /dob)."""
@@ -1580,7 +1583,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def kill_code(call_id) -> None:
         """A code is dead (expired, used up, replaced, locked out or consumed): the demo phone must stop showing it."""
-        app.state.otp_outbox.pop(call_id, None)
+        if sender is not None:
+            sender.withdraw(call_id)
 
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
@@ -1609,9 +1613,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             kill_code(call_id)  # the old code is gone even if the insert below fails
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
                          (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
-            app.state.otp_outbox[call_id] = code
-            log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
             audit(call, "chat_verify_start", "allowed")
+            try:
+                if sender is None:
+                    raise SendFailed("no sender")
+                sender.send(call_id, row[2], code)
+            except Exception as e:  # any failure, a provider bug too: the row counts as an issue (MAX_OTP_ISSUES) but is never live
+                bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))
+                kill_code(call_id)
+                log.warning("chat verify: code not sent: %s", type(e).__name__)  # the type only: a message could hold the code
+                audit(call, "otp_issued", "refused", "code not sent")
+                return {"sent": False, "unavailable": True}
+            log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
             audit(call, "otp_issued", "allowed")
             return {"sent": True}
 
@@ -2629,7 +2642,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if simulator:
         def phone_peek(call_id):
             """The demo phone: the code last sent for this call and the contact it went to. The audit row names neither."""
-            code, call = app.state.otp_outbox.get(call_id), calls.get(call_id)
+            code, call = getattr(sender, "peek", lambda _: None)(call_id), calls.get(call_id)
             # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
             row = bank.execute("SELECT c.contact, o.expires_at FROM otp o JOIN customers c ON c.id=o.customer_id WHERE o.call_id=? AND o.used=0",
                                (call_id,)).fetchone()

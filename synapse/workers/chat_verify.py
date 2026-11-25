@@ -94,6 +94,8 @@ class ChatVerifyGate:
             if r.get("sent"):
                 self._misses = 0
                 return await self._ask("code")
+            if r.get("unavailable"):  # the code could not be sent: an outage, not the caller's fault
+                return self._end(V.DOWN)
             if "refused" in r or r.get("attempts_left", 0) <= 0:
                 return self._end(V.REFUSED)
         if kind == "code" and re.fullmatch(r"[\d \-]{6,8}", raw.strip()) and len(digits := re.sub(r"\D", "", raw)) == 6:

@@ -29,7 +29,7 @@ _TEMPLATES = [
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
     "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
-    "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "forgotten",
+    "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",

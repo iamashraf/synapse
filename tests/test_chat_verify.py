@@ -14,6 +14,12 @@ DOB = DEMO_DOBS["C1001"].isoformat()
 START, CODE = "call.chat_verify_start", "call.chat_verify_code"
 
 
+@pytest.fixture(autouse=True)
+def demo_sender(monkeypatch):
+    """The worker route exists with SYNAPSE_CHAT_VERIFY off too; without a sender it answers unavailable (test_otp_sender)."""
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
+
+
 @pytest.fixture
 def env(tmp_path):
     return make_env(tmp_path, clock=Clock())

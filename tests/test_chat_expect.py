@@ -20,6 +20,7 @@ class Clock:
 def build(tmp_path, monkeypatch, flag=True):
     if flag:
         monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+        monkeypatch.setenv("OTP_SENDER", "demo_phone")
     else:
         monkeypatch.delenv("SYNAPSE_CHAT_VERIFY", raising=False)
     clk = Clock()

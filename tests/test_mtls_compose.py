@@ -284,6 +284,7 @@ def check_demo_mtls(r):
     # the caller page's chat verify and demo phone exist only with these flags (demo layer); the mTLS overlay must not drop them
     assert r["agent"]["environment"].get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker builds the chat gate from it
     assert (cs.get("SYNAPSE_CHAT_VERIFY"), cs.get("SYNAPSE_SIMULATOR"), cu.get("CUSTOMER_DEMO_PHONE")) == ("1", "1", "1")
+    assert cs.get("OTP_SENDER") == "demo_phone"  # chat verify without a code sender refuses to start
     # the date-of-birth pepper file stays mounted read-only and named (chat verify needs it); the overlay merge must not drop it
     assert cs["DOB_PEPPER_FILE"] == "/run/demo/dob_pepper" and "../.secrets/demo/dob_pepper:/run/demo/dob_pepper:ro" in r["callstate"]["volumes"]
     # origins: https names of the 8800 page plus exactly the caller page origin; Host of the https browser listener allowed
@@ -350,7 +351,8 @@ def test_the_mutants_are_red():
         bad["callstate"]["environment"]["CALL_ALLOWED_HOSTS"] += "," + host
         with pytest.raises(AssertionError):
             check_demo_mtls(bad)
-    for svc, var in (("callstate", "SYNAPSE_CHAT_VERIFY"), ("callstate", "SYNAPSE_SIMULATOR"), ("customer", "CUSTOMER_DEMO_PHONE")):
+    for svc, var in (("callstate", "SYNAPSE_CHAT_VERIFY"), ("callstate", "SYNAPSE_SIMULATOR"), ("customer", "CUSTOMER_DEMO_PHONE"),
+                     ("callstate", "OTP_SENDER")):
         bad = render(*FILES, DEMO_MTLS)
         bad[svc]["environment"][var] = "0"  # a flag missing in the demo layer: the route is absent
         with pytest.raises(AssertionError):

@@ -1,6 +1,6 @@
 /* global console, process, history, dispatchEvent, PopStateEvent, URL */
 // No clipped text or overflow on the wall and call detail at 1024/1280/1440 and 200% zoom (512x450).
-// Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then node pw/fit-check.mjs
+// Run: npm run dev:shots (fixtures, pinned "now", port 5174), then node pw/fit-check.mjs
 import { createRequire } from 'node:module';
 import { findOverflow } from '../../../../e2e/lib/no-overflow.mjs';
 
@@ -12,6 +12,8 @@ try {
   console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
   process.exit(2);
 }
+// The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
+const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const sizes = [[1024, 768], [1280, 720], [1440, 900], [512, 450]];
 const paths = ['/wall', '/wall/long-text-1', '/wall/long-text-2', '/wall/a210'];
@@ -20,6 +22,7 @@ const browser = await chromium.launch();
 let failed = 0;
 for (const [width, height] of sizes) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  await ctx.clock.setFixedTime(NOW);
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
   await page.selectOption('select', 'supervisor'); // fixture user lives in memory: switch, then navigate client-side

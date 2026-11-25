@@ -45,8 +45,10 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   superuser: person('superuser', 'u-su-1', 'Sam Superuser', ['superuser']),
 };
 
-/** Tests use a fixed "now" so they stay stable. The fixture dev server uses load time, so wall timers read minutes, not days. Wall calls started up to 20 minutes before it. */
-export const FIXTURE_NOW = import.meta.env.MODE === 'test' ? Date.UTC(2026, 10, 13, 14, 2, 11) : Date.now();
+/** Tests use a fixed "now" so they stay stable. The fixture dev server uses load time, so wall timers read minutes, not days,
+    unless VITE_FIXTURE_NOW pins it (an ISO time; `npm run dev:shots` does, so screenshots repeat). Wall calls started up to 20 minutes before it. */
+const pinnedNow = Date.parse(import.meta.env.VITE_FIXTURE_NOW ?? '');
+export const FIXTURE_NOW = import.meta.env.MODE === 'test' ? Date.UTC(2026, 10, 13, 14, 2, 11) : Number.isNaN(pinnedNow) ? Date.now() : pinnedNow;
 
 /*
  * wall: calls for the supervisor wall (append-only; add calls at the end of `wallCalls`).

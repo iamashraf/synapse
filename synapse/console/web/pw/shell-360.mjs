@@ -1,6 +1,6 @@
 /* global console, process, history, dispatchEvent, PopStateEvent, document, URL */
 // The page never scrolls sideways at 360 px: scrollWidth <= clientWidth on the shell, for each fixture role and a few routes.
-// Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then BASE=http://127.0.0.1:5174 node pw/shell-360.mjs
+// Run: npm run dev:shots (fixtures, pinned "now", port 5174), then BASE=http://127.0.0.1:5174 node pw/shell-360.mjs
 import { createRequire } from 'node:module';
 
 let chromium;
@@ -11,13 +11,17 @@ try {
   console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
   process.exit(2);
 }
+// The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
+const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const paths = ['/', '/wall', '/desk', '/desk/calls', '/desk/call/x', '/desk/wrapup/x', '/states', '/overview', '/agents', '/knowledge/answers', '/knowledge/answers/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2', '/admin/privacy', '/knowledge/documents', '/knowledge/documents/wire-fees', '/flows/lost_card_line'];
 
 const browser = await chromium.launch();
 let failed = 0;
 for (const role of ['agent', 'supervisor', 'admin', 'superuser']) {
-  const page = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  await ctx.clock.setFixedTime(NOW);
+  const page = await ctx.newPage();
   await page.goto(BASE + '/');
   await page.selectOption('select', role); // fixture user lives in memory: switch, then navigate client-side
   for (const p of paths) {

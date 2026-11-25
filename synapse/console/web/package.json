@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:shots": "VITE_FIXTURES=1 VITE_FIXTURE_NOW=2026-11-13T14:02:11Z vite --host 127.0.0.1 --port 5174 --strictPort",
     "dev:customer": "VITE_FIXTURES=1 vite --config vite.customer.config.ts",
     "build:customer": "vite build --config vite.customer.config.ts && node scripts/write-csp-customer.mjs && node scripts/check-dist-customer.mjs",
     "test:customer": "vitest run --config vitest.customer.config.ts",

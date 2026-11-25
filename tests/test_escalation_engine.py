@@ -797,6 +797,17 @@ def test_take_over_changes_the_owner_and_the_old_agent_goes_to_wrap_up(env):
     assert (env.store.presence("u1").state, env.store.presence("u2").state) == ("wrap_up", "on_call")
 
 
+@pytest.mark.parametrize("who", ["nobody", "offline"])
+def test_a_take_over_by_someone_with_no_presence_row_or_signed_out_is_refused_and_changes_nothing(env, who):
+    eid = to_live(env)
+    if who == "offline":
+        env.sign_in("u2", "offline")
+    before = (env.store.get(eid), env.store.all_presence())
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.take_over(CALL, "u2")  # else u2 would own a live call with no on_call state, never wrapping up
+    assert ex.value.code == "conflict" and (env.store.get(eid), env.store.all_presence()) == before
+
+
 def test_facts_name_the_open_row(env):
     assert env.eng.facts(CALL).state is None
     env.sign_in("u1", "not_ready", "break")

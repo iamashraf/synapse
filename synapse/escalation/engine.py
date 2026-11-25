@@ -318,7 +318,14 @@ class EscalationEngine:
             return self._move(op, e, machine.HandBack())
         return self._do(f)
 
-    def take_over(self, call_id, user): return self._on_call(call_id, machine.TakeOver(user))
+    def take_over(self, call_id, user) -> Moved:
+        """A signed-in user takes the live call: with no presence row they could own it without being on_call or wrapping up."""
+        def f(op):
+            e, p = self._open(call_id), self.store.presence(user)
+            if p is None or not pres.signed_in(p, self.clock()):
+                raise EscalationRefused("conflict")
+            return self._move(op, e, machine.TakeOver(user))
+        return self._do(f)
 
     def transfer(self, user, eid, qid) -> Moved:
         """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues

@@ -203,6 +203,8 @@ def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
 RPATH = f"/api/answers/{AID}/review"
 REVIEWED = {"answer_id": AID, "review": {"verdict": "correct", "reviewed_at": "2026-11-24T09:00:00Z"}}
 NOTE = "card 4111 1111 1111 1111 pin 4821 was wrong"
+NOT_SAVED = "The review was not saved. Nothing was changed."
+UNKNOWN = "The result is not known: the service did not answer in time. Check the answer before trying again."
 
 
 @pytest.fixture
@@ -259,10 +261,16 @@ def test_review_reviewer_cannot_be_set_by_the_caller(renv, wr):
 
 
 @pytest.mark.parametrize("bad", [{"verdict": "correct", "extra": 1}, {"verdict": "maybe"}, {"verdict": "correct", "note": "x" * 501},
-                                 {"verdict": "correct", "note": 5}, {}])
+                                 {"verdict": "correct", "note": "  " + "x" * 501 + "  "}, {"verdict": "correct", "note": 5},
+                                 {"verdict": "correct", "note": True}, {}])
 def test_review_body_strict(renv, wr, bad):
     r = review(renv.sup, bad)
     assert r.status_code == 422 and wr.seen == [] and rrows(renv) == []
+
+
+def test_review_note_length_counts_after_strip(renv, wr):
+    assert review(renv.sup, {"verdict": "correct", "note": "   " + "x" * 500 + "   "}).status_code == 200
+    assert json.loads(wr.seen[-1].content)["note"] == "x" * 500
 
 
 def test_review_malformed_id_is_404_before_upstream(renv, wr):
@@ -286,12 +294,11 @@ def test_review_audit_rows_have_no_note_or_verdict(renv):
 
 
 def test_review_rate_limit(renv, wr):
-    renv.app.state.ctx.limiter.limit = 100   # the app-wide write limit is also 30 a minute: lift it so the route's own limit answers
-    for _ in range(30):
+    for _ in range(10):
         assert review(renv.sup).status_code == 200
     r = review(renv.sup)
     assert r.status_code == 429 and r.json()["error"]["message"] == "Too many reviews. Try again in a minute."
-    assert len(wr.seen) == 30 and rrows(renv)[-1]["outcome"] == "denied" and rrows(renv)[-1]["reason"] == "rate_limit"
+    assert len(wr.seen) == 10 and rrows(renv)[-1]["outcome"] == "denied" and rrows(renv)[-1]["reason"] == "rate_limit"
 
 
 def test_review_upstream_404_is_404(renv, wr):
@@ -304,24 +311,34 @@ def test_review_upstream_404_is_404(renv, wr):
 def test_review_timeout_is_outcome_unknown(renv, wr):
     wr.boom = httpx.ReadTimeout("/secret/host")
     r = review(renv.sup)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and "secret" not in r.text
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and r.json()["error"]["message"] == UNKNOWN and "secret" not in r.text
     assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "outcome unknown"
 
 
-@pytest.mark.parametrize("route", [(500, {"detail": "/secret/db"}), (422, {"detail": "invalid request"}), (200, b"<html>"),
-                                   (200, {"answer_id": AID, "review": {"verdict": "maybe"}})])
+@pytest.mark.parametrize("route", [None, (500, {"detail": "/secret/db"}), (422, {"detail": "invalid request"})])
 def test_review_upstream_failure_is_fixed_503_write_failed(renv, wr, route):
-    wr.routes[f"/answers/{AID}/review"] = route
+    if route:
+        wr.routes[f"/answers/{AID}/review"] = route
+    else:
+        wr.boom = httpx.ConnectError("/secret/host")
     r = review(renv.sup)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down" and "secret" not in r.text
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down" and r.json()["error"]["message"] == NOT_SAVED and "secret" not in r.text
     assert rrows(renv)[-1]["reason"] == "write failed"
+
+
+@pytest.mark.parametrize("body", [b"<html>", {"answer_id": AID, "review": {"verdict": "maybe"}}, b" " * (600 * 1024)])
+def test_review_bad_200_is_outcome_unknown(renv, wr, body):
+    wr.routes[f"/answers/{AID}/review"] = (200, body)
+    r = review(renv.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and r.json()["error"]["message"] == UNKNOWN
+    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "outcome unknown"
 
 
 def test_review_mismatched_id_503(renv, wr):
     wr.routes[f"/answers/{AID}/review"] = (200, {**REVIEWED, "answer_id": "b" * 32})
     r = review(renv.sup)
-    assert r.status_code == 503 and "b" * 32 not in r.text
-    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "write failed"
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and r.json()["error"]["message"] == UNKNOWN and "b" * 32 not in r.text
+    assert rrows(renv)[-1]["outcome"] == "failure" and rrows(renv)[-1]["reason"] == "outcome unknown"
 
 
 def test_review_not_configured_503(tmp_path, up):

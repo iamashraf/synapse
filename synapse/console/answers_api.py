@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from synapse.tracing import inject_headers
 from . import masking
@@ -39,6 +39,7 @@ CallId = safe(r"[A-Za-z0-9_-]{1,64}")
 Check = Literal["pass", "fail", "not_run"]
 DOWN = ("dependency_down", "Answers are not available right now.")
 UNKNOWN = "The result is not known: the service did not answer in time. Check the answer before trying again."
+NOT_SAVED = ("dependency_down", "The review was not saved. Nothing was changed.")
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ class Review(BaseModel):
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     verdict: Literal["correct", "incorrect"]
-    note: str = Field("", max_length=500)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""   # counted after the strip
 
 
 class Reviewed(BaseModel):
@@ -100,7 +101,7 @@ masking.check_models([ItemList, Detail, Reviewed])
 
 def build_router(cfg: AnswersConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
-    limiter = RateLimit(time.time, limit=30)   # reviews: 30 a minute per session
+    limiter = RateLimit(time.time, limit=10)   # reviews: 10 a minute per session (under the app-wide 30, so this one answers)
 
     async def fetch(request: Request, path: str, params: dict | None = None) -> httpx.Response:
         """The upstream answer, or one fixed 503 for anything that is not a plain 200 or 404 (no upstream text travels on)."""
@@ -147,7 +148,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         return out
 
     async def write(request: Request, path: str, body: dict) -> httpx.Response:
-        """The upstream answer to a review (200 or 404), or a fixed 503: outcome_unknown on a timeout, else dependency_down."""
+        """The upstream answer to a review (200 or 404), or a fixed 503: outcome_unknown on a timeout, else not saved."""
         try:
             with _trace(request):
                 resp = await cfg.writer.post(path, json=body, headers=inject_headers({}))
@@ -155,11 +156,22 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": type(e).__name__}))
             if isinstance(e, httpx.TimeoutException):   # the service may have saved it after we gave up
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
-            raise ApiError(503, *DOWN) from None
-        if resp.status_code not in (200, 404) or len(resp.content) > MAX_BODY:
+            raise ApiError(503, *NOT_SAVED) from None
+        if resp.status_code not in (200, 404):
             log.warning(json.dumps({"event": "answers_upstream_failed", "status": resp.status_code}))
-            raise ApiError(503, *DOWN)
+            raise ApiError(503, *NOT_SAVED)
         return resp
+
+    def saved(resp: httpx.Response, answer_id: str) -> dict:
+        """A 200's body; one that is too big, malformed or for another record is outcome_unknown (the review is probably stored)."""
+        try:
+            out = Reviewed.model_validate(resp.json()).model_dump() if len(resp.content) <= MAX_BODY else None
+        except (ValueError, ValidationError):
+            out = None
+        if out is None or out["answer_id"] != answer_id:
+            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": "shape"}))
+            raise ApiError(503, "outcome_unknown", UNKNOWN)
+        return out
 
     @r.post("/answers/{answer_id}/review")
     async def review_answer(answer_id: str, body: ReviewIn, request: Request, who: Subject = Depends(require("answer.review"))):
@@ -174,10 +186,8 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         audit(ctx, who.user.id, "answer.review", res, "attempt", "ok")
         try:
             resp = await write(request, f"/answers/{answer_id}/review",
-                               {"verdict": body.verdict, "reviewer": approver_name(who.user), "note": body.note.strip()})
-            out = parse(Reviewed, resp) if resp.status_code == 200 else None
-            if out and out["answer_id"] != answer_id:   # the service answered for another record
-                raise ApiError(503, *DOWN)
+                               {"verdict": body.verdict, "reviewer": approver_name(who.user), "note": body.note})
+            out = saved(resp, answer_id) if resp.status_code == 200 else None
         except ApiError as e:
             audit(ctx, who.user.id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
             raise

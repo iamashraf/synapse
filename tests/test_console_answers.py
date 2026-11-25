@@ -341,3 +341,15 @@ def test_writer_client_uses_the_write_token_file(tmp_path):
     cfg = answers_config(env)
     assert cfg.writer.headers["authorization"] == "Bearer " + "w" * 48 and cfg.client.headers["authorization"] == "Bearer " + "r" * 48
     assert answers_config({**env, "CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE": ""}).writer is None
+
+
+def test_review_note_never_in_a_422_or_the_logs(renv, wr, caplog):
+    marker = "zqxnotemarker"
+    caplog.set_level("DEBUG")
+    for bad in ({"verdict": "correct", "note": marker + "x" * 500}, {"verdict": "correct", "note": marker, "extra": 1}, {"verdict": "maybe", "note": marker}):
+        r = review(renv.sup, bad)
+        assert r.status_code == 422 and marker not in r.text
+    assert review(renv.sup, {"verdict": "correct", "note": marker}).status_code == 200
+    wr.boom = httpx.ConnectError("x")
+    assert review(renv.sup, {"verdict": "correct", "note": marker}).status_code == 503
+    assert marker not in caplog.text

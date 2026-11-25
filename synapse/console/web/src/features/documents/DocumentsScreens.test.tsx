@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
@@ -189,7 +189,7 @@ describe('withdraw', () => {
   it('states the consequence and enables confirm only for the typed name', async () => {
     const dialog = await openDialog();
     expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
-    expect(within(dialog).getByText('The agent stops finding it at once. Answers already given keep their record. This cannot be undone here.')).toBeTruthy();
+    expect(within(dialog).getByText('The agent stops finding it at once. Answers already given keep their record. This cannot be undone here. To use it again, upload it under a new name.')).toBeTruthy();
     const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
     expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
@@ -222,7 +222,10 @@ describe('withdraw', () => {
     ['inUse', 'Another document points to this one as its replacement. Withdraw or change that document first.', 'Nothing was changed.'],
     ['rateLimited', 'Too many withdrawals. Try again in a minute.', 'Nothing was changed.'],
     ['unknown', 'The result is not known', 'The result is not known.'],
-    ['forbidden', 'Nothing was changed.', 'Nothing was changed.'],
+    ['forbidden', 'Fixture error', 'Nothing was changed.'],
+    ['bare', 'Nothing was withdrawn.', 'Nothing was changed.'],
+    ['timeout', 'Check the document list', 'The result is not known.'],
+    ['network', 'Check the document list', 'The result is not known.'],
   ] as const)('%s shows the server message in the dialog and keeps it open', async (scenario, text, title) => {
     const dialog = await openDialog();
     fixtureControl.scenario = scenario;
@@ -239,6 +242,30 @@ describe('withdraw', () => {
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
     expect(await screen.findByText('Withdrawn by')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+  it('two clicks before the screen updates send one request', async () => {
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    const before = fixtureControl.writes;
+    const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
+    act(() => { fireEvent.click(go); fireEvent.click(go); });
+    await screen.findByText('Withdrawn. The knowledge agent can no longer find it.');
+    expect(fixtureControl.writes - before).toBe(1);
+  });
+  it('approve and reject also send one request for two clicks, and fall back to their own sentence', async () => {
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    fixtureControl.scenario = 'bare';
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await within(dialog).findByText('Nothing was approved.')).toBeTruthy();
+    fixtureControl.scenario = 'ok';
+    const before = fixtureControl.writes;
+    const go = within(dialog).getByRole('button', { name: 'Approve' });
+    act(() => { fireEvent.click(go); fireEvent.click(go); });
+    await screen.findByText(/Approved\. The knowledge agent can now find it/);
+    expect(fixtureControl.writes - before).toBe(1);
   });
   it('cancel returns focus to the Withdraw button', async () => {
     const dialog = await openDialog();

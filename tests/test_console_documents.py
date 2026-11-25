@@ -421,10 +421,9 @@ def test_withdraw_has_its_own_limit_of_3(env, wup):
 
 
 def test_withdraw_limit_is_per_session(env, wup):
-    env.app.state.ctx.users.add_user("alex", PW, "admin")
-    other = env.session("alex")
+    other = env.session("alice")   # the same user, a second session: only a per-session key passes
     assert [post(env.admin, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]
-    assert [post(other, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]   # a constant key would refuse the second session
+    assert [post(other, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]   # a constant or per-user key would refuse the second session
 
 
 def test_withdraw_needs_its_own_action_not_approve(env, wup, monkeypatch):

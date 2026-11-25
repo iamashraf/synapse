@@ -11,10 +11,14 @@ import './documents.css';
 type Open = 'approve' | 'reject' | 'withdraw' | null;
 interface Done { readonly title: string; readonly note?: string; readonly tone: 'verified' | 'warning' }
 
-function Failure({ error }: { readonly error: unknown }) {
+// A write that timed out or lost the network may have landed: only a refusal says nothing changed.
+const outcomeUnknown = (error: unknown) => isApiError(error) && (error.code === 'outcome_unknown' || error.kind === 'timeout' || error.kind === 'network');
+
+function Failure({ error, fallback }: { readonly error: unknown; readonly fallback: string }) {
+  const unknown = outcomeUnknown(error);
   return (
-    <Banner tone="danger" title={isApiError(error) && error.code === 'outcome_unknown' ? m.detail.unknownTitle : m.detail.failedTitle}>
-      {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
+    <Banner tone="danger" title={unknown ? m.detail.unknownTitle : m.detail.failedTitle}>
+      {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : unknown ? m.detail.unknownBody : fallback}
       {isApiError(error) && error.ref !== undefined && <> <IdText value={error.ref} label="reference" copy /></>}
     </Banner>
   );
@@ -73,7 +77,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.approveConfirm}
         requireText={d.id}
         busy={approve.isPending}
-        problem={approve.error !== null && <Failure error={approve.error} />}
+        problem={approve.error !== null && <Failure error={approve.error} fallback={m.detail.fallback.approve} />}
         onConfirm={() => { approve.mutate(d.id, { onSuccess: () => { setDone({ title: m.detail.approvedDone, note: m.detail.approvedNote, tone: 'verified' }); close(); } }); }}
         onCancel={close}
       />
@@ -85,7 +89,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.rejectConfirm}
         requireText={d.id}
         busy={reject.isPending}
-        problem={reject.error !== null && <Failure error={reject.error} />}
+        problem={reject.error !== null && <Failure error={reject.error} fallback={m.detail.fallback.reject} />}
         onConfirm={() => { reject.mutate(d.id, { onSuccess: () => { close(); back(); } }); }}
         onCancel={close}
       />
@@ -97,7 +101,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.withdrawConfirm}
         requireText={d.id}
         busy={withdraw.isPending}
-        problem={withdraw.error !== null && <Failure error={withdraw.error} />}
+        problem={withdraw.error !== null && <Failure error={withdraw.error} fallback={m.detail.fallback.withdraw} />}
         onConfirm={() => {
           withdraw.mutate(d.id, {
             onSuccess: () => { setDone({ title: m.detail.withdrawnDone, tone: 'verified' }); close(); },

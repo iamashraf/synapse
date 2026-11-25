@@ -497,3 +497,31 @@ def test_mine_keeps_the_transfer_keys(desk):
     desk.answer = lambda req: httpx.Response(200, json={"open": {**DONE, "transferred_to": "Specialists"}, "presence": "wrap_up"})
     o = send(desk.env.agent, "GET", MINE, None).json()["open"]
     assert (o["transferred"], o["transferred_to"]) == (True, "Specialists")
+
+
+TABS = "Too many console tabs are open for this sign-in. Close some and try again."
+
+
+def test_eight_tabs_of_beats_and_leavings_spend_none_of_the_shared_budget(desk):
+    """8 tabs beat every 15 s: 32 beats a minute, and all 8 may close at once."""
+    a = desk.env.agent
+    assert [send(a, "POST", "/api/agent/heartbeat", {"page": PAGE}).status_code for _ in range(32)] == [200] * 32
+    assert [send(a, "POST", "/api/agent/leaving", {"page": PAGE}).status_code for _ in range(8)] == [200] * 8
+    assert [send(a, "PUT", "/api/agent/presence", {"state": "ready"}).status_code for _ in range(30)] == [200] * 30
+
+
+def test_a_post_burst_does_not_block_the_beats(desk):
+    a = desk.env.agent
+    assert [send(a, "PUT", "/api/agent/presence", {"state": "ready"}).status_code for _ in range(31)][-1] == 429  # the shared 30 is spent
+    assert send(a, "POST", "/api/agent/heartbeat", {"page": PAGE}).status_code == 200
+    assert send(a, "POST", "/api/agent/leaving", {"page": PAGE}).status_code == 200
+
+
+@pytest.mark.parametrize("path,limit", [("/api/agent/heartbeat", 40), ("/api/agent/leaving", 10)])
+def test_beats_and_leavings_have_their_own_bound(desk, path, limit):
+    a = desk.env.agent
+    codes = [send(a, "POST", path, {"page": PAGE}).status_code for _ in range(limit + 1)]
+    assert codes == [200] * limit + [429] and len(desk.seen) == limit
+    r = send(a, "POST", path, {"page": PAGE})
+    assert (r.json()["error"]["code"], r.json()["error"]["message"], r.headers["retry-after"]) == ("rate_limited", TABS, "60")
+    assert (desk.env.audit.rows[-1]["outcome"], desk.env.audit.rows[-1]["reason"]) == ("denied", "rate_limit")

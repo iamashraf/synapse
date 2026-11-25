@@ -84,9 +84,9 @@ def origin_ok(ctx: Ctx, request: Request) -> bool:
             and request.headers.get("sec-fetch-site", "same-origin") == "same-origin")
 
 
-def require(action: str):
+def require(action: str, own: tuple[RateLimit, str] | None = None):
     """Dependency: session (401), CSRF on non-GET (403 csrf_invalid), then authorize (403 forbidden).
-    The action must be one the route table knows."""
+    The action must be one the route table knows. `own` (a limiter and its 429 text) replaces the session's shared 30 a minute."""
     if action not in ROLE_ACTIONS and action not in SIGNED_IN:
         raise ValueError(f"unknown action {action!r}: add it to routes_table")
 
@@ -107,9 +107,10 @@ def require(action: str):
             if not hmac.compare_digest(sent.encode(), s.csrf.encode()):
                 audit(ctx, user.id, "csrf", request.url.path, "denied", "csrf_invalid")
                 raise ApiError(403, "csrf_invalid", "The request could not be verified. Reload the page and try again.")
-            if not ctx.limiter.allow(sid):
+            limiter, words = own or (ctx.limiter, "Too many requests. Try again in a minute.")
+            if not limiter.allow(sid):
                 audit(ctx, user.id, action, request.url.path, "denied", "rate_limit")
-                raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
+                raise ApiError(429, "rate_limited", words, headers={"Retry-After": "60"})
         if action in ROLE_ACTIONS:
             d = authorize(user, action, {"owner_id": user.id})  # own-only roles pass the guard; the handler checks the real owner
             if not d.allowed:

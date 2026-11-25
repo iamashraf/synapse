@@ -148,12 +148,17 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
+    # Beats and leavings have their own per-session limits, off the shared 30: every console tab beats every 15 s.
+    # 40 = 8 tabs x 4 beats a minute + 8 for the at-once beats of reloads and closes; 10 leavings = 8 tabs closing at once + 2
+    tabs = "Too many console tabs are open for this sign-in. Close some and try again."
+    beats, leavings = (RateLimit(time.time, limit=40), tabs), (RateLimit(time.time, limit=10), tabs)
+
     @r.post("/heartbeat", response_model=HeartbeatOut)
-    async def heartbeat(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION))):
+    async def heartbeat(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, beats))):
         return await proxy(request, who, "POST", "/staff/heartbeat", body.model_dump() if body else None)  # not audited, as in call-state: one row every few seconds
 
     @r.post("/leaving")
-    async def leaving(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION))):
+    async def leaving(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, leavings))):
         # the desk page's pagehide: once per close, so audited here (call-state does not audit it, like the heartbeat)
         await proxy(request, who, "POST", "/staff/leaving", body.model_dump() if body else None, audited="agent.leaving")
         return {"ok": True}

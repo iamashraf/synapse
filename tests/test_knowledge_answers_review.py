@@ -24,13 +24,13 @@ PATH = f"/answers/{ID}/review"
 CARD = "4111 1111 1111 1111"
 
 
-def built(tmp_path, write_token=WRITE):
+def built(tmp_path, write_token=WRITE, mtls=True):
     write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
     index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
     log = AnswerLog(tmp_path / "answers.db")
     log.add(rec(ID))
     app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=write_token)
-    guarded = PolicyMiddleware(app, KNOWLEDGE)
+    guarded = PolicyMiddleware(app, KNOWLEDGE) if mtls else app   # plain mode: the compose base stack, no peer identity
 
     def call(method, path, bearer=WRITE, peer="console", body=None):
         headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
@@ -71,6 +71,17 @@ def test_review_without_a_write_token_configured_503(tmp_path, tok):
     r = review(e)
     assert r.status_code == 503 and r.json() == {"detail": "not configured"}
     assert e.log.get(ID)["review"] is None
+
+
+@pytest.mark.parametrize("bearer", [None, "", READ, WRITE + "x", "z" * 5000])
+@pytest.mark.parametrize("path,body", [(PATH, {"verdict": "correct", "reviewer": "sup.ana"}), ("/answers/" + "b" * 32 + "/review", {"verdict": "correct", "reviewer": "sup.ana"}),
+                                       (PATH, {"verdict": "maybe"}), ("/answers/x/review", {})])
+def test_plain_mode_the_bearer_alone_holds_and_answers_first(tmp_path, bearer, path, body):
+    e = built(tmp_path, mtls=False)
+    r = e("POST", path, bearer=bearer, body=body)
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}   # before any 404 or 422
+    assert e.log.get(ID)["review"] is None
+    assert review(e).status_code == 200
 
 
 @pytest.mark.parametrize("peer", ["agent", "callstate", "memory", "studio", "knowledge", "retention", "observer", "browser", "e2e", None])

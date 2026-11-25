@@ -201,14 +201,14 @@ class WriteGate(ReadGate):
 
 
 def write_token_from_env(env=os.environ) -> str | None:
-    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route is 503)."""
+    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route and the answer review are 503)."""
     path = env.get("KNOWLEDGE_WRITE_TOKEN_FILE")
     if not path:
         return None
     try:
         value = read_secret_file(path, entry="knowledge-write-token").reveal()
     except SecretFileError:
-        log.warning("documents write token unusable: the documents routes stay closed")
+        log.warning("write token unusable: the documents routes and the answer review stay closed")
         return None
     return value if len(value) >= MIN_READ_TOKEN else None
 

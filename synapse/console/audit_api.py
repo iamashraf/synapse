@@ -1,4 +1,4 @@
-"""Read-only audit log for admin and superuser (audit.read): the console's audit rows, the tools HMAC chain and
+"""Read-only audit log for supervisor and superuser (audit.read): the console's audit rows, the tools HMAC chain and
 call-state's refused verification attempts.
 
 Reuses the tools trail readers (tools_api.tail_rows, _chain_iter) and synapse.audit.verify. Rows are a whitelist of
@@ -28,7 +28,6 @@ STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
 assert set(TRAIL_FIELDS) < set(FIELDS)
-CALL_REF = re.compile(r"call:~[0-9a-f]{6}")  # last 6 hex of a call id: shown as is, though the masker would hide 4+ digits
 HEX6 = re.compile(r"[0-9a-f]{6}")
 REFUSALS_LIMIT, REFUSALS_TIMEOUT = 500, 3.0
 log = logging.getLogger("synapse.console")
@@ -42,8 +41,6 @@ def _clean(row: dict) -> dict:
             out[k] = None
         elif k == "ts":
             out[k] = v if isinstance(v, str) and STAMP.fullmatch(v) else mask_display(str(v))
-        elif k == "resource" and isinstance(v, str) and CALL_REF.fullmatch(v):
-            out[k] = v
         elif k == "actor":
             out[k] = str(v) if isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and ACTOR.fullmatch(v) else mask_display(str(v))
         else:
@@ -56,7 +53,8 @@ def _refusal_row(i) -> dict | None:
     if not (isinstance(i, dict) and i.get("action") in REFUSAL_ACTIONS and i.get("outcome") == "refused"
             and isinstance(i.get("call_ref"), str) and HEX6.fullmatch(i["call_ref"])):
         return None
-    return {"ts": i.get("at"), "actor": "callstate", "action": i["action"], "resource": "call:~" + i["call_ref"],
+    at = i.get("at")
+    return {"ts": at if isinstance(at, str) and STAMP.fullmatch(at) else None, "actor": "callstate", "action": i["action"], "resource": "call:~" + i["call_ref"],
             "outcome": "refused", "reason": None, "call_id": None}
 
 
@@ -70,7 +68,8 @@ async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
     except (CallStateDown, TimeoutError, TypeError, KeyError) as e:  # NotConfigured is a CallStateDown
         log.warning(json.dumps({"event": "audit_refusals_unavailable", "error_type": type(e).__name__}))
         return [], "unavailable"
-    return [_clean(x) for x in map(_refusal_row, items) if x], "ok"
+    # the resource is built here from 6 checked hex chars, so it skips the masker (which hides 4+ digit runs)
+    return [{**_clean(x), "resource": x["resource"]} for x in map(_refusal_row, items) if x], "ok"
 
 
 def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
@@ -95,8 +94,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
                    _: Subject = Depends(require("audit.read"))):
         """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
         `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
-        rows, chain = await asyncio.to_thread(local_rows)
-        more, refusals = await _refusals(calls)
+        (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows), _refusals(calls))
         rows += more
         want = {"actor": actor, "action": action, "outcome": outcome, "resource": resource}
         rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())]

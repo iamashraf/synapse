@@ -213,7 +213,7 @@ def test_call_ref_digits_not_masked(tmp_path):
 
 def test_other_resources_still_masked(tmp_path):
     e = with_callstate(tmp_path, [])
-    for res in ("call:123456", "call:~1234567", "x call:~123456", "call:~12345678901234"):
+    for res in ("call:~123456", "call:123456", "call:~1234567", "x call:~123456", "call:~12345678901234"):  # the first: a console writer, not call-state
         e.app.state.ctx.audit.write(7, "tools.canary_set", res, "success", reason="ok")
     got = {i["resource"] for i in e.sup.get("/api/audit?action=tools.canary_set").json()["items"]}
     assert not any("123456" in g for g in got), got
@@ -232,3 +232,37 @@ def test_refusal_actions_match_callstate():
     from synapse.callstate.refusals import REFUSAL_ACTIONS as upstream
     from synapse.console.calls_api import REFUSAL_ACTIONS
     assert REFUSAL_ACTIONS == upstream
+
+
+def test_superuser_sees_the_refusal_rows(tmp_path):
+    e = with_callstate(tmp_path)
+    j = client(e, "superuser").get("/api/audit?actor=callstate").json()
+    assert j["refusals"] == "ok" and [i["resource"] for i in j["items"]] == ["call:~7e8f90", "call:~123456"]
+
+
+def test_refusal_time_must_be_a_stamp(tmp_path):
+    rows = [{**REFUSED[0], "at": "4111 1111 1111 1111"}, {**REFUSED[1], "at": 1732350000}]
+    items = with_callstate(tmp_path, rows).sup.get("/api/audit?actor=callstate").json()["items"]
+    assert [i["ts"] for i in items] == [None, None] and len(items) == 2
+
+
+def test_slow_callstate_and_slow_files_overlap(tmp_path, monkeypatch):
+    import asyncio
+    from synapse.console import audit_api
+    e = with_callstate(tmp_path)
+    slow_read = audit_api.tail_rows
+
+    def tail_rows(files):
+        time.sleep(0.6)
+        return slow_read(files)
+
+    async def hung(limit):
+        await asyncio.sleep(5)
+    monkeypatch.setattr(audit_api, "tail_rows", tail_rows)
+    monkeypatch.setattr(audit_api, "REFUSALS_TIMEOUT", 0.6)
+    e.cs.refusals = hung
+    t = time.monotonic()
+    j = e.sup.get("/api/audit").json()
+    took = time.monotonic() - t
+    assert j["refusals"] == "unavailable" and j["items"]
+    assert 0.6 <= took < 1.0, took  # about the larger of the two, not the sum (1.2 s)

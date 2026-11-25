@@ -135,7 +135,6 @@ class AnswerLog:
             at = datetime.now(UTC).isoformat(timespec="seconds")
             db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, ?, ?, ?, ?)",
                        (answer_id, verdict, reviewer, mask_display(note), at))
-        log.info("answer_log review answer_id=%s verdict=%s", answer_id, verdict)
         return at
 
     def purge(self, days: int = 90) -> int:

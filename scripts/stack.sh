@@ -328,7 +328,7 @@ up() {
   ensure_staff_token
   ensure_studio_secrets  # the console mounts the studio gateway token on every up
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
-  ensure_knowledge_write_token  # and the documents write token
+  ensure_knowledge_write_token  # and the write token (documents and answer review)
   ensure_flows_lock
   ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
   ensure_tools_audit_key  # demo only: the tool-call chain key
@@ -670,7 +670,7 @@ ensure_knowledge_read_token() {
   chmod 600 "$f"
 }
 
-# The documents write token (knowledge /documents, the console's bearer): same rules as the read token, its own file.
+# The write token (knowledge /documents and POST /answers/{id}/review, the console's bearer): same rules as the read token, its own file.
 ensure_knowledge_write_token() {
   f="$ROOT/.secrets/knowledge/write_token"
   if [ ! -f "$f" ]; then

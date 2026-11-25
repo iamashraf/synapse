@@ -37,6 +37,7 @@ from synapse.tls.clients import sync_transport
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
+MAX_REVIEW_BODY = 8192   # a 500-character note sent JSON-escaped is up to 12 bytes a character
 MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
@@ -133,14 +134,16 @@ class ReviewBody(BaseModel):
 
 
 class RouteBodyLimit:
-    """ASGI middleware: the body cap is larger for /answers than for the rest."""
+    """ASGI middleware: the body cap is larger for /answers, /documents and the answer review than for the rest."""
 
     def __init__(self, app):
         self.search, self.answers, self.docs = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY), BodyLimit(app, MAX_DOC_BODY)
+        self.review = BodyLimit(app, MAX_REVIEW_BODY)
 
     async def __call__(self, scope, receive, send):
         path = scope["path"] if scope["type"] == "http" else ""
-        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.search)(scope, receive, send)
+        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.review if REVIEW_PATH.fullmatch(path)
+               else self.search)(scope, receive, send)
 
 
 class BearerShape:

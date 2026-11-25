@@ -32,11 +32,12 @@ def built(tmp_path, write_token=WRITE, mtls=True):
     app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=write_token)
     guarded = PolicyMiddleware(app, KNOWLEDGE) if mtls else app   # plain mode: the compose base stack, no peer identity
 
-    def call(method, path, bearer=WRITE, peer="console", body=None):
+    def call(method, path, bearer=WRITE, peer="console", body=None, content=None):
         headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
+        kw = {"json": body} if content is None else {"content": content, "headers": {**headers, "Content-Type": "application/json"}}
         async def go():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=Peer(guarded, peer)), base_url="http://k") as c:
-                return await c.request(method, path, headers=headers, json=body)
+                return await c.request(method, path, **({"headers": headers} | kw))
         return asyncio.run(go())
     call.log, call.db = log, tmp_path / "answers.db"
     return call
@@ -133,6 +134,18 @@ def test_review_bad_verdict_422(env, body):
     assert env.log.get(ID)["review"] is None
 
 
+def escaped(note):
+    return json.dumps({"verdict": "correct", "reviewer": "sup.ana", "note": note})   # ensure_ascii: 12 bytes per emoji
+
+
+def test_the_longest_note_fits_the_body_cap_even_json_escaped(env):
+    assert len(escaped("\U0001F600" * 500)) > 4096
+    assert env("POST", PATH, content=escaped("\U0001F600" * 500)).status_code == 200
+    r = env("POST", PATH, content=escaped("\U0001F600" * 501))
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
+    assert env("POST", PATH, content=escaped("x" * 9000)).status_code == 413
+
+
 def test_review_extra_field_422(env):
     r = env("POST", PATH, body={"verdict": "correct", "reviewer": "sup.ana", "note": "", "reviewed_at": "2020-01-01"})
     assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
@@ -148,7 +161,7 @@ def test_review_log_line_has_no_note_or_reviewer(env, caplog):
     caplog.set_level("INFO", logger="synapse.knowledge")
     review(env, "incorrect", note=f"card {CARD}")
     text = caplog.text
-    assert f"answer review answer_id={ID} verdict=incorrect" in text
+    assert f"answer review answer_id={ID} verdict=incorrect" in text and text.count(f"answer_id={ID} verdict=") == 1   # one line per review
     assert "sup.ana" not in text and CARD not in text and "withheld" not in text
 
 

@@ -303,7 +303,7 @@ CHAT.VERIFY = SimpleNamespace(
     CODE_RETRY="That code didn't match. Please type it again.",
     CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
-    DOWN=SYSTEMS_DOWN,
+    DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",  # not SYSTEMS_DOWN: a chat call has no keypad here
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 

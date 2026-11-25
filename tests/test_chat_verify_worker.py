@@ -317,3 +317,4 @@ async def test_a_code_that_could_not_be_sent_ends_with_the_down_line_and_asks_fo
     await r.type(DOB_TEXT)
     assert await r.task == NOT_VERIFIED and ("agent", V.DOWN) in r.posts and ("agent", V.REFUSED) not in r.posts
     assert ("agent", V.ASK_CODE) not in r.posts and "chat_expect" not in r.app.state.calls[r.cid]
+    assert "keypad" not in V.DOWN  # a chat call shows no keypad once the ask is closed (customer ChatPanel: only for expect "pin")

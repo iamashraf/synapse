@@ -211,7 +211,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       // Chat: date of birth first (a code is sent), then the code. Voice: the keypad route. Any non-200 is the uniform cannot-verify answer.
       if (!voice && input.dob !== undefined) {
         const res = await post(callerEndpoints.verifyStart(callId), { customer_id: who.customer_id, dob: input.dob });
-        return res.status === 200 ? { ok: false, codeSent: true } : { ok: false };
+        const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { sent?: unknown } | null) : null;
+        return body?.sent === true ? { ok: false, codeSent: true } : { ok: false };  // a wrong date and a code not sent read alike
       }
       if (!voice && input.code !== undefined) {
         const res = await post(callerEndpoints.verifyCode(callId), { code: input.code });

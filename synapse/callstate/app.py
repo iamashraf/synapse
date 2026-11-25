@@ -53,7 +53,7 @@ from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
-from .otp_sender import DEMO_CONTACTS, CodeSender, SendFailed, sender_from_env
+from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .store import Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
@@ -1598,6 +1598,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["customer_id"]:
                 audit(call, "chat_verify_start", "refused", "already verified")
                 raise HTTPException(409, "already verified")
+            if sender is None:  # no code can go out: refuse before a date is tried or an issue is spent
+                audit(call, "chat_verify_start", "refused", "code not sent")
+                return {"sent": False, "unavailable": True}
             cid = body.customer_id
             spent = dob_count("call_id", call_id) >= MAX_DOB_FAILURES or bank.execute(
                 "SELECT COUNT(*) FROM otp WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_OTP_ISSUES
@@ -1605,8 +1608,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "chat_verify_start", "refused", REASON_TOO_MANY_ATTEMPTS)
                 return {"verified": False, "attempts_left": max(0, MAX_DOB_FAILURES - dob_count("call_id", call_id))}
             row = bank.execute("SELECT dob_salt,dob_hash,contact FROM customers WHERE id=?", (cid,)).fetchone()
-            if not row or row[1] is None or row[2] is None or dob_pepper is None or dob_locked(cid) \
-                    or not hmac.compare_digest(_dob_hash(body.dob, row[0], dob_pepper), row[1]):
+            on_file = bool(row and row[0] is not None and row[1] is not None)
+            # one date hash on every path, against a dummy when no date is on file: an unknown id costs what a wrong date costs
+            match = hmac.compare_digest(_dob_hash(body.dob, row[0] if on_file else bytes(16), dob_pepper or ""),
+                                        row[1] if on_file else bytes(32))
+            if not (on_file and match) or row[2] is None or dob_pepper is None or dob_locked(cid):
                 return dob_miss(call, cid, call_id)
             code = f"{secrets.randbelow(10**6):06d}"
             bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
@@ -1614,15 +1620,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
                          (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
             audit(call, "chat_verify_start", "allowed")
+            failed = None
             try:
-                if sender is None:
-                    raise SendFailed("no sender")
                 sender.send(call_id, row[2], code)
-            except Exception as e:  # any failure, a provider bug too: the row counts as an issue (MAX_OTP_ISSUES) but is never live
+            except Exception as e:  # any failure, a provider bug too. Only the type leaves this block: an error raised later
+                failed = type(e).__name__  # inside it would chain this one, and its message may hold the code
+            if failed:  # the row counts as an issue (MAX_OTP_ISSUES) but is never live
                 bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))
-                kill_code(call_id)
-                log.warning("chat verify: code not sent: %s", type(e).__name__)  # the type only: a message could hold the code
+                log.warning("chat verify: code not sent: %s", failed)
                 audit(call, "otp_issued", "refused", "code not sent")
+                kill_code(call_id)
                 return {"sent": False, "unavailable": True}
             log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
             audit(call, "otp_issued", "allowed")
@@ -2339,6 +2346,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
                     del chat_raw[k]
+            kill_code(call["id"])  # nor does a code: the demo phone stops showing it
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):

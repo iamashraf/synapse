@@ -22,13 +22,17 @@ class DemoPhoneSender:
     """Demo callers only: the code waits in process memory for the demo phone (the caller page's and the console's).
     No db, log, audit row or trace sees it. A contact that is not a demo caller's is refused, so no real number is ever sent to."""
 
-    def __init__(self) -> None:
-        self.outbox: dict[str, str] = {}  # call id -> the code last sent
+    def __init__(self, cap: int = 1000) -> None:
+        self.outbox: dict[str, str] = {}  # call id -> the code last sent; insertion order is age
+        self.cap = cap  # a call that is never ended or read cannot grow it without bound: the oldest goes first
 
     def send(self, call_id: str, contact: str, code: str) -> None:
         if contact not in DEMO_CONTACTS.values():
             raise SendFailed("not a demo contact")
+        self.outbox.pop(call_id, None)
         self.outbox[call_id] = code
+        while len(self.outbox) > self.cap:
+            del self.outbox[next(iter(self.outbox))]
 
     def withdraw(self, call_id: str) -> None:
         self.outbox.pop(call_id, None)

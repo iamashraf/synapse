@@ -1,9 +1,12 @@
 """The one-time code sender: the interface, the demo-phone sender, startup fail-closed, and call-state's send-failure path."""
 import json
 import logging
+import traceback
 
 import pytest
 
+from synapse.audit.chain import Chain
+from synapse.audit.keys import KeyRing, keygen
 from synapse.callstate import app as appmod
 from synapse.callstate.otp_sender import DEMO_CONTACTS, DemoPhoneSender, SendFailed, sender_from_env
 from synapse.demo_secrets import DEMO_DOBS
@@ -136,7 +139,7 @@ def live_rows(e):
     return e.app.state.bank.execute("SELECT COUNT(*) FROM otp WHERE call_id=? AND used=0", (e.id,)).fetchone()[0]
 
 
-@pytest.mark.parametrize("exc", [SendFailed("provider down"), RuntimeError("bug 123456")])
+@pytest.mark.parametrize("exc", [SendFailed("provider down"), RuntimeError("provider detail XYZZY")])
 def test_a_failed_send_leaves_no_live_code(tmp_path, monkeypatch, caplog, exc):
     caplog.set_level(logging.DEBUG)
     f = tmp_path / "staff_token"
@@ -150,17 +153,73 @@ def test_a_failed_send_leaves_no_live_code(tmp_path, monkeypatch, caplog, exc):
     assert live_rows(e) == 0 and s.withdrawn[-1] == e.id and s.outbox == {}
     assert ("otp_issued", "refused", "code not sent") in [(r["action"], r["outcome"], r.get("reason")) for r in audit(e)]
     assert e.c.get(f"/staff/simulator/phone/{e.id}", headers={"X-Staff-Token": "tok" * 12}).status_code == 404
-    assert "registered contact" not in caplog.text and "123456" not in caplog.text  # the type only, never the message
+    assert "registered contact" not in caplog.text and "XYZZY" not in caplog.text  # the type only, never the message
     assert e.c.post(f"/calls/{e.id}/chat/verify/code", json={"code": "000000"}, headers=e.auth).json() == \
         {"verified": False, "attempts_left": 0}
 
 
-def test_without_a_sender_the_start_route_fails_closed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dob", [DOB, WRONG_DOB])
+def test_without_a_sender_the_start_route_refuses_before_the_date_check(tmp_path, monkeypatch, dob):
     monkeypatch.delenv("SYNAPSE_CHAT_VERIFY", raising=False)
     monkeypatch.delenv("OTP_SENDER", raising=False)
     e = make_env(tmp_path)
-    assert start(e).json() == {"sent": False, "unavailable": True}
-    assert live_rows(e) == 0 and e.app.state.otp_outbox == {}
+    assert start(e, dob=dob).json() == {"sent": False, "unavailable": True}
+    bank = e.app.state.bank
+    assert bank.execute("SELECT COUNT(*) FROM otp").fetchone()[0] == 0  # no issue spent
+    assert bank.execute("SELECT COUNT(*) FROM dob_failure_log").fetchone()[0] == 0  # no date tried
+    assert e.app.state.otp_outbox == {} and ("chat_verify_start", "refused", "code not sent") in rows(e)
+
+
+class Leaky:
+    """A provider that puts the code in its error, then fails to withdraw: the probe for exception chaining."""
+
+    def __init__(self, withdraw_fails):
+        self.code, self.withdraw_fails = None, withdraw_fails
+
+    def send(self, call_id, contact, code):
+        self.code = code
+        raise RuntimeError(f"provider rejected {code}")
+
+    def withdraw(self, call_id):
+        if self.withdraw_fails and self.code:
+            raise RuntimeError("withdraw failed")
+
+
+@pytest.mark.parametrize("withdraw_fails", [False, True])
+def test_a_code_in_a_provider_error_reaches_no_log_or_traceback(tmp_path, caplog, withdraw_fails):
+    caplog.set_level(logging.DEBUG)
+    s = Leaky(withdraw_fails)
+    e = make_env(tmp_path, otp_sender=s)
+    text = ""
+    try:
+        r = start(e)
+        assert r.json() == {"sent": False, "unavailable": True}
+    except RuntimeError as exc:  # the TestClient re-raises what uvicorn would log in full
+        assert withdraw_fails
+        text = "".join(traceback.format_exception(exc))
+        assert "withdraw failed" in text
+    assert s.code and s.code not in text
+    assert s.code not in caplog.text + "".join(traceback.format_exception(*r.exc_info) for r in caplog.records if r.exc_info)
+    assert live_rows(e) == 0
+
+
+def test_the_end_of_a_call_withdraws_its_code(tmp_path, monkeypatch):
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
+    e = make_env(tmp_path)
+    start(e)
+    assert e.id in e.app.state.otp_outbox
+    assert e.c.post(f"/calls/{e.id}/end", headers={"X-Keypad-Token": e.keypad}).status_code < 300
+    assert e.id not in e.app.state.otp_outbox
+
+
+def test_the_demo_outbox_is_bounded_oldest_first():
+    s = DemoPhoneSender(cap=3)
+    for i in range(5):
+        s.send(f"call-{i}", DEMO, f"{i:06d}")
+    assert list(s.outbox) == ["call-2", "call-3", "call-4"]
+    s.send("call-2", DEMO, "999999")  # a resend is the newest
+    s.send("call-5", DEMO, "555555")
+    assert list(s.outbox) == ["call-4", "call-2", "call-5"]
 
 
 def test_a_customer_with_a_real_number_is_never_sent_a_code(tmp_path, monkeypatch):
@@ -172,6 +231,19 @@ def test_a_customer_with_a_real_number_is_never_sent_a_code(tmp_path, monkeypatc
 
 
 # ---- the oracle: the sender is only reached after a date match ----
+
+def test_unknown_known_wrong_date_and_no_date_on_file_do_the_same_scrypt_work(tmp_path, monkeypatch):
+    """No timing oracle: every miss costs one date hash, whether or not the id exists or has a date on file."""
+    n, real = [], appmod._scrypt
+    monkeypatch.setattr(appmod, "_scrypt", lambda *a: (n.append(1), real(*a))[1])
+    out = {}
+    for name, cid, dob in (("unknown", "C9999", DOB), ("wrong", "C1001", WRONG_DOB), ("nodob", "C1002", DOB)):
+        e = make_env(tmp_path, name=name, otp_sender=Counting())
+        e.app.state.bank.execute("UPDATE customers SET dob_hash=NULL WHERE id='C1002'")
+        n.clear()
+        out[name] = (start(e, cid, dob).json(), len(n))
+    assert out["unknown"] == out["wrong"] == out["nodob"] == ({"verified": False, "attempts_left": 2}, 1)
+
 
 class Counting(DemoPhoneSender):
     def __init__(self):
@@ -206,14 +278,24 @@ def test_a_failed_send_counts_no_date_failure_but_one_issue(tmp_path):
 
 # ---- the code is nowhere but the demo phone ----
 
-def test_a_full_chat_verify_leaves_the_code_in_no_log_audit_or_record(tmp_path, monkeypatch, caplog):
+def test_a_full_chat_verify_leaves_the_code_in_no_log_audit_chain_stream_span_or_record(tmp_path, monkeypatch, caplog, mem):
     caplog.set_level(logging.DEBUG)
     monkeypatch.setenv("OTP_SENDER", "demo_phone")
-    e = make_env(tmp_path, clock=Clock())
+    keygen(tmp_path / "keys")
+    chain = Chain("callstate", tmp_path / "chain", KeyRing(tmp_path / "keys"))
+    chain.open()
+    provider, exporter = mem
+    e = make_env(tmp_path, clock=Clock(), audit_chain=chain, tracer_provider=provider)
     start(e)
     code = e.app.state.otp_outbox[e.id]
     assert e.c.post(f"/calls/{e.id}/chat/verify/code", json={"code": code}, headers=e.auth).json() == {"verified": True}
     seen = caplog.text + e.audit_path.read_text() + json.dumps(e.c.get(f"/calls/{e.id}/record", headers=e.auth).json())
     seen += repr(e.app.state.store.inbound_after(e.id, 0, limit=1000)) + repr(e.app.state.calls[e.id])
+    e.c.post(f"/calls/{e.id}/end", headers={"X-Keypad-Token": e.keypad})
+    seen += e.c.get(f"/calls/{e.id}/chat/stream", headers={"X-Keypad-Token": e.keypad}).text  # the customer's stream
+    seen += "".join(f.read_text() for f in sorted(chain.log_dir.glob("audit-*.jsonl")))  # the signed audit chain
+    seen += json.dumps([{"name": s.name, "attrs": dict(s.attributes or {}), "events": [dict(ev.attributes or {}) for ev in s.events]}
+                        for s in exporter.get_finished_spans()], default=str)
+    assert chain.log_dir.glob("audit-*.jsonl") and exporter.get_finished_spans()
     assert code not in seen and "registered contact **" in caplog.text and DEMO not in caplog.text
     assert appmod.DEMO_CONTACTS is DEMO_CONTACTS  # demo_seed reads it from app

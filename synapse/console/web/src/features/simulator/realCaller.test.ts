@@ -181,7 +181,7 @@ describe('real caller: chat', () => {
   });
 
   it('chat verify: date of birth starts it, the code finishes it; the voice keypad route is not used', async () => {
-    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({}) : url.endsWith('/verify/code') ? json({ verified: true }) : new Promise<Response>(() => undefined)));
+    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({ sent: true }) : url.endsWith('/verify/code') ? json({ verified: true }) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'Daniel Osei');
     expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false, codeSent: true });
     expect(await t.verify({ code: '123456' })).toEqual({ ok: true });
@@ -190,6 +190,17 @@ describe('real caller: chat', () => {
     expect(header(start?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     expect(JSON.parse(bodyOf(requests.find((r) => r.url.endsWith('/verify/code'))))).toEqual({ code: '123456' });
     expect(requests.some((r) => r.url.endsWith('/c1/verify'))).toBe(false);
+  });
+
+  it.each([
+    ['a wrong date', () => json({ verified: false, attempts_left: 2 })],
+    ['a code that could not be sent', () => json({ sent: false, unavailable: true })],
+    ['a malformed body', () => new Response('not json', { status: 200 })],
+    ['a body that is not an object', () => json([true])],
+  ])('chat verify: %s is the same plain not-verified, never code sent', async (_name, reply) => {
+    const { t } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? reply() : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false });
   });
 
   it('chat verify: a wrong code or a refused start is a plain not-verified', async () => {

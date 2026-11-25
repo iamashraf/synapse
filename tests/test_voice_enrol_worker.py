@@ -16,8 +16,8 @@ V = unit(3) + np.float32(0.1234567) * unit(4)  # a recognisable vector: its digi
 
 def harness(tmp_path, *, strong=True, embedder="default"):
     path = tmp_path / "vp.bin"
-    VoicePrints({"C1002": unit(1)}).save(path, KEY)
     enrolled = {"C1002": unit(1), **({} if strong else {"C1001": unit(0)})}  # below strong needs a voice match to get there
+    VoicePrints(enrolled).save(path, KEY)  # a store with a path rereads its file, so the file holds the same templates
     return verify_harness(tmp_path, embedder=FakeEmbedder(V) if embedder == "default" else embedder, enrolled=enrolled,
                           tier="strong_verified" if strong else "voice_verified", store=(path, KEY))
 

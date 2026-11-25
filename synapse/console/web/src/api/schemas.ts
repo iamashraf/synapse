@@ -329,17 +329,18 @@ const parseOpenEscalation = object({
   history: arrayOf(parseHistoryLine), historyDropped: field('history_dropped', seqNum),
 });
 export const parseRestore: Parser<{
-  open: { callId: string; wrapUp: boolean; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null;
+  open: { callId: string; wrapUp: boolean; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null; reason: string | null;
 }> = (value, path = '$') => {
-  const { open, presence } = object({ open: nullable(parseOpenEscalation), presence: nullable(str) })(value, path);
-  if (!open) return { open: null, presence };
+  const { open, presence, reason: said } = object({ open: nullable(parseOpenEscalation), presence: nullable(str), reason: optional(nullable(str)) })(value, path);
+  const reason = said ?? null;
+  if (!open) return { open: null, presence, reason };
   const wrapUp = open.state === 'wrap_up';
   if (open.kind === 'voice' && !wrapUp && !open.token) throw new ShapeError(`${path}.open.token`, 'string');
   const { callId, token, wsUrl, history, historyDropped, ...base } = open;
   const handoff = open.kind === 'voice'
     ? { ...base, kind: 'voice' as const, token: token ?? '', ...(wsUrl ? { wsUrl } : {}) }
     : { ...base, kind: 'chat' as const, history, historyDropped };
-  return { open: { callId, wrapUp, handoff }, presence };
+  return { open: { callId, wrapUp, handoff }, presence, reason };
 };
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
 export const parseHeartbeat = object({ presence: nullable(literal('ready', 'not_ready', 'offline', 'reserved', 'on_call', 'wrap_up')), reason: nullable(str) });

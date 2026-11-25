@@ -37,11 +37,13 @@ function useAnnouncement(offers: readonly Offer[] | undefined): string {
   return state.text;
 }
 
-/** What the server calls the agent's state, as the desk's three. A held call (reserved, on call, wrap-up) reads as Ready: the heartbeat runs. */
+const heldStates = ['ready', 'reserved', 'on_call', 'wrap_up'];
+/** What the server calls the agent's state, as the desk's three. A held call (reserved, on call, wrap-up) reads as Ready: the heartbeat runs. A state it does not know reads as Offline. */
 function presenceOf(server: string | null): DeskPresence {
-  if (server === null) return 'offline';
-  return server === 'not_ready' || server === 'offline' ? server : 'ready';
+  if (server === 'not_ready' || server === 'offline') return server;
+  return server !== null && heldStates.includes(server) ? 'ready' : 'offline';
 }
+const awayReasonOf = (value: string | null): AwayReason | undefined => awayReasons.find((r) => r === value);
 
 interface DeskScreenProps {
   /** Joins a voice call's audio. The default is LiveKit (a fake in fixture mode). */
@@ -57,6 +59,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [wrapping, setWrapping] = useState(false);
   const [notice, setNotice] = useState<{ title: string; body: string } | undefined>();
   const [reason, setReason] = useState<AwayReason>('break');
+  /** The reason the server holds while Away: what we sent, what another tab sent, or what a restore says. */
+  const [awayWhy, setAwayWhy] = useState<AwayReason | undefined>();
   const [pickingAway, setPickingAway] = useState(false);
   const [failures, setFailures] = useState(0);
   const isAgent = useMe().role === 'agent';
@@ -72,6 +76,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     setChangedAt(lastBeatSeq()); // the restore answer is the newest word: older beats stay unheard
     const open = restore.data.open;
     setPresence(presenceOf(restore.data.presence));
+    setAwayWhy(awayReasonOf(restore.data.reason));
     if (open) {
       setTaken({ callId: open.callId, handoff: open.handoff });
       setWrapping(open.wrapUp);
@@ -81,14 +86,14 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   }
 
   // The shell beats and keeps the server's answer. Apply a reply only once the restore has answered, if its beat went out
-  // after our last status change, and not while a change is in flight.
+  // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
   const server = useServerPresence();
   const offers = useOffers(presence === 'ready' && !taken);
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
-    mutationFn: (state: DeskPresence) => { setChangedAt(lastBeatSeq()); return request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }); },
-    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq()); },
+    mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
+    onSuccess: (ack, sent) => { setPresence(ack.state); setAwayWhy(sent === 'not_ready' ? reason : undefined); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq()); },
     onError: (error) => {
       setFailures(failures + 1);
       setNotice(presenceNotice(error, { onCall: taken !== undefined, failures: failures + 1, isAgent }));
@@ -98,6 +103,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   if (restored && server && server.seq > changedAt && !setStatus.isPending) {
     setChangedAt(server.seq);
     setPresence(presenceOf(server.presence));
+    setAwayWhy(awayReasonOf(server.reason));
     if (server.presence === 'not_ready' && (server.reason === 'missed_offer' || server.reason === 'connection_lost')) setNotice(m.presence.serverMoved[server.reason]);
   }
 
@@ -167,7 +173,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     <div className="desk col g4">
       <PageHeader title={m.title} actions={
         <div className="row g2">
-          {presence === 'not_ready' && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[reason])}</span>}
+          {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
           <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;
             if (next === 'not_ready') setPickingAway(true); else setStatus.mutate(next);

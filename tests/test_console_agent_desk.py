@@ -100,8 +100,15 @@ def test_audit_rows_only_for_the_state_changes(desk, m, p, body, um, up):
     assert all(x["actor"] == desk.env.agent.id and x["resource"] == p for x in rows)
 
 
-def test_heartbeat_body_comes_back_unchanged(desk):
+def test_heartbeat_forwards_the_state_and_reason_and_nothing_else(desk):
     assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
+    desk.answer = lambda req: httpx.Response(200, json={**HEARTBEAT, "token": "t" * 40, "user": "ann"})
+    assert send(desk.env.agent, "POST", "/api/agent/heartbeat", None).json() == HEARTBEAT
+
+
+def test_the_heartbeat_reply_has_a_response_model():
+    from synapse.console.agent_api import HeartbeatOut
+    assert set(HeartbeatOut.model_fields) == {"ok", "presence", "reason"}
 
 
 def test_offers_summary_is_masked_again(desk):

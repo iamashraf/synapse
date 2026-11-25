@@ -34,6 +34,12 @@ class Presence(BaseModel):  # the same fields and limits as call-state's
     skills: list[str] | None = Field(None, max_length=8)
 
 
+class HeartbeatOut(BaseModel):  # the web reads the presence from this reply; anything else upstream adds is dropped
+    ok: bool
+    presence: Literal["ready", "not_ready", "offline", "reserved", "on_call", "wrap_up"] | None
+    reason: str | None
+
+
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
@@ -105,7 +111,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
-    @r.post("/heartbeat")
+    @r.post("/heartbeat", response_model=HeartbeatOut)
     async def heartbeat(request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", "/staff/heartbeat")  # not audited, as in call-state: one row every few seconds
 

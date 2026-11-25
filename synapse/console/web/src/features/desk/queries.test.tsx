@@ -48,6 +48,7 @@ describe('useHeartbeat', () => {
     const first = result.current;
     expect(first).toMatchObject({ presence: 'ready', reason: null });
     await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(10); // the cache tells its observers on the next tick
     expect(result.current).toBe(first);
     await vi.advanceTimersByTimeAsync(1000);
     await vi.advanceTimersByTimeAsync(10); // the cache tells its observers on the next tick

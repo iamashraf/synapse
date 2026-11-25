@@ -389,7 +389,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             if e is None and p and p.state == "wrap_up":
                 e = eng.store.last_final_owned_by(user)
             if e is None:
-                return {"open": None, "presence": p and p.state}
+                return {"open": None, "presence": p and p.state, "reason": p and p.reason}
             rec.eid, rec.call_id = e.eid, e.call_id
             live = e.state in ("connecting", "live")
             token = None
@@ -402,7 +402,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                    "history": [], "history_dropped": 0}
             if e.kind == "chat":
                 out.update(history_of(e))
-            return {"open": out, "presence": p and p.state}
+            return {"open": out, "presence": p and p.state, "reason": p and p.reason}
 
     @r.post("/staff/escalations/{eid}/accept")
     def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):

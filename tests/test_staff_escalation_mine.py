@@ -28,8 +28,14 @@ def accept(w, user="ann"):
 
 def test_none_open_is_200_open_null_with_the_presence(w):
     w.ready()
-    assert get(w).json() == {"open": None, "presence": "ready"}
-    assert get(w, "nobody").json() == {"open": None, "presence": None}  # same shape: no oracle on who exists
+    assert get(w).json() == {"open": None, "presence": "ready", "reason": None}
+    assert get(w, "nobody").json() == {"open": None, "presence": None, "reason": None}  # same shape: no oracle on who exists
+
+
+def test_the_away_reason_comes_back_with_the_presence(w):
+    w.ready()
+    assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "meal"}, headers=w.h()).status_code == 200
+    assert get(w).json() == {"open": None, "presence": "not_ready", "reason": "meal"}
 
 
 def test_offered_or_queued_is_not_open_for_the_desk(w):
@@ -144,7 +150,7 @@ def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
     store = w.app.state.escalation.store
     store.put_presence(replace(store.presence("bob"), state="wrap_up"))
     b = get(w, "bob")
-    assert b.json() == {"open": None, "presence": "wrap_up"} and eid not in b.text and CALL not in b.text
+    assert b.json() == {"open": None, "presence": "wrap_up", "reason": None} and eid not in b.text and CALL not in b.text
 
 
 def test_a_mint_failure_is_503_media_unavailable_not_a_bare_500(w, monkeypatch):

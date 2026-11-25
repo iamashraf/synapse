@@ -1305,6 +1305,51 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatOut": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "presence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ready",
+                  "not_ready",
+                  "offline",
+                  "reserved",
+                  "on_call",
+                  "wrap_up"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presence"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ok",
+          "presence",
+          "reason"
+        ],
+        "title": "HeartbeatOut",
+        "type": "object"
+      },
       "Invite": {
         "properties": {
           "code": {
@@ -3286,7 +3331,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatOut"
+                }
               }
             },
             "description": "Successful Response"

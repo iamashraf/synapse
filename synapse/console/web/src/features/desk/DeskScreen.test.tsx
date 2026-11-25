@@ -10,10 +10,11 @@ import { renderApp } from '@/test/helpers';
 import { deskTestIds } from './testIds';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const MINE = '/api/agent/escalations/mine';
 const refuse = (status: number, code: string) => json(status, { error: { code, message: 'x', ref: 'e-1' } });
 
 /** The fixture server, except where `override` answers first. */
-function serve(override: (path: string) => Response | undefined): void {
+function serve(override: (path: string) => Response | Promise<Response> | undefined): void {
   const transport: Transport = (request) => {
     const path = new URL(request.url, 'http://x.invalid').pathname;
     return Promise.resolve(override(path)).then((own) => own ?? fixtureTransport(request));
@@ -152,6 +153,17 @@ describe('desk follows the server presence', () => {
     expect(await screen.findByText('You are Not ready')).toBeTruthy();
     expect(screen.getByText('You missed an offer. Set Ready to take calls again.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByTestId(deskTestIds.awayReason)).toBeNull(); // no 'Away: Break' beside a server move
+  });
+
+  it('shows the reason another tab chose, not the picker default', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let on = false;
+    serve((path) => (path === '/api/agent/heartbeat' ? (on ? beat('not_ready', 'meal') : beat('ready')) : undefined));
+    await goReady();
+    on = true;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await waitFor(() => { expect(screen.getByTestId(deskTestIds.awayReason).textContent).toBe('Away: Meal'); });
   });
 
   it('says the connection dropped for connection_lost', async () => {
@@ -166,30 +178,113 @@ describe('desk follows the server presence', () => {
 
   it('ignores a reply with an unknown state', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let on = false;
-    serve((path) => (path === '/api/agent/heartbeat' ? (on ? beat('weird', 'missed_offer') : beat('ready')) : undefined));
-    await goReady();
-    on = true;
+    serve((path) => (path === MINE ? json(200, { open: null, presence: 'not_ready', reason: 'meal' }) : path === '/api/agent/heartbeat' ? beat('weird', 'missed_offer') : undefined));
+    renderApp('/desk');
+    await screen.findByText('You are away');
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('You are away')).toBeTruthy();
     expect(screen.queryByText('You are Not ready')).toBeNull();
   });
 
-  it('does not let a reply to a beat sent before the click on Ready undo the click', async () => {
-    let release: (r: Response) => void = () => undefined;
-    let first = true;
-    serve((path) => {
-      if (path !== '/api/agent/heartbeat') return undefined;
-      if (!first) return beat('ready');
-      first = false;
-      return new Promise<Response>((done) => { release = done; }) as unknown as Response;
+  it('shows Offline for a restored state it does not know', async () => {
+    serve((path) => (path === MINE ? json(200, { open: null, presence: 'weird', reason: null }) : undefined));
+    renderApp('/desk');
+    await screen.findByText('You are offline');
+  });
+
+  it('restores the away reason from the server', async () => {
+    serve((path) => (path === MINE ? json(200, { open: null, presence: 'not_ready', reason: 'training' }) : undefined));
+    renderApp('/desk');
+    await waitFor(() => { expect(screen.getByTestId(deskTestIds.awayReason).textContent).toBe('Away: Training'); });
+  });
+
+  describe('latches', () => {
+    let n = 0;
+    let presenceGate: Promise<void> = Promise.resolve();
+    const beats = new Map<number, Promise<Response> | Response>();
+    const gates = () => {
+      let open: () => void = () => undefined;
+      presenceGate = new Promise<void>((done) => { open = done; });
+      return open;
+    };
+    function run(mine: Response | Promise<Response> = json(200, { open: null, presence: 'offline', reason: null })) {
+      n = 0;
+      beats.clear();
+      presenceGate = Promise.resolve();
+      serve((path) => {
+        if (path === MINE) return mine;
+        if (path === '/api/agent/heartbeat') { n += 1; return beats.get(n) ?? beat('offline'); }
+        if (path === '/api/agent/presence') return presenceGate.then(() => json(200, { state: 'ready' }));
+        return undefined;
+      });
+    }
+    const held = () => { let release: (r: Response) => void = () => undefined; const p = new Promise<Response>((done) => { release = done; }); return { p, release }; };
+    const pressed = () => screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed');
+
+    it('a late reply to a beat sent before the click cannot undo Ready', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const two = held();
+      run();
+      beats.set(2, two.p);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderApp('/desk');
+      await screen.findByText('You are offline');
+      await vi.advanceTimersByTimeAsync(15_000); // beat 2 goes out and is held
+      await user.click(screen.getByRole('button', { name: 'Ready' }));
+      await waitFor(() => { expect(pressed()).toBe('true'); });
+      two.release(beat('offline'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(pressed()).toBe('true');
     });
-    await goReady();
-    await screen.findAllByTestId(deskTestIds.offer);
-    release(beat('not_ready', 'missed_offer'));
-    await new Promise((done) => setTimeout(done, 50));
-    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByText('You are Not ready')).toBeNull();
+
+    it('a reply that arrives while the status change is in flight is not applied, and not later either', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      run();
+      beats.set(2, beat('not_ready', 'missed_offer'));
+      const open = gates();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderApp('/desk');
+      await screen.findByText('You are offline');
+      await user.click(screen.getByRole('button', { name: 'Ready' })); // the PUT is held
+      await vi.advanceTimersByTimeAsync(15_000); // beat 2 (sent after the click) answers while the PUT is pending
+      expect(screen.queryByText('You are Not ready')).toBeNull();
+      open();
+      await waitFor(() => { expect(pressed()).toBe('true'); });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(screen.queryByText('You are Not ready')).toBeNull();
+      expect(pressed()).toBe('true');
+    });
+
+    it('a reply to a beat sent during the change, arriving after the ack, cannot undo it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const two = held();
+      run();
+      beats.set(2, two.p);
+      const open = gates();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderApp('/desk');
+      await screen.findByText('You are offline');
+      await user.click(screen.getByRole('button', { name: 'Ready' }));
+      await vi.advanceTimersByTimeAsync(15_000); // beat 2 goes out during the PUT and is held
+      open();
+      await waitFor(() => { expect(pressed()).toBe('true'); });
+      two.release(beat('offline'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(pressed()).toBe('true');
+    });
+
+    it('a beat that answers before the restore is not heard', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const restore = held();
+      run(restore.p);
+      beats.set(1, beat('not_ready', 'missed_offer'));
+      renderApp('/desk');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(screen.queryByText('You are Not ready')).toBeNull();
+      restore.release(json(200, { open: null, presence: 'ready', reason: null }));
+      await waitFor(() => { expect(pressed()).toBe('true'); });
+      expect(screen.queryByText('You are Not ready')).toBeNull();
+    });
   });
 });
 

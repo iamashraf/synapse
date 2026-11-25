@@ -83,9 +83,9 @@ export function fixtureWrapped(): void {
 
 /** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
 export function fixtureMine(): Record<string, unknown> {
-  if (!held) return { open: null, presence: null };
+  if (!held) return { open: null, presence: null, reason: null };
   const { body, wrap } = held;
   const callId = body['kind'] === 'voice' ? 'a210' : 'k1c7';
   const open = { history: [], history_dropped: 0, ...body, call_id: callId, state: wrap ? 'wrap_up' : 'live', ...(wrap ? { token: null, ws_url: null } : {}) };
-  return { open, presence: wrap ? 'wrap_up' : 'on_call' };
+  return { open, presence: wrap ? 'wrap_up' : 'on_call', reason: null };
 }

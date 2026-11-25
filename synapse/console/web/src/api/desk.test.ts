@@ -143,7 +143,8 @@ describe('desk fixtures', () => {
 describe('restore answer', () => {
   const base = { eid: 'a1b2c3d4e5f6', call_id: 'c1', state: 'live', room: 'call-c1', identity: 'agent-human-ann', history: [], history_dropped: 0 };
   it('is null when nothing is open', () => {
-    expect(parseRestore({ open: null, presence: null })).toEqual({ open: null, presence: null });
+    expect(parseRestore({ open: null, presence: null })).toEqual({ open: null, presence: null, reason: null });
+    expect(parseRestore({ open: null, presence: 'not_ready', reason: 'meal' })).toEqual({ open: null, presence: 'not_ready', reason: 'meal' });
   });
   it('reads a voice call with its token and ws_url, and a wrap-up without', () => {
     const v = parseRestore({ open: { ...base, kind: 'voice', token: 't', ws_url: 'ws://x:1' }, presence: 'on_call' });

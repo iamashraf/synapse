@@ -67,7 +67,7 @@ describe('shell', () => {
     renderApp('/users');
     expect(await screen.findByText('Not available')).toBeTruthy();
     await screen.findByRole('main');
-    expect(spy.mock.calls.map(([request]) => request.url).filter((url) => !url.endsWith('/heartbeat'))).toEqual(['/api/me']);
+    expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me', '/api/agent/heartbeat']); // the agent's beat, and no data for /users
   });
 
   it('keeps the desk heartbeat running on another page for an agent', async () => {

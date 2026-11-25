@@ -78,6 +78,19 @@ def router(ctx: Ctx) -> APIRouter:
             raise HTTPException(503, "not available")
         return ctx.call_actions(call_id)
 
+    @r.get("/staff/calls/{call_id}/refusals")
+    def call_refusals(call_id: str):
+        ctx.fresh(call_id)  # 404 for an unknown call
+        if ctx.call_refusals is None:
+            raise HTTPException(503, "not available")
+        return ctx.call_refusals(call_id)
+
+    @r.get("/staff/refusals")
+    def refusals(limit: int = Query(100, ge=1, le=500)):
+        if ctx.refusals is None:
+            raise HTTPException(503, "not available")
+        return ctx.refusals(limit)
+
     @r.get("/staff/calls/{call_id}")
     def detail(call_id: str):
         call = ctx.fresh(call_id)

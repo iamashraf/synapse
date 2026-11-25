@@ -83,6 +83,12 @@ class RateLimit:
         self._hits: dict[str, deque] = {}
         self._lock = threading.Lock()
 
+    def full(self, key: str) -> bool:
+        """True when `allow` would refuse now; spends nothing."""
+        now = self.clock()
+        with self._lock:
+            return len([t for t in self._hits.get(key, ()) if t > now - self.window]) >= self.limit
+
     def allow(self, key: str) -> bool:
         now = self.clock()
         with self._lock:

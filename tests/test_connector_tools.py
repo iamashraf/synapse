@@ -3,6 +3,7 @@ import asyncio
 import json
 import threading
 import time
+from pathlib import Path
 
 import os
 
@@ -723,3 +724,28 @@ def test_canary_put_without_a_csrf_token_is_rejected(tmp_path, monkeypatch):  # 
     for h in ({}, {"X-CSRF-Token": "wrong"}):
         assert env.admin.put("/api/tools/lookup_crm/canary", json={"share": 5, "calls": []}, headers=h).status_code in (400, 403)
     assert env.admin.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}
+
+
+def test_chain_route_missing_root_is_empty_unreadable_root_is_503(tmp_path, monkeypatch):
+    _, env = setup(tmp_path, monkeypatch, chain=True)
+    move(env, "approve", "canary", "activate")
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    assert r.status_code == 200 and not [i for i in r.json()["items"] if i["action"] == "tools.call"]  # no chain dir yet
+    real = Path.stat
+
+    def deny(self, *a, **k):
+        if self.name == "chain":
+            raise PermissionError(13, "denied")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "stat", deny)
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+
+
+def test_chain_route_missing_root_with_a_bad_key_folder_is_unreadable(tmp_path, monkeypatch):
+    _, env = setup(tmp_path, monkeypatch, chain=True)
+    for f in (tmp_path / "keys").iterdir():
+        f.unlink()
+    (tmp_path / "keys" / "junk").write_text("x")
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    assert r.status_code == 503 and "audit_chain_unreadable" in r.text

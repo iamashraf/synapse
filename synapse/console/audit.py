@@ -26,6 +26,8 @@ REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "
                      "ingested", "approved", "rejected", "outcome unknown", "write failed",  # document routes, as the knowledge service answers
                      "invalid name", "unsupported type", "too large", "too many pages", "archive too large", "encrypted", "corrupt",
                      "invalid document", "already exists", "not found",
+                     "withdrawn", "in use", "rollback failed",  # the document withdraw route
+                     "reviewed",  # the answer review route
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "422", "429", "500", "502", "503"})
 
 

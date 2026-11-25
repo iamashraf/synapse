@@ -91,7 +91,7 @@ RULES: tuple[Rule, ...] = (
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
-                   "staff.demo_simulator", "staff.call_actions_read"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+                   "staff.demo_simulator", "staff.call_actions_read", "staff.refusals_read"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
 
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
@@ -102,7 +102,7 @@ RULES: tuple[Rule, ...] = (
     # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
     Rule("P36", F({"staff.events_read", "staff.signal_write"}), listeners=INTERNAL, identities=F({"observer"})),
     Rule("P37", F({"knowledge.answers_read"}), listeners=INTERNAL, identities=F({"console"})),  # the answers page reads the log: read-only, no call binding
-    Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write"}), listeners=INTERNAL, identities=F({"console"})),  # the documents page: drafts, approve; the service adds its own bearer
+    Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"}), listeners=INTERNAL, identities=F({"console"})),  # console writes behind the write bearer: drafts, approve, answer review; the service adds its own bearer
     Rule("P28", F({"staff.manage"}), effect="deny"),
 ) + ESCALATION_RULES
 

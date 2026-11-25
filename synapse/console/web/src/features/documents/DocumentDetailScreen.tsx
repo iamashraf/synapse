@@ -1,19 +1,24 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, ConfirmDialog, EmptyState, formatDate, IdText, Panel, Pill, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, formatDate, formatDateTime, IdText, Panel, Pill, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
-import { useApprove, useDocument, useReject, type DocDetail } from './queries';
+import { useApprove, useDocument, useReject, useWithdraw, type DocDetail } from './queries';
 import './documents.css';
 
-type Open = 'approve' | 'reject' | null;
+type Open = 'approve' | 'reject' | 'withdraw' | null;
+interface Done { readonly title: string; readonly note?: string; readonly tone: 'verified' | 'warning' }
 
-function Failure({ error }: { readonly error: unknown }) {
+// A write that timed out or lost the network may have landed: only a refusal says nothing changed.
+const outcomeUnknown = (error: unknown) => isApiError(error) && (error.code === 'outcome_unknown' || error.kind === 'timeout' || error.kind === 'network');
+
+function Failure({ error, fallback }: { readonly error: unknown; readonly fallback: string }) {
+  const unknown = outcomeUnknown(error);
   return (
-    <Banner tone="danger" title={isApiError(error) && error.code === 'outcome_unknown' ? m.detail.unknownTitle : m.detail.failedTitle}>
-      {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
+    <Banner tone="danger" title={unknown ? m.detail.unknownTitle : m.detail.failedTitle}>
+      {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : unknown ? m.detail.unknownBody : fallback}
       {isApiError(error) && error.ref !== undefined && <> <IdText value={error.ref} label="reference" copy /></>}
     </Banner>
   );
@@ -23,10 +28,12 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
   const can = useCan();
   const approve = useApprove();
   const reject = useReject();
+  const withdraw = useWithdraw();
   const [open, setOpen] = useState<Open>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const actionable = d.status === 'draft' && !d.builtin && can('document.approve');
-  const close = () => { setOpen(null); approve.reset(); reject.reset(); };
+  const withdrawable = d.status === 'approved' && !d.builtin && can('document.withdraw');
+  const close = () => { setOpen(null); approve.reset(); reject.reset(); withdraw.reset(); };
   return (
     <div className="dc-cols">
       <div className="dc-aside">
@@ -34,7 +41,7 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           <p className="sm muted">{m.detail.previewNote}</p>
           <p className="dc-preview"><UntrustedText text={d.preview} /></p>
         </Panel>
-        {done !== null && <div aria-live="polite"><Banner tone="verified" title={done}>{m.detail.approvedNote}</Banner></div>}
+        {done !== null && <div aria-live="polite"><Banner tone={done.tone} title={done.title}>{done.note}</Banner></div>}
       </div>
       <div className="dc-aside">
         <Panel title={m.detail.facts}>
@@ -43,19 +50,24 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
             <dt>{m.detail.labels.audience}</dt><dd><AudiencePill audience={d.audience} /></dd>
             <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date, { timeZone: 'UTC' })}</dd>
             <dt>{m.detail.labels.approver}</dt><dd>{d.status === 'draft' ? m.detail.pending : <UntrustedText text={d.approved_by} />}</dd>
+            {d.status === 'withdrawn' && <>
+              <dt>{m.detail.labels.withdrawnBy}</dt><dd>{d.withdrawn_by === null ? m.detail.notRecorded : <UntrustedText text={d.withdrawn_by} />}</dd>
+              <dt>{m.detail.labels.withdrawnOn}</dt><dd className="mono">{d.withdrawn_at === null ? m.detail.notRecorded : formatDateTime(d.withdrawn_at, { timeZone: 'UTC' })}</dd>
+            </>}
             <dt>{m.detail.labels.sections}</dt><dd className="mono">{d.sections}</dd>
             <dt>{m.detail.labels.chars}</dt><dd className="mono">{d.chars.toLocaleString('en-GB')}</dd>
             <dt>{m.detail.labels.hash}</dt><dd className="mono">{d.sha256.slice(0, 16)}</dd>
           </dl>
         </Panel>
-        <Panel title={d.status === 'draft' ? m.status.draft : m.status.approved}>
-          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : m.detail.approvedNote}</p>
+        <Panel title={m.status[d.status]}>
+          <p className="sm">{d.builtin ? m.detail.builtin : d.status === 'draft' ? m.detail.draftNote : d.status === 'withdrawn' ? m.detail.withdrawnNote : m.detail.approvedNote}</p>
           {actionable && (
             <div className="row dc-pills dc-act">
               <Button variant="primary" onClick={() => { setOpen('approve'); }}>{m.detail.approve}</Button>
               <Button variant="danger" onClick={() => { setOpen('reject'); }}>{m.detail.reject}</Button>
             </div>
           )}
+          {withdrawable && <div className="row dc-pills dc-act"><Button variant="danger" onClick={() => { setOpen('withdraw'); }}>{m.detail.withdraw}</Button></div>}
         </Panel>
       </div>
       <ConfirmDialog
@@ -65,8 +77,8 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.approveConfirm}
         requireText={d.id}
         busy={approve.isPending}
-        problem={approve.error !== null && <Failure error={approve.error} />}
-        onConfirm={() => { approve.mutate(d.id, { onSuccess: () => { setDone(m.detail.approvedDone); close(); } }); }}
+        problem={approve.error !== null && <Failure error={approve.error} fallback={m.detail.fallback.approve} />}
+        onConfirm={() => { approve.mutate(d.id, { onSuccess: () => { setDone({ title: m.detail.approvedDone, note: m.detail.approvedNote, tone: 'verified' }); close(); } }); }}
         onCancel={close}
       />
       <ConfirmDialog
@@ -77,8 +89,26 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         confirmLabel={m.detail.rejectConfirm}
         requireText={d.id}
         busy={reject.isPending}
-        problem={reject.error !== null && <Failure error={reject.error} />}
+        problem={reject.error !== null && <Failure error={reject.error} fallback={m.detail.fallback.reject} />}
         onConfirm={() => { reject.mutate(d.id, { onSuccess: () => { close(); back(); } }); }}
+        onCancel={close}
+      />
+      <ConfirmDialog
+        open={open === 'withdraw'}
+        tone="danger"
+        title={m.detail.withdrawTitle}
+        consequence={m.detail.withdrawConsequence}
+        confirmLabel={m.detail.withdrawConfirm}
+        requireText={d.id}
+        busy={withdraw.isPending}
+        problem={withdraw.error !== null && <Failure error={withdraw.error} fallback={m.detail.fallback.withdraw} />}
+        onConfirm={() => {
+          withdraw.mutate(d.id, {
+            onSuccess: () => { setDone({ title: m.detail.withdrawnDone, tone: 'verified' }); close(); },
+            // The server withdrew it, then its own cleanup failed: show it as withdrawn, with the server's notice.
+            onError: (e) => { if (isApiError(e) && e.code === 'withdrawn_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.withdrawnDone, tone: 'warning' }); close(); } },
+          });
+        }}
         onCancel={close}
       />
     </div>

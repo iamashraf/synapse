@@ -101,7 +101,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "admin+agent": {
@@ -222,7 +223,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "admin+supervisor": {
@@ -377,6 +379,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read",
       "flows.draft",
@@ -391,7 +394,8 @@
       "retrieval.read",
       "retrieval.write",
       "document.read",
-      "document.approve"
+      "document.approve",
+      "document.withdraw"
     ]
   },
   "agent": {
@@ -536,6 +540,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read"
     ]
@@ -725,6 +730,7 @@
       "reviews.read",
       "reviews.score",
       "answer.read",
+      "answer.review",
       "cost.read",
       "audit.read"
     ]

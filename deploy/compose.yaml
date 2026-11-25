@@ -223,7 +223,7 @@ services:
       # the answers page reads knowledge's answer log: plain http inside the compose network (https under the mtls overlay), with its own bearer
       CONSOLE_KNOWLEDGE_URL: http://knowledge:8802
       CONSOLE_KNOWLEDGE_TOKEN_FILE: /run/secrets/knowledge_read_token
-      CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the documents page's bearer: a separate secret from the read token
+      CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the documents page's and the answer review's bearer: a separate secret from the read token
     secrets: [staff_token, studio_gateway_token, knowledge_read_token, knowledge_write_token]
     volumes:
       - ../flows:/app/flows
@@ -281,7 +281,7 @@ services:
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
       KNOWLEDGE_DB: /data/answers.db
       KNOWLEDGE_READ_TOKEN_FILE: /run/secrets/knowledge_read_token  # the bearer for GET /answers (the console's); mounted here and in console only
-      KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the bearer for /documents (upload, approve); drafts and approved files live in /data
+      KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the bearer for /documents (upload, approve) and POST /answers/{id}/review; drafts and approved files live in /data
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"

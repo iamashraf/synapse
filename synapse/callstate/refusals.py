@@ -1,0 +1,61 @@
+"""Refused verification and hand-off attempts from call-state's own audit file, cut down to time, act and outcome (plus the
+last 6 characters of the call id across calls). No customer ids, reasons, trace ids, agents or steps leave."""
+import json
+import re
+from pathlib import Path
+
+from synapse.callstate.actions import _utc_z
+
+REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff")
+TAIL_BYTES = 2_000_000
+_CALL_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _refused(row) -> bool:
+    return isinstance(row, dict) and row.get("action") in REFUSAL_ACTIONS and row.get("outcome") == "refused"
+
+
+def read_call_refusals(path: Path, call_id: str, limit: int = 100) -> dict:
+    items, truncated = [], False
+    try:
+        # shortcut: scans the whole AUDIT_LOG per read (about 336 KB live), upgrade to a per-call index past a few MB
+        with Path(path).open() as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue  # a write in flight
+                if not _refused(row) or row.get("call_id") != call_id:
+                    continue
+                if len(items) == limit:
+                    truncated = True
+                    break
+                items.append({"at": _utc_z(row.get("ts")), "action": row["action"], "outcome": "refused"})
+    except FileNotFoundError:
+        pass
+    return {"items": items, "truncated": truncated}
+
+
+def read_refusals(path: Path, limit: int) -> dict:
+    try:
+        with Path(path).open("rb") as f:
+            start = max(0, f.seek(0, 2) - TAIL_BYTES)
+            f.seek(max(0, start - 1))
+            data = f.read()
+    except FileNotFoundError:
+        return {"items": []}
+    if start:  # data begins one byte early, so dropping through the first newline drops a cut line and only a cut line
+        data = data.partition(b"\n")[2]
+    items = []
+    for line in reversed(data.splitlines()):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        cid = row.get("call_id") if isinstance(row, dict) else None
+        if not _refused(row) or not isinstance(cid, str) or not _CALL_ID.fullmatch(cid):
+            continue
+        items.append({"at": _utc_z(row.get("ts")), "call_ref": cid[-6:], "action": row["action"], "outcome": "refused"})
+        if len(items) == limit:
+            break
+    return {"items": items}

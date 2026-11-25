@@ -22,3 +22,27 @@ export const actionMessages = {
   } satisfies Record<ActionName, string>,
   outcomes: { done: 'Done', refused: 'Refused' },
 } as const;
+
+export const REFUSAL_ACTIONS = ['chat_verify_start', 'otp_verify', 'dob_verify', 'verify', 'voice_verify', 'handoff'] as const;
+export type RefusalAction = (typeof REFUSAL_ACTIONS)[number];
+
+export const refusalMessages = {
+  title: 'Refused attempts',
+  loading: 'Loading refused attempts',
+  empty: 'No refused attempts on this call',
+  forbidden: 'Refused attempts are visible to supervisors.',
+  errorTitle: 'Refused attempts are not available',
+  errorBody: 'The refused attempts could not be read. The call itself is not affected.',
+  footer: 'Recorded by call-state. What the caller typed is never kept.',
+  columns: { time: 'Time', action: 'Attempt', outcome: 'Outcome' },
+  labels: {
+    chat_verify_start: 'Chat identity check',
+    otp_verify: 'One-time code',
+    dob_verify: 'Date of birth',
+    verify: 'Keypad PIN',
+    voice_verify: 'Voice match',
+    handoff: 'Hand-off to a specialist',
+  } satisfies Record<RefusalAction, string>,
+  refused: 'Refused',
+  unknownTime: 'Unknown',
+} as const;

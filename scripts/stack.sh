@@ -328,9 +328,10 @@ up() {
   ensure_staff_token
   ensure_studio_secrets  # the console mounts the studio gateway token on every up
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
-  ensure_knowledge_write_token  # and the documents write token
+  ensure_knowledge_write_token  # and the write token (documents and answer review)
   ensure_flows_lock
   ensure_demo_pepper  # demo only: call-state's date-of-birth pepper
+  ensure_tools_audit_key  # demo only: the tool-call chain key
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
@@ -649,6 +650,13 @@ ensure_studio_secrets() {
     || { echo "could not create the studio audit key" >&2; exit 1; }
 }
 
+# STACK_DEMO=1 only: the HMAC key of the tool-call audit chain (agent writes, console verifies; compose.demo.yaml mounts it read-only). Made once, never printed.
+ensure_tools_audit_key() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/tools" --if-absent >/dev/null \
+    || { echo "could not create the tools audit key" >&2; exit 1; }
+}
+
 # The answers read token (knowledge GET /answers, the console's bearer): made once, owner-only, git-ignored, mounted into knowledge and
 # console only. An existing token is kept, never rotated, never printed.
 ensure_knowledge_read_token() {
@@ -662,7 +670,7 @@ ensure_knowledge_read_token() {
   chmod 600 "$f"
 }
 
-# The documents write token (knowledge /documents, the console's bearer): same rules as the read token, its own file.
+# The write token (knowledge /documents and POST /answers/{id}/review, the console's bearer): same rules as the read token, its own file.
 ensure_knowledge_write_token() {
   f="$ROOT/.secrets/knowledge/write_token"
   if [ ! -f "$f" ]; then
@@ -691,6 +699,7 @@ studio() {
 ensure_secrets() {
   ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
   STACK_DEMO=1 ensure_demo_pepper
+  STACK_DEMO=1 ensure_tools_audit_key
   echo "ensure-secrets ok"
 }
 
@@ -731,6 +740,7 @@ recreate() {
   esac
   placeholders_for_missing
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
+  ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
   ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
   export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
   set -- $list

@@ -1,25 +1,31 @@
-"""Knowledge answers for supervisors and admins: GET /api/answers, GET /api/answers/{answer_id} (action answer.read).
+"""Knowledge answers for supervisors: GET /api/answers, GET /api/answers/{answer_id} (answer.read) and
+POST /api/answers/{answer_id}/review (answer.review).
 
-Read-only. The rows come from the knowledge service's answer log over mutual TLS as the console identity (the service allows
+The reads use the read bearer. The rows come from the knowledge service's answer log over mutual TLS as the console identity (the service allows
 only that identity). Every string leaves through the models below, masked again, and a key the models do not name is dropped.
 The detail read writes one audit row (answer:<id>, no body); the list writes none. Any upstream failure is one fixed 503.
+The review goes through a separate client with the write bearer. The reviewer is the signed-in user, never the body. The note
+goes upstream only (stored masked there): never echoed, logged or put in the audit row, which holds an attempt row and a result row.
 """
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
-from .calls_api import Id, Name, Stamp, _trace
+from .calls_api import Id, Name, Stamp, TraceId, _trace
 from .errors import ApiError
 from .masking import Masked, safe
+from .names import approver_name
+from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 LIST_CAP = 100   # the knowledge service's cap; a larger limit here is a 422 before any upstream call
@@ -32,16 +38,30 @@ Status = safe(r"[a-z][a-z_]{0,19}")
 CallId = safe(r"[A-Za-z0-9_-]{1,64}")
 Check = Literal["pass", "fail", "not_run"]
 DOWN = ("dependency_down", "Answers are not available right now.")
+UNKNOWN = "The service did not answer in time. Check the answer before trying again."
+NOT_SAVED = ("dependency_down", "Nothing was changed.")
 
 
 @dataclass(frozen=True)
 class AnswersConfig:
     client: httpx.AsyncClient | None = None   # to the knowledge service (base URL set); None: not configured, the routes answer 503
+    writer: httpx.AsyncClient | None = None   # the same service with the write bearer, for reviews only; None: the review answers 503
 
 
 class Review(BaseModel):
     verdict: Literal["correct", "incorrect"]
     reviewed_at: Stamp = None
+
+
+class ReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdict: Literal["correct", "incorrect"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""   # counted after the strip
+
+
+class Reviewed(BaseModel):
+    answer_id: Id
+    review: Review
 
 
 class Item(BaseModel):
@@ -65,7 +85,7 @@ class Passage(BaseModel):
 
 
 class Detail(Item):
-    trace_id: Id = None   # an id only: no link, no token
+    trace_id: TraceId = None   # an id only (null when the worker had none): no link, no token
     spoken: Masked
     failures: list[Masked] = Field(max_length=10)
     checks: dict[Literal["citation", "figures", "advice", "currency"], Check]
@@ -76,11 +96,12 @@ class ItemList(BaseModel):
     answers: list[Item] = Field(max_length=LIST_CAP)
 
 
-masking.check_models([ItemList, Detail])
+masking.check_models([ItemList, Detail, Reviewed])
 
 
 def build_router(cfg: AnswersConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
+    limiter = RateLimit(time.time, limit=10)   # reviews: 10 a minute per session (under the app-wide 30, so this one answers)
 
     async def fetch(request: Request, path: str, params: dict | None = None) -> httpx.Response:
         """The upstream answer, or one fixed 503 for anything that is not a plain 200 or 404 (no upstream text travels on)."""
@@ -124,6 +145,56 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         if out["answer_id"] != answer_id:   # the service answered for another record: never show it
             raise ApiError(503, *DOWN)
         audit(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")   # a failed write is a 503 and nothing is returned
+        return out
+
+    async def write(request: Request, path: str, body: dict) -> httpx.Response:
+        """The upstream answer to a review (200 or 404), or a fixed 503: outcome_unknown on a timeout, else not saved."""
+        try:
+            with _trace(request):
+                resp = await cfg.writer.post(path, json=body, headers=inject_headers({}))
+        except httpx.HTTPError as e:
+            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": type(e).__name__}))
+            if isinstance(e, httpx.TimeoutException):   # the service may have saved it after we gave up
+                raise ApiError(503, "outcome_unknown", UNKNOWN) from None
+            raise ApiError(503, *NOT_SAVED) from None
+        if resp.status_code not in (200, 404):
+            log.warning(json.dumps({"event": "answers_upstream_failed", "status": resp.status_code}))
+            raise ApiError(503, *NOT_SAVED)
+        return resp
+
+    def saved(resp: httpx.Response, answer_id: str) -> dict:
+        """A 200's body; one that is too big, malformed or for another record is outcome_unknown (the review is probably stored)."""
+        try:
+            out = Reviewed.model_validate(resp.json()).model_dump() if len(resp.content) <= MAX_BODY else None
+        except (ValueError, ValidationError):
+            out = None
+        if out is None or out["answer_id"] != answer_id:
+            log.warning(json.dumps({"event": "answers_upstream_failed", "error_type": "shape"}))
+            raise ApiError(503, "outcome_unknown", UNKNOWN)
+        return out
+
+    @r.post("/answers/{answer_id}/review")
+    async def review_answer(answer_id: str, body: ReviewIn, request: Request, who: Subject = Depends(require("answer.review"))):
+        if not ANSWER_ID.fullmatch(answer_id):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if cfg.writer is None:
+            raise ApiError(503, "not_configured", "Reviews are not configured on this server.")
+        ctx, res = request.app.state.ctx, f"answer:{answer_id}"
+        if not limiter.allow(who.sid):
+            audit(ctx, who.user.id, "answer.review", res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many reviews. Try again in a minute.", headers={"Retry-After": "60"})
+        audit(ctx, who.user.id, "answer.review", res, "attempt", "ok")
+        try:
+            resp = await write(request, f"/answers/{answer_id}/review",
+                               {"verdict": body.verdict, "reviewer": approver_name(who.user), "note": body.note})
+            out = saved(resp, answer_id) if resp.status_code == 200 else None
+        except ApiError as e:
+            audit(ctx, who.user.id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
+            raise
+        if out is None:
+            audit(ctx, who.user.id, "answer.review", res, "failure", "not found")
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        audit(ctx, who.user.id, "answer.review", res, "success", "reviewed")
         return out
 
     return r

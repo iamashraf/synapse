@@ -60,6 +60,8 @@ CALLSTATE = _table({
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/actions": {"console"},
+    "GET /staff/calls/{call_id}/refusals": {"console"},
+    "GET /staff/refusals": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
@@ -111,11 +113,13 @@ KNOWLEDGE = _table({
     "POST /answers": AGENTS,
     "GET /answers": {"console"},   # the console's read-only answers page; no other identity
     "GET /answers/{answer_id}": {"console"},
+    "POST /answers/{answer_id}/review": {"console"},   # a supervisor's verdict; the write bearer on top (KNOWLEDGE_WRITE_TOKEN_FILE)
     "GET /documents": {"console"},   # the documents page: console only; a bearer on top (KNOWLEDGE_WRITE_TOKEN_FILE)
     "GET /documents/{doc_id}": {"console"},
     "POST /documents": {"console"},
     "POST /documents/{doc_id}/approve": {"console"},
     "DELETE /documents/{doc_id}": {"console"},
+    "POST /documents/{doc_id}/withdraw": {"console"},   # an admin withdraws an approved upload; the write bearer on top
     "GET /healthz": {"*"},
 })
 

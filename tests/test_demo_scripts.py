@@ -185,12 +185,19 @@ def test_reseed_with_no_store_skips_re_enrol_and_recreate(tmp_path):
     assert "no voiceprint store" in r.stdout.strip().splitlines()[-1]
 
 
-def test_reseed_with_a_missing_wav_folder_stops_before_changing_anything(tmp_path):
-    root = demo_root(tmp_path, wavs=False)
+@pytest.mark.parametrize("missing", ["wav folder", "one wav", "key", "key not moved yet"])
+def test_reseed_that_could_not_re_enrol_stops_before_changing_anything(tmp_path, missing):
+    root = demo_root(tmp_path, wavs=missing != "wav folder", key=missing not in ("key", "key not moved yet"))
+    if missing == "one wav":
+        (root / "results/demo-out/wav-voice/enrol-3.wav").unlink()
+    if missing == "key not moved yet":  # a stack enrolled before the key had its own folder
+        (root / ".secrets/demo/voiceprint/key").write_text(KEY + "\n")
     stub_scripts(root, tmp_path)
     r = reseed(root, env_with_fakes(tmp_path))
-    assert r.returncode == 1 and "wav-voice" in r.stderr and "C2001" in r.stderr
+    assert r.returncode == 1 and "C2001" in r.stderr and "nothing was changed" in r.stderr
     assert calls(tmp_path) == []  # nothing backed up, nothing reseeded
+    assert ("one-time key move" in r.stderr) == (missing == "key not moved yet")
+    assert KEY not in r.stdout + r.stderr
 
 
 def test_a_failed_re_enrol_stops_the_reseed_loudly(tmp_path):

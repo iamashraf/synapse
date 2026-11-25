@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pytest
 
@@ -130,3 +132,21 @@ def test_delete_rewrites_the_file_atomically_mode_600(files):
     again = VoicePrints.load(seed, key)
     assert not again.has("C1001") and again.has("C1002")
     assert oct(seed.stat().st_mode & 0o777) == "0o600" and [p.name for p in seed.parent.iterdir() if p.name.startswith(".vp-")] == []
+
+
+@pytest.mark.parametrize("step", ["fsync", "replace"])
+def test_a_crash_mid_rewrite_leaves_the_old_store_whole(files, monkeypatch, step):
+    """The erasure's rewrite: a failed fsync or rename keeps the old sealed file, the template in memory and no temp file."""
+    seed, key = files
+    VoicePrints({"C1001": unit(0), "C1002": unit(1)}).save(seed, KEY)
+    before = seed.read_bytes()
+    vp = VoicePrints.load(seed, key)
+
+    def boom(*a, **kw):
+        raise OSError("disk")
+    monkeypatch.setattr(os, step, boom)
+    with pytest.raises(OSError):
+        vp.delete("C1001")
+    monkeypatch.undo()
+    assert seed.read_bytes() == before and vp.has("C1001") and VoicePrints.load(seed, key).has("C1001")
+    assert [p.name for p in seed.parent.iterdir() if p.name.startswith(".vp-")] == []

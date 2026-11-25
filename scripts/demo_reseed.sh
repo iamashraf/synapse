@@ -23,7 +23,17 @@ run() { n="$1"; shift; command podman run --rm --name "synapse-reseed-$n-$TS" --
 
 # before any change: after an erasure C2001 must be re-enrolled, and a reseed that cannot do it would leave C2001 unenrolled unnoticed
 if [ -f "$VP/voiceprints.sealed" ]; then
-  [ -d "$WAVS" ] || { echo "no voice WAV folder at $WAVS: C2001 cannot be re-enrolled, so nothing was changed. Make it (demos/reseed-demo-callers.md, Voice enrolment) or set VOICE_WAV_DIR" >&2; exit 1; }
+  if [ ! -f "$KD/key" ]; then
+    if [ -f "$VP/key" ]; then
+      echo "the voiceprint key is still in $VP: C2001 cannot be re-enrolled, so nothing was changed. Do the one-time key move first (demos/reseed-demo-callers.md)" >&2
+    else
+      echo "no voiceprint key at $KD/key: C2001 cannot be re-enrolled, so nothing was changed (see demos/reseed-demo-callers.md, Voice enrolment)" >&2
+    fi
+    exit 1
+  fi
+  for i in 1 2 3; do
+    [ -r "$WAVS/enrol-$i.wav" ] || { echo "no $WAVS/enrol-$i.wav: C2001 cannot be re-enrolled, so nothing was changed. Make the WAVs (demos/reseed-demo-callers.md, Voice enrolment) or set VOICE_WAV_DIR" >&2; exit 1; }
+  done
 fi
 
 echo "1/6 backup"

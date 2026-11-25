@@ -90,7 +90,7 @@ What to know:
 
 | Step | What it does |
 |---|---|
-| Before any change | Stops with exit 1 if the WAV folder (`VOICE_WAV_DIR`, default `<repo>/results/demo-out/wav-voice`) is missing |
+| Before any change | Stops with exit 1 if the key or an `enrol-1..3.wav` (`VOICE_WAV_DIR`, default `<repo>/results/demo-out/wav-voice`) is missing. A key still in `voiceprint/` points at the one-time key move |
 | 4/6 voice re-enrol | `scripts/demo_voice_enrol.sh reenrol <WAV folder>`: prints `already enrolled`, or puts C2001 back and prints `re-enrolled`. It never makes a key. A failure stops the reseed with exit 1 |
 | 5/6 voice consent | Grants consent again (call_id `seed`), as call-state does at start. A failure prints a warning; recreate call-state with `STACK_DEMO=1` to grant it |
 | Last, only after `re-enrolled` | `STACK_DEMO=1 STACK_MTLS=<running> scripts/stack.sh recreate callstate`, so call-state loads the store. The stale-image guard still applies |

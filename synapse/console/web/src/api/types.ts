@@ -72,6 +72,7 @@ export const PERMISSIONS = [
   'reviews.read',
   'reviews.score',
   'answer.read',
+  'answer.review',
   'document.read',
   'document.approve',
   'erasure.run',

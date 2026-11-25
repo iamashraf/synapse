@@ -54,7 +54,7 @@ class Review(BaseModel):
 
 
 class ReviewIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid")
     verdict: Literal["correct", "incorrect"]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""   # counted after the strip
 

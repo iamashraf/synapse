@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addFixtureLayer, arrayOf, literal, nullable, num, object, request, str, type Endpoint } from '@/api';
 import { checkKeys } from './messages';
 
@@ -22,6 +22,10 @@ export type AnswerDetail = ReturnType<typeof parseDetail>;
 const listEndpoint = (filter: ListFilter): Endpoint<'/api/answers', never, ReturnType<typeof parseList>> =>
   ({ key: 'answersList', method: 'GET', path: '/api/answers', parse: parseList, search: filter === 'review' ? 'unreviewed=true&limit=50' : 'limit=50' });
 const detailEndpoint: Endpoint<'/api/answers/{answer_id}', never, AnswerDetail> = { key: 'answerDetail', method: 'GET', path: '/api/answers/{answer_id}', parse: parseDetail };
+const parseReviewed = object({ answer_id: str, review: object({ verdict: literal('correct', 'incorrect'), reviewed_at: nullable(str) }) });
+export interface ReviewBody { readonly verdict: 'correct' | 'incorrect'; readonly note: string }
+const reviewPost: Endpoint<'/api/answers/{answer_id}/review', ReviewBody, ReturnType<typeof parseReviewed>> =
+  { key: 'answerReview', method: 'POST', path: '/api/answers/{answer_id}/review', parse: parseReviewed };
 
 // The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).answersLayer(r));
@@ -32,4 +36,13 @@ export function useAnswerList(filter: ListFilter) {
 
 export function useAnswer(aid: string) {
   return useQuery({ queryKey: ['answers', 'detail', aid], queryFn: ({ signal }) => request(detailEndpoint, { params: { answer_id: aid }, signal }) });
+}
+
+/** Not optimistic. Refetched after any answer, even a failed one: an unknown outcome may have been saved. */
+export function useReview(aid: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReviewBody) => request(reviewPost, { params: { answer_id: aid }, body }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['answers'] }),
+  });
 }

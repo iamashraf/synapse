@@ -263,7 +263,7 @@ def test_review_reviewer_cannot_be_set_by_the_caller(renv, wr):
 @pytest.mark.parametrize("bad", [{"verdict": "correct", "extra": 1}, {"verdict": "maybe"}, {"verdict": "correct", "note": "x" * 501},
                                  {"verdict": "correct", "note": "  " + "x" * 501 + "  "}, {"verdict": "correct", "note": 5},
                                  {"verdict": "correct", "note": True}, {}])
-def test_review_body_strict(renv, wr, bad):
+def test_review_body_is_refused(renv, wr, bad):
     r = review(renv.sup, bad)
     assert r.status_code == 422 and wr.seen == [] and rrows(renv) == []
 

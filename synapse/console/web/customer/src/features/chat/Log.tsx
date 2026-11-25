@@ -11,7 +11,7 @@ function Row({ item, agent }: { item: Item; agent: string | null }) {
   }
   const me = item.from === 'you';
   const person = item.from === 'agent';
-  const who = me ? t('who_you') : person ? t('who_human', agent ?? '') : t('who_ai');
+  const who = me ? t('who_you') : person ? (agent ? t('who_human', agent) : t('who_person')) : t('who_ai');
   return (
     <div className={`msg ${me ? 'me' : person ? 'agent' : 'bot'}`}>
       <span className="who"><Icon name={me ? 'user' : person ? 'headset' : 'bot'} small />{who}</span>

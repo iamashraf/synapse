@@ -37,7 +37,7 @@ from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staf
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
+from synapse.workers.waiting import DirectivePump, on_pump_done, seed_after, set_mode
 
 log = logging.getLogger(__name__)
 
@@ -505,7 +505,15 @@ async def entrypoint(ctx: JobContext):
         def on_mode(mode: str) -> None:
             set_mode(deps, mode)
         staff = StaffOnCall()
-        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
+        def person_line(text: str) -> None:  # a person's typed reply: a transcript line for the chat, never spoken or sent to the model
+            try:
+                transcript.put_nowait(("person", text[:TRANSCRIPT_CHARS], "chat", None))
+            except asyncio.QueueFull:
+                log.warning("call %s: person line dropped, the queue is full", call_id)
+        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, person=person_line,
+                                  dead_end=lambda: end_call_no_colleague(deps, session))
+        if meta.resume:
+            await seed_after(client, deps.pump)
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)

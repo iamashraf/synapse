@@ -488,3 +488,45 @@ def test_every_staff_attempt_gets_one_terminal_row_under_P4D_and_the_legacy_log_
     assert {a for a, _, _ in legacy} <= {"staff.presence_set", "staff.escalation_accept", "staff.escalation_decline", "staff.wrapup"}
     assert ("staff.presence_set", "refused", "move not allowed") in legacy and ("staff.escalation_accept", "refused", "expired") in legacy
     assert "P-ESC-STF" not in all_text(chain) and "staff-gateway" not in all_text(chain) and not chain.degraded
+
+
+def test_person_reply_end_to_end_through_real_routes(w):
+    """C1: every hop is real. Fakes hid a reply that the worker dropped because 'person_say' had no spoken line."""
+    import asyncio
+
+    from synapse.workers.waiting import DirectivePump
+    call = w.c.post("/calls", json={"channel": "chat"}).json()
+    cid, token = call["call_id"], w.app.state.calls[call["call_id"]]["worker_token"]
+    wh = {"Authorization": f"Bearer {token}"}
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    assert _say(w, eid, "your card 4111 1111 1111 1111 is on its way").status_code == 200
+
+    class Adapter:  # the worker's client, with the HTTP hop replaced by the real route on the TestClient
+        async def directives(self, after, wait, mode=None):
+            r = await asyncio.to_thread(w.c.get, f"/calls/{cid}/directives", params={"after": after, "wait": 0}, headers=wh)
+            return r.json()
+
+    posted = []
+
+    def person(text):  # the same body the worker's transcript() sends
+        r = w.c.post(f"/calls/{cid}/transcript", json={"who": "person", "text": text, "seq": len(posted) + 1, "final": True}, headers=wh)
+        assert r.status_code == 204, r.text
+        posted.append(text)
+
+    async def one_poll():
+        pump = DirectivePump(Adapter(), (lambda t: asyncio.sleep(0)), lambda m: None, person=person)
+        task = asyncio.create_task(pump.run())
+        while not posted:
+            await asyncio.sleep(0.01)
+        task.cancel()
+    asyncio.run(asyncio.wait_for(one_poll(), 5))
+    ended = w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    assert ended.status_code in (200, 204), ended.text
+    text = w.c.get(f"/calls/{cid}/chat/stream", headers={"X-Keypad-Token": call["keypad_token"]}).text  # ends after the `ended` state
+    msgs = [json.loads(b.split("data: ", 1)[1].split("\n")[0]) for b in text.split("\n\n") if b.startswith("event: message")]
+    assert [m["role"] for m in msgs] == ["person"] and "4111 1111 1111 1111" not in msgs[0]["text"] and "on its way" in msgs[0]["text"]

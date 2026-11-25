@@ -44,8 +44,9 @@ def is_cancel(text: str) -> bool:
 class DirectivePump:
     def __init__(self, client, say: Callable[[str], Awaitable[None]], on_mode: Callable[[str], None], *,
                  wait: float = 20.0, fail_safe: float = 60.0, clock=time.monotonic, backoff: float = 1.0,
-                 dead_end: Callable[[], Awaitable[bool]] | None = None):
+                 dead_end: Callable[[], Awaitable[bool]] | None = None, person: Callable[[str], None] | None = None):
         self.client, self.say, self.on_mode = client, say, on_mode
+        self.person = person  # a person's typed chat reply: posted as a person line, never spoken
         self.dead_end = dead_end  # no person is coming: True when it ended the call itself, in place of the directive's line
         self.wait, self.fail_safe, self.clock, self.backoff = wait, fail_safe, clock, backoff
         self.after = 0
@@ -73,6 +74,10 @@ class DirectivePump:
                     if d["seq"] <= self.after:
                         continue
                     self.after = d["seq"]
+                    if d["key"] == "person_say":
+                        if self.person is not None and isinstance(d.get("text"), str) and d["text"]:
+                            self.person(d["text"])
+                        continue
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
@@ -96,6 +101,18 @@ class DirectivePump:
             log.warning("directive polls failing, back to active: %s", type(e).__name__)
             self.on_mode("active")
         await asyncio.sleep(self.backoff)
+
+
+async def seed_after(client, pump: DirectivePump) -> None:
+    """A resumed worker starts after what call-state already holds, so an old person turn is not posted twice.
+    shortcut: a person turn sent during the restart gap is not delivered, upgrade when a worker restart mid-chat is seen."""
+    try:
+        answer = await client.directives(0, 0)
+        pump.consumed(max(d["seq"] for d in answer["directives"]))
+    except ValueError:  # no directives yet
+        pass
+    except Exception as e:
+        log.warning("could not seed the directive cursor: %s", type(e).__name__)
 
 
 def on_pump_done(on_mode: Callable[[str], None]):

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
+from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done, seed_after
 
 
 pytestmark = pytest.mark.anyio
@@ -256,3 +256,60 @@ async def test_a_dead_pump_task_hands_the_call_back_to_active(caplog):
 async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
     pump, client, _, modes = await run_pump([ans("passive"), ans("active")])
     assert client.modes[:3] == ["active", "passive", "active"] and modes[:2] == ["passive", "active"]
+
+
+# a person's typed chat reply is routed to the person sink, never spoken
+
+def person(seq, text="hello there"):
+    return {"mode": "waiting", "directives": [{"seq": seq, "key": "person_say", "display_name": "Ann", **({"text": text} if text is not ... else {})}]}
+
+
+async def test_person_say_goes_to_the_person_sink_not_say():
+    got = []
+    pump, _, spoken, _ = await run_pump([person(1)], person=got.append)
+    assert got == ["hello there"] and spoken == [] and pump.after == 1 and pump.malformed == 0
+
+
+@pytest.mark.parametrize("text", [..., None, "", 7])
+async def test_person_say_without_text_is_skipped(text):
+    got = []
+    pump, _, spoken, _ = await run_pump([person(1, text)], person=got.append)
+    assert got == [] and spoken == [] and pump.after == 1 and pump.malformed == 0
+
+
+async def test_person_say_with_no_person_sink_is_dropped_quietly():
+    pump, _, spoken, _ = await run_pump([person(1)])
+    assert spoken == [] and pump.after == 1 and pump.malformed == 0
+
+
+async def test_person_say_never_counts_as_a_dead_end(monkeypatch):
+    from synapse.workers import waiting
+    monkeypatch.setattr(waiting, "DEAD_ENDS", frozenset({"person_say"}))
+
+    async def dead_end():
+        pytest.fail("a person turn is not a dead end")
+
+    got = []
+    await run_pump([person(1)], person=got.append, dead_end=dead_end)
+    assert got == ["hello there"]
+
+
+async def test_resumed_worker_does_not_repost_old_person_turns():
+    class Old:
+        async def directives(self, after, wait, mode=None):
+            assert (after, wait) == (0, 0)
+            return {"directives": [{"seq": 3, "key": "person_say", "text": "old"}, {"seq": 5, "key": "queued"}], "mode": "waiting"}
+
+    pump = DirectivePump(Old(), None, lambda m: None)
+    await seed_after(Old(), pump)
+    assert pump.after == 5
+
+
+async def test_seed_after_failure_starts_at_zero():
+    class Down:
+        async def directives(self, *a, **k):
+            raise OSError("down")
+
+    pump = DirectivePump(Down(), None, lambda m: None)
+    await seed_after(Down(), pump)
+    assert pump.after == 0

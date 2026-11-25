@@ -9,7 +9,7 @@
 .caller-opts legend { font-weight: var(--fw-semibold); margin-bottom: var(--s-2); }
 .caller-opts .opt { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-2); cursor: pointer; }
 .caller-opts .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-bg); }
-.caller-opts .opt:has(input:focus-visible) { outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+.caller-opts .opt:has(input:focus-visible) { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .caller-steps { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-2); }
 .caller-steps.numbered { list-style: none; padding: 0; counter-reset: step; gap: var(--s-3); }
 .caller-steps.numbered li { counter-increment: step; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1); padding-left: 2rem; position: relative; }
@@ -20,7 +20,8 @@
 .caller-chat .thread-log { height: clamp(10rem, calc(100dvh - 38rem), 32rem); max-height: none; }
 .caller-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-4); margin: 0; }
 .caller-kv dd { margin: 0; }
-h2:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+/* The state heading takes focus on each state change; scoped so the rule does not leak into other screens once this CSS loads. */
+.caller-stage h2:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .alert.tone-human { margin-block: var(--s-2); }
 /* Pretend-to-be card */
 .tc { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-1); background: var(--bg-sunken); }
@@ -38,4 +39,4 @@ h2:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 2px;
 .otp { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .otp.waiting { color: var(--text-3); font-size: var(--fs-sm); }
 .otp .code { font: var(--fw-semibold) var(--fs-h1) / 1 var(--font-mono); letter-spacing: var(--ls-mask); font-variant-numeric: tabular-nums; }
-@media (max-width: 48rem) { .verify input.in, .verify .btn, .verify summary { min-height: 44px; } }
+@media (max-width: 48rem) { .verify input.in, .verify .btn, .verify summary { min-height: var(--target-touch); } }

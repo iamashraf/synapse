@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORBIDDEN, cspDrift, scanEntries } from '../scripts/check-dist.mjs';
+import { FORBIDDEN, cspDrift, fontLicenceProblems, scanEntries } from '../scripts/check-dist.mjs';
 
 describe('check-dist scan', () => {
   it('passes a clean build', () => {
@@ -32,5 +32,15 @@ describe('check-dist CSP comparison', () => {
   });
   it('flags frame-ancestors in the meta', () => {
     expect(cspDrift(header, header)).toEqual(["meta has beyond the header: frame-ancestors 'none'"]);
+  });
+});
+
+describe('check-dist font licence', () => {
+  it('passes fonts with the licence beside them', () => {
+    expect(fontLicenceProblems(['dist/assets/IBMPlexSans-Regular-abc.woff2', 'dist/assets/IBM-Plex-LICENSE.txt'])).toEqual([]);
+  });
+  it('fails fonts without the licence, and a build with no fonts', () => {
+    expect(fontLicenceProblems(['dist/assets/IBMPlexSans-Regular-abc.woff2'])).toEqual(['font files ship without assets/IBM-Plex-LICENSE.txt']);
+    expect(fontLicenceProblems(['dist/index.html'])).toEqual(['no woff2 font files in the build']);
   });
 });

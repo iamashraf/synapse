@@ -1,6 +1,6 @@
 /* global console, process, window, document, history, dispatchEvent, PopStateEvent, URL, getComputedStyle */
 // Screenshots of the flow editor against the fixtures, next to the mockup frame, with layout asserts.
-// Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs <screen> [<screen>...]
+// Run: npm run dev:shots (fixtures, pinned "now", port 5174), then BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs <screen> [<screen>...]
 import { createRequire } from 'node:module';
 import { mkdtempSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -13,6 +13,8 @@ try {
   console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
   process.exit(2);
 }
+// The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
+const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const MOCKUP = `file://${homedir()}/notes/synapse/specs/2026-11-23-flow-editor-redesign-mockup-v2.html`;
 const OUT = process.env.SHOTS_OUT ?? mkdtempSync(join(tmpdir(), 'flow-editor-shots-'));
@@ -260,6 +262,7 @@ if (wanted.length === 0 || unknown.length > 0) {
 console.log(`output: ${OUT}`);
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await context.clock.setFixedTime(NOW);
 const page = await context.newPage();
 await page.goto(BASE + '/');
 await page.selectOption('select', 'admin'); // fixture user lives in memory: switch, then navigate client-side

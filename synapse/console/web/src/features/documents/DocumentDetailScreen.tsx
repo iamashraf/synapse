@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, ConfirmDialog, EmptyState, formatDate, formatDateTime, IdText, Panel, Pill, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, formatDate, formatDateTime, IdText, PageHeader, Panel, Pill, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
@@ -124,15 +124,11 @@ export default function DocumentDetailScreen() {
   const back = <a href="/knowledge/documents" onClick={(event) => { event.preventDefault(); goBack(); }}>{m.detail.back}</a>;
   return (
     <div className="dc">
-      {!query.isError && back}
-      {d && (
-        <header className="row dc-head">
-          <h1 className="mono">{d.id}</h1>
-          <StatusPill status={d.status} />
-          <AudiencePill audience={d.audience} />
-          <span className="sm"><UntrustedText text={d.title} /></span>
-        </header>
-      )}
+      {d ? (
+        <PageHeader back={back} title={<span className="mono">{d.id}</span>} status={<><StatusPill status={d.status} /><AudiencePill audience={d.audience} /></>}>
+          <UntrustedText text={d.title} />
+        </PageHeader>
+      ) : !query.isError && back}
       {d ? <Detail d={d} back={goBack} /> : query.isError ? (
         <Problem error={query.error} onRetry={() => { void query.refetch(); }} missing={<EmptyState title={m.detail.notFound.title} action={back}>{m.detail.notFound.body}</EmptyState>} />
       ) : <SkeletonRows label={m.detail.loading} />}

@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cspDrift, readDist } from './check-dist.mjs';
+import { cspDrift, fontLicenceProblems, readDist } from './check-dist.mjs';
 
 /* global console, process */
 export const FORBIDDEN = [
@@ -27,6 +27,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const hits = scanEntries(readDist(dir), { demoPhone: process.env.VITE_DEMO_PHONE === '1' });
   if (hits.length > 0) fail('Forbidden strings found in the customer build:', hits);
+  const fontProblems = fontLicenceProblems(readDist(dir).map((e) => e.file));
+  if (fontProblems.length > 0) fail('Fonts:', fontProblems);
   if (existsSync('dist')) {
     const leaks = scanEntries(readDist('dist'), { markers: CUSTOMER_MARKERS });
     if (leaks.length > 0) fail('Customer code found in the staff console build:', leaks);

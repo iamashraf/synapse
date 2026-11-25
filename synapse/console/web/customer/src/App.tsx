@@ -9,6 +9,7 @@ import type { State } from './state/machine';
 import type { CallerTransport, Channel, DemoPhone, Tier } from './transport/types';
 import { Icon, Sprite } from './ui/Icon';
 import { Pill } from './ui/parts';
+import '../../fonts/plex.css';
 import './styles/tokens.css';
 import './styles/caller.css';
 

@@ -233,7 +233,7 @@
     "nav": [
       {
         "group": "Monitor",
-        "icon": "calls",
+        "icon": "activity",
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
@@ -451,7 +451,7 @@
       },
       {
         "group": "Monitor",
-        "icon": "calls",
+        "icon": "activity",
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
@@ -651,7 +651,7 @@
     "nav": [
       {
         "group": "Monitor",
-        "icon": "calls",
+        "icon": "activity",
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"

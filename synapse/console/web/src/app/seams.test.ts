@@ -5,10 +5,11 @@ import { fixtureUsers } from '@/api/fixtures/data';
 import { routes } from './routes';
 import { findRoute } from './RouteOutlet';
 import { inNav } from '@/auth';
+import { navIcon } from '@/ui';
 
 // nav-by-roles.json is generated from the server's routes_table.py (python -m synapse.console nav-fixture)
 // and checked for staleness, so it is the server's permission and nav set.
-const server = Object.values(navByRoles) as { permissions: string[]; nav: { path: string }[] }[];
+const server = Object.values(navByRoles) as { permissions: string[]; nav: { path: string; icon: string }[] }[];
 const serverPermissions = new Set(server.flatMap((r) => r.permissions));
 const serverPaths = new Set(server.flatMap((r) => r.nav.map((n) => n.path)));
 
@@ -40,6 +41,19 @@ describe('web/gateway seams', () => {
     const declared = new Set<string>(PERMISSIONS);
     const used = [...routes.map((r) => r.permission), ...Object.values(fixtureUsers).flatMap((u) => u.permissions)];
     expect(used.filter((p) => p !== null && !declared.has(p))).toEqual([]);
+  });
+
+  it('every nav icon the server sends is a set icon or a mapped alias, never the fallback', () => {
+    const icons = new Set(server.flatMap((r) => r.nav.map((n) => n.icon)));
+    expect([...icons].filter((icon) => navIcon(icon) === undefined)).toEqual([]);
+  });
+
+  it('Tools and Settings, side by side in the admin nav, do not share a glyph', () => {
+    const admin = (navByRoles as Record<string, { nav: { id: string; icon: string }[] }>)['admin']?.nav ?? [];
+    const glyph = (id: string) => navIcon(admin.find((n) => n.id === id)?.icon ?? '');
+    expect(glyph('tools')).toBeDefined();
+    expect(glyph('settings')).toBeDefined();
+    expect(glyph('tools')).not.toBe(glyph('settings'));
   });
 
   it('every nav path the server returns resolves to a route', () => {

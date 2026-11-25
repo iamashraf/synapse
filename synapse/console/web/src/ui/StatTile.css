@@ -1,0 +1,7 @@
+/* The one stat anatomy (design language 9, figures): big figure, label under it, then the change or note. Tokens only. */
+.stat { display: grid; align-content: start; gap: 0; min-width: 0; }
+.stat.framed { padding: var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-2); background: var(--bg-surface); }
+.stat-v { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.stat-v.nil { color: var(--text-3); }
+.stat-l { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }
+.stat-c { margin-top: var(--s-1); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--text-2); }

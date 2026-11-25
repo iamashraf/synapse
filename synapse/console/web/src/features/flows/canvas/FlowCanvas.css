@@ -37,7 +37,7 @@
 .flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flows-canvas-start {
   position: absolute; top: calc(-1 * var(--s-2)); left: var(--s-2); height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
-  display: inline-flex; align-items: center; background: var(--text); color: var(--text-inverse); font-size: var(--fs-2xs); font-weight: var(--fw-semibold);
+  display: inline-flex; align-items: center; background: var(--text); color: var(--text-inverse); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
 }
 .flows-canvas-badge {
   position: absolute; top: calc(-1 * var(--s-2)); right: calc(-1 * var(--s-2)); display: inline-flex; align-items: center; justify-content: center;
@@ -55,7 +55,7 @@
 .flows-canvas-now {
   position: absolute; top: calc(-1 * var(--s-2)); right: var(--s-5);
   display: inline-flex; align-items: center; height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
-  background: var(--accent); color: var(--text-inverse); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); text-transform: uppercase;
+  background: var(--accent); color: var(--text-inverse); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
 }
 
 .flows-canvas-kind-entry { --bg: var(--accent-bg); --fg: var(--accent-strong); }
@@ -85,8 +85,8 @@
 }
 .flows-canvas-attach-mark .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .flows-canvas-attach-label {
-  position: absolute; top: calc(100% + var(--s-1)); left: 50%; transform: translateX(-50%); width: 44px;
-  font-size: var(--fs-2xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; overflow-wrap: anywhere;
+  position: absolute; top: calc(100% + var(--s-1)); left: 50%; transform: translateX(-50%); width: var(--attach-label-w); /* at 12 px Plex a 7-letter word fits, so names break between words */
+  font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 
@@ -100,7 +100,7 @@
 .flows-canvas-edge-label, .flows-canvas-stub {
   position: absolute; left: 0; top: 0; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-1); pointer-events: all; cursor: pointer;
   height: var(--count-h); padding: 0 var(--s-2); border: var(--bw) solid var(--line-strong); background: var(--bg-app); color: var(--text);
-  font-size: var(--fs-2xs); line-height: 1; white-space: nowrap; z-index: var(--z-top);
+  font-size: var(--fs-xs); line-height: 1; white-space: nowrap; z-index: var(--z-top);
 }
 .flows-canvas-edge-label { border-radius: var(--r-pill); }
 .flows-canvas-edge-label .ic, .flows-canvas-stub .ic { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--text-2); }
@@ -120,8 +120,8 @@
 }
 .flows-canvas-float.is-tools { left: var(--s-3); top: var(--s-3); }
 .flows-canvas-float.is-zoom { left: var(--s-3); bottom: var(--s-3); }
-.flows-canvas-float kbd { margin-left: var(--s-1); font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-2); }
-.flows-canvas-zoom { min-width: var(--s-7); text-align: center; font-size: var(--fs-2xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.flows-canvas-float kbd { margin-left: var(--s-1); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); }
+.flows-canvas-zoom { min-width: var(--s-7); text-align: center; font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .flows-canvas .flows-canvas-minimap { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); overflow: hidden; }
 .flows-canvas .flows-canvas-minimap svg { width: 100%; height: 100%; }
 .flows-canvas-minimap-node { fill: var(--line-strong); }
@@ -145,7 +145,7 @@
 .flows-canvas-attach.is-same { background: var(--bg-app); color: var(--text-2); }
 .flows-canvas-diff, .flows-canvas-attach-diff {
   position: absolute; display: inline-flex; align-items: center; gap: var(--s-1); height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
-  border: var(--bw) solid var(--line-strong); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); white-space: nowrap;
+  border: var(--bw) solid var(--line-strong); font-size: var(--fs-xs); font-weight: var(--fw-semibold); white-space: nowrap;
 }
 .flows-canvas-diff { top: calc(-1 * var(--s-2)); right: var(--s-2); }
 .flows-canvas-diff .ic { width: var(--icon-sm); height: var(--icon-sm); }

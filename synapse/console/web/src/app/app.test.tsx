@@ -19,7 +19,7 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states']); // the server's agent nav plus the fixture-only Panel states
     expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -169,6 +169,18 @@ describe('navigation drawer', () => {
 });
 
 describe('theme and storage', () => {
+  it('under 768 px the density and theme controls live in the profile menu, not the top bar', async () => {
+    // restoreMocks puts the setup's matchMedia back after the test.
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query.includes('767.98'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList);
+    renderApp('/desk');
+    const top = await screen.findByRole('banner');
+    expect(within(top).queryByRole('button', { name: 'Switch to dark theme' })).toBeNull();
+    await userEvent.click(within(top).getByRole('button', { expanded: false, name: /Agent|Ines|u-agent|Ari|Sol|Sam/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Compact' })).toBeTruthy();
+  });
+
   it('switches theme, remembers it per user, and stores nothing else in the browser', async () => {
     renderApp('/desk');
     await userEvent.click(await screen.findByRole('button', { name: 'Switch to dark theme' }));

@@ -33,7 +33,7 @@ export const messages = {
     illegal: { title: 'Not moved. This step is not allowed from the tool\'s current state.', body: 'Someone may have moved it first. The list is refreshed: check it and try again.' },
     forbidden: { title: 'Not moved. You cannot change tools.', body: 'Moving a tool needs an administrator.' },
     notFound: { title: 'Not moved. This tool no longer exists.', body: 'The list is refreshed.' },
-    other: { title: 'Not moved. Something went wrong.', body: 'The tool stays where it was. Try again.' },
+    other: { title: 'Not moved. The server did not complete the change.', body: 'The tool stays where it was. Try again.' },
   },
   ground: {
     title: 'Ground check',
@@ -65,7 +65,7 @@ export const messages = {
     id: 'Name', host: 'Host', port: 'Port',
     confirm: 'Ask to add this host',
     refused: { title: 'Not added. Only the owner can register hosts.', body: 'The owner adds connectors from the shell. The registry is unchanged.' },
-    other: { title: 'Not added. Something went wrong.', body: 'The registry is unchanged.' },
+    other: { title: 'Not added. The server did not complete the change.', body: 'The registry is unchanged.' },
     badPort: 'Enter a port from 1 to 65535.',
   },
   detail: {
@@ -91,7 +91,7 @@ export const messages = {
       conflict: { title: 'Not saved. The tool changed since you opened it.', body: 'The allow-list is reloaded: check it and try again.' },
       invalid: { title: 'Not saved. The server refused the values.', body: 'Share is 0 to 100. Call ids are up to 50 of 1 to 64 characters.' },
       notFound: { title: 'Not saved. This tool no longer exists.', body: 'The list is refreshed.' },
-      other: { title: 'Not saved. Something went wrong.', body: 'The stored allow-list is unchanged. Try again.' },
+      other: { title: 'Not saved. The server did not complete the change.', body: 'The stored allow-list is unchanged. Try again.' },
     },
   },
   audit: {

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
   EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  Link, StatTile, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -16,7 +16,8 @@ const tone: Record<Presence, { tone: Tone; icon: IconName }> = presenceTone;
 // shortcut: Table's spine has only ai/human/locked, so Ready gets none and Wrap-up borrows locked; upgrade when ui adds accent/warning spines.
 const spine: Partial<Record<Presence, Spine>> = { on_call: 'human', wrap_up: 'locked' };
 
-const clock = (seconds: number) => `${String(Math.floor(seconds / 60))}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+// The shared 04:12 clock (design language 10.7); rounding the total first means 59.6 s reads 01:00, never 0:60.
+const clock = (seconds: number) => formatDuration(Math.round(seconds));
 const percent = (rate: number) => `${String(Math.round(rate * 100))}%`;
 
 function PresencePill({ presence }: { readonly presence: Presence }) {
@@ -53,15 +54,16 @@ function Tile({ def, view, metrics }: { readonly def: MetricDef; readonly view: 
   const note = source === null ? null : (def.note?.(source) ?? null);
   const subline = [value === null ? m.reasons[def.id] : note, todayOnly && value !== null ? m.todayOnlyNote : window].filter((p) => p !== null).join(' · ');
   return (
-    <div className="tile" data-testid={teamTestIds.tile} data-measure={def.id}>
-      <div className="sm muted">{label}</div>
-      {value === null ? (
-        <div className="v nil" role="img" aria-label={m.noData(label)}>{messages.none}</div>
-      ) : (
-        <div className="v">{todayOnly ? m.todayOnly(value) : value}</div>
-      )}
-      <div className="sm muted">{subline}</div>
-    </div>
+    <StatTile
+      framed
+      className="tile"
+      data-testid={teamTestIds.tile}
+      data-measure={def.id}
+      value={value === null ? messages.none : todayOnly ? m.todayOnly(value) : value}
+      label={label}
+      change={subline}
+      {...(value === null ? { nilLabel: m.noData(label) } : {})}
+    />
   );
 }
 
@@ -73,7 +75,7 @@ function Strip({ members }: { readonly members: readonly Member[] }) {
       <p className="sr" role="status" aria-live="polite" aria-label="Team summary">{sentence}</p>
       <ul className="team-strip" aria-label={messages.summaryLabel}>
         {[...counts].sort((a, b) => presenceOrder.indexOf(a.p) - presenceOrder.indexOf(b.p)).map(({ p, n }) => (
-          <li key={p} data-testid={teamTestIds.count}><b>{n}</b><PresencePill presence={p} /></li>
+          <li key={p} data-testid={teamTestIds.count}><StatTile framed value={n} label={<PresencePill presence={p} />} /></li>
         ))}
       </ul>
     </>
@@ -112,7 +114,7 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
           <span className="mono">{clock(q.oldest_wait_seconds)}</span>
           {q.oldest_wait_seconds > q.target_seconds
             ? <Pill tone="warning">{messages.queues.over}</Pill>
-            : <Pill tone="ai" icon="check">{messages.queues.within}</Pill>}
+            : <Pill tone="verified" icon="check">{messages.queues.within}</Pill>}
         </span>
       ),
     },
@@ -197,7 +199,7 @@ export default function TeamScreen() {
             {messages.errorStale(formatClock(fresh ?? 0))}
           </ErrorState>
         )}
-        <div className={dimmed ? 'team-dim' : undefined}><Body data={query.data} skew={skew} frozen={dimmed} /></div>
+        <div className={cx('team-body', dimmed && 'team-dim')}><Body data={query.data} skew={skew} frozen={dimmed} /></div>
       </>
     );
   }

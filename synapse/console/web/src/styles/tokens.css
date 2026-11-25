@@ -5,9 +5,8 @@
    A theme is one file with these same token names. To re-theme: change the values here (or add a
    second file with another [data-theme] block). No component names a colour, a font or a size.
 
-   Fonts: IBM Plex is named first in --font-sans and --font-mono and falls back to the system stack.
-   To self-host it, put the woff2 files in src/styles/fonts/ and declare the @font-face rules in
-   src/styles/fonts.css (see README, "Fonts"). Nothing else changes. */
+   Fonts: IBM Plex is named first in --font-sans and --font-mono and falls back to the system stack
+   while it loads. The self-hosted files and @font-face rules live in fonts/plex.css (see README, "Fonts"). */
 :root {
   color-scheme: light;
   /* surfaces */
@@ -65,14 +64,15 @@
 
   /* Added by the build (not colours; the dark theme does not redefine them).
      Every size a component needs lives here, so a theme can change it. */
-  --fs-2xs: 11px;  --fs-key: 18px;  --fs-stat: 22px;  --lh-stat: 28px;
+  --fs-key: 18px;  --fs-stat: 22px;  --lh-stat: 28px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
   --ls-tight: -.01em; --ls-mask: .04em;
   --bw: 1px; --bw-2: 2px; --spine: 3px;
   --ring: 2px; --ring-offset: 2px;
   --icon-sm: 12px; --icon: 16px; --icon-lg: 20px;
   --art-w: 72px; --art-h: 48px;
-  --target-min: 24px;
+  --attach-label-w: 48px; /* flow canvas tool label: equals LABEL_W and ATTACH_STEP in features/flows/canvas/constants.ts (a test checks) */
+  --target-min: 24px; --target-touch: 44px; /* touch: 44 px controls under 48rem (WCAG 2.5.5) */
   --pill-h: 20px; --count-h: 18px; --bar-h: 6px; --skel-h: 14px;
   --avatar: 24px; --avatar-lg: 36px; --presence: 9px; --dot: 8px;
   --switch-w: 32px; --switch-h: 18px; --switch-thumb: 12px; --check: 16px;

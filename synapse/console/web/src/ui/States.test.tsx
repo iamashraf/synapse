@@ -64,4 +64,8 @@ describe('ForbiddenNotice', () => {
       'The flows page needs a supervisor or an administrator. You are signed in as an agent. Ask an administrator if you need access.',
     );
   });
+  it.each(['an administrator', 'a superuser'])('does not tell %s to ask an administrator', (yours) => {
+    render(<ForbiddenNotice what="the live wall page" needed="a supervisor" yours={yours} />);
+    expect(screen.getByRole('status').textContent).toMatch(new RegExp(`The live wall page needs a supervisor\\. You are signed in as ${yours}\\.$`));
+  });
 });

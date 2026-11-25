@@ -1,5 +1,5 @@
 /** Where the selected step's toolbar goes. Pure, so every real flow can be swept for it. */
-import { ATTACH_BELOW, NODE_H, NODE_W, STUB_SLOT } from './constants';
+import { ATTACH_BELOW, LABEL_W, NODE_H, NODE_W, STUB_SLOT } from './constants';
 import type { Box, Scene } from './routes';
 
 /** Toolbar box: about three icon buttons wide and 34 px tall. */
@@ -36,7 +36,7 @@ export function toolsSpots(n: { readonly id: string; readonly x: number; readonl
     // An AI step's tool circles and their labels hang under its card: one column of the row per attachment, from the card bottom down.
     ...scene.attachments.filter((a) => a.step !== n.id).flatMap((a) => {
       const owner = nodes.find((o) => o.id === a.step);
-      return owner ? [{ box: { x: a.cx - 22, y: owner.y + NODE_H, w: 44, h: ATTACH_BELOW }, weight: 4 }] : [];
+      return owner ? [{ box: { x: a.cx - LABEL_W / 2, y: owner.y + NODE_H, w: LABEL_W, h: ATTACH_BELOW }, weight: 4 }] : [];
     }),
     ...scene.routes.map((r) => ({ box: r.chip, weight: 2 })),
     ...scene.stubs.filter((s) => s.bundle.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),

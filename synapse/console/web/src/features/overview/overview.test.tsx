@@ -75,7 +75,7 @@ describe('overview', () => {
     }
     expect(await screen.findByText('$4.37')).toBeTruthy();
     expect(await screen.findByRole('table', { name: 'Recent audit rows' })).toBeTruthy();
-    expect(screen.getByText('Console API healthy')).toBeTruthy();
+    expect(screen.getByText('Console API healthy, plain HTTP demo mode')).toBeTruthy(); // the fixture health sends dev_banner
   });
 
   it('asks for no call, queue or alert data (the admin role does not hold it)', async () => {

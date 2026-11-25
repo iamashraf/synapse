@@ -3,7 +3,7 @@ import type { NavEntry } from '@/api';
 import { useCan, useMe } from '@/auth';
 import { useHeartbeat, useLeaving, useServerPresence } from '@/features/desk/queries';
 import { LiveBanner } from '@/live';
-import { Icon, IconButton, Link, Segmented, Tooltip, cx, iconNames, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, Tooltip, cx, navIcon, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
 import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
@@ -21,8 +21,22 @@ interface ShellSlots {
   readonly notifications?: ReactNode;
 }
 
+/** Under 768 px the density and theme controls move from the top bar into the profile menu, so the bar keeps one row. */
+const phoneQuery = '(max-width: 767.98px)';
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(phoneQuery).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(phoneQuery);
+    const on = () => { setPhone(list.matches); };
+    list.addEventListener('change', on);
+    return () => { list.removeEventListener('change', on); };
+  }, []);
+  return phone;
+}
+
 function iconFor(name: string): IconName {
-  return iconNames.find((known) => known === name) ?? 'layers';
+  return navIcon(name) ?? 'layers';
 }
 
 /** The four sections come first in the mockup's order; any other group follows in the order the server sent. */
@@ -49,6 +63,27 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
   useLeaving(desk && held !== undefined && held !== null && held !== 'offline');
   const { path } = useRouter();
   const { resolved, setTheme, density, setDensity } = useTheme();
+  const phone = usePhone();
+  const prefs = (
+    <>
+      <Segmented
+        label="Density"
+        value={density}
+        options={[
+          { value: 'comfortable', label: 'Comfortable' },
+          { value: 'compact', label: 'Compact' },
+        ]}
+        onChange={setDensity}
+      />
+      <IconButton
+        icon={resolved === 'dark' ? 'sun' : 'moon'}
+        label={resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        onClick={() => {
+          setTheme(resolved === 'dark' ? 'light' : 'dark');
+        }}
+      />
+    </>
+  );
   const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
   // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
   // Below 1024 px the sidebar is a drawer; CSS decides when. At wide widths this state is never set.
@@ -112,24 +147,9 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
               <FixtureTools />
             </Suspense>
           )}
-          <Segmented
-            label="Density"
-            value={density}
-            options={[
-              { value: 'comfortable', label: 'Comfortable' },
-              { value: 'compact', label: 'Compact' },
-            ]}
-            onChange={setDensity}
-          />
-          <IconButton
-            icon={resolved === 'dark' ? 'sun' : 'moon'}
-            label={resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            onClick={() => {
-              setTheme(resolved === 'dark' ? 'light' : 'dark');
-            }}
-          />
+          {!phone && prefs}
           {notifications}
-          <ProfileMenu />
+          <ProfileMenu {...(phone ? { prefs } : {})} />
         </div>
       </header>
 
@@ -156,7 +176,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
       {callBar !== undefined && <div className="callbar">{callBar}</div>}
 
       <main className="main" id="main" tabIndex={-1}>
-        <div className="col g3">
+        <div className="col g4">
           <LiveBanner />
           {children}
         </div>

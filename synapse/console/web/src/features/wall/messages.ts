@@ -43,7 +43,7 @@ export const detailMessages = {
   none: '-',
   tabsLabel: 'Call views',
   copyFailed: 'Could not copy. Select the id and copy it.',
-  factsTitle: (id: string) => `Call ${id.slice(0, 4)}`,
+  factsTitle: 'Details', // the page title already names the call
   chatLength: 'Chat length',
   facts: {
     state: 'State', channel: 'Type', verification: 'Verification', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by',
@@ -52,6 +52,7 @@ export const detailMessages = {
   endedBody: 'This call is over. The path and transcript below are final.',
   copy: (what: string) => `Copy ${what}`,
   copied: (what: string) => `Copied ${what}`,
+  heading: 'Call',
   callId: 'call id',
   traceId: 'trace id',
   traceRef: 'trace ref',

@@ -61,6 +61,10 @@ describe('design rules', () => {
     expect(tokens).not.toMatch(/data-density/);
     expect(caller).toMatch(/min-height:44px/);
   });
+  it('keeps the focus ring for keyboard focus but not on programmatic focus targets (tabIndex -1)', () => {
+    expect(caller).toMatch(/(^|\n):focus-visible\{outline:2px solid var\(--focus\)/);
+    expect(caller).toMatch(/\[tabindex="-1"\]:focus-visible\{outline:none\}/);
+  });
   it('honours reduced motion', () => {
     expect(caller).toMatch(/prefers-reduced-motion:\s*reduce/);
   });

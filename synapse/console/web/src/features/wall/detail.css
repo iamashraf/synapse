@@ -1,7 +1,6 @@
 /* Call detail. Tokens only. */
 .detail { display: grid; gap: var(--s-4); }
 .detail.stale { opacity: .6; }
-.detail-head { gap: var(--s-3); flex-wrap: wrap; align-items: center; }
 .detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
 .detail-aside { position: sticky; top: var(--s-4); }
 .detail-hint { flex-basis: 100%; }
@@ -12,7 +11,7 @@
 .detail-trace { gap: var(--s-2); align-items: center; flex-wrap: wrap; }
 .detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; }
-.detail-list li[aria-current="step"] { font-weight: 600; border-left: 3px solid var(--ai); padding-left: var(--s-2); }
+.detail-list li[aria-current="step"] { font-weight: var(--fw-semibold); border-left: var(--spine) solid var(--ai); padding-left: var(--s-2); }
 /* Long values wrap anywhere; boxes grow with the text. */
 .detail, .detail .panel { overflow-wrap: anywhere; }
 .detail .kv dd, .detail-list li, .detail-step { min-width: 0; }

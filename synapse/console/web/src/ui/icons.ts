@@ -72,3 +72,14 @@ export const iconPaths = {
 export type IconName = keyof typeof iconPaths;
 
 export const iconNames = Object.keys(iconPaths) as readonly IconName[];
+
+/** Nav icon names the server sends (routes_table.py NAV) that are not set names, mapped to the set. */
+const navAliases: Readonly<Record<string, IconName>> = {
+  // settings: Tools already has sliders; Settings is the signed-in person's page (password, appearance).
+  overview: 'layout', flows: 'flow', lines: 'phone', policies: 'shield-check', settings: 'user', desk: 'headset', calls: 'history',
+};
+
+/** The set icon for a server nav icon name, or undefined when the name is unknown. */
+export function navIcon(name: string): IconName | undefined {
+  return iconNames.find((known) => known === name) ?? navAliases[name];
+}

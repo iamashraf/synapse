@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { isApiError } from '@/api';
 import {
-  Banner, Button, ConfirmDialog, EmptyState, ExternalLink, formatClock, formatDateTime, formatDuration, formatDurationWords, Icon, Panel, Pill,
+  Banner, Button, ConfirmDialog, EmptyState, ExternalLink, formatClock, formatDateTime, formatDuration, formatDurationWords, Icon, PageHeader, Panel, Pill,
   SkeletonRows, Transcript, UntrustedText, useParams, useRouter, useToast, type Tone,
 } from '@/ui';
 import { itemKeys, messages as m, type ItemKey } from './messages';
@@ -217,16 +217,20 @@ export default function QualityReviewScreen() {
 
   return (
     <div className="q">
-      {!query.isError && back}
-      {review && (
-        <header className="row q-head">
-          <h1 className="mono"><UntrustedText text={review.caller_label} /></h1>
-          <UntrustedText text={review.line} />
-          <span className="sm mono">{formatDateTime(review.started_at)} to {formatClock(review.ended_at).slice(0, 5)}, {formatDurationWords((Date.parse(review.ended_at) - Date.parse(review.started_at)) / 1000)}</span>
-          <Pill tone="locked" icon="eye">{m.review.audited}</Pill>
-          {review.scored_by !== null && review.scored_at !== null && <span className="sm">{m.review.scoredBy(review.scored_by, hhmm(review.scored_at))}</span>}
-        </header>
-      )}
+      {review ? (
+        <PageHeader
+          back={back}
+          title={<span className="mono"><UntrustedText text={review.caller_label} /></span>}
+          status={(
+            <>
+              <UntrustedText text={review.line} />
+              <span className="sm mono">{formatDateTime(review.started_at)} to {formatClock(review.ended_at).slice(0, 5)}, {formatDurationWords((Date.parse(review.ended_at) - Date.parse(review.started_at)) / 1000)}</span>
+              <Pill tone="locked" icon="eye">{m.review.audited}</Pill>
+              {review.scored_by !== null && review.scored_at !== null && <span className="sm">{m.review.scoredBy(review.scored_by, hhmm(review.scored_at))}</span>}
+            </>
+          )}
+        />
+      ) : !query.isError && back}
       {review && <p className="sm"><Icon name="info" size="sm" /> {m.review.auditNotice}</p>}
       {review && query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       {review ? (

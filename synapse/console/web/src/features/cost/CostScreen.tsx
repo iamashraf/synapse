@@ -12,7 +12,7 @@ export default function CostScreen() {
   const q = useCostOverview(days);
   const e = q.error;
   return (
-    <div>
+    <div className="col g4">
       <PageHeader title="LLM cost" actions={<Segmented label="Period" value={String(days)} options={options} onChange={(v) => { setDays(Number(v) as Period); }} />}>
         Tokens and USD per role, from the price table. A model with no price shows unpriced.
       </PageHeader>

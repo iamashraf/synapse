@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request } from '@/api';
 import { useMe } from '@/auth';
@@ -27,7 +27,7 @@ function endSession(queryClient: QueryClient) {
  * The person's name opens a small menu: their roles, then "Switch account" and "Sign out". Both end the
  * session; neither is a shortcut around signing in. Escape or a click outside closes it and returns focus.
  */
-export function ProfileMenu() {
+export function ProfileMenu({ prefs }: { readonly prefs?: ReactNode }) {
   const me = useMe();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -81,6 +81,7 @@ export function ProfileMenu() {
               <p className="xs muted">{messages.yourRolesNote}</p>
             </section>
           )}
+          {prefs !== undefined && <div className="row g2 profile-prefs">{prefs}</div>}
           <div className="row g2">
             <Button size="sm" variant="quiet" onClick={() => { endSession(queryClient); }}>{messages.switchAccount}</Button>
             <Button size="sm" variant="quiet" onClick={() => { endSession(queryClient); }}>{messages.signOut}</Button>

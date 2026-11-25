@@ -4,7 +4,7 @@
 .act-brand { display: flex; align-items: center; gap: var(--s-2); font-weight: var(--fw-semibold); }
 .act-lead { color: var(--text-2); font-size: var(--fs-md); line-height: var(--lh-md); }
 .act-code .in { font-family: var(--font-mono); }
-.act-rules { border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--s-3); background: var(--bg-app); }
+.act-rules { border: var(--bw) solid var(--line); border-radius: var(--r-1); padding: var(--s-3); background: var(--bg-app); }
 .act-rules h2 { margin: 0 0 var(--s-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
 .act-rules ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--fs-md); }
 .act-rules li { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
@@ -14,4 +14,4 @@
 .act-rules li.fail span:not(.sr) { font-weight: var(--fw-medium); }
 .act-reasons { margin: var(--s-1) 0 0; padding-left: var(--s-4); }
 .act-foot { display: flex; justify-content: flex-end; }
-.act-done-icon { width: var(--s-6); height: var(--s-6); border-radius: 50%; background: var(--verified-bg); color: var(--verified); border: 1px solid var(--verified-bd); display: grid; place-items: center; }
+.act-done-icon { width: var(--s-6); height: var(--s-6); border-radius: 50%; background: var(--verified-bg); color: var(--verified); border: var(--bw) solid var(--verified-bd); display: grid; place-items: center; }

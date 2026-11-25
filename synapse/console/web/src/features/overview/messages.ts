@@ -2,7 +2,7 @@
 export const messages = {
   title: 'Overview',
   intro: 'What is set up and what needs a look. Each card opens its page.',
-  health: { ok: 'Console API healthy', down: 'Console API not answering', loading: 'Checking the console API', dev: 'Plain HTTP demo mode' },
+  health: { ok: 'Console API healthy', down: 'Console API not answering', loading: 'Checking the console API', okDev: 'Console API healthy, plain HTTP demo mode' },
   open: (page: string) => `Open ${page}`,
   figure: (n: number, unit: string, many: string) => `${String(n)} ${n === 1 ? unit : many}`,
   loading: (what: string) => `Loading ${what}`,

@@ -1,6 +1,3 @@
-.ov-stat { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: 600; margin: 0 0 var(--s-1); }
-.ov-stat .sm { font-weight: 400; }
 .ov-wide { grid-column: 1 / -1; }
-.ov-dev { margin: 0 0 var(--s-3); }
 .ov-nowrap { white-space: nowrap; }
 .ov-wide .pill { margin-bottom: var(--s-3); }

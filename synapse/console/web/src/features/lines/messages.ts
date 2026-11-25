@@ -54,6 +54,6 @@ export const messages = {
     notConfigured: { title: 'Not changed. Phone numbers are not available.', body: 'The console cannot reach the call service: the stack is not configured. The phone number still runs what it ran before.' },
     down: { title: 'Not changed. The call service is not responding.', body: 'The change was put back. The phone number still runs what it ran before. Try again in a moment.' },
     network: { title: 'Not changed. The server did not answer.', body: 'Check your connection and try again.' },
-    other: { title: 'Not changed. Something went wrong.', body: 'Try again.' },
+    other: { title: 'Not changed. The server did not complete the change.', body: 'Try again.' },
   },
 } as const;

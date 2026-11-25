@@ -6,7 +6,7 @@
   width: var(--avatar);
   height: var(--avatar);
   border-radius: 50%;
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   background: var(--human-bg);
   color: var(--human);

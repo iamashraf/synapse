@@ -1,6 +1,6 @@
 /**
  * Design language section 16: tokens are the only source of visual values.
- * No file under src/ except styles/tokens.css may hold a raw colour or a px font size.
+ * No file under src/ except styles/tokens.css may hold a raw colour, a px font size, a numeric font weight or a raw duration.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -17,6 +17,11 @@ const candidates = Object.entries(files).filter(
 const RAW_COLOUR = /#[0-9a-fA-F]{3,8}(?![\w-])|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\s*\(/;
 /** `font-size: 12px`, `font: 500 11px/16px ...`, or `fontSize: 12` in a style object. */
 const RAW_FONT_SIZE = /font(?:-size)?\s*:[^;}{]*?\b\d+(?:\.\d+)?px|fontSize\s*:/;
+
+/** `font-weight: 600`, `font: 500 var(--fs-sm)/...`, or `fontWeight: 600`. */
+const RAW_FONT_WEIGHT = /font-weight\s*:\s*\d|font\s*:\s*\d{3}\b|fontWeight\s*:\s*\d/;
+/** `transition: color 120ms`, `animation: x 2.4s ease-out`, `transition-duration: .2s`. */
+const RAW_DURATION = /(?:transition|animation)[\w-]*\s*:[^;}{]*?(?:^|[\s,(])\.?\d+(?:\.\d+)?m?s\b/;
 
 /** Removes comments so prose in a comment cannot trip the scan. */
 function strip(source: string): string {
@@ -39,6 +44,26 @@ describe('tokens only', () => {
   it('has no px font size outside tokens.css', () => {
     const offenders = candidates.filter(([, source]) => RAW_FONT_SIZE.test(strip(source))).map(([path]) => path);
     expect(offenders).toEqual([]);
+  });
+
+  it('has no numeric font weight outside tokens.css', () => {
+    const offenders = candidates.filter(([, source]) => RAW_FONT_WEIGHT.test(strip(source))).map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
+  it('has no raw duration in a transition or animation outside tokens.css', () => {
+    // base.css: the reduced-motion reset (.001ms). Thread.css: the typing dots' own 1 s cycle and stagger.
+    const allowed = ['/src/styles/base.css', '/src/ui/Thread.css'];
+    const offenders = candidates.filter(([path, source]) => !allowed.includes(path) && RAW_DURATION.test(strip(source))).map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
+  it('proves the weight and duration scans work', () => {
+    for (const bad of ['font-weight: 600', 'font: 500 var(--fs-sm)/1 var(--font-mono)', 'const s = { fontWeight: 600 }']) expect(RAW_FONT_WEIGHT.test(bad), bad).toBe(true);
+    for (const bad of ['animation: wall-fade 2.4s ease-out', 'transition: color 120ms var(--ease)', 'transition-duration: .2s']) expect(RAW_DURATION.test(bad), bad).toBe(true);
+    for (const fine of ['font-weight: var(--fw-semibold)', 'font: var(--fw-medium) var(--fs-xs) / var(--lh-xs) var(--font-mono)', 'animation: spin var(--delay-spin) linear infinite', 'transition: background var(--dur-1) var(--ease)']) {
+      expect(RAW_FONT_WEIGHT.test(fine) || RAW_DURATION.test(fine), fine).toBe(false);
+    }
   });
 
   it('proves the scan works: it catches each kind of literal', () => {

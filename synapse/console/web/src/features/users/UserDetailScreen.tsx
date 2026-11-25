@@ -38,7 +38,7 @@ export default function UserDetailScreen() {
   }
 
   return (
-    <div className="users">
+    <div className="users col g4">
       <PageHeader title={user?.name ?? messages.title} actions={user ? actions.rowActions(user) : undefined}>
         {user ? messages.detail.summary(user.staffId, rolesText(user.roles)) : messages.intro}
       </PageHeader>

@@ -95,7 +95,7 @@ export const messages = {
       notConfigured: { title: 'Not published. Flows are not available.', body: 'The console cannot reach the flow store: the stack is not configured. Nothing changed.' },
       down: { title: 'Not published. The flow store is not responding.', body: 'Try again in a moment. Nothing changed.' },
       network: { title: 'Not published. The server did not answer.', body: 'Check your connection and try again. Nothing changed.' },
-      other: { title: 'Not published. Something went wrong.', body: 'Try again. Nothing changed.' },
+      other: { title: 'Not published. The server did not complete the change.', body: 'Try again. Nothing changed.' },
       reference: 'Reference',
       noReason: 'The server gave no reason and returned no gate checks.',
     },
@@ -268,7 +268,7 @@ export const messages = {
         notConfigured: { title: 'Not saved. Flows are not available.', body: 'The console cannot reach the flow store: the stack is not configured. Your edits are still here.' },
         down: { title: 'Not saved. The flow store is not responding.', body: 'Try again in a moment. Your edits are still here.' },
         network: { title: 'Not saved. The server did not answer.', body: 'Check your connection and try again. Your edits are still here.' },
-        other: { title: 'Not saved. Something went wrong.', body: 'Try again. Your edits are still here.' },
+        other: { title: 'Not saved. The server did not complete the change.', body: 'Try again. Your edits are still here.' },
       },
     },
     palette: {

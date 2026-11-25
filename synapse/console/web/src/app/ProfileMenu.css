@@ -14,3 +14,5 @@
   box-shadow: var(--shadow-pop);
 }
 .profile-panel ul { padding-left: var(--s-4); }
+/* The panel's rows start at the left edge; the top bar's narrow-width rule (.top-end .row: flex-end) must not pull them right. */
+.top-end .profile-panel .row { justify-content: flex-start; }

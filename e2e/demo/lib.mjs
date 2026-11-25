@@ -11,7 +11,7 @@ export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
 // Recordings and screenshots go outside git: DEMO_OUT, default results/demo-out in the repo (gitignored).
 export const ARTIFACTS = process.env.DEMO_OUT ?? `${REPO}/results/demo-out`;
 export { ROLES };
-// DEMO_FIXTURES=1: dry-run a spec offline against the fixture console (cd synapse/console/web; VITE_FIXTURES=1 npx vite --port 5174; DEMO_CONSOLE=http://127.0.0.1:5174).
+// DEMO_FIXTURES=1: dry-run a spec offline against the fixture console (cd synapse/console/web; npm run dev:shots, which pins the fixture "now"; DEMO_CONSOLE=http://127.0.0.1:5174).
 // No roster and no login: signIn() does nothing and useRole() picks the role in the page. Docs: demos/narration-kit.md
 export const FIXTURES = process.env.DEMO_FIXTURES === '1';
 const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'admin+supervisor' };

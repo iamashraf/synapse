@@ -54,7 +54,7 @@ export default function AuditScreen() {
   }
 
   return (
-    <div>
+    <div className="col g4">
       <PageHeader title={m.title} actions={<Button onClick={() => { verify.mutate(); }} loading={verify.isPending}>{m.verifyChain}</Button>}>
         {m.intro}
       </PageHeader>

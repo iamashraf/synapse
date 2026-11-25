@@ -45,7 +45,7 @@ export default function SimulatorScreen() {
         {messages.purpose} <Link to="/wall">{messages.wall}</Link>.
       </PageHeader>
       <PanelErrorBoundary what="the caller page">
-        <div ref={stage}>
+        <div ref={stage} className="caller-stage">
           {c.phase === 'connecting' ? <Connecting c={c} />
             : c.phase === 'live' || c.phase === 'switching' ? <Live c={c} />
             : c.phase === 'ended' ? <Ended c={c} />

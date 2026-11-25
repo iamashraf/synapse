@@ -26,6 +26,13 @@ export function cspDrift(header, meta) {
   ];
 }
 
+/** Pure: a problem when the build ships font files without the OFL licence beside them (assets/IBM-Plex-LICENSE.txt). */
+export function fontLicenceProblems(files) {
+  const fonts = files.filter((f) => f.endsWith('.woff2'));
+  if (fonts.length === 0) return ['no woff2 font files in the build'];
+  return files.some((f) => f.replaceAll('\\', '/').endsWith('assets/IBM-Plex-LICENSE.txt')) ? [] : ['font files ship without assets/IBM-Plex-LICENSE.txt'];
+}
+
 /** Reads every file under dir. */
 export function readDist(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -43,6 +50,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const dir = process.argv[2] ?? 'dist';
+  const fontProblems = fontLicenceProblems(readDist(dir).map((e) => e.file));
+  if (fontProblems.length > 0) {
+    console.error(`Fonts: ${fontProblems.join('; ')}`);
+    process.exit(1);
+  }
   const headerFile = join(dir, 'csp-header.txt');
   if (!existsSync(headerFile)) {
     console.error('dist/csp-header.txt is missing (run scripts/write-csp.mjs)');

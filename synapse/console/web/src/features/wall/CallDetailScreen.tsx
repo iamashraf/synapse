@@ -15,6 +15,7 @@ import {
   Tabs,
   Timer,
   Transcript,
+  PageHeader,
   UntrustedText,
   cx,
   formatClock as clock,
@@ -78,14 +79,14 @@ function Copy({ what, text }: { readonly what: string; readonly text: string }) 
   );
 }
 
-function Trace({ label, what, value }: { readonly label: string; readonly what: string; readonly value: string }) {
+function Trace({ label, what, value, hint }: { readonly label: string; readonly what: string; readonly value: string; readonly hint: boolean }) {
   return (
     <>
       <dt>{label}</dt>
       <dd className="row detail-trace">
         <span className="mono">{value}</span>
         <Copy what={what} text={value} />
-        <span className="xs muted detail-hint">{m.traceHint}</span>
+        {hint && <span className="xs muted detail-hint">{m.traceHint}</span>}
       </dd>
     </>
   );
@@ -111,7 +112,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
   const entered = timeMs(call.stepEnteredAt);
 
   const facts = (
-    <Panel title={m.factsTitle(call.id)}>
+    <Panel title={m.factsTitle}>
       <dl className="kv">
         <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
         <Fact label={m.facts.verification}>
@@ -124,8 +125,8 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
         <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
-        {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
-        {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
+        {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} hint={call.traceRef === null} />}
+        {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} hint />}
         {call.traceUrl != null && /^https?:\/\//.test(call.traceUrl) && (
           <><dt>{m.facts.trace}</dt><dd><ExternalLink href={call.traceUrl}>{m.openTrace}</ExternalLink> <span className="xs muted">{m.newTab}</span></dd></>
         )}
@@ -221,11 +222,12 @@ export default function CallDetailScreen({ flowView, costPanel, actionsPanel, mo
 
   return (
     <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
-      <a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>
-      <div className="row detail-head">
-        <h1 ref={heading} tabIndex={-1} className="mono">{cid}</h1>
-        <Copy what={m.callId} text={cid} />
-      </div>
+      <PageHeader
+        title={<>{m.heading} <span className="mono">{cid}</span></>}
+        headingRef={heading}
+        back={<a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>}
+        status={<Copy what={m.callId} text={cid} />}
+      />
       <PanelErrorBoundary what="the call">
         {query.data ? (
           <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(actionsPanel ? { actionsPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />

@@ -13,5 +13,14 @@
 .in::placeholder { color: var(--text-3); }
 .in[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset var(--spine) 0 0 var(--danger); }
 .in:disabled { border-style: dashed; color: var(--text-3); }
+/* A file input reads as a Button next to the chosen file name (design language 9.3, upload), not the native control. */
+.in[type="file"] { padding: 0; border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-sm); }
+.in[type="file"]::file-selector-button {
+  min-height: var(--ctl-h); margin-right: var(--s-3); padding: 0 var(--s-3);
+  border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); background: var(--bg-surface);
+  color: var(--text); font: var(--fw-medium) var(--fs-md) / 1 var(--font-sans); cursor: pointer;
+  transition: background var(--dur-1) var(--ease);
+}
+.in[type="file"]::file-selector-button:hover { background: var(--bg-hover); }
 .hint { font-size: var(--fs-sm); color: var(--text-2); }
 .err { font-size: var(--fs-sm); color: var(--danger); display: flex; gap: var(--s-1); align-items: flex-start; }

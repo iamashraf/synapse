@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -40,12 +40,7 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
   );
 }
 
-const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => (
-  <>
-    <p className="ov-stat">{value} <span className="sm muted">{label}</span></p>
-    <p className="sm muted">{note}</p>
-  </>
-);
+const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => <StatTile value={value} label={label} change={note} />;
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: 'unverified', broken: 'danger', unreadable: 'warning' };
@@ -70,13 +65,12 @@ export default function OverviewScreen() {
   const audit = useOverviewAudit(has('audit.read'));
 
   const healthPill = health.data
-    ? <Pill tone={health.data.ok ? 'verified' : 'danger'}>{health.data.ok ? messages.health.ok : messages.health.down}</Pill>
+    ? <Pill tone={health.data.ok ? 'verified' : 'danger'}>{!health.data.ok ? messages.health.down : health.data.devBanner ? messages.health.okDev : messages.health.ok}</Pill>
     : health.isError ? <Pill tone="danger">{messages.health.down}</Pill> : <span className="sm muted" role="status">{messages.health.loading}</span>;
 
   return (
-    <div>
+    <div className="col g4">
       <PageHeader title={messages.title} actions={healthPill}>{messages.intro}</PageHeader>
-      {health.data?.devBanner === true && <p className="sm muted ov-dev">{messages.health.dev}</p>}
       <Grid min="md">
         {has('flows.read') && (
           <Card title={messages.flows.title} to="/flows" page="flows" q={flows} empty={flows.data?.items.length === 0 ? { title: messages.flows.empty, body: messages.flows.emptyBody } : null}>

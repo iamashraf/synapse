@@ -43,7 +43,7 @@ describe('team screen: summary and agents', () => {
     await screen.findAllByTestId(teamTestIds.agent);
     expect(within(strip()).getByText('Ready').closest('li')?.textContent).toContain('0');
     expect(within(strip()).getByText('On call').closest('li')?.textContent).toContain('3');
-    const total = within(strip()).getAllByRole('listitem').reduce((sum, li) => sum + Number(li.querySelector('b')?.textContent), 0);
+    const total = within(strip()).getAllByRole('listitem').reduce((sum, li) => sum + Number(li.querySelector('.stat-v')?.textContent), 0);
     expect(total).toBe(wire.members.length - 2);
     expect(screen.getByRole('status', { name: 'Team summary' }).textContent).toContain('Ready 0');
   });
@@ -82,9 +82,9 @@ describe('team screen: queues', () => {
   it('shows target and Over target only past the target', async () => {
     await open();
     const rows = await screen.findAllByTestId(teamTestIds.queue);
-    expect(within(at(rows, 0)).getByText('Target 0:30')).toBeTruthy();
+    expect(within(at(rows, 0)).getByText('Target 00:30')).toBeTruthy();
     expect(within(at(rows, 0)).getByText('Over target')).toBeTruthy();
-    expect(within(at(rows, 1)).getByText('Within target')).toBeTruthy();
+    expect(within(at(rows, 1)).getByText('Within target').closest('.pill')?.classList.contains('tone-verified')).toBe(true); // a good state, not the AI colour
     expect(within(at(rows, 1)).queryByText('Over target')).toBeNull();
     expect(within(at(rows, 2)).getByText('No one waiting')).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Queues' })).toBeTruthy();
@@ -96,7 +96,7 @@ describe('team screen: metrics', () => {
     await open();
     await screen.findAllByTestId(teamTestIds.agent);
     expect(tile('service_level').textContent).toContain('88%');
-    expect(tile('handle_seconds').textContent).toContain('4:10');
+    expect(tile('handle_seconds').textContent).toContain('04:10');
     expect(tile('consults').textContent).toContain('5');
     expect(tile('consults').textContent).toContain('Answered 80%');
     expect(tile('service_level').textContent).toContain('Today');
@@ -110,7 +110,7 @@ describe('team screen: metrics', () => {
     await user.click(screen.getByRole('button', { name: 'Hour' }));
     expect(tile('service_level').textContent).toContain('86%');
     expect(tile('service_level').textContent).toContain('Last hour');
-    expect(tile('handle_seconds').textContent).toContain('Today only: 4:10');
+    expect(tile('handle_seconds').textContent).toContain('Today only: 04:10');
     expect(tile('escalation_rate').textContent).toContain('Today only: 14%');
     expect(tile('consults').textContent).toContain('Today only: 5');
     await user.click(screen.getByRole('button', { name: 'Today' }));
@@ -272,4 +272,10 @@ describe('team stale styling', () => {
     await screen.findAllByTestId(teamTestIds.agent);
     expect(within(strip()).getByText('On call').closest('.pill')?.className).toContain('tone-human');
   });
+});
+
+it('stacks the strip, tiles and panels in one gapped body, fresh or stale', async () => {
+  await open();
+  await screen.findAllByTestId(teamTestIds.agent);
+  expect(strip().closest('.team-body')).toBeTruthy();
 });

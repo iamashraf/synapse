@@ -1,2 +1,7 @@
-.page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-1); }
+/* Screens stack their blocks --s-4 apart; this margin adds --s-2 so the header sits --s-5 above its content. */
+.page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-2); }
 .page-h > * { min-width: 0; overflow-wrap: anywhere; }
+.page-h-back { margin-bottom: var(--s-1); }
+.page-h-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.page-h-title h1 { margin: 0; }
+.page-h-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }

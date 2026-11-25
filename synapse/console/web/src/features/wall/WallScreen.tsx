@@ -54,7 +54,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       header: messages.columns.call,
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono wall-long" title={call.id}>{call.id}</span>
+          <span className="mono wall-long trunc" title={call.id}>{call.id}</span>
           <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason, call.channel), 'data-reason': call.endedReason ?? '' })}>
             {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
           </span>
@@ -63,7 +63,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     },
     { id: 'channel', header: messages.columns.channel, cell: (call) => <ChannelPill channel={call.channel} /> },
     { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long trunc" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
     {
       id: 'step',
       header: messages.columns.step,
@@ -77,7 +77,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai">{call.agent}</Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai"><span className="trunc">{call.agent}</span></Pill></span>),
     },
     {
       id: 'time',

@@ -10,7 +10,7 @@ import './AuditScreen.css';
 
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const columns: readonly Column<AuditRow>[] = [
-  { id: 'ts', header: m.columns.ts, cell: (r) => <span className="mono audit-nowrap">{r.ts}</span> },
+  { id: 'ts', header: m.columns.ts, cell: (r) => <span className="mono audit-nowrap">{r.ts ?? m.unknownTime}</span> },
   { id: 'actor', header: m.columns.actor, cell: (r) => <span className="mono">{dash(r.actor)}</span> },
   { id: 'action', header: m.columns.action, cell: (r) => <span className="mono">{dash(r.action)}</span> },
   { id: 'resource', header: m.columns.resource, cell: (r) => <span className="mono">{dash(r.resource)}</span> },

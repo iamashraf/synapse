@@ -16,6 +16,7 @@ export const messages = {
   quality: { title: 'Quality', line: 'Of the latest 50 finished calls, not yet reviewed.', none: 'All of the latest 50 calls reviewed' },
   audit: {
     title: 'Recent audit', table: 'Recent audit rows', empty: 'No audit rows', emptyBody: 'Nothing has been recorded yet.',
+    unknownTime: 'Unknown',
     columns: { time: 'Time', actor: 'Actor', action: 'Action', outcome: 'Outcome' },
     chain: { ok: 'Chain intact', off: 'Chain off', broken: 'Chain broken', unreadable: 'Chain unreadable' },
   },

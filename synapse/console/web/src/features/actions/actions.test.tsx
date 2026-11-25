@@ -87,6 +87,24 @@ describe('call refusals panel', () => {
     expect(await screen.findByText('Refused attempts are visible to supervisors.')).toBeTruthy();
   });
 
+  it('polls a live call every 30 s and never an ended one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let n = 0;
+    setTransport(() => { n += 1; return Promise.resolve(new Response(JSON.stringify({ call_id: ID, items: [] }), { status: 200, headers: { 'content-type': 'application/json' } })); });
+    try {
+      const ended = renderWithProviders(<CallRefusalsPanel callId={ID} live={false} />);
+      await screen.findByTestId('call-refusals-empty');
+      await vi.advanceTimersByTimeAsync(95000);
+      expect(n).toBe(1);
+      ended.unmount();
+      n = 0;
+      renderWithProviders(<CallRefusalsPanel callId={'b'.repeat(32)} live />);
+      await screen.findByTestId('call-refusals-empty');
+      await vi.advanceTimersByTimeAsync(95000);
+      expect(n).toBeGreaterThanOrEqual(3);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('keeps two identical rows and shows Unknown for a missing time, with no duplicate keys', async () => {
     const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const same = { at: null, action: 'otp_verify', outcome: 'refused' };

@@ -33,6 +33,14 @@ describe('audit page', () => {
     expect(await screen.findByRole('heading', { name: 'Audit log', level: 1 })).toBeTruthy();
   });
 
+  it('shows Unknown for a refusal row whose time was unreadable and still lists the other rows', async () => {
+    ok([{ ...row(1), ts: null, action: 'otp_verify', outcome: 'refused' }, row(2)]);
+    open();
+    const table = await screen.findByRole('table', { name: 'Audit log' });
+    expect(within(table).getByText('Unknown')).toBeTruthy();
+    expect(within(table).getByText('tool:t2')).toBeTruthy();
+  });
+
   it('has loading, empty, error and forbidden states', async () => {  // mutant: error shown as empty
     ok([]);
     const a = open();

@@ -4,6 +4,7 @@ export const auditMessages = {
   intro: 'Who did what, newest first. Values are masked. The tool-call chain is checked when you press Verify chain.',
   verifyChain: 'Verify chain',
   columns: { ts: 'Time', actor: 'Actor', action: 'Action', resource: 'Resource', outcome: 'Outcome', reason: 'Reason' },
+  unknownTime: 'Unknown',
   loading: 'Loading the audit log',
   errorTitle: 'The audit log is not available',
   errorBody: 'Nothing was changed.',

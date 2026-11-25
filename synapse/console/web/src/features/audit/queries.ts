@@ -6,7 +6,7 @@ export const OUTCOMES = ['success', 'refused', 'error', 'attempt'] as const;
 export interface AuditFilter { readonly actor: string; readonly action: string; readonly resource: string; readonly outcome: string }
 export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', outcome: '' };
 
-const row = object({ ts: str, actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
+const row = object({ ts: nullable(str), actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
 export type AuditRow = ReturnType<typeof row>;
 const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable'), refusals: optional(literal('ok', 'off', 'unavailable')) });
 const verified = object({ status: literal('verified', 'broken', 'not_configured', 'empty'), segments: num, rows: num, code: nullable(str) });

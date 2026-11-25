@@ -51,7 +51,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: 'unverified', broken: 'danger', unreadable: 'warning' };
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const auditColumns: readonly Column<OverviewAudit['items'][number]>[] = [
-  { id: 'ts', header: messages.audit.columns.time, cell: (r) => <span className="mono ov-nowrap">{formatDateTime(r.ts)}</span> },
+  { id: 'ts', header: messages.audit.columns.time, cell: (r) => <span className="mono ov-nowrap">{r.ts === null ? messages.audit.unknownTime : formatDateTime(r.ts)}</span> },
   { id: 'actor', header: messages.audit.columns.actor, cell: (r) => <span className="mono"><UntrustedText text={dash(r.actor)} /></span> },
   { id: 'action', header: messages.audit.columns.action, cell: (r) => <span className="mono"><UntrustedText text={dash(r.action)} /></span> },
   { id: 'outcome', header: messages.audit.columns.outcome, cell: (r) => dash(r.outcome) },

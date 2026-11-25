@@ -29,9 +29,9 @@ describe('validate and save draft', () => {
     expect(screen.getByText('No changes to save.')).toBeTruthy();
   });
 
-  it('keeps "No changes to save." as text and gives the Publish reason through aria-describedby, not beside the button', async () => {
+  it('gives "No changes to save." and the Publish reason through aria-describedby, not beside the button', async () => {
     await open();
-    expect(screen.getByText('No changes to save.').getAttribute('role')).toBeNull();
+    expect(screen.getByText('No changes to save.').getAttribute('role')).toBe('tooltip');
     await addSay();
     const publish = screen.getByRole('button', { name: 'Publish v3' });
     const reason = document.getElementById(publish.getAttribute('aria-describedby') ?? '');
@@ -78,7 +78,7 @@ describe('validate and save draft', () => {
     const height = () => document.querySelector('.flows-editor-stage')?.getBoundingClientRect().height;
     const before = height();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+)?\. Your edits are not saved and are still here\./)).toBeTruthy();
+    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+( [AP]M)?)?\. Your edits are not saved and are still here\./)).toBeTruthy();
     expect(height()).toBe(before);
   };
 
@@ -122,7 +122,7 @@ describe('validate and save draft', () => {
     await waitFor(() => { expect(screen.getByRole('option', { name: /^v4/ })).toBeTruthy(); });
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     await userEvent.click(saveButton());
-    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+)?\. Your edits are not saved/)).toBeTruthy();
+    expect(await screen.findByText(/Ari Admin saved v4( at [0-9:]+( [AP]M)?)?\. Your edits are not saved/)).toBeTruthy();
   });
 
   it('shows the issues of a refused save and keeps the edits', async () => {

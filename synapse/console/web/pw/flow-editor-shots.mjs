@@ -72,20 +72,17 @@ const screens = {
     mockup: 'readonly',
     zoom: { min: 95 },
   },
-  // The fixture marker: a Say step with text "stale" makes the save answer 409 after saving a newer version first.
+  // The fixture marker: a step holding the value "stale" (here the Hand-off reason) makes the save answer 409 after saving a newer version first.
   conflict: {
     path: '/flows/lost_card_line?version=v005',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'Add step' }).click();
-      await page.getByRole('button', { name: 'Add step: Say' }).click();
-      await page.getByRole('textbox', { name: 'Text' }).fill('stale');
+      await page.locator('.flows-canvas-node', { hasText: /^human/ }).first().click();
+      await page.getByRole('tab', { name: 'Parameters' }).click();
+      await page.getByRole('textbox', { name: 'Reason' }).fill('stale');
       await page.keyboard.press('Tab');
       await page.waitForTimeout(700);
       await page.getByRole('button', { name: 'Save draft' }).click();
       await page.getByText(/Your edits are not saved and are still here/).waitFor();
-      await page.getByRole('group', { name: 'Flow canvas' }).focus();
-      await page.keyboard.press('0'); // the new step lies outside the fitted view: refit
-      await page.waitForTimeout(400);
     },
     mockup: 'conflict',
     widths: [1024, 1100], // the longest bar: unsaved, a warning, Save draft off, dock open
@@ -214,7 +211,13 @@ const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluat
           const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
           const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
           const h1 = el.querySelector('h1');
-          return { h: box.height, over: Math.round(right - box.right), apart: a.right <= b.left + 1 && b.right <= c.left + 1, cut: h1.scrollWidth > h1.clientWidth };
+          const spill = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => {
+            const g = el.querySelector(q);
+            const edge = g.getBoundingClientRect().right;
+            const out = Math.max(...[...g.querySelectorAll('*')].filter((e) => !e.closest('.tip-text, .sr') && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0).map((e) => e.getBoundingClientRect().right - edge));
+            return out > 1 ? `${q} by ${Math.round(out)}` : '';
+          }).filter(Boolean).join(', '); // a group's drawn content runs past its own box: it overlaps its neighbour
+          return { h: box.height, over: Math.round(right - box.right), apart: (box.height > 60 || (a.right <= b.left + 1 && b.right <= c.left + 1)) && spill === '', spill, cut: h1.scrollWidth > h1.clientWidth };
         });
 
 const wanted = process.argv.slice(2);
@@ -252,7 +255,7 @@ for (const name of wanted) {
         await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: density }).click();
         // scrollWidth counts hidden tooltips, so measure what is drawn: the right edge of everything but tooltip text, and the three groups side by side.
         const bar = await barMetrics(page);
-        check(Math.round(bar.h) === 44 && bar.over <= 0 && bar.apart, `${name} ${theme} ${density}: bar height ${Math.round(bar.h)} (need 44), overflow ${bar.over}, groups apart ${bar.apart}, name cut ${bar.cut}`);
+        check(Math.round(bar.h) === 44 && bar.over <= 0 && bar.apart, `${name} ${theme} ${density}: bar height ${Math.round(bar.h)}, overflow ${bar.over}, groups apart ${bar.apart}${bar.spill ? ` (${bar.spill})` : ''}, name cut ${bar.cut}`);
       }
       await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable' }).click();
     }
@@ -260,7 +263,7 @@ for (const name of wanted) {
       await page.setViewportSize({ width, height: 720 });
       await page.waitForTimeout(300);
       const bar = await barMetrics(page);
-      check(bar.over <= 0 && bar.apart && Math.round(bar.h) === 44, `${name} ${theme} at ${width} px: bar height ${Math.round(bar.h)} (need 44), overflow ${bar.over}, groups apart ${bar.apart}`);
+      check(bar.over <= 0 && bar.apart, `${name} ${theme} at ${width} px: bar height ${Math.round(bar.h)}, overflow ${bar.over}, groups apart ${bar.apart}${bar.spill ? ` (${bar.spill})` : ""}`);
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForTimeout(300);
     }

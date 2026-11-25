@@ -22,6 +22,19 @@ function problemWith(rows: readonly Row[], field: StepField): string | null {
 
 /** An invalid draft left behind when another step is selected, kept until the user comes back (or it becomes valid). The baseline says which saved value it was written against. */
 const kept = new Map<string, { readonly baseline: string; readonly rows: readonly Row[] }>();
+/** Fields on screen with an unsaved draft, and drafts the user chose to discard (so unmounting does not keep them). */
+const live = new Set<string>();
+const dropped = new Set<string>();
+const ownedBy = (key: string, step: string) => key.startsWith(`${step}:`);
+
+/** Does this step have an options draft that is not saved? Asked before another step is selected. */
+export const hasUnsavedOptions = (step: string): boolean => [...kept.keys(), ...live].some((key) => ownedBy(key, step));
+
+/** The user agreed to lose the draft. */
+export function discardUnsavedOptions(step: string): void {
+  for (const key of [...kept.keys()]) if (ownedBy(key, step)) kept.delete(key);
+  for (const key of live) if (ownedBy(key, step)) dropped.add(key);
+}
 
 interface Props {
   /** Names the field for the kept draft: the step id and the field. */
@@ -45,9 +58,15 @@ export function OptionsField({ draftKey, value, field, disabled, reasonId, onCha
   const [error, setError] = useState<string | undefined>(() => (resumed ? problemWith(draft.rows, field) ?? undefined : undefined));
   const latest = useRef({ rows, dirty, baseline: JSON.stringify(value) });
   useEffect(() => { latest.current = { rows, dirty, baseline: seen }; });
+  useEffect(() => { if (dirty) live.add(draftKey); else live.delete(draftKey); }, [dirty, draftKey]);
   useEffect(() => {
     kept.delete(draftKey);
-    return () => { const l = latest.current; if (l.dirty) kept.set(draftKey, { baseline: l.baseline, rows: l.rows }); };
+    return () => {
+      const l = latest.current;
+      live.delete(draftKey);
+      if (l.dirty && !dropped.has(draftKey)) kept.set(draftKey, { baseline: l.baseline, rows: l.rows });
+      dropped.delete(draftKey);
+    };
   }, [draftKey]);
   const focusRow = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());

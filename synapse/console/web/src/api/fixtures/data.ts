@@ -459,13 +459,13 @@ export function fixtureBind(id: string, flow: string, version: string, number?: 
 }
 
 /**
- * Marker for the conflict screen: a draft with a step whose `text` is `stale` first saves the current latest graph as a real
+ * Marker for the conflict screen: a draft with a step holding the value `stale` first saves the current latest graph as a real
  * newer draft, then the caller answers 409 `stale_base`. It fires once per base version: the refused base and the version it made are both marked, so "Save mine" on top of it succeeds.
  */
 let staleFired = new Set<string>();
 export function fixtureStaleMarker(name: string, graph: FlowGraph, base: { readonly version: string } | null | undefined): boolean {
   const latest = fixtureLatest(name);
-  if (!latest || !base || staleFired.has(`${name}@${base.version}`) || !graph.nodes.some((n) => n['text'] === 'stale')) return false;
+  if (!latest || !base || staleFired.has(`${name}@${base.version}`) || !graph.nodes.some((n) => Object.values(n).includes('stale'))) return false;
   const made = fixtureSaveDraft(name, fixtureFlowVersion(name, latest.version)?.graph ?? graph, null);
   staleFired = new Set([...staleFired, `${name}@${base.version}`, `${name}@${made.version}`]);
   return true;

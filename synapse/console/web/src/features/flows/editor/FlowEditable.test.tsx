@@ -132,6 +132,22 @@ describe('flow editing', () => {
     expect(first('canvas')).toBeLessThan(first('dock'));
   });
 
+  it('asks before another step is selected while a step has options that do not pass yet', async () => {
+    await open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Collect' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add option' }));
+    await userEvent.tab();
+    fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without finishing the options?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Leave without finishing the options?' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Leave without finishing the options?' })).getByRole('button', { name: 'Leave and lose them' }));
+    await waitFor(() => { expect(screen.queryByRole('textbox', { name: 'Option 1 label' })).toBeNull(); });
+  });
+
   it('tidies as one undo step without unsaved changes, and toggles return paths', async () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: /^Tidy/ }));

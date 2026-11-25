@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowLayout, type FlowVersionInfo } from '@/api';
 import { useMe } from '@/auth';
-import { Button, IconButton, IdText, PanelErrorBoundary, Pill, formatClock, formatVersion, timeMs, useToast } from '@/ui';
-import { FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
+import { Button, ConfirmDialog, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, timeMs, useToast } from '@/ui';
+import { edgeIds, FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
 import { ChangeList } from '../components/ChangeList';
 import { diffMarks } from '../diff';
 import { newestFirst, nextVersion } from '../format';
@@ -15,12 +15,14 @@ import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
 import { blockingCount, placeIssues } from './issues';
 import { loadLayout, saveLayout } from './layoutStore';
+import { discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
 import { Palette } from './Palette';
 import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { StepList } from './StepList';
 import { StepSearch } from './StepSearch';
 import { Strip } from './Strip';
+import type { Selection } from './state';
 import { useFlowEditor } from './useFlowEditor';
 import { useValidation } from './useValidation';
 import './FlowEditable.css';
@@ -178,7 +180,15 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   // The deleted step's button is gone: park focus on the stage so it never falls to the page body.
   const { remove: removeSelection, select: selectInEditor } = editor;
   // A selection by the user ends the flyout: it is a transient picker.
-  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => { setFlyout(false); selectInEditor(next); }, [selectInEditor, setFlyout]);
+  const [leaving, setLeaving] = useState<Parameters<typeof selectInEditor>[0] | null>(null);
+  const stepOf = useCallback((s: Selection) => (s.kind === 'node' ? s.id : s.kind === 'edge' ? state.graph.edges[edgeIds(state.graph).indexOf(s.id)]?.from ?? null : null), [state.graph]);
+  const select = useCallback((next: Parameters<typeof selectInEditor>[0]) => {
+    const here = stepOf(state.selection);
+    // Leaving a step with options that do not pass yet would lose them: ask first.
+    if (here !== null && stepOf(next) !== here && hasUnsavedOptions(here)) { setLeaving(next); return; }
+    setFlyout(false);
+    selectInEditor(next);
+  }, [selectInEditor, setFlyout, stepOf, state.selection]);
   const remove = useCallback(() => { removeSelection(); window.setTimeout(() => { main.current?.focus(); }, 0); }, [removeSelection]);
 
   // The drag's target is handed to Connections once, in the render that follows.
@@ -259,13 +269,22 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
           ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
           : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       </span>
-      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: inChanges || conflict !== null || (errors > 0 && check.current && dirty) ? 'tooltip' as const : 'text' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
+      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: 'tooltip' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
       </>)}
     </>
   );
   return (
     <div className="flows-editable-body">
       {slot !== null && !inVersions && createPortal(middle, slot)}
+      <ConfirmDialog
+        open={leaving !== null}
+        title={messages.editor.optionsLeave.title}
+        consequence={messages.editor.optionsLeave.consequence}
+        confirmLabel={messages.editor.optionsLeave.confirm}
+        tone="danger"
+        onConfirm={() => { const next = leaving; setLeaving(null); const here = stepOf(state.selection); if (here !== null) discardUnsavedOptions(here); if (next !== null) { setFlyout(false); selectInEditor(next); } }}
+        onCancel={() => { setLeaving(null); }}
+      />
       <StepSearch open={searching} onClose={() => { setSearching(false); }} graph={state.graph} catalogue={catalogue} onPick={(next) => { if (inChanges) setPicked(next); else select(next); }} />
       <div
         ref={stage}
@@ -322,7 +341,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                   </>
                 }
               >
-                {sv.conflict.title(formatVersion(conflict.version), conflict.by, timeMs(conflict.createdAt) === null ? '' : formatClock(conflict.createdAt))}
+                {sv.conflict.title(formatVersion(conflict.version), conflict.by, timeMs(conflict.createdAt) === null ? '' : new Date(conflict.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}
               </Strip>
             )}
             {problem && !conflict && (

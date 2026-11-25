@@ -254,3 +254,18 @@ def test_idle_clock_survives_a_restart(idle_env):
     clk.t += 601
     c2.post("/calls")
     assert _ended(c2, call)
+
+
+def test_idle_end_writes_one_idle_row_without_the_message_text(idle_env):
+    mk, clk, audit = idle_env
+    c = mk()
+    call = _chat(c)
+    _say(c, call, "zebrapin hello")
+    clk.t += 601
+    c.post("/calls")
+    c.post("/calls")  # a second reap adds nothing
+    rows = [json.loads(x) for x in audit.read_text().splitlines()]
+    idle = [r for r in rows if r["call_id"] == call["call_id"] and r["action"] == "idle"]
+    assert len(idle) == 1 and idle[0]["outcome"] == "allowed"
+    assert c.app.state.calls[call["call_id"]]["ended_reason"] == "expired"
+    assert "zebrapin" not in audit.read_text()

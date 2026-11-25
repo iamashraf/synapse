@@ -104,7 +104,7 @@ REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "conc
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
         "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
-# chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 30 min idle, 2 h from the first message
+# chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 10 min idle (from the last accepted message), 2 h from the first message
 CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 600.0, 7200.0
 CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "too_long": "Please keep each message under 500 characters.",

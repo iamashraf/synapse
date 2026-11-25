@@ -34,6 +34,29 @@ def test_old_schema_file_migrates_twice_and_old_rows_read_voice(tmp_path):
         s.conn.close()
 
 
+def test_last_message_at_column_is_added_once_and_a_null_chat_survives_a_restart(tmp_path):
+    db = tmp_path / "state.db"
+    old = sqlite3.connect(db)
+    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
+        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
+        caller_seen INT, created_at REAL, flow TEXT)""")
+    old.execute("INSERT INTO calls VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0,NULL)",
+                (CallMemory().model_dump_json(),))
+    old.commit()
+    old.close()
+    for _ in range(2):  # the second open changes nothing
+        s = Store(str(db))
+        assert [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")].count("last_message_at") == 1
+        assert s.conn.execute("SELECT last_message_at FROM calls").fetchall() == [(None,)]
+        assert s.load_calls()["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]["last_message_at"] is None
+        s.conn.close()
+    app = make_app(tmp_path)  # a restored chat with no stamp is not idled out at once
+    call = app.state.calls["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    call["channel"] = "chat"
+    client(app).post("/calls")  # any request reaps
+    assert call["state"] != "ended"
+
+
 def test_create_stores_channel_dispatches_it_and_stamps_events(tmp_path):
     rec = Recorder()
     app = make_app(tmp_path, dispatcher=rec)

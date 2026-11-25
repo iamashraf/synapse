@@ -264,6 +264,8 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
                     raise
     db.execute("UPDATE customers SET pin_failure_at=? WHERE failures>0 AND pin_failure_at IS NULL", (time.time() if now is None else now,))
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
+    # a log from before typed unknown ids were stored as NULL: the row still counts, the typed text goes
+    db.execute("UPDATE dob_failure_log SET customer_id=NULL WHERE customer_id IS NOT NULL AND customer_id NOT IN (SELECT id FROM customers)")
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")

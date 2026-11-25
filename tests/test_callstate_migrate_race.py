@@ -92,3 +92,15 @@ def test_a_column_another_opener_added_first_is_not_a_crash(tmp_path):
             return super().execute(sql, *a)
     with pytest.raises(sqlite3.OperationalError):  # any other ALTER failure still stops the start
         cs._migrate(BrokenDisk(), PEPPER, 1000.0)
+
+
+def test_the_upgrade_blanks_typed_unknown_ids_in_an_old_dob_failure_log(tmp_path):
+    """Before the fix a typed id no customer has was stored as typed: the upgrade keeps the row (it still counts) but not the id."""
+    path = str(tmp_path / "bank.db")
+    c = _conn(path)
+    cs._seed(c)
+    c.execute("CREATE TABLE dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")
+    c.executemany("INSERT INTO dob_failure_log VALUES(?, 'call', 1.0)", [("C1001",), ("C9999",), ("hello 4111",), (None,)])
+    cs._migrate(c, PEPPER, 1000.0)
+    cs._migrate(c, PEPPER, 1000.0)  # idempotent
+    assert sorted(c.execute("SELECT customer_id FROM dob_failure_log").fetchall(), key=str) == sorted([("C1001",), (None,), (None,), (None,)], key=str)

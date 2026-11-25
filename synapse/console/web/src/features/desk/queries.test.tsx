@@ -145,6 +145,15 @@ describe('another tab of the desk closing', () => {
     expect(beatsIn(urls)).toBe(1);
   });
 
+  it('closes its channel on unmount', async () => {
+    count();
+    const { unmount } = renderHook(() => { useHeartbeat(true, 15_000); }, { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeChannel.open).toHaveLength(1);
+    unmount();
+    expect(FakeChannel.open).toHaveLength(0);
+  });
+
   it('still sends leaving where the browser has no BroadcastChannel', async () => {
     vi.stubGlobal('BroadcastChannel', undefined);
     const urls = count();

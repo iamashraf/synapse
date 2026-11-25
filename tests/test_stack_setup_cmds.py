@@ -55,7 +55,8 @@ def test_ensure_secrets_creates_everything_once_mode_600(tmp_path):
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip().endswith("ensure-secrets ok")
     fs = secret_files(root)
-    assert len([p for p in fs if p.name == "k0001.key"]) == 2
+    keys = {p.relative_to(root).as_posix() for p in fs if p.name == "k0001.key"}
+    assert keys == {f".secrets/audit/{d}/k0001.key" for d in ("callstate", "studio", "tools")}   # tools: ensure-secrets forces STACK_DEMO=1
     assert {p.name for p in fs} >= {".env", "staff_token", "dob_pepper", ".lock", "token", "gateway_token", "read_token", "write_token"}
     for p in fs:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
@@ -70,6 +71,18 @@ def test_ensure_secrets_creates_everything_once_mode_600(tmp_path):
         for tok in re.findall(r"[0-9A-Za-z+/=_-]{16,}", data.decode(errors="ignore")):
             assert tok not in out
     assert not log.exists()  # no compose, no container
+
+
+def test_the_tools_audit_key_is_made_only_under_stack_demo(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    tools = root / ".secrets/audit/tools/k0001.key"
+    assert run(root, env, "recreate", "callstate").returncode == 0
+    assert not tools.exists()
+    assert run(root, env, "recreate", "callstate", STACK_DEMO="1").returncode == 0
+    assert stat.S_IMODE(tools.stat().st_mode) == 0o600
+    before = tools.read_bytes()
+    assert run(root, env, "recreate", "callstate", STACK_DEMO="1").returncode == 0
+    assert tools.read_bytes() == before   # made once, never rotated
 
 
 def test_recreate_only_uses_up_no_deps_force_recreate(tmp_path):

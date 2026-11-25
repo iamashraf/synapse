@@ -55,7 +55,7 @@ def test_no_node_image_in_compose():
 def test_web_bundles_come_from_the_image_not_a_host_build():
     assert not [v for v in svc("console")["volumes"] if "web/dist" in v]
     ig = (ROOT / ".gitignore").read_text().splitlines()
-    assert "synapse/console/web/dist/" in ig and "synapse/console/web/node_modules/" in ig
+    assert "synapse/console/web/dist/" in ig and {"synapse/console/web/node_modules", "synapse/console/web/node_modules/"} & set(ig)   # either spelling ignores it
     s = STACK.read_text()
     assert "npm ci" not in s and "build_console_web" not in s and "build_customer_web" not in s
 

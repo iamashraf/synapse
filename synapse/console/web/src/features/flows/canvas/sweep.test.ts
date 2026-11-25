@@ -57,3 +57,21 @@ describe('layout does not depend on the order of the edges', () => {
     });
   }
 });
+
+describe('a step with more outcomes than the server allows (13 and more) still lays out and draws', () => {
+  it('keeps every position and path finite and every chip and stub in the scene bounds', () => {
+    const ids = Array.from({ length: 16 }, (_, i) => `s${String(i)}`);
+    const graph = {
+      schema: 1, flow: 'wide', description: '', start: 's0',
+      nodes: ids.map((id) => ({ id, type: 'end' })),
+      edges: ids.slice(1).flatMap((to, i) => [{ from: 's0', event: `ev${String(i)}`, to }, { from: to, event: 'back', to: 's0' }]),
+    };
+    const l = layoutFlow(graph, fixtureCatalogue);
+    const s = sceneOf(graph, l.positions, fixtureCatalogue);
+    expect(Object.values(l.positions).every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+    expect(s.routes.every((r) => !r.path.includes('NaN') && Number.isFinite(r.chip.x))).toBe(true);
+    expect(s.stubs.every((st) => Number.isFinite(st.box.w) && st.box.w >= 0 && !st.curve.includes('NaN'))).toBe(true);
+    const b = s.bounds;
+    for (const st of s.stubs) expect(st.box.x >= b.x - 0.01 && st.box.x + st.box.w <= b.x + b.w + 0.01).toBe(true);
+  });
+});

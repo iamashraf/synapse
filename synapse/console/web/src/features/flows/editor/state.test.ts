@@ -14,6 +14,17 @@ const add = (name: string, position?: { x: number; y: number }): Action => ({ ty
 const sel = (kind: 'node' | 'edge', id: string): Action => ({ type: 'select', selection: { kind, id } });
 
 describe('editor state', () => {
+  it('refuses a 13th outcome on one step with a message', () => {
+    const base = fresh();
+    const ids = base.graph.nodes.map((n) => n.id);
+    const from = ids[0] ?? '';
+    const edges = Array.from({ length: 12 }, (_, i) => ({ from, event: `e${String(i)}`, to: ids[1] ?? from }));
+    const full = { ...base, graph: { ...base.graph, edges: [...base.graph.edges.filter((e) => e.from !== from), ...edges] } };
+    const s = reduce(full, { type: 'connect', from, to: ids[1] ?? from, event: 'one_more' });
+    expect(s.graph).toBe(full.graph);
+    expect(s.notice).toBe('A step can have 12 outcomes at most.');
+  });
+
   it('a Tidy that changes nothing pushes no undo step', () => {
     const tidied = run(fresh(), { type: 'tidy', layout: { greet: { x: 1, y: 2 } } });
     const again = run(tidied, { type: 'tidy', layout: { greet: { x: 1, y: 2 } } });

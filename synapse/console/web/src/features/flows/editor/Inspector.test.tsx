@@ -463,6 +463,19 @@ describe('Inspector connections', () => {
     expect(within(screen.getByRole('group', { name: 'choice_a to bye' })).queryByText('Error')).toBeNull();
   });
 
+  it('refuses a 13th outcome in the form, with the limit and what to do', async () => {
+    const connect = vi.fn();
+    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const g = sayGraph();
+    const many = { ...g, edges: [...g.edges.filter((e) => e.from !== 'greet'), ...Array.from({ length: 12 }, (_, i) => ({ from: 'greet', event: `choice_${String(i)}`, to: 'bye' }))] };
+    render(<Inspector graph={many} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={connect} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    const form = within(screen.getByRole('form', { name: 'Connect this step' }));
+    await userEvent.click(form.getByRole('button', { name: 'Add connection' }));
+    expect(screen.getByText('A step can have 12 outcomes at most. Delete one first.')).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('adds a connection with a named event, from a form with Target step and Event', async () => {
     const connect = vi.fn();
     const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };

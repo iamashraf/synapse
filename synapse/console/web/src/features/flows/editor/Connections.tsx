@@ -6,6 +6,7 @@ import { eventLabel } from './labels';
 import { messages } from '../messages';
 import { EdgeControls } from './EdgeControls';
 import type { InspectorEdit } from './Inspector';
+import { MAX_EVENTS } from './state';
 
 const m = messages.editor.inspector;
 const CUSTOM = '\u0000custom';
@@ -112,8 +113,9 @@ function ConnectForm({ graph, from, events, catalogue, initialTo, onAdd, onCance
   const custom = event === CUSTOM;
   const chosen = custom ? other : event;
   const needed = custom ? m.typeEvent : m.noFree;
+  const full = taken.size >= MAX_EVENTS;
   const submit = () => {
-    const problem = chosen === '' ? needed : custom && !events.prefixes.some((p) => chosen.startsWith(p) && chosen.length > p.length) ? m.eventPrefixError(events.prefixes) : taken.has(chosen) ? m.eventTaken : undefined;
+    const problem = full ? m.tooManyEvents(MAX_EVENTS) : chosen === '' ? needed : custom && !events.prefixes.some((p) => chosen.startsWith(p) && chosen.length > p.length) ? m.eventPrefixError(events.prefixes) : taken.has(chosen) ? m.eventTaken : undefined;
     setError(problem);
     if (problem === undefined) onAdd(to, chosen);
   };

@@ -28,6 +28,9 @@ export interface EditorState extends Snapshot {
   readonly notice: string | null;
 }
 
+/** The most outcomes one step may have: the server's rule (synapse/flow/model.py MAX_EVENTS). */
+export const MAX_EVENTS = 12;
+
 export interface EdgePatch { readonly event?: string; readonly to?: string; readonly line?: string | null }
 
 export type Action =
@@ -152,6 +155,7 @@ export function reduce(state: EditorState, action: Action): EditorState {
       if (!source || !graph.nodes.some((n) => n.id === action.to)) return state;
       // The caller names the outcome: nothing here picks one.
       const { event } = action;
+      if (graph.edges.filter((e) => e.from === action.from).length >= MAX_EVENTS) return refuse(state, messages.editor.notice.tooManyEvents(MAX_EVENTS));
       if (graph.edges.some((e) => e.from === action.from && e.event === event)) return refuse(state, messages.editor.notice.eventTaken(event));
       const next = { ...graph, edges: [...graph.edges, { from: action.from, event, to: action.to }] };
       return commit(state, { graph: next, selection: withEdgeSelection(next, next.edges.length - 1) }, messages.editor.notice.edgeAdded(action.from, action.to));

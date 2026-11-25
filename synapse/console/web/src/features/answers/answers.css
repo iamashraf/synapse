@@ -1,8 +1,7 @@
 /* Answers list and detail. Tokens only. */
 .an { display: grid; gap: var(--s-4); }
 .an, .an .panel { overflow-wrap: anywhere; }
-.an-bar, .an-head, .an-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
-.an-head h1 { margin: 0; font-size: var(--fs-lg); }
+.an-bar, .an-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 .an-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 900px) { .an-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .an-aside { display: grid; gap: var(--s-4); min-width: 0; }

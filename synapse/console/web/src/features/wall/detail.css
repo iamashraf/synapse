@@ -1,7 +1,6 @@
 /* Call detail. Tokens only. */
 .detail { display: grid; gap: var(--s-4); }
 .detail.stale { opacity: .6; }
-.detail-head { gap: var(--s-3); flex-wrap: wrap; align-items: center; }
 .detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
 .detail-aside { position: sticky; top: var(--s-4); }
 .detail-hint { flex-basis: 100%; }

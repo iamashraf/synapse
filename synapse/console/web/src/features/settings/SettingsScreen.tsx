@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useCan, useMe } from '@/auth';
-import { Panel, Segmented } from '@/ui';
+import { PageHeader, Panel, Segmented } from '@/ui';
 import { installPasswordFixtures } from './fixtureApi';
 import { messages } from './messages';
 import { PasswordForm } from './PasswordForm';
@@ -26,12 +26,7 @@ export default function SettingsScreen({ theme, onThemeChange }: SettingsScreenP
   const heading = useRef<HTMLHeadingElement>(null);
   return (
     <div className="set-page">
-      <div className="page-h">
-        <div className="grow">
-          <h1 ref={heading} tabIndex={-1}>{messages.title}</h1>
-          <p className="sm muted">{messages.lead}</p>
-        </div>
-      </div>
+      <PageHeader title={messages.title} headingRef={heading}>{messages.lead}</PageHeader>
       <Panel title={messages.passwordPanel} headingLevel={2}>
         <PasswordForm username={me.name} onChanged={() => { heading.current?.focus(); }} />
       </Panel>

@@ -1,8 +1,7 @@
 /* Documents list and detail. Tokens only. */
 .dc { display: grid; gap: var(--s-4); }
 .dc, .dc .panel { overflow-wrap: anywhere; }
-.dc-bar, .dc-head, .dc-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
-.dc-head h1 { margin: 0; font-size: var(--fs-lg); }
+.dc-bar, .dc-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 .dc-form { display: grid; gap: var(--s-3); max-width: 32rem; }
 .dc-form .seg { justify-self: start; } /* the audience switch is as wide as its two options, not the form */
 .dc-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }

@@ -15,6 +15,7 @@ import {
   Tabs,
   Timer,
   Transcript,
+  PageHeader,
   UntrustedText,
   cx,
   formatClock as clock,
@@ -221,11 +222,12 @@ export default function CallDetailScreen({ flowView, costPanel, actionsPanel, mo
 
   return (
     <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
-      <a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>
-      <div className="row detail-head">
-        <h1 ref={heading} tabIndex={-1}>{m.heading} <span className="mono">{cid}</span></h1>
-        <Copy what={m.callId} text={cid} />
-      </div>
+      <PageHeader
+        title={<>{m.heading} <span className="mono">{cid}</span></>}
+        headingRef={heading}
+        back={<a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>}
+        status={<Copy what={m.callId} text={cid} />}
+      />
       <PanelErrorBoundary what="the call">
         {query.data ? (
           <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(actionsPanel ? { actionsPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />

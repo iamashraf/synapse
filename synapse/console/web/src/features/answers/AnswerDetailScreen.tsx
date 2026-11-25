@@ -1,4 +1,4 @@
-import { EmptyState, formatDateTime, Icon, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
+import { EmptyState, formatDateTime, Icon, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
 import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
 import { Outcome, ReviewPill, score } from './outcome';
@@ -62,17 +62,21 @@ export default function AnswerDetailScreen() {
   const back = <a href="/knowledge/answers" onClick={(event) => { event.preventDefault(); navigate('/knowledge/answers'); }}>{m.detail.back}</a>;
   return (
     <div className="an">
-      {!query.isError && back}
-      {a && (
-        <header className="row an-head">
-          <h1>{m.list.title}</h1>
-          <Outcome status={a.status} />
-          <ReviewPill review={a.review} />
-          <span className="sm mono">{m.list.columns.score} {score(a.gate_score)}</span>
-          {a.created_at !== null && <span className="sm mono">{formatDateTime(a.created_at)}</span>}
-          <Pill tone="locked" icon="eye">{m.detail.audited}</Pill>
-        </header>
-      )}
+      {a ? (
+        <PageHeader
+          back={back}
+          title={m.list.title}
+          status={(
+            <>
+              <Outcome status={a.status} />
+              <ReviewPill review={a.review} />
+              <span className="sm mono">{m.list.columns.score} {score(a.gate_score)}</span>
+              {a.created_at !== null && <span className="sm mono">{formatDateTime(a.created_at)}</span>}
+              <Pill tone="locked" icon="eye">{m.detail.audited}</Pill>
+            </>
+          )}
+        />
+      ) : !query.isError && back}
       {a && <p className="sm"><Icon name="info" size="sm" /> {m.detail.auditNotice}</p>}
       {a ? <Detail a={a} /> : query.isError ? (
         <Problem error={query.error} onRetry={() => { void query.refetch(); }} missing={<EmptyState title={m.detail.notFound.title} action={back}>{m.detail.notFound.body}</EmptyState>} />

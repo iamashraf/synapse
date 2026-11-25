@@ -41,6 +41,7 @@ describe('call detail', () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call a210');
+    expect(screen.getAllByRole('heading').filter((h) => h.textContent.startsWith('Call a210'))).toHaveLength(1); // the facts panel does not repeat the page title
     expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1); // one hint under the trace pair
     expect(screen.getByText('card-lost@v002')).toBeTruthy();
     expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
@@ -63,7 +64,7 @@ describe('call detail', () => {
 
   it('labels the facts, names the AI turns "AI" and marks no current step once ended', async () => {
     await open('g8c4');
-    const facts = screen.getByRole('region', { name: /^Call g8c4/ });
+    const facts = screen.getByRole('region', { name: 'Details' });
     for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Call length', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
     expect(screen.queryByText('Agent')).toBeNull();

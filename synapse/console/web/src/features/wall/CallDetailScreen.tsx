@@ -112,7 +112,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
   const entered = timeMs(call.stepEnteredAt);
 
   const facts = (
-    <Panel title={m.factsTitle(call.id)}>
+    <Panel title={m.factsTitle}>
       <dl className="kv">
         <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
         <Fact label={m.facts.verification}>

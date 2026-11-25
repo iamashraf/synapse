@@ -307,7 +307,8 @@ for (const name of wanted) {
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const own = el.closest('.react-flow__node');
-      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach, .flows-canvas-attach-label')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
+      const ownId = own?.getAttribute('data-id') ?? '';
+      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach, .flows-canvas-attach-label')].filter((o) => !own?.contains(o) && o.closest('[data-step]')?.getAttribute('data-step') !== ownId /* the selected step's own tool circles are not obstacles, wherever they are drawn */).filter((o) => { const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
       return hit.map((o) => (o.getAttribute('aria-label') ?? o.textContent ?? '').slice(0, 40));
     });
     if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card, chip, stub or attachment${tools.length ? `: ${tools.join('; ')}` : ''}`);

@@ -194,7 +194,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </svg>
       )}
       {data.attachments.map((a) => (
-        <span key={a.id} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
+        <span key={a.id} data-step={a.step} className={cx('flows-canvas-attach', `is-${a.kind}`, a.stateChanging && 'is-state-changing', diffClass(a.diff))} style={{ left: a.cx - a.r, top: a.cy - a.r, width: 2 * a.r, height: 2 * a.r }}>
           <Icon name={a.kind === 'prompt' ? 'file' : a.kind === 'more' ? 'plus' : 'sliders'} size="sm" />
           {a.stateChanging && <span className="flows-canvas-attach-mark"><Icon name="alert" size="sm" /></span>}
           <span className="flows-canvas-attach-label" title={a.label}>{a.label}</span>

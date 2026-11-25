@@ -24,12 +24,12 @@ async function digest(entries: readonly (readonly [string, string])[]): Promise<
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Ask git itself, from the repo root, so the answer is the tracked set and not whatever lies in the working tree. */
+/** Ask git itself, from the repo root (`git rev-parse --show-toplevel`, so it does not matter which folder of the checkout vitest was started in), so the answer is the tracked set and not whatever lies in the working tree. */
 function trackedNow(): string[] {
   try {
-    return trackedVersions(execFileSync('git', ['ls-files', 'flows'], { cwd: '../../..', encoding: 'utf8' }));
+    return trackedVersions(execFileSync('git', ['ls-files', 'flows'], { cwd: execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(), encoding: 'utf8' }));
   } catch (error) {
-    throw new Error(`git is needed to check that src/api/fixtures/allRealFlows.ts is current, and \`git ls-files flows\` failed.`, { cause: error });
+    throw new Error(`git is needed to check that src/api/fixtures/allRealFlows.ts is current, and \`git ls-files flows\` failed. CI must run from a git checkout, not an export: this check is never skipped.`, { cause: error });
   }
 }
 

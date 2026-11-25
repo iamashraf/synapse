@@ -163,7 +163,7 @@ describe('dense and large flows', () => {
     };
   })();
 
-  it('40 steps with 12 events each: layout and scene take under 20 ms', () => {
+  it('40 steps with 12 events each: layout and scene take under 12 ms', () => {
     sceneOf(big, layoutFlow(big, fixtureCatalogue).positions, fixtureCatalogue);
     // The fastest of 15 runs: a loaded machine slows runs, it does not make the fastest one slower than the code is; a real regression slows all of them.
     const times = Array.from({ length: 15 }, () => {
@@ -171,7 +171,7 @@ describe('dense and large flows', () => {
       sceneOf(big, layoutFlow(big, fixtureCatalogue).positions, fixtureCatalogue);
       return performance.now() - t0;
     }).sort((a, b) => a - b);
-    expect(times[0]).toBeLessThan(20);
+    expect(times[0]).toBeLessThan(12);
   });
 
   it('does not throw with positions for only half the steps', () => {

@@ -56,10 +56,10 @@ Synapse Bank, the customer ("Ana Demo") and the account are fictional. A "Demo d
 | Call recording clock (s), about 0.5 s later than the MP4 | MP4 time | What is muted |
 |---|---|---|
 | 78.9 to 81.4 | 1:17.5 to 1:21.6 | The customer saying the demo customer ID |
-| 94.6 to 96.3 | 1:34.0 to 1:35.8 | The assistant saying the card's last 4 digits in the read-back |
-| 117.1 to 119.1 | 1:56.6 to 1:58.6 | The same digits in "is now frozen" |
+| 94.6 to 96.57 | 1:34.05 to 1:36.05 | The assistant saying the card's last 4 digits in the read-back |
+| 117.1 to 119.25 | 1:56.6 to 1:58.7 | The same digits in "is now frozen" |
 
-The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text word times on the call recording (whisper-small and whisper-large-v3-turbo). The read-back mute ends before "Shall I go ahead?", which stays audible. Checked on the final MP4: speech-to-text of its whole audio (both models) hears neither the ID, the last 4 digits, the PIN nor a date of birth, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
+The ranges come from the caller's tagged line (`--mute-tag id`) and from local speech-to-text word times on the call recording (whisper-small and whisper-large-v3-turbo). Each edge sits in the quiet between words, read from the source level in 50 ms steps: the read-back mute ends after the last digit fades (96.55 s) and before "Shall" (96.60 s), and the frozen-reply mute ends before "is" (119.35 s), so "Shall I go ahead?" and "is now frozen" stay audible. Checked on the final MP4: speech-to-text in 0.3 s and 0.6 s windows across every mute edge hears no digit or fragment of one, and speech-to-text of the whole audio (both models) hears neither the ID, the last 4 digits, the PIN nor a date of birth, and each range is silent. No PIN is used. The transcript and screens show "[number withheld]". Call ids and trace ids on the supervisor screen are cut to dots plus their last 4 characters. The call panel's virtual test devices are relabelled "Test microphone" and "Test speaker" (page text edited, audio real).
 
 ## Timing notes
 

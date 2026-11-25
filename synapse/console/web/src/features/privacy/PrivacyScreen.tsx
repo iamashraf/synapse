@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isApiError, request } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, Button, ConfirmDialog, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, Skeleton, UntrustedText } from '@/ui';
+import { Banner, Button, ConfirmDialog, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, Skeleton, StatTile, UntrustedText } from '@/ui';
 import { erasePost, useSummary, type ErasureResult } from './queries';
 import './PrivacyScreen.css';
 
@@ -33,11 +33,11 @@ export default function PrivacyScreen() {
       <Panel title="Preview: voice consent today" headingLevel={2}>
         {counts.isError ? <ErrorState title="The counts are not available" onRetry={() => { void counts.refetch(); }}>Erasing stays off until they load.</ErrorState>
           : !c ? <Skeleton /> : (
-            <dl className="privacy-counts">
-              <div><dt>Enrolled</dt><dd>{c.enrolled}</dd></div>
-              <div><dt>Opted out</dt><dd>{c.opted_out}</dd></div>
-              <div><dt>Erased</dt><dd>{c.erased}</dd></div>
-            </dl>
+            <div className="privacy-counts">
+              <StatTile value={c.enrolled} label="Enrolled" />
+              <StatTile value={c.opted_out} label="Opted out" />
+              <StatTile value={c.erased} label="Erased" />
+            </div>
           )}
       </Panel>
       <Panel title="Erase a customer" headingLevel={2}>

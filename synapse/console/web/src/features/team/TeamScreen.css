@@ -2,18 +2,10 @@
 .team { display: grid; gap: var(--s-4); }
 .team .team-body { display: grid; gap: var(--s-4); }
 /* Stale data stays at full contrast; the warning pill and banner carry the state. */
-.team-dim .panel, .team-dim .tile { background: var(--bg-sunken); }
+.team-dim .panel, .team-dim .stat.framed { background: var(--bg-sunken); }
 .team .team-body > * { min-width: 0; }
 .team-strip { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
-.team-strip li {
-  box-sizing: border-box; display: flex; gap: var(--s-2); align-items: baseline;
-  border: var(--bw) solid var(--line); border-radius: var(--r-2); padding: var(--s-2) var(--s-3); background: var(--bg-sunken);
-}
-.team-strip b { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-3); }
-.tile { border: var(--bw) solid var(--line); border-radius: var(--r-2); padding: var(--s-3); }
-.tile .v { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.tile .v.nil { color: var(--text-3); }
 .team .tbl a { min-height: var(--target-min); display: inline-flex; align-items: center; }
 @media (max-width: 600px) {
   .team-strip li { flex: 1 1 calc(50% - var(--s-2)); }

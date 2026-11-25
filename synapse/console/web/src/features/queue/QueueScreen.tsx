@@ -23,6 +23,7 @@ import {
   useRouter,
   type Column,
   presenceTone,
+  StatTile,
   type IconName,
   type Tone,
 } from '@/ui';
@@ -222,10 +223,7 @@ export default function QueueScreen() {
         )}
         <div className="queue-stats" role="group" aria-label={messages.summary}>
           {stats.map(([label, value]) => (
-            <div className="queue-stat" key={label} data-testid={queueTestIds.stat}>
-              <span className="queue-stat-v">{value}</span>
-              <span className="queue-stat-l">{label}</span>
-            </div>
+            <StatTile framed key={label} data-testid={queueTestIds.stat} value={value} label={label} />
           ))}
         </div>
         <div className="queue-grid">

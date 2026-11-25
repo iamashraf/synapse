@@ -1,9 +1,6 @@
 /* Queue and agents. Tokens only. */
 .queue { display: grid; gap: var(--s-4); }
 .queue-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
-.queue-stat { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); padding: var(--s-3); display: grid; }
-.queue-stat-v { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.queue-stat-l { font-size: var(--fs-sm); color: var(--text-2); }
 .queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
 .queue-line { margin: 0; padding: var(--s-4) var(--s-3); color: var(--text-2); }
 .queue-open { display: inline-flex; align-items: center; min-height: var(--target-min); padding: 0 var(--s-1); }

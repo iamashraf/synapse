@@ -43,7 +43,7 @@ describe('team screen: summary and agents', () => {
     await screen.findAllByTestId(teamTestIds.agent);
     expect(within(strip()).getByText('Ready').closest('li')?.textContent).toContain('0');
     expect(within(strip()).getByText('On call').closest('li')?.textContent).toContain('3');
-    const total = within(strip()).getAllByRole('listitem').reduce((sum, li) => sum + Number(li.querySelector('b')?.textContent), 0);
+    const total = within(strip()).getAllByRole('listitem').reduce((sum, li) => sum + Number(li.querySelector('.stat-v')?.textContent), 0);
     expect(total).toBe(wire.members.length - 2);
     expect(screen.getByRole('status', { name: 'Team summary' }).textContent).toContain('Ready 0');
   });

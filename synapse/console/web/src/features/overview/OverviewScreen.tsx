@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -40,12 +40,7 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
   );
 }
 
-const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => (
-  <>
-    <p className="ov-stat">{value} <span className="sm muted">{label}</span></p>
-    <p className="sm muted">{note}</p>
-  </>
-);
+const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => <StatTile value={value} label={label} change={note} />;
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: 'unverified', broken: 'danger', unreadable: 'warning' };

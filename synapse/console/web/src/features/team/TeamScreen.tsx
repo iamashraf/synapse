@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
   EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  Link, StatTile, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -54,15 +54,16 @@ function Tile({ def, view, metrics }: { readonly def: MetricDef; readonly view: 
   const note = source === null ? null : (def.note?.(source) ?? null);
   const subline = [value === null ? m.reasons[def.id] : note, todayOnly && value !== null ? m.todayOnlyNote : window].filter((p) => p !== null).join(' · ');
   return (
-    <div className="tile" data-testid={teamTestIds.tile} data-measure={def.id}>
-      <div className="sm muted">{label}</div>
-      {value === null ? (
-        <div className="v nil" role="img" aria-label={m.noData(label)}>{messages.none}</div>
-      ) : (
-        <div className="v">{todayOnly ? m.todayOnly(value) : value}</div>
-      )}
-      <div className="sm muted">{subline}</div>
-    </div>
+    <StatTile
+      framed
+      className="tile"
+      data-testid={teamTestIds.tile}
+      data-measure={def.id}
+      value={value === null ? messages.none : todayOnly ? m.todayOnly(value) : value}
+      label={label}
+      change={subline}
+      {...(value === null ? { nilLabel: m.noData(label) } : {})}
+    />
   );
 }
 
@@ -74,7 +75,7 @@ function Strip({ members }: { readonly members: readonly Member[] }) {
       <p className="sr" role="status" aria-live="polite" aria-label="Team summary">{sentence}</p>
       <ul className="team-strip" aria-label={messages.summaryLabel}>
         {[...counts].sort((a, b) => presenceOrder.indexOf(a.p) - presenceOrder.indexOf(b.p)).map(({ p, n }) => (
-          <li key={p} data-testid={teamTestIds.count}><b>{n}</b><PresencePill presence={p} /></li>
+          <li key={p} data-testid={teamTestIds.count}><StatTile framed value={n} label={<PresencePill presence={p} />} /></li>
         ))}
       </ul>
     </>

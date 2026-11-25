@@ -54,7 +54,8 @@
 .flows-search-list .flows-flyout-item.is-current { background: var(--bg-hover); }
 .flows-strip-actions { display: flex; flex-wrap: nowrap; flex: none; gap: var(--s-2); align-items: center; }
 
-input[aria-disabled="true"], textarea[aria-disabled="true"], select[aria-disabled="true"] { background: var(--bg-hover); border-color: var(--line); cursor: not-allowed; } /* text keeps full strength: contrast */
+/* Scoped to the editor root: once this chunk loads, a bare element rule would restyle disabled fields on every screen. Text keeps full strength (contrast). */
+.flows-editor :is(input, textarea, select)[aria-disabled="true"] { background: var(--bg-hover); border-color: var(--line); cursor: not-allowed; }
 
 @media (max-width: 900px) { .flows-canvas .flows-canvas-minimap { display: none; } }
 

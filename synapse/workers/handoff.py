@@ -73,22 +73,33 @@ class RollingSummary:
     def __init__(self, session, client, ledger=None, background: set | None = None):
         self._session, self._client, self._ledger = session, client, ledger
         self._background = background if background is not None else set()
-        self._done, self._task = 0, None  # spoken lines the last request covered; the request in flight
+        self._start, self._done, self._task = 0, 0, None  # first line of this participant; lines the last request covered; the request in flight
 
     def _forgotten(self) -> bool:
         return bool(getattr(getattr(self._session, "userdata", None), "forgotten", False))
+
+    def _spoken(self) -> list[str]:  # never a system note: no summary of a summary
+        return [f"{m.role}: {m.text_content}" for m in self._session.history.messages()
+                if m.role in ("user", "assistant") and m.text_content]
+
+    def restart(self) -> None:
+        """A new participant took the caller's identity and call-state cleared the summary: what was said before is not
+        theirs, so it is never summarised again, and a request in flight is dropped."""
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+        self._start = self._done = len(self._spoken())
 
     def turn(self) -> None:
         """Call after each spoken line is added. Synchronous: two lines added at once cannot start two requests."""
         if self._forgotten() or (self._task is not None and not self._task.done()):
             return
-        spoken = [f"{m.role}: {m.text_content}" for m in self._session.history.messages()
-                  if m.role in ("user", "assistant") and m.text_content]  # never a system note: no summary of a summary
-        if len(spoken) <= HANDOFF_TURNS or len(spoken) - self._done < HANDOFF_TURNS:
+        spoken = self._spoken()
+        if len(spoken) - self._start <= HANDOFF_TURNS or len(spoken) - self._done < HANDOFF_TURNS:
             return  # the carried turns still cover everything since the last summary
         self._done = len(spoken)
         # keypad factors and card numbers out before the model sees them; shortcut: the newest 20000 characters only, a running summary as input if calls outgrow it
-        self._task = asyncio.create_task(self._write(mask_display("\n".join(spoken))[-20000:]))
+        self._task = asyncio.create_task(self._write(mask_display("\n".join(spoken[self._start:]))[-20000:]))
         self._background.add(self._task)
         self._task.add_done_callback(self._background.discard)
 

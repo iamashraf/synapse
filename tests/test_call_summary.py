@@ -157,3 +157,23 @@ async def test_a_forget_during_the_request_drops_the_write(monkeypatch):
     gate.set()
     await settle(r)
     assert client.saved == []
+
+
+@sync
+async def test_a_new_participant_starts_the_summary_afresh(monkeypatch):
+    """Call-state cleared the summary for the new participant: the worker must not write the earlier conversation back."""
+    gate = asyncio.Event()
+    sdk, client = FakeSdk(gate=gate), Client()
+    r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client)
+    r.turn()
+    await asyncio.sleep(0)
+    r.restart()  # the request in flight covers the first participant's turns: it is dropped
+    gate.set()
+    await asyncio.sleep(0)
+    assert client.saved == []
+    msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS)]
+    r.turn(); await settle(r)
+    assert sdk.prompts[1:] == []  # the new participant's turns are all still carried
+    msgs.append(SimpleNamespace(role="user", text_content="new last"))
+    r.turn(); await settle(r)
+    assert "new 0" in sdk.prompts[1] and "line 0" not in sdk.prompts[1] and len(client.saved) == 1

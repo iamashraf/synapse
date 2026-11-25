@@ -2376,6 +2376,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
+            c["record"].summary = ""  # nothing reads it after the end: the stored row never keeps it (ADR 0083)
             c.pop("chat_expect", None)
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call

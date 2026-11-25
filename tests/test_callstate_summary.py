@@ -1,4 +1,6 @@
 """The call record's summary: the worker submits it, call-state masks, screens, caps and stores it (ADR 0083)."""
+import json
+
 from livekit.agents import llm
 from test_callstate import env, mk, record, verify, worker  # noqa: F401
 
@@ -106,3 +108,35 @@ def test_summary_text_is_not_in_the_audit(env):
     call = mk(c)
     put(c, call, "zebra-marker caller summary")
     assert "zebra-marker" not in audit.read_text()
+
+
+def test_the_summary_does_not_outlive_the_call(env):
+    """Nothing reads it after the end, so the stored row never keeps it past retention or a later forget."""
+    c, _, _ = env
+    call = mk(c)
+    put(c, call, "The caller asked about a payment.")
+    assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+    row = c.app.state.store.conn.execute("SELECT record FROM calls WHERE id=?", (call["call_id"],)).fetchone()[0]
+    assert json.loads(row)["summary"] == ""
+
+
+def test_the_worker_client_writes_the_summary_the_handoff_note_reads(env):
+    """The real CallStateClient method against the real route: the two halves meet."""
+    import asyncio
+
+    import httpx
+
+    from synapse.workers.common import CallStateClient
+    c, _, _ = env
+    call = mk(c)
+
+    async def go():
+        client = CallStateClient(call["call_id"], call["worker_token"], agent="front_door", base_url="http://127.0.0.1:8800",
+                                 transport=httpx.ASGITransport(app=c.app))
+        client.caller_sid = "PA_first"
+        try:
+            await client.save_summary("The caller reported a lost debit card.")
+            return await client.get_record()
+        finally:
+            await client.aclose()
+    assert "reported a lost debit card" in note(asyncio.run(go()))

@@ -273,6 +273,7 @@ async def entrypoint(ctx: JobContext):
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
+    summary = None  # the rolling record summary, set with the session
     background: set[asyncio.Task] = set()
 
     async def bounded(what: str, budget: float, start) -> None:
@@ -338,6 +339,8 @@ async def entrypoint(ctx: JobContext):
         return
 
     def report(sid):
+        if client.caller_sid is not None and summary is not None:  # a new participant: call-state clears the summary, so does this worker
+            summary.restart()
         client.caller_sid = sid  # set before the report, so later requests carry it even when the report fails
         task = asyncio.create_task(report_caller_joined(client, sid))
         background.add(task)

@@ -7,9 +7,9 @@ import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
 import { AuthProvider, useSession } from '@/auth';
 import { testQueryClient } from '@/test/helpers';
 import { RouterProvider, ToastProvider } from '@/ui';
-import { CostSlot } from './CallDetailRoute';
+import { ActionsSlot, CostSlot } from './CallDetailRoute';
 
-const Ready = () => (useSession().status === 'ready' ? <CostSlot callId={'a'.repeat(32)} /> : <span>loading</span>);
+const Ready = () => (useSession().status === 'ready' ? <><CostSlot callId={'a'.repeat(32)} /><ActionsSlot callId={'a'.repeat(32)} live={false} /></> : <span>loading</span>);
 
 async function open(as: FixtureUserKey) {
   setFixtureUser(as);
@@ -31,5 +31,13 @@ describe('call cost slot', () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByText('LLM cost')).toBeNull();
     expect(seen.some((r) => r.url.includes('/cost'))).toBe(false);
+  });
+
+  it('asks for refusals only with calls.watch', async () => {
+    const seen = await open('supervisor');
+    await waitFor(() => { expect(seen.some((r) => r.url.includes('/refusals'))).toBe(true); });
+    const none = await open('admin');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(none.some((r) => r.url.includes('/refusals'))).toBe(false);
   });
 });

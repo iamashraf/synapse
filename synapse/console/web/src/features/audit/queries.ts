@@ -8,7 +8,7 @@ export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', out
 
 const row = object({ ts: str, actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
 export type AuditRow = ReturnType<typeof row>;
-const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable') });
+const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable'), refusals: literal('ok', 'off', 'unavailable') });
 const verified = object({ status: literal('verified', 'broken', 'not_configured', 'empty'), segments: num, rows: num, code: nullable(str) });
 export type VerifyResult = ReturnType<typeof verified>;
 

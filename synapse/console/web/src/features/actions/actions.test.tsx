@@ -5,6 +5,8 @@ import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderWithProviders } from '@/test/helpers';
 import { CallActionsPanel } from './CallActionsPanel';
+import { CallRefusalsPanel } from './CallRefusalsPanel';
+import { callRefusalsEndpoint } from './queries';
 
 const ID = 'a'.repeat(32);
 const rows = [
@@ -50,5 +52,42 @@ describe('call actions panel', () => {
     renderWithProviders(<CallActionsPanel callId={ID} />);
     await screen.findByTestId('call-actions-row');
     expect(document.body.textContent).not.toMatch(/CARD-0001-A|C0001/);
+  });
+});
+
+const LABELS = { chat_verify_start: 'Chat identity check', otp_verify: 'One-time code', dob_verify: 'Date of birth', verify: 'Keypad PIN', voice_verify: 'Voice match', handoff: 'Hand-off to a specialist' };
+
+describe('call refusals panel', () => {
+  it('lists a row per attempt with its label, never the raw key as the label', async () => {
+    const items = Object.keys(LABELS).map((action, i) => ({ at: `2026-11-22T10:0${String(i)}:00Z`, action, outcome: 'refused' }));
+    answer({ call_id: ID, items });
+    renderWithProviders(<CallRefusalsPanel callId={ID} />);
+    const table = await screen.findByRole('table', { name: 'Refused attempts' });
+    for (const label of Object.values(LABELS)) expect(within(table).getByText(label)).toBeTruthy();
+    expect(screen.getAllByTestId('call-refusals-row').map((r) => r.dataset['action'])).toEqual(Object.keys(LABELS));
+    for (const h of ['Time', 'Attempt', 'Outcome']) expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
+    expect(within(table).getAllByText('Refused')).toHaveLength(6);
+    expect(screen.getByText('Recorded by call-state. What the caller typed is never kept.')).toBeTruthy();
+  });
+
+  it('has loading, empty, error and forbidden states', async () => {
+    answer({ call_id: ID, items: [] });
+    const first = renderWithProviders(<CallRefusalsPanel callId={ID} />);
+    expect(screen.getByRole('status', { name: 'Loading refused attempts' })).toBeTruthy();
+    expect(await screen.findByTestId('call-refusals-empty')).toBeTruthy();
+    expect(screen.getByText('No refused attempts on this call')).toBeTruthy();
+    first.unmount();
+    answer({ error: { code: 'dependency_down', message: 'x' } }, 503);
+    const second = renderWithProviders(<CallRefusalsPanel callId={'b'.repeat(32)} />);
+    expect(await screen.findByTestId('call-refusals-error', undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    second.unmount();
+    answer({ error: { code: 'forbidden', message: 'x' } }, 403);
+    renderWithProviders(<CallRefusalsPanel callId={'c'.repeat(32)} />);
+    expect(await screen.findByText('Refused attempts are visible to supervisors.')).toBeTruthy();
+  });
+
+  it('rejects an unknown action instead of rendering it', () => {
+    expect(() => callRefusalsEndpoint.parse({ call_id: ID, items: [{ at: null, action: 'drop_table', outcome: 'refused' }] })).toThrow();
   });
 });

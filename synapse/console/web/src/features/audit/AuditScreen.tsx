@@ -64,6 +64,7 @@ export default function AuditScreen() {
         {v?.status === 'empty' && <Banner tone="unverified" title="No tool-call chain yet.">It starts with the first call after the agent starts.</Banner>}
         {v?.status === 'not_configured' && <Banner tone="unverified" title="No chain is set up on this server.">Only the console rows are shown.</Banner>}
       </div>
+      {q.data?.refusals === 'unavailable' && <Banner tone="warning" title="Refused attempts from call-state are hidden.">Call-state could not be read. Other rows are shown.</Banner>}
       {q.data && q.data.chain !== 'ok' && q.data.chain !== 'off' && <Banner tone="warning" title="Tool-call rows are hidden.">{q.data.chain === 'broken' ? 'The chain failed its integrity check.' : 'The chain could not be read.'}</Banner>}
       <Panel title="Rows" headingLevel={2}>
         <form className="audit-filters" role="search" aria-label="Filter the audit log" onSubmit={(ev) => { ev.preventDefault(); apply(draft); }}>

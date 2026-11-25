@@ -19,7 +19,7 @@ const serve = (list: (url: string) => Promise<Response>) => {
   });
 };
 const open = () => renderApp('/audit');
-const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', ...extra })); };
+const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', refusals: 'ok', ...extra })); };
 
 beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
 
@@ -61,7 +61,7 @@ describe('audit page', () => {
   });
 
   it('pages with the server total, and disables Previous on the first page', async () => {
-    serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok' }));
+    serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok', refusals: 'ok' }));
     open();
     await screen.findByText('Rows 1 to 1 of 60');
     expect(screen.getByRole('button', { name: /Previous page/ }).getAttribute('aria-disabled')).toBe('true');
@@ -74,7 +74,7 @@ describe('audit page', () => {
   });
 
   it('disables Next on the last page', async () => {  // mutant: Next never disabled
-    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok' }));
+    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok', refusals: 'ok' }));
     open();
     await screen.findByText('Rows 1 to 1 of 1');
     expect(screen.getByRole('button', { name: /Next page/ }).getAttribute('aria-disabled')).toBe('true');
@@ -108,6 +108,22 @@ describe('audit page', () => {
     ok([row(1)], { chain: 'broken' });
     open();
     expect(await screen.findByText('Tool-call rows are hidden.')).toBeTruthy();
+  });
+
+  it('warns when call-state refusals could not be read, and only then', async () => {
+    ok([row(1)], { refusals: 'unavailable' });
+    const first = open();
+    expect(await screen.findByText('Refused attempts from call-state are hidden.')).toBeTruthy();
+    expect(screen.getByText('Call-state could not be read. Other rows are shown.')).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Audit log' })).toBeTruthy();
+    first.unmount();
+    for (const refusals of ['ok', 'off']) {
+      ok([row(1)], { refusals });
+      const again = open();
+      await screen.findByRole('table', { name: 'Audit log' });
+      expect(screen.queryByText('Refused attempts from call-state are hidden.')).toBeNull();
+      again.unmount();
+    }
   });
 
   it('labels every filter control and the search region', async () => {

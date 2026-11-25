@@ -86,6 +86,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const [start] = useState(() => { const saved = loadLayout(userId, flow, version, new Set(graph.nodes.map((n) => n.id))); return saved ? { ...layout, ...saved } : layout; });
   const editor = useFlowEditor({ graph, layout: start, key: sha }, catalogue);
   const { state, dirty, undo, redo } = editor;
+  const { canUndo, canRedo } = editor;
   const t = messages.editor.toolbar;
   const sv = messages.editor.save;
   const readOnly = readOnlyReason !== undefined;
@@ -223,14 +224,15 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       // Read only keeps undo for positions: content edits are not possible there, so the stack holds Tidy and drags only.
       if (inChanges || inVersions || !(event.ctrlKey || event.metaKey) || event.altKey || isTextEntry(event.target)) return;
       const key = event.key.toLowerCase();
-      if (key === 'z' && !event.shiftKey) undoAsk();
-      else if ((key === 'z' && event.shiftKey) || key === 'y') redoAsk();
+      // Nothing to undo or redo: the key does nothing, as the disabled button does (no dialog for an action that cannot run).
+      if (key === 'z' && !event.shiftKey) { if (canUndo) undoAsk(); }
+      else if ((key === 'z' && event.shiftKey) || key === 'y') { if (canRedo) redoAsk(); }
       else return;
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [undoAsk, redoAsk, inChanges, inVersions]);
+  }, [undoAsk, redoAsk, canUndo, canRedo, inChanges, inVersions]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

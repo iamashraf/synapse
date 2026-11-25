@@ -12,7 +12,7 @@ export interface ToolsAt {
   readonly dx: number;
   /** The toolbar's box in canvas coordinates. */
   readonly box: Box;
-  /** How many cards, chips and stub labels of other steps it overlaps: 0 means a free spot. (Leaving the drawing is costed when choosing, but is not covering anything.) */
+  /** How many cards, attachment rows, chips and stub labels of other steps it overlaps: 0 means a free spot. (Leaving the drawing is costed when choosing, but is not covering anything.) */
   readonly covers: number;
   /** What choosing it costs: overlap area weighted by what is covered, plus the part outside the drawing. */
   readonly cost: number;
@@ -33,6 +33,11 @@ export function toolsSpots(n: { readonly id: string; readonly x: number; readonl
   const down = TOOLS.gap + STUB_SLOT * own.filter((s) => !s.above).length + (hasAttachments ? ATTACH_BELOW : 0);
   const others = [
     ...nodes.filter((o) => o.id !== n.id).map((o) => ({ box: { x: o.x, y: o.y, w: NODE_W, h: NODE_H }, weight: 4 })),
+    // An AI step's tool circles and their labels hang under its card: one column of the row per attachment, from the card bottom down.
+    ...scene.attachments.filter((a) => a.step !== n.id).flatMap((a) => {
+      const owner = nodes.find((o) => o.id === a.step);
+      return owner ? [{ box: { x: a.cx - 22, y: owner.y + NODE_H, w: 44, h: ATTACH_BELOW }, weight: 4 }] : [];
+    }),
     ...scene.routes.map((r) => ({ box: r.chip, weight: 2 })),
     ...scene.stubs.filter((s) => s.bundle.from !== n.id).map((s) => ({ box: s.box, weight: 2 })),
   ];

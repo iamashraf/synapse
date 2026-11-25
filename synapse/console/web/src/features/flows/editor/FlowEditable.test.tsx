@@ -160,15 +160,15 @@ describe('flow editing', () => {
     const cancel = async () => { await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Cancel' })); };
     const stepTools = () => within(screen.getByRole('toolbar', { name: 'Step tools' }));
 
-    it('asks before Undo, Redo (Ctrl+Y) and Add step, and does nothing when cancelled', async () => {
+    it('asks before Undo and Add step and does nothing when cancelled; Ctrl+Y with nothing to redo asks nothing', async () => {
       await unfinished();
       await userEvent.click(screen.getByRole('button', { name: 'Undo, Ctrl+Z' }));
       expect(asked()).not.toBeNull();
       await cancel();
       expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toBeTruthy();
+      // Nothing to redo: Ctrl+Y does nothing, and asks nothing (the Redo button is disabled for the same reason)
       await userEvent.keyboard('{Control>}y{/Control}');
-      expect(asked()).not.toBeNull();
-      await cancel();
+      expect(asked()).toBeNull();
       await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
       expect(asked()).not.toBeNull();

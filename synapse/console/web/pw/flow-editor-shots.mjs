@@ -237,15 +237,17 @@ const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluat
 
 /** A strip (when there is one) overlaps no card, chip, stub, step toolbar, zoom control or overview map: it sits under the canvas. */
 async function stripCheck(page, what) {
-  const hits = await page.evaluate(() => {
-    const el = document.querySelector('.flows-strip');
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-steptools, .flows-canvas-attach, .flows-canvas-attach-label, .flows-canvas-float, .react-flow__minimap')]
-      .filter((o) => { const b = o.getBoundingClientRect(); return b.width > 0 && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; })
-      .map((o) => (o.getAttribute('aria-label') ?? o.className ?? '').toString().slice(0, 40));
+  const found = await page.evaluate(() => {
+    const strips = [...document.querySelectorAll('.flows-strip')];
+    if (strips.length === 0) return null;
+    return strips.flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      return [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-steptools, .flows-canvas-attach, .flows-canvas-attach-label, .flows-canvas-float, .react-flow__minimap')]
+        .filter((o) => { const b = o.getBoundingClientRect(); return b.width > 0 && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; })
+        .map((o) => (o.getAttribute('aria-label') ?? o.className ?? '').toString().slice(0, 40));
+    });
   });
-  if (hits !== null) check(hits.length === 0, `${what}: strip overlaps nothing on the canvas${hits.length ? `: ${hits.join('; ')}` : ''}`);
+  if (found !== null) check(found.length === 0, `${what}: every strip overlaps nothing on the canvas${found.length ? `: ${found.join('; ')}` : ''}`);
 }
 
 const wanted = process.argv.slice(2);
@@ -278,7 +280,7 @@ for (const name of wanted) {
       const box = await page.locator('.flows-canvas').first().boundingBox();
       // A strip sits under the canvas and takes its height from it: the canvas plus the strip still make 600.
       const stripH = await page.evaluate(() => { const f = document.querySelector('.flows-stage-float'); return f && f.children.length > 0 ? Math.round(f.getBoundingClientRect().height + 16) : 0; });
-      check(box !== null && box.width >= 900 && box.height + stripH >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} plus strip ${stripH} (need 900 x 600)`);
+      check(box !== null && box.width >= 900 && box.height >= 540 && box.height + stripH >= 600, `${name} ${theme}: canvas ${box && Math.round(box.width)} x ${box && Math.round(box.height)} plus strip ${stripH} (need 900 wide, 540 high on its own, 600 with the strip)`);
     }
     if (screen.canvas !== false) {
       for (const density of ['Comfortable', 'Compact']) {
@@ -305,10 +307,10 @@ for (const name of wanted) {
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const own = el.closest('.react-flow__node');
-      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
+      const hit = [...document.querySelectorAll('.flows-canvas-node, .flows-canvas-edge-label, .flows-canvas-stub, .flows-canvas-attach, .flows-canvas-attach-label')].filter((o) => !own?.contains(o)).filter((o) => { const b = o.getBoundingClientRect(); return r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom; });
       return hit.map((o) => (o.getAttribute('aria-label') ?? o.textContent ?? '').slice(0, 40));
     });
-    if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card, chip or stub${tools.length ? `: ${tools.join('; ')}` : ''}`);
+    if (tools) check(tools.length === 0, `${name} ${theme}: step toolbar covers no card, chip, stub or attachment${tools.length ? `: ${tools.join('; ')}` : ''}`);
     const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     check(m.sh <= m.ch && m.sw <= m.cw, `${name} ${theme}: page ${m.sw} x ${m.sh} in ${m.cw} x ${m.ch}`);
     await screen.before?.(page);

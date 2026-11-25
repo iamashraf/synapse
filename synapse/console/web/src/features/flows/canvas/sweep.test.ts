@@ -140,3 +140,23 @@ describe('when no spot is free the toolbar says so', () => {
     expect(toolsPlace(middle, scene, nodes, false).covers).toBeGreaterThan(0);
   });
 });
+
+describe('the toolbar avoids another step\'s attachment row (a layout after a drag, not a tidy one)', () => {
+  it('moves off the AI tool circles of the step above it', () => {
+    const graph = {
+      schema: 1, flow: 'drag', description: '', start: 'a',
+      nodes: [{ id: 'a', type: 'agent', agent: 'lost_card', tools: ['list_cards', 'request_freeze', 'recall_memory'] }, { id: 'b', type: 'end' }],
+      edges: [{ from: 'a', event: 'done', to: 'b' }],
+    };
+    // b dragged right under a's circles
+    const at = { a: { x: 0, y: 0 }, b: { x: 0, y: NODE_H + 70 } };
+    const s = sceneOf(graph, at, fixtureCatalogue);
+    const nodes = Object.entries(at).map(([id, p]) => ({ id, ...p }));
+    const rows = s.attachments.filter((x) => x.step === 'a').map((x) => ({ x: x.cx - 22, y: NODE_H, w: 44, h: 97 }));
+    expect(rows.length).toBeGreaterThan(0);
+    const chosen = toolsPlace({ id: 'b', ...at.b }, s, nodes, false);
+    const hits = rows.filter((r) => chosen.box.x < r.x + r.w && r.x < chosen.box.x + chosen.box.w && chosen.box.y < r.y + r.h && r.y < chosen.box.y + chosen.box.h);
+    expect(hits).toEqual([]);
+    expect(chosen.covers).toBe(0);
+  });
+});

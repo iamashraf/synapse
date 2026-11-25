@@ -8,31 +8,8 @@ import type { FlowGraph } from '../types';
 type Row = readonly [string, string, string] | readonly [string, string, string, string];
 interface Raw { readonly schema: number; readonly flow: string; readonly description: string; readonly start: string; readonly nodes: FlowGraph['nodes']; readonly edges: readonly Row[] }
 
-/** The source files this was made from, each with a checksum (length and sum of characters). */
-export const realFlowSources: Readonly<Record<string, string>> = {
- "flows/account_line/v001.yaml": "756:65254",
- "flows/account_line/v002.yaml": "877:75728",
- "flows/chat_to_call_line/v001.yaml": "711:60463",
- "flows/chat_to_call_line/v002.yaml": "812:69277",
- "flows/dispute_line/v001.yaml": "480:40744",
- "flows/general_line/v001.yaml": "671:57059",
- "flows/general_line/v002.yaml": "792:67533",
- "flows/lost_card_line/v001.yaml": "983:83901",
- "flows/lost_card_line/v002.yaml": "1310:111202",
- "flows/lost_card_line/v003.yaml": "1431:121676",
- "flows/lost_card_line/v004.yaml": "1446:123135",
- "flows/lost_card_line/v005.yaml": "1728:148991",
- "flows/main_line/v001.yaml": "2036:179389",
- "flows/main_line/v002.yaml": "2562:227083",
- "flows/main_line/v003.yaml": "2329:206185",
- "flows/main_line/v004.yaml": "2355:208672",
- "flows/main_line/v005.yaml": "2520:223268",
- "flows/person_line/v001.yaml": "455:38247",
- "flows/product_line/v001.yaml": "683:58862",
- "flows/product_line/v002.yaml": "804:69336",
- "flows/replace_card_line/v001.yaml": "1056:91788",
- "flows/replace_card_line/v002.yaml": "1137:98973"
-};
+/** SHA-256 of the source files, sorted by path, each as `path NUL content NUL`. */
+export const realFlowsDigest = 'c970a6728d0207fc697a08397dc22ab5a74eb892b27bd971f094269afe4cca33';
 
 const raw: Readonly<Record<string, Raw>> = {
  "account_line@v001": {

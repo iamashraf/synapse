@@ -18,10 +18,11 @@ function cspPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), cspPlugin()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
-  server: { host: '127.0.0.1', strictPort: false },
+  // Only under Vitest may modules read from the repo root: allRealFlows.test.ts reads flows/*.yaml to see whether the generated fixture is stale.
+  server: { host: '127.0.0.1', strictPort: false, ...(mode === 'test' ? { fs: { allow: ['.', '../../..'] } } : {}) },
   build: {
     modulePreload: { polyfill: false }, // no inline script
     assetsInlineLimit: 0, // no data: URIs
@@ -37,4 +38,4 @@ export default defineConfig({
     css: true,
     restoreMocks: true,
   },
-});
+}));

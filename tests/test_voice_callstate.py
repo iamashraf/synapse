@@ -611,7 +611,8 @@ def test_route_permissions_for_the_voice_routes():
     for key in ("POST /calls/{call_id}/voice/verify", "POST /calls/{call_id}/dob",
                 "POST /calls/{call_id}/reset_verification", "DELETE /calls/{call_id}/voiceprint"):
         assert CALLSTATE[key] == AGENTS
-    assert CALLSTATE["POST /admin/customers/{customer_id}/forget"] == {"retention"}
+    assert CALLSTATE["POST /admin/customers/{customer_id}/forget"] == {"retention", "console"}  # console: the superuser erasure page (P33); the route still checks the staff token
+    assert CALLSTATE["POST /admin/customers/{customer_id}/dob_unlock"] == {"retention"}
 
 
 def test_every_voice_route_has_a_policy_row(env):

@@ -328,7 +328,7 @@ class EscalationEngine:
             e = self.store.get(eid)
             if e is not None and e.owner == user and e.state == "closed" and e.outcome == "transferred":
                 n = self.store.open_escalation_of(e.call_id)  # a retry after a lost answer: the same new row, nothing written
-                if n is not None and n.trigger == "transfer" and n.qid == qid and n.queued_at == e.ended_at:
+                if n is not None and n.trigger == "transfer" and n.qid == qid and (n.attachment or {}).get("transfer_of") == e.eid:
                     return Moved(n.eid, n.state, "R20", n.priority, (), mode_of(n.state))
             if e is None or e.owner != user or e.state != "live":
                 raise EscalationRefused("conflict")
@@ -350,7 +350,8 @@ class EscalationEngine:
             new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
                              trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
                              owner=None, accepted_at=None, connect_deadline=None, live_at=None, ended_at=None, outcome=None,
-                             declined_by=(user,), attachment={**(e.attachment or {}), "transferred_from": old.name if old else e.qid},
+                             declined_by=(user,), attachment={**(e.attachment or {}), "transferred_from": old.name if old else e.qid,
+                                         "transfer_of": e.eid},  # the link a retry is matched on
                              snapshot=snap, max_wait_at=None, last_directive_at=None, media_lost_since=None)
             m = self._commit(op, new, machine.Transfer(user, qid), machine.open_transfer(machine.StepCtx(now, True, open_now, snap)), now)
             op.post.append(lambda: self._emit(e.call_id, "escalation transferred"))

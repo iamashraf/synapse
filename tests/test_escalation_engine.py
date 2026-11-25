@@ -881,7 +881,8 @@ def test_transfer_closes_old_opens_new_in_target_queue(env):
     assert new.eid != eid and (new.call_id, new.qid, new.state, new.trigger) == (CALL, "spec", "queued", "transfer")
     assert (new.priority, new.reason, new.kind) == (old.priority, old.reason, "chat")
     assert new.declined_by == ("ann",)
-    assert new.attachment == {"summary": "lost card", "verification": "voice verified", "transferred_from": "General"}
+    assert new.attachment == {"summary": "lost card", "verification": "voice verified", "transferred_from": "General",
+                              "transfer_of": eid}
     assert (new.owner, new.accepted_at, new.live_at, new.ended_at, new.outcome) == (None, None, None, None, None)
     assert (new.snapshot.max_wait_s, new.max_wait_at, new.queued_at) == (300, T0 + 300, T0)  # the target's settings
     assert env.eng.mode(CALL) == "waiting" and env.keys()[-1] == "transferred"
@@ -894,8 +895,9 @@ def test_transfer_closes_old_opens_new_in_target_queue(env):
 
 
 def test_a_transfer_without_an_attachment_still_names_the_old_queue(env):
-    m = env.eng.transfer("ann", live_with_spec(env), "spec")
-    assert env.store.get(m.eid).attachment == {"transferred_from": "General"}
+    eid = live_with_spec(env)
+    m = env.eng.transfer("ann", eid, "spec")
+    assert env.store.get(m.eid).attachment == {"transferred_from": "General", "transfer_of": eid}
 
 
 def test_transferring_person_is_never_offered_it_back(env):
@@ -979,8 +981,17 @@ def test_after_a_restart_the_transferred_call_has_exactly_one_open_row(env):
     assert [(e.eid, e.state, e.qid) for e in env.store.all_open()] == [(m.eid, "queued", "spec")]
 
 
+def ticking(env):
+    """Every clock read is later than the one before, as on a real clock: no two reads in one move are equal."""
+    def clock():
+        env.t += 0.001
+        return env.t
+    env.eng.clock = clock
+
+
 def test_a_retried_transfer_answers_the_same_new_row_with_no_further_effect(env):
     eid = live_with_spec(env)
+    ticking(env)
     m = env.eng.transfer("ann", eid, "spec")
     before = dump(env)
     again = env.eng.transfer("ann", eid, "spec")  # the first answer was lost on the way back
@@ -990,6 +1001,7 @@ def test_a_retried_transfer_answers_the_same_new_row_with_no_further_effect(env)
 
 def test_a_second_transfer_to_another_queue_is_a_conflict(env):
     eid = live_with_spec(env)
+    ticking(env)
     env.eng.transfer("ann", eid, "spec")
     before = dump(env)
     with pytest.raises(EscalationRefused) as ex:
@@ -999,6 +1011,7 @@ def test_a_second_transfer_to_another_queue_is_a_conflict(env):
 
 def test_a_retry_after_the_new_row_ended_is_a_conflict(env):
     eid = live_with_spec(env)
+    ticking(env)
     env.eng.transfer("ann", eid, "spec")
     env.eng.call_ended(CALL)
     with pytest.raises(EscalationRefused) as ex:
@@ -1008,6 +1021,7 @@ def test_a_retry_after_the_new_row_ended_is_a_conflict(env):
 
 def test_two_transfers_at_once_make_exactly_one_new_row(env):
     eid = live_with_spec(env)
+    ticking(env)
     barrier, got = threading.Barrier(2), []
 
     def go():
@@ -1021,6 +1035,34 @@ def test_two_transfers_at_once_make_exactly_one_new_row(env):
     assert len(got) == 2 and got[0] == got[1]
     assert [e.eid for e in env.store.all_open()] == got[:1]
     assert [a.reason for a in env.audit].count("escalation transferred") == 1
+
+
+def test_another_person_cannot_replay_someone_elses_transfer(env):
+    eid = live_with_spec(env)
+    ticking(env)
+    env.eng.transfer("ann", eid, "spec")
+    before = dump(env)
+    with pytest.raises(EscalationRefused) as ex:
+        env.eng.transfer("bob", eid, "spec")
+    assert ex.value.code == "conflict" and dump(env) == before
+
+
+def test_the_wrap_up_writes_its_own_row_after_a_restart(env):
+    env.sign_in("sue", "not_ready", "break")
+    first = to_live(env, "ann")
+    env.eng.hand_back(CALL)
+    env.eng.wrapup_saved("ann", "callback_needed")
+    second = take_live(env, "ann", CALL2)
+    env.t += 1
+    env.eng.take_over(CALL2, "sue")  # ann's wrap-up begins with no final row of her own
+    since = env.store.presence("ann").since
+    env.conn.close()
+    env.t += 1
+    env.open()
+    assert env.store.presence("ann").since == since == T0 + 2
+    env.eng.wrapup_saved("ann", "resolved")
+    assert (env.store.get(first).outcome, env.store.get(second).outcome) == ("callback_needed", None)
+    assert env.store.presence("ann").state == "ready"
 
 
 def test_the_transfer_spans_name_the_transfer_event(env, monkeypatch):

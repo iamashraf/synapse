@@ -1,0 +1,37 @@
+/** Every visible string of the Customer locks screen. No em dashes. */
+import type { LockKind } from './queries';
+
+export const messages = {
+  title: 'Customer locks',
+  lead: "Check a customer's keypad PIN and date of birth locks, and lift one after you have confirmed who they are.",
+  idLabel: 'Customer ID',
+  idHint: 'Like C1234',
+  checkTitle: 'Check a customer',
+  check: 'Check',
+  checkReason: 'Enter an ID like C1234 to check.',
+  checking: 'Checking the locks',
+  resultTitle: 'Locks for',
+  sameShape: 'An ID we do not know looks the same as an ID that is not locked.',
+  kinds: { pin: 'Keypad PIN', dob: 'Date of birth' } satisfies Record<LockKind, string>,
+  kindsInSentence: { pin: 'keypad PIN', dob: 'date of birth' } satisfies Record<LockKind, string>,
+  locked: 'Locked',
+  notLocked: 'Not locked',
+  unlock: 'Unlock',
+  unlockOff: 'This lock is off. There is nothing to unlock.',
+  footer: 'A PIN lock also ends on its own 24 hours after the last wrong PIN.',
+  dialog: {
+    title: (kind: LockKind, tail: string) => `Unlock ${messages.kindsInSentence[kind]} for ${tail}?`,
+    again: 'Type the customer ID again',
+    againHint: 'It must match the ID you entered.',
+    mismatch: 'Type the same customer ID again to enable this.',
+    consequence: 'The customer can try again at once. This is recorded in the audit log.',
+    confirm: 'Unlock',
+  },
+  done: { title: 'Unlocked.', body: (kind: LockKind, tail: string) => `${messages.kinds[kind]} for ${tail}.` },
+  wasNotLocked: { title: 'It was not locked.', body: 'Nothing changed.' },
+  working: 'Unlocking. Please wait.',
+  unknownOutcome: { title: 'The unlock result is not known.', body: 'Check the status again before trying again.' },
+  rate: { check: 'Too many checks for now.', unlock: 'Too many unlocks for now.' },
+  failed: { check: 'The lock status could not be checked.', unlock: 'The unlock was not confirmed.', body: 'Nothing was changed.' },
+  refShort: 'Reference',
+} as const;

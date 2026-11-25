@@ -105,6 +105,21 @@ describe('real caller: chat', () => {
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
   });
 
+  it('shows a line with seq 0 and resumes after it with Last-Event-ID 0', async () => {
+    let streams = 0;
+    const { t, requests, events } = setup((url) => {
+      if (url === '/api/sim/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      return streams === 1 ? sseResponse([msg(0, 'caller', 'first')]) : Promise.reject(new Error('down'));
+    }, { maxRetries: 1 });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.flatMap((e) => (e.type === 'message' ? [e.message.id] : []))).toEqual(['s0']);
+    const gets = requests.filter((r) => r.url.endsWith('/stream'));
+    expect(header(gets[0]?.init ?? {}, 'Last-Event-ID')).toBeUndefined();
+    expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('0');
+  });
+
   it('ends the call on hangup and verifies through the verify route with the token', async () => {
     let verifyRes = (): Response => json({ state: 'verified' });
     const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
@@ -166,7 +181,7 @@ describe('real caller: chat', () => {
   });
 
   it('chat verify: date of birth starts it, the code finishes it; the voice keypad route is not used', async () => {
-    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({}) : url.endsWith('/verify/code') ? json({ verified: true }) : new Promise<Response>(() => undefined)));
+    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? json({ sent: true }) : url.endsWith('/verify/code') ? json({ verified: true }) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'Daniel Osei');
     expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false, codeSent: true });
     expect(await t.verify({ code: '123456' })).toEqual({ ok: true });
@@ -175,6 +190,17 @@ describe('real caller: chat', () => {
     expect(header(start?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     expect(JSON.parse(bodyOf(requests.find((r) => r.url.endsWith('/verify/code'))))).toEqual({ code: '123456' });
     expect(requests.some((r) => r.url.endsWith('/c1/verify'))).toBe(false);
+  });
+
+  it.each([
+    ['a wrong date', () => json({ verified: false, attempts_left: 2 })],
+    ['a code that could not be sent', () => json({ sent: false, unavailable: true })],
+    ['a malformed body', () => new Response('not json', { status: 200 })],
+    ['a body that is not an object', () => json([true])],
+  ])('chat verify: %s is the same plain not-verified, never code sent', async (_name, reply) => {
+    const { t } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify/start') ? reply() : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ dob: '1990-02-03' })).toEqual({ ok: false });
   });
 
   it('chat verify: a wrong code or a refused start is a plain not-verified', async () => {

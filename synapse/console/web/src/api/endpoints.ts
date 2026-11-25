@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck,
+  parseAcceptHandoff, parseAgentPresenceAck, parseHeartbeat, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
@@ -7,7 +7,7 @@ import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
-import type { AcceptBody, AgentPresenceAck, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -93,7 +93,8 @@ export const endpoints = {
   agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state']; readonly reason?: string }>(
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),
-  agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),
+  agentHeartbeat: endpoint<'/api/agent/heartbeat', ReturnType<typeof parseHeartbeat>, PageBody>('agentHeartbeat', 'POST', '/api/agent/heartbeat', parseHeartbeat),
+  agentLeaving: endpoint<'/api/agent/leaving', ReturnType<typeof parseSayAck>, PageBody>('agentLeaving', 'POST', '/api/agent/leaving', parseSayAck),
   agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
   agentMine: endpoint('agentMine', 'GET', '/api/agent/escalations/mine', parseRestore),
   agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
@@ -108,6 +109,10 @@ export const endpoints = {
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
+  agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
+  agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
+    'agentTransfer', 'POST', '/api/agent/escalations/{eid}/transfer', parseTransferOut,
+  ),
   agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
 
@@ -153,12 +158,15 @@ export const foundationRoutes: readonly Route[] = [
   // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
   contractRoute('PUT', '/api/agent/presence'),
   contractRoute('POST', '/api/agent/heartbeat'),
+  contractRoute('POST', '/api/agent/leaving'),
   contractRoute('GET', '/api/agent/escalations/offers'),
   contractRoute('GET', '/api/agent/escalations/mine'),
   contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
   contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
   contractRoute('POST', '/api/agent/escalations/{eid}/say'),
   contractRoute('POST', '/api/agent/escalations/{eid}/end'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/transfer'),
+  contractRoute('GET', '/api/agent/escalations/{eid}/transfer-targets'),
   contractRoute('POST', '/api/agent/wrapup'),
   contractRoute('GET', '/api/agent/aside'),
 ];

@@ -23,20 +23,38 @@ def staff_audio_identity(p) -> str | None:
 class StaffOnCall:
     """Whether a staff voice is in the room. The assistant says nothing more once one is: lines it already started or
     queued are cut off, and a directive line arriving later (the "accepted" line can trail the join) is dropped."""
-    def __init__(self):
-        self.live, self._handles = False, []
+    def __init__(self, timer=asyncio.wait_for):
+        self._who: set[str] = set()  # identities of the staff voices in the room; the timer is injectable for tests
+        self._handles, self._timer = [], timer
+        self._left = asyncio.Event()
+        self._left.set()
+
+    @property
+    def live(self) -> bool:
+        return bool(self._who)
 
     def track(self, handle) -> None:
         self._handles = [h for h in self._handles if not h.done()] + [handle]
 
-    def joined(self) -> None:
-        self.live = True
+    def joined(self, identity: str) -> None:
+        self._who.add(identity)
+        self._left.clear()
         for h in self._handles:
             h.interrupt()
         self._handles = []
 
-    def left(self) -> None:
-        self.live = False
+    def left(self, identity: str) -> None:
+        self._who.discard(identity)
+        if not self._who:
+            self._left.set()
+
+    async def wait_left(self, timeout: float) -> bool:
+        """True once no staff voice is on the call; False if one is still there after `timeout` seconds."""
+        try:
+            await self._timer(self._left.wait(), timeout)
+        except asyncio.TimeoutError:
+            return False
+        return True
 
 
 async def relay_staff_media(client, identity: str, event: str, tries: int = 4, pause: float = 1.0) -> None:

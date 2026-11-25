@@ -19,26 +19,39 @@ TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 STAFF_SECRET_HEADER = "X-Staff-Token"  # the one place the header name lives
 STAFF_USER_HEADER = "X-Staff-User"
 MIN_SECRET = 32
+UNLOCK_PATHS = {"pin": "pin_unlock", "dob": "dob_unlock"}  # a closed map: no other kind reaches a URL
 # call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
                       "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited"})
+# the transfer refusals: the console's own status and words, so call-state's text never travels on
+OWN_REFUSALS = {"bad_target": (422, "That queue cannot take a transfer."),
+                "target_unavailable": (409, "That queue cannot take the call right now."),
+                "transfer_limit": (409, "This call cannot be transferred again."),
+                "transfer_rate_limited": (429, "Too many transfers. Try again in a minute.")}
 
 
-def _refusal(r: httpx.Response) -> tuple[str, str, str] | None:
-    """(code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there);
-    anything else keeps the usual mapping."""
+def _refusal(r: httpx.Response) -> tuple[int, str, str, str] | None:
+    """(status, code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there)
+    or OWN_REFUSALS (the console's words); anything else keeps the usual mapping."""
     try:
         e = r.json()["error"]
         code, message = e["code"], e["message"]
     except (ValueError, KeyError, TypeError):
         return None
     ref = e.get("ref")
-    return (code, message, ref if isinstance(ref, str) and len(ref) <= 32 else "") if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
+    ref = ref if isinstance(ref, str) and len(ref) <= 32 else ""
+    if code in OWN_REFUSALS:
+        return OWN_REFUSALS[code][0], code, OWN_REFUSALS[code][1], ref
+    return (r.status_code, code, message, ref) if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
 
 
 class CallStateDown(Exception):
-    pass
+    """`status` is call-state's HTTP status when it answered with one, else None (transport, bad JSON, wrong shape)."""
+
+    def __init__(self, cause: str, status: int | None = None):
+        super().__init__(cause)
+        self.status = status
 
 
 class NotConfigured(CallStateDown):
@@ -71,6 +84,8 @@ class CallState(Protocol):
     async def monitor(self) -> dict: ...
     async def forget_customer(self, customer_id: str) -> dict: ...
     async def voice_summary(self) -> dict: ...
+    async def customer_locks(self, customer_id: str) -> dict: ...
+    async def unlock(self, customer_id: str, kind: str) -> dict: ...
 
 
 class HttpCallState:
@@ -113,7 +128,7 @@ class HttpCallState:
             except httpx.HTTPError as e:
                 raise CallStateDown(type(e).__name__) from None
             if user is not None and r.status_code != 200 and (refusal := _refusal(r)):
-                raise Refused(r.status_code, *refusal)
+                raise Refused(*refusal)
             if r.status_code in (401, 403):
                 if attempt == 0 and self._file:
                     self._reload()  # rotation: one re-read, one retry when it changed
@@ -124,7 +139,7 @@ class HttpCallState:
         if ok_404 and r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise CallStateDown(f"status {r.status_code}")
+            raise CallStateDown(f"status {r.status_code}", status=r.status_code)
         try:
             body = r.json()
         except ValueError:
@@ -181,6 +196,14 @@ class HttpCallState:
     async def voice_summary(self) -> dict:
         """Aggregate voice opt-in counts: no ids."""
         return await self._call("GET", "/staff/voice/summary")
+
+    async def customer_locks(self, customer_id: str) -> dict:
+        """Two booleans for an id staff typed; an unknown id reads as not locked."""
+        return await self._call("GET", f"/staff/customers/{customer_id}/locks")
+
+    async def unlock(self, customer_id: str, kind: str) -> dict:
+        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`."""
+        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}")
 
     async def aclose(self) -> None:
         await self.client.aclose()

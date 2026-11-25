@@ -14,7 +14,7 @@ export interface RealOptions {
   readonly pollMs?: number;
 }
 
-const CODES: ReadonlySet<string> = new Set<ErrorCode>(['expired', 'unavailable', 'rate', 'too_long', 'refused', 'conflict', 'forbidden', 'bad_request']);
+const CODES: ReadonlySet<string> = new Set<ErrorCode>(['expired', 'unavailable', 'rate', 'too_long', 'refused', 'conflict', 'forbidden', 'bad_request', 'wrong_pin']);
 const BY_STATUS: Readonly<Record<number, ErrorCode>> = { 400: 'bad_request', 403: 'forbidden', 409: 'conflict', 410: 'expired', 413: 'too_long', 422: 'refused', 429: 'rate' };
 
 /** The page's code for a refused request. Only the gateway's fixed `error` code is read: no server text travels on. */

@@ -13,6 +13,9 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
   if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); } // a pad opened in one call state does not outlive it
   const [dismissed, setDismissed] = useState(false); // the caller closed the agent's pad: it stays closed until the agent asks again
   if (dismissed && state.expect !== 'pin') setDismissed(false);
+  const wrong = state.error === 'wrong_pin';
+  const [sawWrong, setSawWrong] = useState(false);
+  if (wrong !== sawWrong) { setSawWrong(wrong); if (wrong) { setPinOpen(true); setDismissed(false); } } // a wrong PIN reopens the pad
   const pin = (state.expect === 'pin' && !dismissed) || pinOpen;
   return (
     <>
@@ -25,7 +28,7 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
         <Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn>
         <Btn variant="end" icon="phone-off" onClick={() => { void actions.hangup(); }}>{t('btn_end')}</Btn>
       </div>
-      {keypad && pin ? <Keypad mode="pin" onPin={(entry) => { setPinOpen(false); void actions.keypad(entry); }} /> : null}
+      {keypad && pin ? <Keypad mode="pin" wrong={wrong} onPin={(entry) => { setPinOpen(false); actions.dismissError(); void actions.keypad(entry); }} /> : null}
       {keypad && !pin && kp ? <Keypad mode="dtmf" onDtmf={(key) => { void actions.keypad({ dtmf: key }); }} /> : null}
     </>
   );

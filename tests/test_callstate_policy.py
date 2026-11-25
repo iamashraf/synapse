@@ -233,7 +233,7 @@ def test_verify_locked_account_is_denied_p2_account_locked(env, tmp_path):
     for _ in range(3):
         assert verify(c, first, pin="0000").status_code == 401
     r = verify(c, mk(c))
-    assert (r.status_code, r.json()) == (403, {"detail": "account locked"})
+    assert (r.status_code, r.json()) == (401, {"detail": "verification failed"})
     row = chain_rows(chain, action="call.verify")[-1]
     assert (row["decision"], row["rule_id"], row["reason"]) == ("deny", "P2", "account locked")
     assert legacy(tmp_path)[-1]["reason"] == "account locked"
@@ -494,12 +494,12 @@ def test_decide_static_with_no_peer_names_console_for_staff_routes_and_e2e_only_
     assert d.decide_static(scope, "staff.calls_list", listener="internal").rule_id == "P30"
 
 
-# every action a peer-only identity (retention) may take: today P33 forget and P34 dob unlock, and any later one
+# every action a peer-only identity (retention) may take: today P33 forget and P34 dob and PIN unlock, and any later one
 PEER_ONLY_ACTIONS = sorted({a for r in RULES for a in r.actions if r.identities & PEER_ONLY})
 
 
 def test_peer_only_actions_are_the_destructive_staff_acts():
-    assert PEER_ONLY_ACTIONS == ["staff.customer_forget", "staff.dob_unlock"]
+    assert PEER_ONLY_ACTIONS == ["staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock"]
 
 
 @pytest.mark.parametrize("action", PEER_ONLY_ACTIONS)
@@ -525,8 +525,8 @@ def test_decide_static_with_the_retention_peer_still_allows_a_peer_only_action(a
     for strict in (False, True):
         d = Decider("callstate", chain=None, strict_identity=strict)
         assert d.decide_static({"type": "http", "state": {"peer": "retention"}}, action).allow
-        # the console may only erase (the superuser-only privacy page), never lift a dob lock
-        assert d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow == (action == "staff.customer_forget")
+        # the console may erase (the superuser-only privacy page) and lift a dob or PIN lock (the supervisor's lock page)
+        assert d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow
 
 
 def test_check_routes_ignores_head_and_options_like_piece_15():
@@ -591,9 +591,10 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/chat/verify/code": ("call.chat_verify_code", ("internal",), False),
         "POST /admin/customers/{customer_id}/forget": ("staff.customer_forget", ("internal",), True),
         "POST /admin/customers/{customer_id}/dob_unlock": ("staff.dob_unlock", ("internal",), True),
+        "POST /admin/customers/{customer_id}/pin_unlock": ("staff.pin_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
-                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "customers/{customer_id}/locks", "staff.customer_locks"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
         "MOUNT /": ("page.read", ("public",), True),

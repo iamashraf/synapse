@@ -72,8 +72,10 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
     "GET /staff/customers/{customer_id}/voice": RouteSpec("staff.voice_status", _I, static=True),  # opt-in status only
     "GET /staff/voice/summary": RouteSpec("staff.voice_summary", _I, static=True),  # aggregate counts only
+    "GET /staff/customers/{customer_id}/locks": RouteSpec("staff.customer_locks", _I, static=True),  # two booleans, the console only
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # retention, and the console (superuser erasure page, P33)
-    "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # the retention identity only (P34)
+    "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # retention and the console (P34)
+    "POST /admin/customers/{customer_id}/pin_unlock": RouteSpec("staff.pin_unlock", _I, static=True),  # same identities
     "MOUNT /": RouteSpec("page.read", _P, static=True),
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),
@@ -85,13 +87,14 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
     "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
     "POST /calls/{call_id}/escalation/media": RouteSpec("escalation.media", _I),  # the call's worker relays the staff audio track; the owner's identity is checked in the handler
     **{k: RouteSpec(a, _I, static=True) for k, a in {
-        "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
+        "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat", "POST /staff/leaving": "staff.leaving",
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/escalations/mine": "staff.escalation_mine", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
         "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back",
         "POST /staff/calls/{call_id}/monitor": "staff.monitor_start", "DELETE /staff/calls/{call_id}/monitor": "staff.monitor_stop",
         "GET /staff/escalations/aside": "staff.escalation_aside", "POST /staff/calls/{call_id}/monitor/renew": "staff.monitor_renew",
-        "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
+        "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set",
+        "GET /staff/escalations/{eid}/transfer_targets": "staff.transfer_targets", "POST /staff/escalations/{eid}/transfer": "staff.escalation_transfer"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {

@@ -14,7 +14,10 @@ This table lists common failures on the demo stack, each with its cause and fix.
 | Calls refused after a few days | Client certificates expired | Run `STACK_DEMO=1 STACK_MTLS=1 scripts/synapse rotate leaf --yes` ([section 10](10-operations.md)) |
 | `seed` says STACK_DEMO is not set | The demo layer is off | Prefix the command with `STACK_DEMO=1` |
 | `up` says a port is in use | Another process holds it | Free the port. Do not `down` a shared machine |
-| Verification locked out a customer | Too many wrong dates of birth | Wait for the lock to clear. Use another demo customer |
+| Verification locked out a customer | Three wrong PINs, or five wrong dates of birth in 24 hours | A PIN lock ends 24 hours after the last miss. A supervisor can lift either lock on the Customer locks page. Or use another demo customer |
+| A wrong PIN on the customer page | The page shows "That PIN did not match" and keeps the pad open | Type the PIN again. The same words show for a wrong PIN, an unknown ID and a locked account. After 3 misses on a call the page asks for a person |
+| A chat ended on its own | No message for 10 minutes, or the chat reached 30 minutes | Start a new chat. The page says the session expired |
+| A person's reply shows as "A person" | The customer page labels a typed reply from the desk this way | None. It is the expected label |
 
 ## Where to look
 

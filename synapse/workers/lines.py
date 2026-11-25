@@ -267,7 +267,7 @@ def fixed_lines() -> tuple[str, ...]:
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets
@@ -303,7 +303,7 @@ CHAT.VERIFY = SimpleNamespace(
     CODE_RETRY="That code didn't match. Please type it again.",
     CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
-    DOWN=SYSTEMS_DOWN,
+    DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",  # not SYSTEMS_DOWN: a chat call has no keypad here
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 

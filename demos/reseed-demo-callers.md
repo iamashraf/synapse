@@ -7,7 +7,7 @@ The demo callers C2001 to C2003 start each take with an unfrozen card and no rep
 - Only C2001 to C2003: their customers, cards and card orders are reset.
 - New credentials go to `<repo>/.secrets/demo/seed-callers.env`. Read them from there; never paste them into docs or chat.
 - It does not touch other customers, calls or audit rows.
-- Memory summaries from old calls stay until a superuser clears them on the console erasure page.
+- Memory summaries, voice templates and voice consent from old calls stay until a superuser erases the callers on the console erasure page (step 0).
 
 ## Before you start
 
@@ -17,13 +17,17 @@ The demo callers C2001 to C2003 start each take with an unfrozen card and no rep
 
 ## Steps
 
-The script `scripts/demo_reseed.sh` runs steps 1 to 5 (it prints counts only). When the demo voiceprint store exists, it also re-grants voice consent (see [Voice enrolment](#voice-enrolment)). `APP_IMAGE` defaults to `localhost/synapse-app:latest`. Run it from `<repo>`:
+The order is: erase first, then reseed.
+
+0. Erase C2001 to C2003 on the console erasure page. It needs a superuser login (`erasure.run`), so the demo caller credentials cannot do it. Each erasure must end `done`. It deletes memory, the voice template and voice consent.
+
+Then `scripts/demo_reseed.sh` runs steps 1 to 5 below, and the voice steps when the demo voiceprint store exists (see [Voice enrolment](#voice-enrolment)). It prints counts only. `APP_IMAGE` defaults to `localhost/synapse-app:latest`. Run it from `<repo>`:
 
 ```sh
 DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh
 ```
 
-Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it to a directory outside the repo. From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo`; the secrets are not inside a worktree. The reseed prints a note to clear memory; that is step 6.
+Backups go to `$BACKUP_DIR` (default `<repo>/results/demo-out`); set it to a directory outside the repo. Backups hold the erased callers' consent rows and tombstones, so they are personal data: keep only the last backup you need to restore, and delete older `state-backup-*.db` and `seed-callers-backup-*.env` files by hand (at most 7 days old). From a git worktree, also set `SECRETS_DIR=<main repo>/.secrets/demo` and `VOICE_WAV_DIR=<main repo>/results/demo-out/wav-voice`; the secrets and WAVs are not inside a worktree. The script then refuses to recreate call-state and prints the command to run from the main repo.
 
 By hand, each step is a throwaway container: `podman run --rm --network none --read-only --tmpfs /tmp --user app`, with `<state volume>` mounted at `/state`.
 
@@ -40,7 +44,6 @@ By hand, each step is a throwaway container: `podman run --rm --network none --r
    Mount a directory, not the single file: the seed file is replaced by rename, which fails on a mounted file. Put a copy of the old seed file in the temp dir first (mode 0700 dir, 0600 file).
 4. Copy `seed.env` over the seed file with mode 0600 (temp file, then `mv`). Delete the temp dir.
 5. Verify, read-only, counts only. Each of C2001 to C2003 has active cards and no `frozen` card, and `card_orders` has 0 rows for them. Run `podman ps` and check call-state is healthy.
-6. Clear the callers' memory on the console erasure page. It needs a superuser login (`erasure.run`), so the demo caller credentials cannot do it.
 
 If the reseed fails, stop. It is one transaction, so the bank is unchanged. Restore from the backups only if a check shows damage.
 
@@ -57,8 +60,9 @@ Ana Demo (C2001) can pass the voice check on the demo stack. Only C2001 is enrol
 
 | Piece | Where |
 |---|---|
-| Sealed template store and its key | `<repo>/.secrets/demo/voiceprint/` (folder 0700, files 0600, git-ignored) |
-| Call-state settings | `deploy/compose.demo.yaml`: `VOICEPRINT_SEED`, `VOICEPRINT_KEY_FILE`, the folder mounted read-only |
+| Sealed template store | `<repo>/.secrets/demo/voiceprint/voiceprints.sealed` (folder 0700, file 0600, git-ignored) |
+| Its key | `<repo>/.secrets/demo/voiceprint-key/key` (folder 0700, file 0600, git-ignored) |
+| Call-state settings | `deploy/compose.demo.yaml`: `VOICEPRINT_SEED`, `VOICEPRINT_KEY_FILE`, the store folder mounted writable and the key folder read-only, on call-state only |
 | In-call enrolment | stays off: `SYNAPSE_VOICE_ENROL` is not set |
 
 Make it once:
@@ -70,7 +74,7 @@ scripts/demo_voice_enrol.sh enrol results/demo-out/wav-voice
 scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wav-voice-stranger
 ```
 
-- `enrol` refuses if a key or store exists. A new key would orphan the store call-state loaded. Move the folder aside to start over.
+- `enrol` refuses if a key or store exists. A new key would orphan the store call-state loaded. Move both folders aside to start over.
 - `check` must print four `pass` lines: the same voice matches and the stranger does not, plain and after an Opus round trip. Measured on 2026-11-24: same voice +0.165 and +0.137 over the 0.5 threshold, stranger -0.451 and -0.469.
 - Call-state reads the store at start only. Recreate it with `STACK_DEMO=1` after the first enrolment. Its log must not show `voiceprint seed refused`.
 
@@ -78,5 +82,33 @@ What to know:
 
 - `id.wav` speaks C2001's ID in the enrolled voice. With `SYNAPSE_VOICE_AS_STRONG=1` it authenticates as C2001 on the demo stack, so the lost-card freeze runs without a PIN. Keep the WAVs under `results/` (git-ignored) and mute the ID in published audio.
 - There is no anti-spoofing. A replay or a voice clone passes. The same synthetic voice enrols and calls, so this proves the pipeline, not real-world accuracy.
-- The mount is read-only, so an in-call forget of the voiceprint fails for the demo template.
-- A reseed clears voice consent. Step 4 of `demo_reseed.sh` grants it again (call_id `seed`), as call-state does at start, so no restart is needed. If that step fails it prints a warning and the reseed still stands: recreate call-state with `STACK_DEMO=1` to grant consent.
+- The store folder is writable for call-state, so an erasure (console or in-call forget) removes C2001's template and consent. The key folder stays read-only.
+
+### After an erasure: re-enrol
+
+`demo_reseed.sh` runs these steps when the store exists:
+
+| Step | What it does |
+|---|---|
+| Before any change | Stops with exit 1 if the key or an `enrol-1..3.wav` (`VOICE_WAV_DIR`, default `<repo>/results/demo-out/wav-voice`) is missing. A key still in `voiceprint/` points at the one-time key move |
+| 4/6 voice re-enrol | `scripts/demo_voice_enrol.sh reenrol <WAV folder>`: prints `already enrolled`, or puts C2001 back and prints `re-enrolled`. It never makes a key. A failure stops the reseed with exit 1 |
+| 5/6 voice consent | Grants consent again (call_id `seed`), as call-state does at start. A failure prints a warning; recreate call-state with `STACK_DEMO=1` to grant it |
+| Last, only after `re-enrolled` | `STACK_DEMO=1 STACK_MTLS=<running> scripts/stack.sh recreate callstate`, so call-state loads the store. The stale-image guard still applies |
+
+- Before any change, the script exits 1 and changes nothing when `podman ps` fails, when your shell's `STACK_MTLS` differs from the running stack, or when `SECRETS_DIR` is not this checkout's `.secrets/demo`.
+- `DEMO_RESEED_NO_RECREATE=1` skips those checks and the recreate, and prints the command.
+- Call-state rereads the store when the file changes, so an erasure always acts on what the file holds. The recreate covers a call-state that started with no store.
+- The last line says `done; C2001 voice re-enrolled`, or names what was skipped.
+
+### One-time key move (stacks enrolled before the key had its own folder)
+
+The key used to sit in `voiceprint/` next to the store. `scripts/stack.sh` moves it to `voiceprint-key/key` (mode 600) whenever it runs with `STACK_DEMO=1` (`up`, `recreate`), before any container starts. A copy left in both places is removed. Two different keys stop the script with `two different voiceprint keys` and nothing started: keep the one the store was sealed with.
+
+To move it by hand instead, before the first recreate (else call-state logs `voiceprint seed refused` and nobody is enrolled):
+
+```sh
+git check-ignore -q .secrets/demo/voiceprint-key/key && echo ignored   # must print "ignored"
+mkdir -p -m 700 .secrets/demo/voiceprint-key
+mv .secrets/demo/voiceprint/key .secrets/demo/voiceprint-key/key
+chmod 600 .secrets/demo/voiceprint-key/key
+```

@@ -36,7 +36,7 @@ def _esc(r) -> Escalation:
 
 
 def _presence(r) -> Presence:
-    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]))
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else ())
 
 
 class EscalationStore:
@@ -60,11 +60,21 @@ class EscalationStore:
         attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
-        wrapup_extended INT)""")
+        wrapup_extended INT, left_at REAL, left_page TEXT)""")
+            cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
+            if "left_at" not in cols:  # a database from before the leaving mark
+                self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
+                self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
-            if "text" not in [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]:  # a database from before person_say
+            have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
+            if "text" not in have:  # a database from before person_say
                 self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
+            if "taken" not in have:  # a database from before the worker's cursor
+                self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
+                self.conn.execute("UPDATE directives SET taken = 1")  # rows from before were handled by the old protocol: never replayed
+            if "author" not in have:  # a database from before a person turn named its author: such an open turn is refused as not current
+                self.conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
@@ -113,6 +123,13 @@ class EscalationStore:
                                q.sl_target_s, q.wrapup_s, json.dumps(q.hours), q.tz, q.changed_by, q.changed_at))
         for agent, qid in queue_map.items():
             self.conn.execute("INSERT INTO queue_map VALUES(?,?)", (agent, qid))
+
+    @_guard
+    def ensure_queue(self, q: Queue) -> bool:
+        """Adds q when no queue has its qid; an existing one and the agent map stay as they are. True when added."""
+        return self.conn.execute("INSERT OR IGNORE INTO queues VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (q.qid, q.name, json.dumps(q.skills), q.priority, q.ring_s, q.max_wait_s, q.sl_target_s,
+                                  q.wrapup_s, json.dumps(q.hours), q.tz, q.changed_by, q.changed_at)).rowcount == 1
 
     @_guard
     def queue_map(self) -> dict[str, str]:
@@ -184,6 +201,18 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def transfer_of(self, eid: str) -> Escalation | None:
+        """The row a transfer of escalation `eid` opened, in any state: its attachment links back to `eid`."""
+        r = self.conn.execute("SELECT * FROM escalations WHERE trigger = 'transfer' AND json_extract(attachment, '$.transfer_of') = ?",
+                              (eid,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
+    def transfers_of(self, call_id: str) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM escalations WHERE call_id = ? AND trigger = 'transfer'",
+                                 (call_id,)).fetchone()[0]
+
+    @_guard
     def closed_in(self, qid: str) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
 
@@ -218,25 +247,55 @@ class EscalationStore:
         v = list(astuple(p))
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
-        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?)", v)
+        v[12] = ",".join(p.left_pages) or None  # the column keeps its first name; one id (the first version) reads as a set of one
+        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
 
     # directives
     @_guard
-    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None) -> int:
+    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None, author: str | None = None) -> int:
         r = self.conn.execute(
-            "INSERT INTO directives(call_id, seq, eid, key, ts, text) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? "
-            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, call_id)).fetchone()
+            "INSERT INTO directives(call_id, seq, eid, key, ts, text, author) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ? "
+            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, author, call_id)).fetchone()
         return r[0]
 
     @_guard
     def directives_after(self, call_id: str, seq: int) -> list[Directive]:
         return [Directive(*r) for r in self.conn.execute(
-            "SELECT call_id, seq, eid, key, ts, text FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
+            "SELECT call_id, seq, eid, key, ts, text, author FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
             (call_id, seq))]
 
     @_guard
+    def directive_state(self, call_id: str, seq: int) -> str | None:
+        """'open' or 'taken' for a person_say of this call; 'stale' for an open one whose row is no longer connecting or live, or
+        no longer owned by its author (a hand-back, a transfer, a takeover); None for anything else."""
+        r = self.conn.execute("SELECT d.taken, d.author, e.owner, e.state FROM directives d LEFT JOIN escalations e ON e.eid = d.eid "
+                              "WHERE d.call_id = ? AND d.seq = ? AND d.key = 'person_say'", (call_id, seq)).fetchone()
+        if r is None:
+            return None
+        taken, author, owner, state = r
+        return "taken" if taken else "open" if state in ("connecting", "live") and author is not None and owner == author else "stale"
+
+    @_guard
+    def take_person_directive(self, call_id: str, seq: int) -> bool:
+        """The person turn is in the transcript. True once; False when it was already taken or is no person turn of this call."""
+        return self.conn.execute("UPDATE directives SET taken = 1 WHERE call_id = ? AND seq = ? AND key = 'person_say' AND taken = 0",
+                                 (call_id, seq)).rowcount == 1
+
+    @_guard
+    def directive_cursor(self, call_id: str) -> int:
+        """Where a new worker polls from: before the oldest person turn not yet in the transcript (one whose text is gone cannot
+        be delivered), else before the newest directive, so the newest status line is said once more and nothing older."""
+        r = self.conn.execute("SELECT MIN(seq) FROM directives WHERE call_id = ? AND key = 'person_say' AND taken = 0 AND text IS NOT NULL",
+                              (call_id,)).fetchone()[0]
+        if r is None:
+            r = self.conn.execute("SELECT MAX(seq) FROM directives WHERE call_id = ?", (call_id,)).fetchone()[0]
+        return max(0, (r or 0) - 1)
+
+    @_guard
     def purge_directives(self, older_than: float) -> None:
-        self.conn.execute("DELETE FROM directives WHERE ts < ?", (older_than,))
+        # the newest row of each call stays: add_directive numbers from it, and a seq must never be reused
+        self.conn.execute("DELETE FROM directives WHERE ts < ? AND seq < (SELECT MAX(d.seq) FROM directives d WHERE d.call_id = directives.call_id)",
+                          (older_than,))
 
     @_guard
     def purge_directive_text(self, older_than: float) -> int:

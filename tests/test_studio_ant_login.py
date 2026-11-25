@@ -36,7 +36,9 @@ def test_base_stack_and_the_demo_overlay_never_mount_the_login_for_the_assistant
 def test_stack_layers_the_overlay_only_for_demo_and_the_flag_exactly_one():
     line = next(l for l in STACK.splitlines() if "compose.studio-ant-login.yaml" in l and "set --" in l)
     assert 'STACK_DEMO:-0}" = 1' in line and 'STUDIO_USE_ANT_LOGIN:-0}" = 1' in line  # mutant: flag default on
-    assert STACK.count("compose.studio-ant-login.yaml") == 1  # layered in one place only
+    assert sum("compose.studio-ant-login.yaml" in l and "set --" in l for l in STACK.splitlines()) == 1  # layered in one place only
+    other = [l for l in STACK.splitlines() if "compose.studio-ant-login.yaml" in l and "set --" not in l]
+    assert len(other) == 1 and 'STUDIO_USE_ANT_LOGIN:-0}" = 1' in other[0] and "echo compose.studio-ant-login.yaml" in other[0]  # recreate's service list
 
 
 def test_flag_off_by_default_and_anything_but_1_is_off(tmp_path):

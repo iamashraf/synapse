@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 
 from . import rules, scored
 from .model import Escalation, Presence, Queue
-from .presence import signed_in
+from .presence import reachable
 
 
 def pick_offers(queued: Sequence[Escalation], agents: Sequence[Presence], queues: Mapping[str, Queue],
@@ -13,7 +13,7 @@ def pick_offers(queued: Sequence[Escalation], agents: Sequence[Presence], queues
         return q.priority if q else 0
 
     # Hours are not re-checked: R2 decided them at creation (Ruling 7).
-    free = sorted((a for a in agents if a.state == "ready" and signed_in(a, now)),
+    free = sorted((a for a in agents if a.state == "ready" and reachable(a, now)),
                   key=lambda a: (a.last_idle_at or 0.0, a.user))  # no idle stamp counts as idle longest
     todo = sorted((e for e in queued if e.state == "queued" and e.offered_to is None),
                   key=lambda e: (e.priority != "high", -qprio(e), e.queued_at, e.eid))

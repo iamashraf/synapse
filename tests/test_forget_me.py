@@ -5,6 +5,7 @@ over HTTP. Text the caller said or a template digit must never reach the audit l
 import asyncio
 import functools
 import json
+import re
 import time
 
 import httpx
@@ -20,7 +21,8 @@ from voiceprint_fakes import FakeEmbedder
 from livekit.agents import llm
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import http_memory_delete
-from test_callstate_policy import chain_rows, make_chain
+from test_callstate_policy import all_rows, chain_rows, make_chain, short_secret_text
+from synapse.demo_secrets import DEMO_DOBS
 from synapse.memory.app import create_app as create_memory
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.tls.asgi import PolicyMiddleware
@@ -149,7 +151,9 @@ def test_forget_is_idempotent(env_strong):
 def test_audit_records_the_request_without_content(env_strong):
     forget(env_strong)
     row = audit(env_strong)[-1]
-    assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "memory=1 voiceprint=True")
+    assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "forgotten: memory and voiceprint")
+    from synapse.audit.reasons import registered
+    assert registered(row["reason"])  # the chain row keeps it: no count, so no digit
     text = env_strong.audit_path.read_text()
     assert "Paris" not in text and "1.0" not in text
 
@@ -175,7 +179,7 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     assert staff.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     row = audit(env_strong)[-1]
-    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C1001"
+    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C**01"  # a typed id: its tail only
     assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
@@ -191,12 +195,38 @@ def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env
     assert c.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     assert audit(env_strong)[-1]["actor"] == "console"
-    dob = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
-    assert dob.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # the grant is for this one route
+    unlock = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for kind in ("dob", "pin"):  # the console's lock page may lift either lock too (nothing is locked here)
+        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers=STAFF).json() == {"unlocked": False}
+
+
+@pytest.mark.parametrize("kind", ["dob", "pin"])
+def test_the_unlocks_accept_retention_and_the_console_and_no_other_peer(env_strong, kind):
+    """The real route policy and decider: P34 names retention and the console (the supervisor's lock page), nobody else."""
+    path = f"/admin/customers/C1001/{kind}_unlock"
+    for peer in ("agent", "memory", "callstate", "browser", "observer", "e2e", "knowledge", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path, headers=STAFF).status_code == 403, peer
+    for peer in ("retention", "console"):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403  # still needs the staff token
+        assert c.post(path, headers=STAFF).json() == {"unlocked": False}
+    assert [r["actor"] for r in audit(env_strong) if r["action"] == f"{kind}_unlock"] == ["retention", "console"]
+
+
+def test_the_lock_read_is_the_consoles_alone(env_strong):
+    """Staff only: no customer (browser), worker or retention peer reaches it, and the console still needs the staff token."""
+    path = "/staff/customers/C1001/locks"
+    for peer in ("agent", "memory", "browser", "observer", "e2e", "retention", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.get(path, headers=STAFF).status_code == 403, peer
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.get(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403
+    assert c.get(path, headers=STAFF).json() == {"pin_locked": False, "dob_locked": False}
 
 
 def test_admin_forget_and_unlock_with_no_peer_are_refused_on_plain_http(env_strong, mem):
-    for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock"):
+    for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock", "/admin/customers/C1001/pin_unlock"):
         assert env_strong.c.post(path, headers=STAFF).status_code == 403  # even with the staff token: no stand-in for retention
     assert mem.rows() != [] and "C1001" in env_strong.vp._t
     assert env_strong.c.get("/healthz").status_code == 200  # an unaffected static route still works with no peer
@@ -366,7 +396,7 @@ def test_admin_forget_outcome_rows_allowed_and_refused_without_secrets(env_stron
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json()["done"] is False
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     rows = [r for r in audit(env_strong) if r["action"] == "forget_me"]
-    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C1001", None), ("allowed", "C1001", None)]
+    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C**01", None), ("allowed", "C**01", None)]
     assert "Paris" not in env_strong.audit_path.read_text() and STAFF["X-Staff-Token"] not in env_strong.audit_path.read_text()
 
 
@@ -423,9 +453,28 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)  # not locked: refused
     e.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
+    c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)  # not locked: refused
+    e.app.state.bank.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id='C1001'", (time.time(),))
+    c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)
+    for act in ("forget", "dob_unlock", "pin_unlock"):  # an id no customer has
+        c.post(f"/admin/customers/C9999/{act}", headers=STAFF)
     rows = lambda a: [(r["decision"], r["reason"], r["customer"], r["subject"]["identity"]) for r in chain_rows(chain, kind="outcome", action=a)]
-    assert rows("staff.customer_forget") == [("error", "partial: memory", "C1001", "retention"), ("ok", "", "C1001", "retention")]
-    assert rows("staff.dob_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    # the chain's customer field holds only a whole id, so a typed id is not written there at all
+    assert rows("staff.customer_forget") == [("error", "partial: memory", None, "retention"), ("ok", "", None, "retention"), ("ok", "", None, "retention")]
+    assert rows("staff.dob_unlock") == [("error", "was not locked", None, "retention"), ("ok", "", None, "retention"), ("error", "was not locked", None, "retention")]
+    assert rows("staff.pin_unlock") == [("error", "was not locked", None, "retention"), ("ok", "", None, "retention"), ("error", "was not locked", None, "retention")]
+    staff_chain = json.dumps([r for r in all_rows(chain) if r.get("action", "").startswith("staff.")])
+    staff_legacy = json.dumps([r for r in audit(e) if r["call_id"] is None])
+    assert "staff.pin_unlock" in staff_chain and "pin_unlock" in staff_legacy
+    for typed in ("C1001", "C9999"):  # no typed id beyond its tail, in either log
+        assert typed not in staff_chain and typed not in staff_legacy, typed
+    assert "C9999" not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl")) + e.audit_path.read_text()
+    unknown = [r for r in audit(e) if r["call_id"] is None and r.get("customer_class") == "unknown"]
+    assert [(r["action"], r["customer_id"]) for r in unknown] == [("forget_me", None), ("dob_unlock", None), ("pin_unlock", None)]
+    TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN}).get("/staff/customers/C1001/locks", headers=STAFF)
+    text = short_secret_text(all_rows(chain))
+    for secret in ("4821", "1111", DEMO_DOBS["C1001"].isoformat()):  # the keypad PIN, card digits and date of birth
+        assert secret not in text, secret
     assert STAFF["X-Staff-Token"] not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
 
 
@@ -435,3 +484,213 @@ def test_unlock_of_a_customer_who_is_not_locked_changes_nothing(env_strong):
     c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
     assert bank.execute("SELECT COUNT(*) FROM dob_failure_log WHERE customer_id='C1001'").fetchone()[0] == 1
+
+
+# The demo stack's store: a real sealed file in a 0700 folder, its key in a separate 0700 folder (compose.demo.yaml mounts the
+# store writable and the key read-only), loaded by call-state's own start path (VOICEPRINT_SEED, VOICEPRINT_KEY_FILE).
+@pytest.fixture
+def sealed(tmp_path, monkeypatch):
+    store, keys = tmp_path / "voiceprint", tmp_path / "voiceprint-key"
+    store.mkdir(mode=0o700)
+    keys.mkdir(mode=0o700)
+    key = keys / "key"
+    key.write_bytes(bytes(range(32)))
+    key.chmod(0o600)
+    path = store / "voiceprints.sealed"
+    VoicePrints(path=path, key=bytes(range(32))).enrol("C1001", [unit(0), unit(0)])
+    monkeypatch.setenv("VOICEPRINT_SEED", str(path))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(key))
+    return path, key
+
+
+def seeded_env(tmp_path, mem):  # consent=False: the seeded start grants it, as on the stack
+    return make_env(tmp_path, voiceprints=None, memory_delete=mem, consent=False)
+
+
+def console(e):
+    return TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def test_console_erasure_against_a_writable_sealed_store_completes(tmp_path, mem, sealed):
+    path, key = sealed
+    key_before = key.read_bytes()
+    e = seeded_env(tmp_path, mem)
+    assert voice(second_call(e), "C1001", unit(0)).json() == {"verified": True}  # enrolled, consented at start
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert not VoicePrints.load(path, key).has("C1001")  # gone from the file, not only from memory
+    assert path.stat().st_mode & 0o777 == 0o600 and key.read_bytes() == key_before
+    assert sorted(p.name for p in path.parent.iterdir()) == [".vp.lock", "voiceprints.sealed"]  # no temp file left behind
+    assert (path.parent / ".vp.lock").stat().st_mode & 0o777 == 0o600
+    assert voice(second_call(e), "C1001", unit(0)).json()["verified"] is False
+    assert console(e).get("/staff/customers/C1001/voice", headers=STAFF).json() == {"enrolled": False, "consent": False}
+    assert [r["reason"] for r in audit(e) if r["action"] == "forget_me"] == ["forgotten: memory and voiceprint"]
+
+
+def test_in_call_forget_against_a_writable_sealed_store_answers_200(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert keypad(e).status_code == 200
+    r = forget(e)
+    assert (r.status_code, r.json()) == (200, {"done": True})
+    assert not VoicePrints.load(path, key).has("C1001") and path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_read_only_store_folder_is_why_the_demo_erasure_ended_partial(tmp_path, mem, sealed):
+    path, _ = sealed
+    before = path.read_bytes()
+    e = seeded_env(tmp_path, mem)
+    path.parent.chmod(0o500)  # what the old `:ro` mount gave call-state
+    try:
+        assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["voiceprint"]}
+    finally:
+        path.parent.chmod(0o700)
+    assert path.read_bytes() == before  # a failed rewrite leaves the store whole; a retry finishes
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+
+
+def test_re_enrol_after_erasure_matches_again_after_a_restart(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    store = VoicePrints.load(path, key)  # what `demo_voice_enrol.sh reenrol` runs: load, then enrol into the same file
+    store.enrol("C1001", [unit(0)])
+    assert path.stat().st_mode & 0o777 == 0o600
+    restarted = seeded_env(tmp_path, mem)  # the reseed recreates call-state: same state db, the store read at start
+    assert voice(restarted, "C1001", unit(0)).json() == {"verified": True}
+
+
+@pytest.mark.parametrize("damage", ["corrupt", "no key", "wrong key", "loose mode"])
+def test_a_bad_store_or_key_fails_closed_with_a_secret_free_error(tmp_path, mem, sealed, caplog, damage):
+    path, key = sealed
+    secret = key.read_bytes()
+    if damage == "corrupt":
+        path.write_bytes(b"\x00not sealed")
+    elif damage == "no key":
+        key.unlink()
+    elif damage == "wrong key":
+        key.write_bytes(bytes(32))
+    else:
+        path.chmod(0o644)
+    before = path.read_bytes()
+    with caplog.at_level("ERROR", logger="synapse.callstate"):
+        e = seeded_env(tmp_path, mem)
+    refused = [r.getMessage() for r in caplog.records if "voiceprint seed refused" in r.getMessage()]
+    assert len(refused) == 1 and re.fullmatch(r"voiceprint seed refused: [A-Za-z]+; nobody matches and an erasure ends partial until it opens", refused[0]), refused  # the type name only
+    assert secret.hex() not in caplog.text and str(path) not in refused[0]
+    assert voice(e, "C1001", unit(0)).json()["verified"] is False  # nobody enrolled
+    r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+    assert r == {"done": False, "remaining": ["voiceprint"]}  # the file may hold the id: never "done" for a store that does not open
+    assert path.read_bytes() == before  # an unloaded store is never rewritten
+
+
+def test_verify_during_a_forget_is_safe(sealed):
+    import threading
+    path, key = sealed
+    store = VoicePrints.load(path, key)
+    seen, errors, stop = set(), [], threading.Event()
+
+    def verify():
+        while not stop.is_set():
+            try:
+                s = store.score("C1001", unit(0))
+                seen.add(None if s is None else round(s, 6))
+            except Exception as ex:  # any error here is the bug
+                errors.append(ex)
+    t = threading.Thread(target=verify)
+    t.start()
+    try:
+        time.sleep(0.01)
+        assert store.delete("C1001")
+        time.sleep(0.01)
+    finally:
+        stop.set()
+        t.join()
+    assert errors == [] and seen <= {1.0, None} and store.score("C1001", unit(0)) is None
+    assert not VoicePrints.load(path, key).has("C1001")
+
+
+def test_empty_store_and_key_folders_start_call_state_with_nobody_enrolled(tmp_path, mem, monkeypatch, caplog):
+    for d in ("voiceprint", "voiceprint-key"):  # what scripts/stack.sh makes on a fresh machine
+        (tmp_path / d).mkdir(mode=0o700)
+    monkeypatch.setenv("VOICEPRINT_SEED", str(tmp_path / "voiceprint" / "voiceprints.sealed"))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(tmp_path / "voiceprint-key" / "key"))
+    e = seeded_env(tmp_path, mem)
+    assert "voiceprint seed refused" not in caplog.text  # an absent store is "nobody enrolled", not an error
+    assert voice(e, "C1001", unit(0)).json()["verified"] is False
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert [p.name for p in (tmp_path / "voiceprint").iterdir()] == [".vp.lock"]  # a forget never creates a store, only its lock file
+
+
+def test_concurrent_console_erasures_of_one_customer_all_end_done(tmp_path, mem, sealed):
+    import threading
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    start, out = threading.Barrier(4), []
+
+    def erase():
+        c = console(e)
+        start.wait()
+        out.append(c.post("/admin/customers/C1001/forget", headers=STAFF).json())
+    ts = [threading.Thread(target=erase) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert out == [{"done": True}] * 4  # none reports a false "partial: voiceprint"
+    assert not VoicePrints.load(path, key).has("C1001")
+
+
+def test_the_erasure_holds_the_call_lock_while_it_deletes_the_template_and_consent(tmp_path, mem, sealed, monkeypatch):
+    e = seeded_env(tmp_path, mem)
+    held = []
+    real = VoicePrints.delete
+
+    def spy(self, cid):
+        held.append(e.app.state.lock._is_owned())  # an enrol (inside mutate) cannot interleave
+        return real(self, cid)
+    monkeypatch.setattr(VoicePrints, "delete", spy)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert held == [True]
+
+
+def test_an_erasure_after_an_out_of_process_re_enrol_removes_it_from_the_file(tmp_path, mem, sealed):
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    VoicePrints.load(path, key).enrol("C1001", [unit(0)])  # `reenrol` in its own container; call-state not recreated
+    r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+    assert r == {"done": True} and not VoicePrints.load(path, key).has("C1001")
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"][-1] == "forgotten: voiceprint"  # it found the file's copy
+
+
+def test_a_store_written_after_call_state_started_without_one_is_erased_from_the_file(tmp_path, mem, monkeypatch):
+    """call-state started on empty folders; the enrol script then made the key and the store. A forget must act on the file."""
+    store, keys = tmp_path / "voiceprint", tmp_path / "voiceprint-key"
+    store.mkdir(mode=0o700)
+    keys.mkdir(mode=0o700)
+    path, key = store / "voiceprints.sealed", keys / "key"
+    monkeypatch.setenv("VOICEPRINT_SEED", str(path))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(key))
+    e = seeded_env(tmp_path, mem)
+    key.write_bytes(bytes(range(32)))
+    key.chmod(0o600)
+    VoicePrints(path=path, key=bytes(range(32))).enrol("C1001", [unit(0)])  # what `enrol` runs in its own container
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert not VoicePrints.load(path, key).has("C1001")
+    assert [x["reason"] for x in audit(e) if x["action"] == "forget_me"] == ["forgotten: memory and voiceprint"]
+
+
+def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tmp_path, mem, sealed, monkeypatch):
+    import fcntl
+    import os
+    path, key = sealed
+    e = seeded_env(tmp_path, mem)
+    monkeypatch.setattr(VoicePrints, "_LOCK_WAIT", 0.3)
+    fd = os.open(path.parent / ".vp.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)  # a hung writer in another container
+    try:
+        t0 = time.monotonic()
+        r = console(e).post("/admin/customers/C1001/forget", headers=STAFF).json()
+        assert r == {"done": False, "remaining": ["voiceprint"]} and time.monotonic() - t0 < 5
+    finally:
+        os.close(fd)
+    assert VoicePrints.load(path, key).has("C1001")
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}  # the retry finishes

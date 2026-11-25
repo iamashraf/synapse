@@ -293,7 +293,7 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
 
 # P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload", "staff.call_actions_read",
-            "staff.refusals_read")
+            "staff.customer_locks", "staff.refusals_read")  # customer_locks: the lock page's read, the console only (not e2e, not retention)
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else ("P30", ("console",))
     for ident in who:
@@ -311,6 +311,7 @@ for act in ("staff.events_read", "staff.signal_write"):
     add("P36", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), True)
     add("P36", f"{act} on public", Subject("observer", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
 for act in ("staff.calls_list", "staff.call_read", "staff.call_state_read", "staff.flows_reload", "staff.customer_forget", "staff.dob_unlock",
+            "staff.pin_unlock", "staff.customer_locks",
             "call.read_state", "call.transcript_write", "tool.connector_call"):
     add("P36", f"{act} from the observer is denied", OBS, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 for who, subj in (("the console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
@@ -318,16 +319,20 @@ for who, subj in (("the console", Subject("console", "internal")), ("the agent",
 
 # P33 full forget by customer: the retention identity only
 add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
-add("P34", "staff.dob_unlock from retention", Subject("retention", "internal"), "staff.dob_unlock", Resource("staff"), ctx(), True)
-add("P34", "staff.dob_unlock from the console", Subject("console", "internal"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for who, subj in (("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
-    add("P34", f"staff.dob_unlock from {who}", subj, "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
-add("P34", "staff.dob_unlock on public", Subject("retention", "public"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "wrong listener")
+# P34 the two unlocks: retention, and the console (the supervisor's lock page; a deliberate new right, pinned here)
+for act in ("staff.dob_unlock", "staff.pin_unlock"):
+    add("P34", f"{act} from retention", Subject("retention", "internal"), act, Resource("staff"), ctx(), True)
+    add("P34", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
+    for who, subj in (("the agent", AGENT_CAP), ("no identity", Subject(None, "internal")), ("memory", Subject("memory", "internal")),
+                      ("e2e", Subject("e2e", "internal")), ("the browser", replace(BROWSER_ANON, listener="internal"))):
+        add("P34", f"{act} from {who}", subj, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add("P34", f"{act} on public", Subject("retention", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
+    add("P34", f"{act} from the console on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
 add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
 add("P33", "staff.customer_forget from the console on public", Subject("console", "public"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "wrong listener")
 for who, subj in (("the agent", AGENT_CAP), ("the observer", OBS), ("e2e", Subject("e2e", "internal"))):
     add("P33", f"staff.customer_forget from {who}", subj, "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34")):  # what the lenient decider gives a no-peer request
+for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34"), ("staff.pin_unlock", "P34")):  # what the lenient decider gives a no-peer request
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P35", "staff.simulator_phone from the console", Subject("console", "internal"), "staff.simulator_phone", Resource("staff"), ctx(), True)
 for who, subj in (("the agent", AGENT_CAP), ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal")),
@@ -383,9 +388,9 @@ add("P4A", "an agent on a team call they do not hold", as_role("agent"), "call.f
 add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "escalation.move", E(), ctx(), True)
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
 # P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
-for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
+for act in ("staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
             "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.escalation_aside",
-            "staff.routing_mode_read", "staff.routing_mode_set"):
+            "staff.routing_mode_read", "staff.routing_mode_set", "staff.transfer_targets", "staff.escalation_transfer"):
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

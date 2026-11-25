@@ -100,8 +100,45 @@ def test_lockout_persists_across_calls(env):
     assert verify(c, a, pin="0000").status_code == 401
     assert verify(c, b, pin="0000").status_code == 401
     # locked now, even with the right PIN, even on a fresh call
-    assert verify(c, mk(c)).status_code == 403
-    assert verify(c, a).status_code == 403
+    assert verify(c, mk(c)).status_code == 401  # a locked id answers like a wrong PIN
+    assert verify(c, a).status_code == 401
+
+
+def test_locked_and_unknown_ids_do_the_same_scrypt_work_as_a_wrong_pin(env, monkeypatch):
+    """No timing oracle: unknown, locked and wrong-PIN answers each cost one scrypt, and the bodies do not change."""
+    import synapse.callstate.app as cs
+    c, _, _ = env
+    n = []
+    real = cs._scrypt
+    monkeypatch.setattr(cs, "_scrypt", lambda *a: (n.append(1), real(*a))[1])
+    call = mk(c)
+    r_wrong = verify(c, call, pin="0000")
+    assert (r_wrong.status_code, len(n)) == (401, 1)
+    n.clear()
+    r_unknown = verify(c, call, pin="0000", cid="C9999")
+    assert (r_unknown.status_code, r_unknown.json(), len(n)) == (401, r_wrong.json(), 1)
+    verify(c, call, pin="0000")
+    verify(c, call, pin="0000")  # locked now
+    n.clear()
+    r_locked = verify(c, mk(c), pin="4821")
+    assert (r_locked.status_code, r_locked.json(), len(n)) == (401, r_wrong.json(), 1)
+
+
+def test_raw_call_state_answers_wrong_unknown_and_locked_alike(env):
+    """No account oracle at call-state itself: status, body and headers of a wrong PIN, an unknown id and a locked id are equal."""
+    c, _, _ = env
+    call = mk(c)
+
+    def answer(cid, pin="0000"):
+        r = verify(c, call, pin=pin, cid=cid)
+        return r.status_code, r.json(), {k: v for k, v in r.headers.items() if k != "content-length"}
+    wrong = answer("C1002")
+    assert wrong[0] == 401 and wrong[1] == {"detail": "verification failed"}
+    assert answer("C9999") == wrong
+    for _ in range(3):
+        answer("C1001")
+    assert answer("C1001") == wrong
+    assert answer("C1001", pin="4821") == wrong  # the lock holds, and the right PIN is not told apart
 
 
 def test_wrong_keypad_token(env):
@@ -839,7 +876,7 @@ def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
 def test_record_starts_at_front_door(env):
     c, _, _ = env
     assert record(c, mk(c)) == {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified",
-                                "active": "front_door", "hops": 0, "summary": "", "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0}
+                                "active": "front_door", "hops": 0, "summary": "", "chat_consumed": 0, "dob_locked": False, "directive_after": 0, "transcript_next_seq": 0}
 
 
 def test_two_step_handoff_commits_on_join(env):
@@ -1309,7 +1346,7 @@ def test_an_overlong_or_unprintable_sid_header_is_refused_and_changes_nothing(tm
     assert verify(c, call).status_code == 200
     before = copy.deepcopy(c.app.state.calls[call["call_id"]])
     r = hit(c, call, route, sid)
-    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required", "code": "caller_sid_required"})
     assert c.app.state.calls[call["call_id"]] == before
 
 
@@ -1348,7 +1385,7 @@ def test_a_request_without_the_sid_is_refused_and_changes_nothing(tmp_path, rout
     assert verify(c, call).status_code == 200
     before = copy.deepcopy(c.app.state.calls[call["call_id"]])
     r = hit(c, call, route, sid=None)
-    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required", "code": "caller_sid_required"})
     assert c.app.state.calls[call["call_id"]] == before
     assert ("caller_check", "refused", "caller sid required") in [(x["action"], x["outcome"], x["reason"]) for x in rows(audit)]
 

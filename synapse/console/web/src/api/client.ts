@@ -60,6 +60,8 @@ type NeedsParams<P extends string> = [Names<P>] extends [never] ? false : true;
 interface CommonOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  /** Lets the request outlive the page (a pagehide). */
+  readonly keepalive?: boolean;
   /** Fixture mode only. The real transport ignores it. */
   readonly scenario?: Scenario;
 }
@@ -155,6 +157,7 @@ export async function sendRequest<Res>(
       body,
       signal,
       scenario: options.scenario,
+      keepalive: options.keepalive,
     });
   } catch (cause) {
     if (options.signal?.aborted) throw new ApiError('aborted', `${describe} was cancelled`);

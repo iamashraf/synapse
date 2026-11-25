@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
-import { useMe } from '@/auth';
+import { useCan, useMe } from '@/auth';
 import { Banner, ConfirmDialog, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
 import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
-import { useHeartbeat, useNow, useOffers } from './queries';
+import { lastBeatSeq, useBeatLimited, useNotePresence, useSetPendingReplies, useNow, useOffers, useServerPresence } from './queries';
 import { deskTestIds } from './testIds';
 import { defaultJoin, defaultJoinAside } from './transport';
 import type { JoinAside, JoinVoice } from './voice';
@@ -37,11 +37,13 @@ function useAnnouncement(offers: readonly Offer[] | undefined): string {
   return state.text;
 }
 
-/** What the server calls the agent's state, as the desk's three. A held call (reserved, on call, wrap-up) reads as Ready: the heartbeat runs. */
+const heldStates = ['ready', 'reserved', 'on_call', 'wrap_up'];
+/** What the server calls the agent's state, as the desk's three. A held call (reserved, on call, wrap-up) reads as Ready: the heartbeat runs. A state it does not know reads as Offline. */
 function presenceOf(server: string | null): DeskPresence {
-  if (server === null) return 'offline';
-  return server === 'not_ready' || server === 'offline' ? server : 'ready';
+  if (server === 'not_ready' || server === 'offline') return server;
+  return server !== null && heldStates.includes(server) ? 'ready' : 'offline';
 }
+const awayReasonOf = (value: string | null): AwayReason | undefined => awayReasons.find((r) => r === value);
 
 interface DeskScreenProps {
   /** Joins a voice call's audio. The default is LiveKit (a fake in fixture mode). */
@@ -55,8 +57,13 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [presence, setPresence] = useState<DeskPresence>('offline');
   const [taken, setTaken] = useState<Taken | undefined>();
   const [wrapping, setWrapping] = useState(false);
+  /** The call went to another queue: its name (null when unknown). Set by a transfer here or by a restore. */
+  const [movedTo, setMovedTo] = useState<{ readonly name: string | null } | undefined>();
+  const canTransfer = useCan()('desk.transfer');
   const [notice, setNotice] = useState<{ title: string; body: string } | undefined>();
   const [reason, setReason] = useState<AwayReason>('break');
+  /** The reason the server holds while Away: what we sent, what another tab sent, or what a restore says. */
+  const [awayWhy, setAwayWhy] = useState<AwayReason | undefined>();
   const [pickingAway, setPickingAway] = useState(false);
   const [failures, setFailures] = useState(0);
   const isAgent = useMe().role === 'agent';
@@ -66,34 +73,53 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   // After a reload the accepted call lives only on the server: ask once, never cache the answer (it carries a token).
   const restore = useQuery({ ...apiQuery(endpoints.agentMine), staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false });
   const [restored, setRestored] = useState(false);
+  const [changedAt, setChangedAt] = useState(0);
   if (restore.data && !restored) {
     setRestored(true);
+    setChangedAt(lastBeatSeq()); // the restore answer is the newest word: older beats stay unheard
     const open = restore.data.open;
     setPresence(presenceOf(restore.data.presence));
+    setAwayWhy(awayReasonOf(restore.data.reason));
     if (open) {
       setTaken({ callId: open.callId, handoff: open.handoff });
-      setWrapping(open.wrapUp);
+      setWrapping(open.wrapUp || open.transferred); // a transferred call is never shown as active, whatever state mine reports
+      setMovedTo(open.transferred ? { name: open.transferredTo } : undefined);
       const wanted = matchPath('/desk/call/:cid', route)?.['cid'] ?? matchPath('/desk/wrapup/:cid', route)?.['cid'];
       if (wanted !== undefined && wanted !== open.callId) setNotice(m.restore.otherCall); // never another call: show the open one
     }
   }
 
-  useHeartbeat(presence !== 'offline');
+  // The shell beats and keeps the server's answer. Apply a reply only once the restore has answered, if its beat went out
+  // after our last acknowledged status change (the ack notes the beat counter), and not while a change is in flight.
+  const server = useServerPresence();
+  const beatLimited = useBeatLimited();
+  const setPending = useSetPendingReplies();
   const offers = useOffers(presence === 'ready' && !taken);
+  const notePresence = useNotePresence();
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
     mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
-    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); setFailures(0); },
+    onSuccess: (ack, sent) => {
+      setPresence(ack.state); setAwayWhy(sent === 'not_ready' ? reason : undefined); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq());
+      notePresence(ack.state, sent === 'not_ready' ? reason : null); // the shell arms leaving at once, not at the next beat
+    },
     onError: (error) => {
       setFailures(failures + 1);
       setNotice(presenceNotice(error, { onCall: taken !== undefined, failures: failures + 1, isAgent }));
     },
   });
 
+  if (restored && server && server.seq > changedAt && !setStatus.isPending) {
+    setChangedAt(server.seq);
+    setPresence(presenceOf(server.presence));
+    setAwayWhy(awayReasonOf(server.reason));
+    if (server.presence === 'not_ready' && (server.reason === 'missed_offer' || server.reason === 'connection_lost')) setNotice(m.presence.serverMoved[server.reason]);
+  }
+
   const accept = useMutation({
     mutationFn: (offer: Offer) => request(endpoints.agentAccept, { params: { eid: offer.eid } }).then((handoff) => ({ offer, handoff })),
-    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setNotice(undefined); },
+    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setMovedTo(undefined); setNotice(undefined); },
     onError: (error) => {
       const code = isApiError(error) ? error.code : undefined;
       setNotice((code === undefined ? undefined : m.accept.failed[code]) ?? m.accept.fallback);
@@ -118,9 +144,9 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   if (restore.isPending) {
     body = <SkeletonRows label={m.restore.loading} rows={2} />;
   } else if (taken && wrapping) {
-    body = <WrapUp onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setPresence('ready'); }} />;
+    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={() => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence('ready'); }} />;
   } else if (taken) {
-    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} />;
+    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
   } else if (presence === 'offline') {
     body = <EmptyState title={m.offers.offlineTitle}>{m.offers.offlineBody}</EmptyState>;
   } else if (presence === 'not_ready') {
@@ -157,7 +183,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     <div className="desk col g4">
       <PageHeader title={m.title} actions={
         <div className="row g2">
-          {presence === 'not_ready' && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[reason])}</span>}
+          {presence === 'not_ready' && awayWhy && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[awayWhy])}</span>}
           <PresenceToggle value={presence} onChange={(next) => {
             if (next === presence || setStatus.isPending) return;
             if (next === 'not_ready') setPickingAway(true); else setStatus.mutate(next);
@@ -184,6 +210,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       </ConfirmDialog>
       <div className="sr" role="status" aria-live="polite" data-testid={deskTestIds.announce}>{announcement}</div>
       {notice && <Banner tone="danger" role="alert" title={notice.title}>{notice.body}</Banner>}
+      {beatLimited && <Banner tone="warning" title={m.presence.beatLimited.title}>{m.presence.beatLimited.body}</Banner>}
       <PanelErrorBoundary what={m.title}>{body}</PanelErrorBoundary>
     </div>
   );

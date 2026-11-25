@@ -347,6 +347,30 @@ class CallStateClient:
             return None
         return seq if r.status_code == 204 else None  # 0 is a valid seq: callers test `is not None`
 
+    async def person_line(self, directive: int, text: str) -> bool:
+        """Deliver a person's typed turn: one line for the live view, taken by call-state in the same step as it is stored, so a
+        repeat (a lost answer, a restarted worker) adds nothing. True when settled (stored, already stored, or refused for good: a
+        4xx other than 408/429); False when worth another try. Never raises."""
+        seq, self._line_seq = self._line_seq, self._line_seq + 1  # a fresh seq per try: a try that call-state refused as a repeat is not retried with it
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript",
+                                      json={"who": "person", "text": text[:2000], "seq": seq, "final": True, "channel": "chat", "directive": directive},
+                                      headers=self._sid())
+        except Exception:
+            return False
+        if r.status_code == 204:
+            return True
+        try:
+            body = r.json()
+            sid = body.get("reverify") is True or body.get("code") == "caller_sid_required"  # machine fields only, never the words
+        except Exception:
+            sid = False
+        # what can clear on a retry: the participant check (a new sid, no sid), a busy or failing call-state
+        if r.status_code in (408, 429) or r.status_code >= 500 or (r.status_code in (403, 409) and sid):
+            return False
+        log.warning("person line refused for good: %d", r.status_code)  # a fenced token, a policy deny, an ended call: never the text
+        return True
+
     async def transcript_update(self, seq, text, final=False) -> bool:  # grow a non-final line; never raises, no retry
         try:
             r = await self._http.patch(f"/calls/{self.call_id}/transcript/{seq}", json={"text": text[:2000], "final": final},

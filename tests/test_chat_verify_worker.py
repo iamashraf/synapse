@@ -32,6 +32,7 @@ class NoSession:
 class Rig:
     def __init__(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+        monkeypatch.setenv("OTP_SENDER", "demo_phone")
         self.tmp, self.mp = tmp_path, monkeypatch
         self.env = make_env(tmp_path, clock=Clock())
         self.app = self.env.app
@@ -206,6 +207,7 @@ def test_the_gate_exists_only_for_a_chat_call_with_the_flag(monkeypatch):
     monkeypatch.delenv("SYNAPSE_CHAT_VERIFY", raising=False)
     assert chat_verify_gate("chat", *args) is None
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
     assert chat_verify_gate("voice", *args) is None and chat_verify_gate("chat+voice", *args) is None
     assert isinstance(chat_verify_gate("chat", *args), ChatVerifyGate)
 
@@ -215,6 +217,7 @@ def test_a_diverted_typed_secret_makes_no_model_call_and_no_history_item(tmp_pat
     from fake_llm import say
     from test_chat_e2e import Chat
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
     c = Chat(tmp_path, [say("hello there", "Hi, how can I help?")])
     c.start()
     try:
@@ -305,3 +308,13 @@ async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_
     await post("code", {"code": r.code()})
     assert "chat_expect" not in r.app.state.calls[r.cid]
     assert (await r.http.post(f"/calls/{r.cid}/messages", json={"text": "my pin is 4821"}, headers={"X-Keypad-Token": r.call["keypad_token"]})).status_code == 422
+
+
+@rig_test(lifetime=2)
+async def test_a_code_that_could_not_be_sent_ends_with_the_down_line_and_asks_for_no_code(r, caplog):
+    r.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")  # not a demo phone: never sent
+    await r.type("C1001")
+    await r.type(DOB_TEXT)
+    assert await r.task == NOT_VERIFIED and ("agent", V.DOWN) in r.posts and ("agent", V.REFUSED) not in r.posts
+    assert ("agent", V.ASK_CODE) not in r.posts and "chat_expect" not in r.app.state.calls[r.cid]
+    assert "keypad" not in V.DOWN  # a chat call shows no keypad once the ask is closed (customer ChatPanel: only for expect "pin")

@@ -20,6 +20,7 @@ from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
 from synapse.callstate.transcript import mask
+from synapse.callstate.transcript_routes import Window
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
@@ -54,13 +55,21 @@ ERRORS = {
     "no_human_agent": (409, "No person is on this call."),
     "monitor_busy": (409, "Two supervisors are already monitoring this call."),
     "rate_limited": (429, "Too many monitor requests. Try again in a minute."),
+    "bad_target": (422, "That queue cannot take a transfer."),
+    "target_unavailable": (409, "That queue cannot take the call right now."),
+    "transfer_limit": (409, "This call cannot be transferred again."),
+    "transfer_rate_limited": (429, "Too many transfer requests. Try again in a minute."),
 }
-REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request"}
+REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
+           "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
+           "transfer_limit": "transfer_limit"}
 # code -> the registered audit reason its terminal row carries
 AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
                 "media_unavailable": "state unavailable", "unavailable": "state unavailable",
                 "forbidden": "role not allowed", "not_monitorable": "call not monitorable", "no_human_agent": "no human agent",
-                "monitor_busy": "monitor limit", "rate_limited": "rate_limit"}
+                "monitor_busy": "monitor limit", "rate_limited": "rate_limit", "transfer_rate_limited": "rate_limit",
+                "bad_target": "escalation transfer refused", "target_unavailable": "escalation transfer refused",
+                "transfer_limit": "escalation transfer refused"}
 
 
 class MonitorBody(BaseModel):
@@ -171,9 +180,23 @@ class Escalate(BaseModel):
     attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
 
 
+class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
+    model_config = ConfigDict(extra="forbid")
+    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+
+
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: str = Field(max_length=32)
+
+
+class Transfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    qid: str = Field(max_length=64)  # the shape (QID) is checked in the handler: a bad one is 400 bad_request, not the 422 a pattern gives
+
+
+QID = re.compile(r"[a-z0-9_-]{1,32}")
+TRANSFERS_PER_MIN = 10  # per staff user: bounds the transfer attempts that reach the engine; each request still writes its own audit rows
 
 
 class Say(BaseModel):
@@ -232,6 +255,11 @@ def enter_escalate_step(ctx, call_id: str) -> None:
                 flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
             except FlowRefused:
                 c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
+
+
+# what staff read for a call whose keypad missed three times: the class the customer is never told (attachment `keypad_misses`)
+_KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account locked": "Keypad misses: account locked",
+                "id verified": "Keypad misses: ID verified"}
 
 
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None) -> tuple[APIRouter, EscalationEngine]:
@@ -353,8 +381,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         return {"state": body.state}
 
     @r.post("/staff/heartbeat")
-    def heartbeat(user: str = Depends(user_of)):
-        eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
+    def heartbeat(body: Page | None = None, user: str = Depends(user_of)):
+        seen = eng.heartbeat(user, body.page if body else None)  # not audited: one row a few seconds per agent would drown the log
+        return {"ok": True, "presence": seen[0] if seen else None, "reason": seen[1] if seen else None}
+
+    @r.post("/staff/leaving")
+    def leaving(body: Page | None = None, user: str = Depends(user_of)):
+        eng.leaving(user, body.page if body else None)  # not audited, like the heartbeat; an escalation it moves writes its own rows
         return {"ok": True}
 
     @r.get("/staff/escalations/offers")
@@ -362,7 +395,9 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
                             "reason": e.reason, "offer_expires": e.offer_expires,
                             "summary": mask_display(str((e.attachment or {}).get("summary", ""))),
-                            "verification": mask_display(str((e.attachment or {}).get("verification", ""))), "kind": e.kind}
+                            "verification": mask_display(str((e.attachment or {}).get("verification") or _KEYPAD_NOTE.get((e.attachment or {}).get("keypad_misses"), ""))),
+                            "kind": e.kind,
+                            "transferred_from": mask_display(str(v)) if (v := (e.attachment or {}).get("transferred_from")) else None}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.get("/staff/monitor")
@@ -389,7 +424,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             if e is None and p and p.state == "wrap_up":
                 e = eng.store.last_final_owned_by(user)
             if e is None:
-                return {"open": None, "presence": p and p.state}
+                return {"open": None, "presence": p and p.state, "reason": p and p.reason}
             rec.eid, rec.call_id = e.eid, e.call_id
             live = e.state in ("connecting", "live")
             token = None
@@ -399,10 +434,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             out = {"eid": e.eid, "call_id": e.call_id, "state": e.state if live else "wrap_up", "kind": e.kind,
                    "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}", "token": token,
                    "ws_url": os.environ.get("LIVEKIT_WS_URL") if token else None,
-                   "history": [], "history_dropped": 0}
+                   "history": [], "history_dropped": 0, "transferred": e.outcome == "transferred", "transferred_to": None}
+            n = eng.store.open_escalation_of(e.call_id) if out["transferred"] else None
+            if n is not None and n.trigger == "transfer" and (n.attachment or {}).get("transfer_of") == e.eid:  # this person's own hop only
+                out["transferred_to"] = queue_name(n.qid)
             if e.kind == "chat":
                 out.update(history_of(e))
-            return {"open": out, "presence": p and p.state}
+            return {"open": out, "presence": p and p.state, "reason": p and p.reason}
 
     @r.post("/staff/escalations/{eid}/accept")
     def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
@@ -435,6 +473,34 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         rec.eid, rec.ok = eid, "escalation person turn"
         refusing(lambda: eng.say(user, eid, mask_display(body.text)))
         return {"ok": True}
+
+    def queue_name(qid):
+        return next((q.name for q in eng.store.queues() if q.qid == qid), None)
+
+    @r.get("/staff/escalations/{eid}/transfer_targets")
+    def transfer_targets(eid: str, user: str = Depends(user_of)):
+        return {"queues": [{"qid": q.qid, "name": q.name, "open": o, "staffed": s}
+                           for q, o, s in refusing(lambda: eng.transfer_targets(user, eid))]}
+
+    transfers = Window(TRANSFERS_PER_MIN, 60.0)
+
+    @r.post("/staff/escalations/{eid}/transfer")
+    def transfer(eid: str, body: Transfer, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        """The owner moves their live call to another queue; a retry after a lost answer gets the same answer."""
+        rec.eid, rec.ok = eid, "escalation transferred"
+        if not QID.fullmatch(body.qid):
+            raise Refused("bad_request")
+        if not transfers.admit(user, time.monotonic()):
+            raise Refused("transfer_rate_limited")
+        with eng.lock:  # the name read with the move: a queue edit cannot land between them
+            done = (pre := eng.store.get(eid)) is not None and pre.state == "closed"  # the engine answers a closed row only as a retry
+            m = refusing(lambda: eng.transfer(user, eid, body.qid))
+            if done:
+                rec.ok = "escalation transfer repeat"  # a retry moved nothing: not a second 'transferred'
+
+            name = queue_name(body.qid)
+        # the transfer's own result: a later offer is the receiving side's. "transferred": a retry after the new row ended (the old eid)
+        return {"eid": m.eid, "state": "transferred" if m.state == "transferred" else "queued", "qid": body.qid, "name": name}
 
     @r.post("/staff/escalations/{eid}/hand_back")
     def hand_back(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
@@ -595,7 +661,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             return relay(call_id, body.identity, body.event)
 
     @w.get("/calls/{call_id}/directives")
-    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False),
+    async def directives(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False),
                    mode: str | None = Query(None, pattern="^(active|waiting|passive)$"), authorization: str = Header(""),
                    _gate=ctx.gate("escalation.read")):
         ctx.worker_call(call_id, authorization)

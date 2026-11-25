@@ -8,6 +8,8 @@ State = Literal["queued", "offered", "connecting", "live", "returned", "unstaffe
 Priority = Literal["normal", "high"]
 Trigger = Literal["caller_request", "ai_flag", "supervisor_flag", "hop_limit", "account_locked",
                   "knowledge_refused", "regulated_topic", "low_confidence", "flow_step", "consult_take_call"]
+# a stored row and its event may also say "transfer"; the worker's Escalate body takes Trigger, so a worker cannot send it
+RowTrigger = Literal[Trigger, "transfer"]
 Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "account_locked", "guard_flag",
                  "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow",
                  # the knowledge worker's regulated topics (synapse/knowledge/escalation.py REGULATED_TOPICS), sent as the reason
@@ -15,12 +17,12 @@ Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "a
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]
 NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "connection_lost"]
 Mode = Literal["active", "waiting", "passive"]
-LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai"]
+LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred"]
 
 # The wrap-up disposition: the one closed list, stored in the escalation outcome. Track 5e imports it.
 DISPOSITIONS = ("resolved", "callback_needed", "transferred", "no_answer")
 SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
-LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai")
+LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred")
 OPEN_STATES = frozenset({"queued", "offered", "connecting", "live"})
 FINAL_STATES = frozenset({"unstaffed", "returned", "closed"})
 
@@ -71,7 +73,7 @@ class Escalation:
     qid: str
     state: State
     priority: Priority
-    trigger: Trigger
+    trigger: RowTrigger
     reason: Reason
     queued_at: float
     offered_to: str | None
@@ -103,6 +105,8 @@ class Presence:
     display_name: str
     wrapup_until: float | None
     wrapup_extended: bool
+    left_at: float | None = None  # a desk page said it was closing; a beat from another page clears it
+    left_pages: tuple[str, ...] = ()  # the ids of the pages that left (newest 8): their late beats do not count
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,7 @@ class Directive:
     key: str  # a LineKey, or person_say
     ts: float
     text: str | None = None  # chat text of a person_say; already masked
+    author: str | None = None  # the staff user who typed a person_say; never sent to the worker
 
     def as_json(self, display_name: str = "") -> dict:
         d = {"seq": self.seq, "key": self.key, "display_name": display_name}
@@ -130,7 +135,7 @@ class EscalationEvent(_Payload):
     qid: str
     state: State
     priority: Priority
-    trigger: Trigger
+    trigger: RowTrigger
     offered_to: str | None = None
     owner: str | None = None
     queued_at: float

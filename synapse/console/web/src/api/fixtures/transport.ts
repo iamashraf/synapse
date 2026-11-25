@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -112,7 +112,9 @@ const routes: readonly Route[] = [
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
-    return found ? { status: 200, body: wireCallDetail(found) } : failure(404, 'not_found', 'There is no such call.');
+    if (!found) return failure(404, 'not_found', 'There is no such call.');
+    const person = fixtureSpoken(found.id).map((text) => ({ at: new Date().toISOString(), who: 'person' as const, text }));
+    return { status: 200, body: wireCallDetail({ ...found, transcript: [...found.transcript, ...person] }) };
   }, 'calls.read'),
   route('GET', '/api/calls/{id}/actions', ({ params, empty }) => ({
     status: 200,
@@ -241,9 +243,11 @@ const routes: readonly Route[] = [
     // Mirrors callstate valid_move: no hand-over while on a call, and Away needs one of four reasons.
     if (fixtureMine()['presence'] !== null) return failure(422, 'move_not_allowed', 'That move is not allowed.');
     if (wanted === 'not_ready' && !(typeof reason === 'string' && ['break', 'meal', 'training', 'meeting'].includes(reason))) return failure(422, 'move_not_allowed', 'Away needs a reason.');
+    if (wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline') fixtureSetPresence(wanted, reason);
     return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');
   }, 'desk.handle'),
-  route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
+  route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: fixtureHeartbeat() }), 'desk.handle'),
+  route('POST', '/api/agent/leaving', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/offers', ({ empty }) => ({ status: 200, body: { offers: empty ? [] : fixtureOffers() } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/mine', () => ({ status: 200, body: fixtureMine() }), 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/accept', ({ params }) => {
@@ -261,13 +265,17 @@ const routes: readonly Route[] = [
   route('POST', '/api/agent/escalations/{eid}/say', ({ params, body }) => {
     const text = (body as { text?: unknown } | undefined)?.text;
     if (typeof text !== 'string' || text.trim() === '' || text.length > 1000) return failure(422, 'invalid_request', 'The request is not valid.');
-    return fixtureOwns(params['eid'] ?? '') ? { status: 200, body: { ok: true } } : failure(409, 'conflict', 'The request conflicts with the current state.');
+    if (!fixtureOwns(params['eid'] ?? '')) return failure(409, 'conflict', 'The request conflicts with the current state.');
+    fixtureSpoke(params['eid'] ?? '', text);
+    return { status: 200, body: { ok: true } };
   }, 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
     const eid = params['eid'] ?? '';
     if (fixtureOwns(eid)) fixtureEnded(eid);
     return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
+  route('GET', '/api/agent/escalations/{eid}/transfer-targets', ({ params }) => fixtureTransferTargets(params['eid'] ?? ''), 'desk.transfer'),
+  route('POST', '/api/agent/escalations/{eid}/transfer', ({ params, body }) => fixtureTransfer(params['eid'] ?? '', (body as { qid?: unknown } | undefined)?.qid), 'desk.transfer'),
   route('GET', '/api/agent/aside', () => ({ status: 200, body: { aside: null } }), 'desk.handle'),
   route('POST', '/api/calls/{id}/monitor', ({ body }) => {
     const mode = (body as { mode?: unknown } | undefined)?.mode;
@@ -318,6 +326,10 @@ function handle(request: TransportRequest): Reply {
   if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
   if (request.scenario === 'flows_busy') return failure(409, 'flows_busy', 'The flows are being changed by someone else. Try again in a moment.');
   if (request.scenario === 'down' && path.startsWith('/api/agent/')) return failure(503, 'dependency_down', 'The agent desk is not available right now.');
+  if (request.scenario?.startsWith('transfer_') && path.endsWith('/transfer')) {
+    const refused = fixtureTransferRefusal(request.scenario);
+    if (refused) return refused;
+  }
   if (path.endsWith('/accept')) {
     if (request.scenario === 'lost_race') return failure(403, 'not_offered_to_you', 'This handoff is no longer offered to you.');
     if (request.scenario === 'session_expired') return failure(409, 'session_expired', 'Your session expired. Set Ready again.');

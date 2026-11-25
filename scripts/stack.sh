@@ -295,7 +295,19 @@ ensure_demo_pepper() {
     (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
   fi
   chmod 600 "$f"
-  mkdir -p -m 700 "$ROOT/.secrets/demo/voiceprint"  # compose.demo.yaml mounts the folder; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
+  d="$ROOT/.secrets/demo"
+  mkdir -p -m 700 "$d/voiceprint" "$d/voiceprint-key"  # compose.demo.yaml mounts both folders; empty means nobody enrolled (scripts/demo_voice_enrol.sh)
+  if [ -f "$d/voiceprint/key" ]; then  # one-time move: the key used to sit next to the store it seals
+    if [ ! -e "$d/voiceprint-key/key" ]; then
+      mv "$d/voiceprint/key" "$d/voiceprint-key/key"
+    elif cmp -s "$d/voiceprint/key" "$d/voiceprint-key/key"; then
+      rm -f "$d/voiceprint/key"  # a copy left behind
+    else
+      echo "two different voiceprint keys: $d/voiceprint/key and $d/voiceprint-key/key. Keep the one the store was sealed with and remove the other; nothing started" >&2
+      exit 1
+    fi
+    chmod 600 "$d/voiceprint-key/key"
+  fi
 }
 
 # call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it

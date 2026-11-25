@@ -164,6 +164,7 @@ describe('gateway codes', () => {
     [413, undefined, 'too_long'],
     [422, undefined, 'refused'],
     [410, undefined, 'expired'],
+    [422, 'wrong_pin', 'wrong_pin'],
     [409, undefined, 'conflict'],
     [403, undefined, 'forbidden'],
     [400, undefined, 'bad_request'],
@@ -200,6 +201,17 @@ describe('event stream', () => {
     expect(opens[1]?.init.headers).toMatchObject({ 'Last-Event-ID': '5' });
     expect(events).toContainEqual({ type: 'message', id: 's5', from: 'assistant', text: 'hello' });
     await vi.waitFor(() => { expect(events).toContainEqual({ type: 'failed', code: 'unavailable' }); });
+  });
+  it('a line with seq 0 reaches the page and a drop resumes after it', async () => {
+    const first = 'event: message\nid: 0\ndata: {"seq":0,"role":"person","text":"hello","ts":1}\n\n';
+    const { gw, transport, events } = make({
+      'GET /customer/events': (n) => (n === 1 ? sse(first) : sse('', 404)),
+    });
+    await transport.start('chat', 'main');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBeGreaterThanOrEqual(2); });
+    const opens = gw.seen.filter((s) => s.url === '/customer/events');
+    expect(opens[1]?.init.headers).toMatchObject({ 'Last-Event-ID': '0' });
+    expect(events).toContainEqual({ type: 'message', id: 's0', from: 'agent', text: 'hello' });
   });
   it('a 410 on the stream is the expired state', async () => {
     const { events, transport } = make({ 'GET /customer/events': () => sse('', 410) });

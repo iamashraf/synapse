@@ -66,7 +66,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const emit = (event: CallerEvent) => { listeners.forEach((l) => { l(event); }); };
   let callId: string | undefined;
   let token: string | undefined; // in memory only
-  let lastSeq = 0;
+  let lastSeq = -1; // the worker numbers lines from 0
   let lastState: string | undefined; // the stream re-sends the current state after replay on every reconnect
   let customerName = '';
   let identities: Promise<Map<string, { customer_id: string; card_last4: string }>> | undefined;
@@ -139,7 +139,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     for (let tries = 0; !isClosed();) {
       try {
         const headers: Record<string, string> = { Accept: 'text/event-stream', [KEYPAD_HEADER]: token ?? '' };
-        if (lastSeq) headers['Last-Event-ID'] = String(lastSeq);
+        if (lastSeq >= 0) headers['Last-Event-ID'] = String(lastSeq);
         const res = await doFetch(callerEndpoints.stream(id), { signal: abort.signal, headers });
         if (!res.ok || !res.body) {
           if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) { finish('closed'); return; }
@@ -211,7 +211,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       // Chat: date of birth first (a code is sent), then the code. Voice: the keypad route. Any non-200 is the uniform cannot-verify answer.
       if (!voice && input.dob !== undefined) {
         const res = await post(callerEndpoints.verifyStart(callId), { customer_id: who.customer_id, dob: input.dob });
-        return res.status === 200 ? { ok: false, codeSent: true } : { ok: false };
+        const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { sent?: unknown } | null) : null;
+        return body?.sent === true ? { ok: false, codeSent: true } : { ok: false };  // a wrong date and a code not sent read alike
       }
       if (!voice && input.code !== undefined) {
         const res = await post(callerEndpoints.verifyCode(callId), { code: input.code });

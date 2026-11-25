@@ -19,8 +19,19 @@ def test_open_and_final_states_are_disjoint_and_cover_all():
 
 
 def test_line_keys_are_the_closed_set():
-    assert m.LINE_KEYS == ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai")
+    assert m.LINE_KEYS == ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai",
+                           "transferred")
     assert set(m.LineKey.__args__) == set(m.LINE_KEYS)
+
+
+def test_a_stored_row_may_say_transfer_but_a_worker_trigger_may_not():
+    ev = m.EscalationEvent(eid="e", call_id="c", qid="spec", state="queued", priority="normal", trigger="transfer",
+                           queued_at=1.0)
+    assert ev.trigger == "transfer"
+    assert "transfer" not in m.Trigger.__args__
+    assert set(m.RowTrigger.__args__) == {*m.Trigger.__args__, "transfer"}
+    with pytest.raises(ValidationError):
+        m.EscalationEvent(eid="e", call_id="c", qid="q", state="queued", priority="normal", trigger="banana", queued_at=1.0)
 
 
 def test_models_are_frozen_and_forbid_extra():

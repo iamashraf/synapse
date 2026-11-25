@@ -104,7 +104,7 @@ def test_login_me_logout_cycle(env):
 
 NAV = {
     "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "settings", "simulator", "tools", "users"],  # v1.6b: no calls view for an admin
-    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "flows", "lines", "quality", "queue", "simulator", "team", "users"],
+    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "flows", "lines", "quality", "queue", "simulator", "team", "users"],
     "agent": ["desk", "mycalls"],
 }
 
@@ -116,7 +116,7 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents"}.get(i["id"], "/" + i["id"])
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents", "customers": "/customers/locks"}.get(i["id"], "/" + i["id"])
     assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 
@@ -472,6 +472,8 @@ def test_reason_is_a_closed_set():
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
                             "tool_config_invalid", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                             "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
+                            "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
+                            "withdrawn", "in use", "rollback failed", "reviewed",  # emitted by documents_api (withdraw) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "422", "429", "500", "502", "503"}
 

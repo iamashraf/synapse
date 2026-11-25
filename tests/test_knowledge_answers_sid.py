@@ -51,7 +51,7 @@ def test_state_still_refuses_a_missing_or_foreign_sid_and_other_tokens(tmp_path)
     cs, _, call, _ = build(tmp_path)
     url = f"/calls/{call['call_id']}/state"
     token = {"Authorization": f"Bearer {call['worker_token']}"}
-    assert cs.get(url, headers=token).json() == {"detail": "caller sid required"}
+    assert cs.get(url, headers=token).json() == {"detail": "caller sid required", "code": "caller_sid_required"}
     assert cs.get(url, headers={**token, "X-Caller-Sid": "PA_thief"}).json() == {"detail": "caller sid mismatch"}
     assert cs.get(url, headers={"Authorization": "Bearer wrong", "X-Caller-Sid": "PA_first"}).status_code in (401, 403)
     assert cs.get(url, headers={"X-Caller-Sid": "PA_first"}).status_code in (401, 403)

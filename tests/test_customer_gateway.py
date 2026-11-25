@@ -30,10 +30,12 @@ class Clock:
 
 class Env:
     def __init__(self, tmp_path, web=None, **kw):
-        self.seen, self.status, self.clock = [], {}, Clock()
+        self.seen, self.status, self.clock, self.detail = [], {}, Clock(), {}
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
+            if (st := self.status.get(req.url.path)) and req.url.path in self.detail:
+                return httpx.Response(st, json={"detail": self.detail[req.url.path], "keypad_token": KEYPAD})
             if (st := self.status.get(req.url.path)):
                 return httpx.Response(st, headers={"Retry-After": "7"} if st == 429 else {}, text="UPSTREAM-TEXT-" + KEYPAD)
             if req.url.path == "/calls":
@@ -177,6 +179,86 @@ def test_keypad_route_scrubs_tokens_from_the_answer(env):
     assert r.json() == {"verified": True}
 
 
+@pytest.mark.parametrize("status,detail", [(401, "verification failed")])
+def test_keypad_wrong_pin_is_422_wrong_pin(env, status, detail):
+    """C3: a wrong PIN and a locked account look alike to the caller and keep the session."""
+    env.start()
+    env.status[f"/calls/{CALL}/verify"], env.detail[f"/calls/{CALL}/verify"] = status, detail
+    r = env.c.post("/customer/keypad", json={"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}, headers=H)
+    assert r.status_code == 422 and r.json() == {"error": "wrong_pin"} and "locked" not in r.text and KEYPAD not in r.text
+    env.status.clear()
+    assert env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H).status_code == 200  # still the same session
+
+
+def test_keypad_bad_token_and_other_bodies_keep_the_old_mapping(env):
+    env.start()
+    p = f"/calls/{CALL}/verify"
+    body = {"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}
+    env.status[p], env.detail[p] = 403, "bad token"
+    assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+    del env.detail[p]  # a body that is not JSON
+    assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+    env.status[p] = 429
+    assert env.c.post("/customer/keypad", json=body, headers=H).status_code == 429
+
+
+def test_keypad_other_401_and_403_are_expired(env):
+    """A 401 for another reason (no peer identity in strict mode) is not a wrong PIN."""
+    env.start()
+    p = f"/calls/{CALL}/verify"
+    body = {"customer_id": "C1001", "pin": "7391", "card_last4": "4242"}
+    for st, detail in [(401, "forbidden"), (403, "forbidden"), (403, "account locked")]:
+        env.status[p], env.detail[p] = st, detail
+        assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+    del env.detail[p]
+    env.status[p] = 401  # not JSON
+    assert env.c.post("/customer/keypad", json=body, headers=H).json() == {"error": "expired"}
+
+
+def test_keypad_texts_are_the_real_call_state_texts():
+    from synapse.callstate.app import HTTP, VERIFY_FAILED
+    from synapse.customer.app import KEYPAD
+    assert set(KEYPAD) == {(401, VERIFY_FAILED)}
+    assert HTTP["account locked"] == (401, VERIFY_FAILED)  # call-state answers a locked id as a wrong PIN, so the gateway has one case
+
+
+def test_gateway_on_the_real_call_state_locked_looks_like_wrong(tmp_path):
+    """3 wrong PINs lock the account: the 4th answer and the right PIN answer exactly like a wrong PIN on an unlocked one."""
+    import asyncio
+    from synapse.callstate.app import create_app as cs_app
+    from tests.test_callstate import FakeDispatcher, worker
+    cs = cs_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), dispatch_sleep=lambda s: None)
+    cs_origin = "http://127.0.0.1:8800"  # the origin call-state allows (its own page)
+    up = httpx.AsyncClient(base_url=cs_origin, transport=httpx.ASGITransport(app=cs), headers={"Origin": cs_origin})
+    gw = TestClient(create_app(upstream=up, origin=cs_origin, insecure_loopback_cookies=True), base_url=cs_origin, raise_server_exceptions=False)
+    hh = {**H, "Origin": cs_origin}
+
+    r = gw.post("/customer/session", json={"line": "lost_card", "channel": "chat"}, headers=hh)
+    assert r.status_code == 200, r.text
+    call_id = next(iter(cs.state.calls))
+    asyncio.run(up.post(f"/calls/{call_id}/caller_joined", json={"sid": "PA_first"}, headers=worker({"worker_token": cs.state.calls[call_id]["worker_token"]})))
+
+    def attempt(pin, cid="C1001"):
+        r = gw.post("/customer/keypad", json={"customer_id": cid, "pin": pin, "card_last4": "1111"}, headers=hh)
+        return r.status_code, r.json(), dict(r.headers)
+
+    def same(a, b):
+        return a[0] == b[0] and a[1] == b[1] and {k: v for k, v in a[2].items() if k != "content-length"} == {k: v for k, v in b[2].items() if k != "content-length"}
+    wrong = attempt("0000", cid="C1002")
+    assert wrong[:2] == (422, {"error": "wrong_pin"})
+    assert same(attempt("0000", cid="C9999"), wrong)
+    for _ in range(3):
+        attempt("0000")
+    assert same(attempt("0000"), wrong) and same(attempt("4821"), wrong)
+
+
+def test_session_route_401_stays_410_expired(env):
+    env.start()
+    env.status[f"/calls/{CALL}/messages"] = 401
+    r = env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H)
+    assert r.status_code == 410 and r.json() == {"error": "expired"} and "UPSTREAM" not in r.text
+
+
 def test_call_token_for_a_call_and_a_chat_to_call_switch(env):
     """M15: a chat session never takes a voice token without voice-leg; M16: a second /calls on switch."""
     env.start("call")
@@ -193,6 +275,8 @@ def test_events_pass_through_resume_and_stream_cap(env):
     r = env.c.get("/customer/events", headers={"Last-Event-ID": "41"})
     assert r.status_code == 200 and r.text.startswith("id: 1") and r.headers["content-type"].startswith("text/event-stream")
     assert env.seen[-1][2]["last-event-id"] == "41" and env.seen[-1][2]["x-keypad-token"] == KEYPAD
+    env.c.get("/customer/events", headers={"Last-Event-ID": "0"})
+    assert env.seen[-1][2]["last-event-id"] == "0"  # seq 0 is a real line: resuming after it must say so
     env.c.get("/customer/events", headers={"Last-Event-ID": "4; drop"})
     assert "last-event-id" not in env.seen[-1][2]
     next(iter(env.app.state.sessions.by_id.values())).streams = 2

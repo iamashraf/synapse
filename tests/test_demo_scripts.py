@@ -1,0 +1,332 @@
+"""scripts/demo_voice_enrol.sh reenrol and scripts/demo_reseed.sh's re-enrol and recreate steps, run for real against copies of the
+scripts in tmp_path, with podman, openssl and the scripts they call replaced by fakes that log what they were asked. Nothing here
+reaches a container, the shared podman machine or the real .secrets/demo."""
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+ENROL = (ROOT / "scripts" / "demo_voice_enrol.sh").read_text()
+RESEED = (ROOT / "scripts" / "demo_reseed.sh").read_text()
+KEY = "ab" * 32  # a stand-in key value: it must never show in a log, an argument or the output
+
+
+def fake(bin_dir: Path, name: str, body: str) -> None:
+    p = bin_dir / name
+    p.write_text("#!/bin/sh\n" + body)
+    p.chmod(0o755)
+
+
+def demo_root(tmp_path, wavs=True, key=True, store=True) -> Path:
+    """A repo copy holding the two scripts, a model file, the WAVs and the demo secrets in their stack layout."""
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    for s in ("demo_voice_enrol.sh", "demo_reseed.sh"):
+        shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
+    (root / "models").mkdir()
+    (root / "models" / "wespeaker-resnet34-lm.onnx").write_bytes(b"m")
+    sec = root / ".secrets" / "demo"
+    for d in ("voiceprint", "voiceprint-key"):
+        (sec / d).mkdir(parents=True, mode=0o700)
+    if key:
+        (sec / "voiceprint-key" / "key").write_text(KEY + "\n")
+    if store:
+        (sec / "voiceprint" / "voiceprints.sealed").write_bytes(b"sealed")
+    (sec / "seed-callers.env").write_text("x=1\n")
+    (sec / "dob_pepper").write_text("p\n")
+    if wavs:
+        w = root / "results" / "demo-out" / "wav-voice"
+        w.mkdir(parents=True)
+        for i in (1, 2, 3):
+            (w / f"enrol-{i}.wav").write_bytes(b"RIFF")
+    return root
+
+
+def env_with_fakes(tmp_path, out="re-enrolled", rc=0, ps="", **extra) -> dict:
+    b = tmp_path / "bin"
+    b.mkdir(exist_ok=True)
+    log = tmp_path / "calls.log"
+    # podman: one log line per call (its arguments); `ps` lists $PS_NAMES; a run prints $FAKE_OUT and exits $FAKE_RC; the reseed's
+    # backup run makes the backup file the script then chmods
+    fake(b, "podman", f'''echo "podman $*" >> "{log}"
+[ "$1" = ps ] && {{ [ "${{PS_RC:-0}}" = 0 ] || exit "$PS_RC"; printf '%s\\n' $PS_NAMES; exit 0; }}
+for a in "$@"; do case "$a" in *"/backup/state-backup-"*) n="${{a#*/backup/}}"; n="${{n%%.db*}}.db"; : > "$BACKUP_DIR/$n" ;; esac; done
+case "$*" in *synapse-reseed-*) exit 0 ;; esac
+printf '%s\\n' "$FAKE_OUT"; exit "$FAKE_RC"
+''')
+    fake(b, "openssl", f'echo "openssl $*" >> "{log}"; echo {KEY}\n')
+    return {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "FAKE_OUT": out, "FAKE_RC": str(rc), "PS_NAMES": ps, **extra}
+
+
+def calls(tmp_path) -> list[str]:
+    f = tmp_path / "calls.log"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def enrol(root, env, *args):
+    return subprocess.run(["sh", str(root / "scripts" / "demo_voice_enrol.sh"), *args], capture_output=True, text=True, timeout=30,
+                          env={**env, "SECRETS_DIR": str(root / ".secrets" / "demo")})
+
+
+def branch(text: str, mode: str) -> str:
+    return text[text.index(f"\n{mode})"):].split("\n  ;;", 1)[0]
+
+
+# --- demo_voice_enrol.sh reenrol ---
+
+def test_reenrol_never_makes_a_key():
+    body = branch(ENROL, "reenrol")
+    assert "openssl" not in body and "key.tmp" not in body and "> \"$KD" not in body
+
+
+def test_reenrol_mounts_the_store_writable_and_the_key_folder_read_only_and_passes_no_key(tmp_path):
+    root = demo_root(tmp_path)
+    r = enrol(root, env_with_fakes(tmp_path), "reenrol", str(root / "results/demo-out/wav-voice"))
+    assert (r.returncode, r.stdout.strip().splitlines()[-1]) == (0, "re-enrolled"), r.stderr
+    [run] = [c for c in calls(tmp_path) if c.startswith("podman run")]
+    sec = root / ".secrets" / "demo"
+    assert f"-v {sec}/voiceprint:/vp " in run and f"-v {sec}/voiceprint-key:/vpk:ro " in run
+    assert "--network none" in run and "--read-only" in run and "--cap-drop all" in run
+    assert KEY not in run and KEY not in r.stdout + r.stderr  # the key file is read inside the container, never passed
+    assert not [c for c in calls(tmp_path) if c.startswith("openssl")]
+    assert (sec / "voiceprint" / "voiceprints.sealed").stat().st_mode & 0o777 == 0o600
+
+
+def test_reenrol_says_already_enrolled_when_c2001_is_in_the_store(tmp_path):
+    root = demo_root(tmp_path)
+    r = enrol(root, env_with_fakes(tmp_path, out="already enrolled"), "reenrol", str(root / "results/demo-out/wav-voice"))
+    assert (r.returncode, r.stdout.strip()) == (0, "already enrolled")
+    assert "if vp.has(sys.argv[1]): print('already enrolled'); sys.exit(0)" in branch(ENROL, "reenrol")  # checked before any enrol
+
+
+@pytest.mark.parametrize("missing", ["key", "store", "wav"])
+def test_reenrol_refuses_loudly_without_its_key_store_or_wavs(tmp_path, missing):
+    root = demo_root(tmp_path, key=missing != "key", store=missing != "store")
+    wav = root / "results/demo-out/wav-voice"
+    if missing == "wav":
+        (wav / "enrol-2.wav").unlink()
+    r = enrol(root, env_with_fakes(tmp_path), "reenrol", str(wav))
+    assert r.returncode == 1 and "refusing" in r.stderr
+    assert calls(tmp_path) == []  # no container, no key made
+    assert not (root / ".secrets/demo/voiceprint-key/key").exists() or missing != "key"
+
+
+def test_enrol_writes_the_key_into_its_own_folder_and_check_mounts_both_read_only():
+    body = branch(ENROL, "enrol")
+    assert '"$KD/key"' in body and '-v "$KD:/vpk:ro"' in body and "read_key_file('/vpk/key')" in body
+    assert "'/vp/key'" not in ENROL
+    check = branch(ENROL, "check")
+    assert '-v "$VP:/run/demo/voiceprint:ro"' in check and '-v "$KD:/run/demo/voiceprint-key:ro"' in check
+    assert "'/run/demo/voiceprint-key/key'" in check
+
+
+# --- demo_reseed.sh ---
+
+def stub_scripts(root, tmp_path, enrol_out="re-enrolled", enrol_rc=0, recreate_rc=0):
+    log = tmp_path / "calls.log"
+    fake(root / "scripts", "demo_voice_enrol.sh", f'echo "enrol $* SECRETS_DIR=$SECRETS_DIR" >> "{log}"; echo "{enrol_out}"; exit {enrol_rc}\n')
+    fake(root / "scripts", "stack.sh", f'echo "stack $* STACK_DEMO=${{STACK_DEMO:-}} STACK_MTLS=${{STACK_MTLS:-}}" >> "{log}"; exit {recreate_rc}\n')
+
+
+def reseed(root, env, **extra):
+    e = {**env, "DEMO_RESEED_CONFIRM": "1", "BACKUP_DIR": str(root / "results" / "demo-out"), **extra}
+    e.pop("SECRETS_DIR", None)
+    e.pop("STACK_MTLS", None)
+    e.update(extra)
+    return subprocess.run(["sh", str(root / "scripts" / "demo_reseed.sh")], capture_output=True, text=True, timeout=30, env=e)
+
+
+def order(tmp_path) -> list[str]:
+    out = []
+    for c in calls(tmp_path):
+        if c.startswith("enrol"):
+            out.append("reenrol" if c.split()[1] == "reenrol" else c)
+        elif c.startswith("stack"):
+            out.append(" ".join(c.split()[1:3]))
+        elif "synapse-reseed-" in c:
+            out.append(c.split("synapse-reseed-")[1].split("-")[0])
+    return out
+
+
+def test_reseed_re_enrols_before_consent_and_recreates_callstate_last(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 0, r.stderr
+    assert order(tmp_path) == ["backup", "oneshot", "reenrol", "consent", "verify", "recreate callstate"]
+    [e] = [c for c in calls(tmp_path) if c.startswith("enrol")]
+    assert e.startswith(f"enrol reenrol {root}/results/demo-out/wav-voice ") and e.endswith(f"SECRETS_DIR={root}/.secrets/demo")
+    [s] = [c for c in calls(tmp_path) if c.startswith("stack")]
+    assert s == "stack recreate callstate STACK_DEMO=1 STACK_MTLS=0"  # explicit: the posture of the running stack, never a silent default
+    assert r.stdout.strip().splitlines()[-1] == "done; C2001 voice re-enrolled"
+    [consent] = [c for c in calls(tmp_path) if "synapse-reseed-consent" in c]
+    sec = root / ".secrets" / "demo"
+    assert f"-v {sec}/voiceprint-key:/run/demo/voiceprint-key:ro" in consent and "'/run/demo/voiceprint-key/key'" in RESEED
+    assert f"{sec}/voiceprint:/run/demo/voiceprint:ro" in consent  # the consent step only reads the store
+    assert KEY not in "\n".join(calls(tmp_path)) + r.stdout + r.stderr
+
+
+def test_reseed_skips_the_recreate_when_c2001_was_already_enrolled(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path, enrol_out="already enrolled")
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 0 and "recreate callstate" not in order(tmp_path)
+    assert "already enrolled" in r.stdout.strip().splitlines()[-1]
+
+
+def test_reseed_with_no_store_skips_re_enrol_and_recreate(tmp_path):
+    root = demo_root(tmp_path, store=False, wavs=False)
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 0 and order(tmp_path) == ["backup", "oneshot", "verify"]
+    assert "no voiceprint store" in r.stdout.strip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("missing", ["wav folder", "one wav", "key", "key not moved yet"])
+def test_reseed_that_could_not_re_enrol_stops_before_changing_anything(tmp_path, missing):
+    root = demo_root(tmp_path, wavs=missing != "wav folder", key=missing not in ("key", "key not moved yet"))
+    if missing == "one wav":
+        (root / "results/demo-out/wav-voice/enrol-3.wav").unlink()
+    if missing == "key not moved yet":  # a stack enrolled before the key had its own folder
+        (root / ".secrets/demo/voiceprint/key").write_text(KEY + "\n")
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 1 and "C2001" in r.stderr and "nothing was changed" in r.stderr
+    assert calls(tmp_path) == []  # nothing backed up, nothing reseeded
+    assert ("one-time key move" in r.stderr) == (missing == "key not moved yet")
+    assert KEY not in r.stdout + r.stderr
+
+
+def test_a_failed_re_enrol_stops_the_reseed_loudly(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path, enrol_out="", enrol_rc=1)
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 1 and "C2001" in r.stderr and "re-enrol failed" in r.stderr
+    assert order(tmp_path) == ["backup", "oneshot", "reenrol"]  # no consent for a store that may not hold C2001, no recreate
+
+
+def test_no_recreate_flag_prints_the_command_instead(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path), DEMO_RESEED_NO_RECREATE="1")
+    assert r.returncode == 0 and "recreate callstate" not in order(tmp_path)
+    assert "STACK_DEMO=1 STACK_MTLS=0 scripts/stack.sh recreate callstate" in r.stdout
+
+
+def snapshot(root) -> dict:
+    import hashlib
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def refused_before_any_change(root, tmp_path, r, before):
+    assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stderr
+    assert [c for c in calls(tmp_path) if not c.startswith("podman ps")] == []  # no backup, reseed, re-enrol, consent or recreate
+    assert snapshot(root) == before  # the seed file, the store and the key are byte for byte as they were
+
+
+def test_reseed_refuses_a_running_mtls_stack_from_a_plain_shell_before_any_change(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    before = snapshot(root)
+    r = reseed(root, env_with_fakes(tmp_path, ps="synapse-callstate-1 synapse-langfuse-tls-1"))
+    refused_before_any_change(root, tmp_path, r, before)
+    assert "STACK_MTLS=1" in r.stderr
+    (tmp_path / "calls.log").unlink()
+    r = reseed(root, env_with_fakes(tmp_path, ps="synapse-callstate-1 synapse-langfuse-tls-1"), STACK_MTLS="1")
+    assert r.returncode == 0 and order(tmp_path)[-1] == "recreate callstate"
+    assert [c for c in calls(tmp_path) if c.startswith("stack")] == ["stack recreate callstate STACK_DEMO=1 STACK_MTLS=1"]
+
+
+def test_reseed_refuses_a_plain_running_stack_from_an_mtls_shell_before_any_change(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    before = snapshot(root)
+    refused_before_any_change(root, tmp_path, reseed(root, env_with_fakes(tmp_path, ps="synapse-callstate-1"), STACK_MTLS="1"), before)
+
+
+def test_reseed_refuses_when_podman_ps_fails_before_any_change(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    before = snapshot(root)
+    r = reseed(root, env_with_fakes(tmp_path, PS_RC="125"))
+    refused_before_any_change(root, tmp_path, r, before)
+    assert "podman ps failed" in r.stderr
+
+
+def test_reseed_refuses_a_store_this_checkout_does_not_mount_before_any_change(tmp_path):
+    root = demo_root(tmp_path)
+    other = tmp_path / "other-secrets"
+    shutil.copytree(root / ".secrets" / "demo", other)
+    stub_scripts(root, tmp_path)
+    before = snapshot(root)
+    refused_before_any_change(root, tmp_path, reseed(root, env_with_fakes(tmp_path), SECRETS_DIR=str(other)), before)
+
+
+def test_a_failed_recreate_fails_the_reseed(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path, recreate_rc=1)
+    r = reseed(root, env_with_fakes(tmp_path))
+    assert r.returncode == 1 and "recreate callstate" in r.stderr
+
+
+def test_reseed_runs_the_recreate_through_stack_sh_only():
+    assert "compose" not in RESEED and "podman stop" not in RESEED and "podman rm" not in RESEED and "podman exec" not in RESEED
+    assert '"$ROOT/scripts/stack.sh" recreate callstate' in RESEED
+
+
+# --- the stale-image guard still blocks a recreate of call-state ---
+
+def test_stack_recreate_of_callstate_on_a_stale_image_is_refused_before_compose(tmp_path):
+    b = tmp_path / "bin"
+    b.mkdir()
+    log = tmp_path / "podman.log"
+    fake(b, "podman", f'echo "$*" >> "{log}"; case "$*" in "image inspect"*) echo old-label ;; esac; exit 0\n')
+    r = subprocess.run(["sh", str(ROOT / "scripts" / "stack.sh"), "recreate", "callstate"], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_DEMO": "1", "STACK_MTLS": "0"})
+    assert r.returncode == 1 and "stale synapse-app image" in r.stderr
+    assert [c for c in log.read_text().splitlines() if "compose" in c] == []
+
+
+def test_check_after_an_erasure_prints_fail_instead_of_crashing(tmp_path):
+    """`check` runs its Python in a container; here the same code runs on the host, against a real sealed store that no longer holds
+    C2001, with the embedder and the Opus round trip stubbed (no model needed)."""
+    import sys
+    import wave
+    import numpy as np
+    from synapse.callstate.voiceprints import VoicePrints
+    root = demo_root(tmp_path, store=False)
+    sec = root / ".secrets" / "demo"
+    key = bytes(range(32))
+    (sec / "voiceprint-key" / "key").write_bytes(key)
+    (sec / "voiceprint-key" / "key").chmod(0o600)
+    v = np.zeros(256)
+    v[1] = 1
+    VoicePrints(path=sec / "voiceprint" / "voiceprints.sealed", key=key).enrol("C2002", [v])  # C2001 erased
+    for d in ("wav", "stranger"):
+        (tmp_path / d).mkdir()
+        with wave.open(str(tmp_path / d / "id.wav"), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b"\x01\x00" * 32000)
+    code = tmp_path / "check.py"
+    b = tmp_path / "bin"
+    b.mkdir()
+    fake(b, "podman", f'while [ $# -gt 0 ]; do [ "$1" = -c ] && {{ printf "%s" "$2" > "{code}"; exit 0; }}; shift; done\n')
+    r = enrol(root, {**os.environ, "PATH": f"{b}:{os.environ['PATH']}"}, "check", str(tmp_path / "wav"), str(tmp_path / "stranger"))
+    assert r.returncode == 0, r.stderr
+    src = code.read_text()
+    for a, z in (("/run/demo/voiceprint-key/", f"{sec}/voiceprint-key/"), ("/run/demo/voiceprint/", f"{sec}/voiceprint/"),
+                 ("'/wav/", f"'{tmp_path}/wav/"), ("'/stranger/", f"'{tmp_path}/stranger/")):
+        src = src.replace(a, z)
+    stub = ("import sys,types,numpy as np\n"
+            "e=types.ModuleType('synapse.voiceprint.embedder')\n"
+            "class Embedder:\n    def embed_utterance(self,x,sr): return np.ones(256)\n"
+            "e.Embedder=Embedder; sys.modules[e.__name__]=e\n"
+            "a=types.ModuleType('synapse.voiceprint.audio'); a.opus_roundtrip=lambda x: x; sys.modules[a.__name__]=a\n")
+    runner = tmp_path / "run.py"
+    runner.write_text(stub + src)
+    out = subprocess.run([sys.executable, str(runner), "C2001"], capture_output=True, text=True, timeout=60, cwd=ROOT,
+                         env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert out.returncode == 1 and "Traceback" not in out.stderr, out.stderr
+    assert "FAIL same voice: not enrolled" in out.stdout and "pass stranger: not enrolled" in out.stdout

@@ -40,4 +40,8 @@ class Ctx:
     call_refusals: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (refusals.read_call_refusals); None: 503
     refusals: Callable[[int], dict] | None = None  # limit -> {"items"} across calls (refusals.read_refusals); None: 503
     call_owner: Callable[[str], str | None] | None = None  # call id -> the staff user who took it (internal; the console never forwards it)
+    # (call id, directive seq) -> None | "open" | "taken" | "stale" (its author no longer holds the row) for a person_say; and the call-state side of a person line's
+    # delivery: (call id, seq) -> True once. Both None without ESCALATION_HUMANS.
+    directive_state: Callable[[str, int], str | None] | None = None
+    take_directive: Callable[[str, int], bool] | None = None
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

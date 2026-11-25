@@ -21,11 +21,14 @@ import type {
   parseLoginResult,
   parseAcceptHandoff,
   parseAgentPresenceAck,
+  parseHeartbeat,
   parseRestore,
   parseDeclineAck,
   parseOffer,
   parseOfferList,
   parseWrapupAck,
+  parseTransferOut,
+  parseTransferTargets,
   parsePublishResult,
   parseValidation,
   parseCallList,
@@ -55,6 +58,7 @@ export const PERMISSIONS = [
   'calls.monitor',
   'cost.read',
   'desk.handle',
+  'desk.transfer',
   'flows.read',
   'flows.draft',
   'flows.publish',
@@ -78,6 +82,7 @@ export const PERMISSIONS = [
   'document.withdraw',
   'erasure.run',
   'audit.read',
+  'customers.unlock',
   'tools.read',
   'tools.draft',
   'tools.transition',
@@ -111,14 +116,24 @@ export type OfferList = Infer<typeof parseOfferList>;
 export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
 export type Restore = Infer<typeof parseRestore>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
+export type Heartbeat = Infer<typeof parseHeartbeat>;
+export type TransferTargets = Infer<typeof parseTransferTargets>;
+export type TransferOut = Infer<typeof parseTransferOut>;
 export type DeclineAck = Infer<typeof parseDeclineAck>;
 export type WrapupAck = Infer<typeof parseWrapupAck>;
 /** A person's typed turn to the caller. The server cleans and caps it (1000 characters). */
 export interface SayBody {
   readonly text: string;
 }
+/** The desk page's id, sent with a heartbeat and with leaving. */
+export interface PageBody {
+  readonly page: string;
+}
 export interface WrapupBody {
   readonly disposition: WrapupAck['disposition'];
+}
+export interface TransferBody {
+  readonly qid: string;
 }
 
 export type LoginResult = Infer<typeof parseLoginResult>;

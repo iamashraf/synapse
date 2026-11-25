@@ -23,7 +23,7 @@ CALLS = """CREATE TABLE IF NOT EXISTS calls(
     flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT,
     ended_reason TEXT, ended_at REAL,
     client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0, trace_span TEXT, channel TEXT NOT NULL DEFAULT 'voice',
-    chat_consumed INT NOT NULL DEFAULT 0, connector_calls INT NOT NULL DEFAULT 0, guard_locked INT NOT NULL DEFAULT 0)"""
+    chat_consumed INT NOT NULL DEFAULT 0, connector_calls INT NOT NULL DEFAULT 0, guard_locked INT NOT NULL DEFAULT 0, keypad_misses INT NOT NULL DEFAULT 0)"""
 CHAT_INBOUND = """CREATE TABLE IF NOT EXISTS chat_inbound(
     id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'chat',
     ts TEXT NOT NULL)"""
@@ -32,7 +32,7 @@ EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
     data TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
-           "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked")
+           "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked, last_message_at, keypad_misses")
 CHANNELS = ("voice", "chat", "chat+voice")
 END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
@@ -90,7 +90,7 @@ class Store:
                          ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
                          ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0"), ("trace_span", "TEXT"),
                          ("channel", "TEXT NOT NULL DEFAULT 'voice'"), ("chat_consumed", "INT NOT NULL DEFAULT 0"), ("connector_calls", "INT NOT NULL DEFAULT 0"),
-                         ("guard_locked", "INT NOT NULL DEFAULT 0")):
+                         ("guard_locked", "INT NOT NULL DEFAULT 0"), ("last_message_at", "REAL"), ("keypad_misses", "INT NOT NULL DEFAULT 0")):
             if col not in have:  # a file from before this column
                 self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
         self.conn.execute("COMMIT")
@@ -123,14 +123,14 @@ class Store:
         if reason is not None and reason not in END_REASONS:
             raise ValueError("ended_reason must be one of " + ", ".join(END_REASONS))
         self.conn.execute(
-            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
              int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
              call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span"),
-             call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated")))))
+             call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated"))), call.get("last_message_at"), call.get("keypad_misses", 0)))
 
     def add_events(self, rows: list[dict]) -> None:
         """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
@@ -275,7 +275,7 @@ class Store:
         """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""
         out = []
         for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
-             ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
+             ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl, lma, km) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
@@ -288,7 +288,7 @@ class Store:
                         "transcript": json.loads(transcript), "trace_id": trace_id,
                         "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
                         "caller_joined": bool(joined), "voice_attempts": va or 0, "trace_span": trace_span,
-                        "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl), "guard_escalated": (gl or 0) >= 2})
+                        "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl), "guard_escalated": (gl or 0) >= 2, "last_message_at": lma, "keypad_misses": km or 0})
         return out
 
     def load_calls(self) -> dict[str, dict]:

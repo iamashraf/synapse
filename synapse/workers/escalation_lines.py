@@ -9,6 +9,7 @@ ESCALATION: dict[str, str] = {
     "timeout": "I'm sorry, the team is still busy. I'll carry on helping you, and you can ask again at any time.",
     "accepted": "Thanks for waiting. I'm putting you through to {display_name} now.",
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
+    "transferred": "I'm passing you to another team. It may take a minute or two.",
 }
 
 UNAVAILABLE = "I can't put you through to a person right now, so I'll keep helping you myself."  # worker-only: not a call-state directive key

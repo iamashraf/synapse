@@ -54,8 +54,10 @@ from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
+from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .store import Store
 from synapse.guard.email import mask_email
+from synapse.escalation.model import Queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask
@@ -81,12 +83,12 @@ from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, t
 
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
+PIN_LOCK_DECAY = 86400.0  # wall-clock seconds after the last wrong PIN that the keypad lock and its count end
+VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the customer gateway tells it from a missing peer identity by this text
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
 OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
-DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102", "C2001": "+44 7700 900201",
-                 "C2002": "+44 7700 900202", "C2003": "+44 7700 900203"}  # the registered contact the code is "sent" to
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
@@ -104,9 +106,9 @@ FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
-        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
-# chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 30 min idle, 2 h from the first message
-CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 1800.0, 7200.0
+        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (401, VERIFY_FAILED)}  # a locked id reads as a wrong PIN: no account oracle
+# chat, per call: 5 messages in 10 s, 500 characters each, 200 in all, 10 min idle (from the last accepted message), 2 h from the first message
+CHAT_RATE, CHAT_WINDOW, CHAT_MAX_CHARS, CHAT_MAX_MESSAGES, CHAT_IDLE, CHAT_MAX_SECONDS = 5, 10.0, 500, 200, 600.0, 7200.0
 CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "too_long": "Please keep each message under 500 characters.",
               "session_cap": "This chat has reached its message limit.",
@@ -220,20 +222,50 @@ def _scrypt(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
+def _burn_scrypt() -> None:
+    """The cost of one PIN check, on the answers that skip it (a locked account, an unknown id): no timing tells the three apart."""
+    _scrypt("0000", bytes(16))
+
+
 def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
     return hmac.new(pepper.encode(), _scrypt(dob_iso, salt), "sha256").digest()
 
 
-def _migrate(db: sqlite3.Connection, pepper: str | None):
-    """Idempotent. Adds the voice columns to a bank file from before voice login, and fills any missing date-of-birth hash
-    for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start without one left."""
+@contextmanager
+def _immediate(db: sqlite3.Connection):
+    """One BEGIN IMMEDIATE transaction: a second process starting on the same file waits, then sees this one's work."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    db.execute("COMMIT")
+
+
+def _migrate(db: sqlite3.Connection, pepper: str | None, now: float | None = None):
+    """Idempotent, in one transaction. Adds the voice columns to a bank file from before voice login, and fills any missing
+    date-of-birth hash for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start
+    without one left. Wrong PINs from before pin_failure_at count from `now` (the wall clock), so an old lock ends PIN_LOCK_DECAY after it."""
+    with _immediate(db):
+        _migrate_in_tx(db, pepper, now)
+
+
+def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None) -> None:
     have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
-                      ("dob_locked_at", "REAL"), ("contact", "TEXT")):
+                      ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL")):
         if col not in have:
-            db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+            try:
+                db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError as e:  # an opener that does not take the lock (an older build) added it first
+                if "duplicate column" not in str(e):
+                    raise
+    db.execute("UPDATE customers SET pin_failure_at=? WHERE failures>0 AND pin_failure_at IS NULL", (time.time() if now is None else now,))
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
+    # a log from before typed unknown ids were stored as NULL: the row still counts, the typed text goes
+    db.execute("UPDATE dob_failure_log SET customer_id=NULL WHERE customer_id IS NOT NULL AND customer_id NOT IN (SELECT id FROM customers)")
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
@@ -247,19 +279,16 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
 
 
 def _seed(db: sqlite3.Connection):
-    db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
-    db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
-    for ddl in ACCOUNT_TABLES:
-        db.execute(ddl)
-    if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
-        if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
-            db.execute("BEGIN IMMEDIATE")
-            _insert_accounts(db)
-            db.execute("COMMIT")
-        return
-    db.execute("BEGIN IMMEDIATE")
-    _insert_seed(db)
-    db.execute("COMMIT")
+    with _immediate(db):  # the counts are read under the lock: two starts at once seed once
+        db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
+        db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+        for ddl in ACCOUNT_TABLES:
+            db.execute(ddl)
+        if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
+            if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
+                _insert_accounts(db)
+            return
+        _insert_seed(db)
 
 
 SEED_PINS = [("C1001", "4821"), ("C1002", "7305")]
@@ -296,6 +325,10 @@ def _insert_seed(db: sqlite3.Connection):
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
     db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", SEED_CARDS)
     _insert_accounts(db)
+
+
+class SidRequired(HTTPException):
+    """A worker request on a voice or chat+voice call carried no participant sid. The answer has a code a worker can match."""
 
 
 class Reverify(HTTPException):
@@ -656,7 +689,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                lister: RoomLister | None = None, watch: bool = True, dispatch_sleep: Callable[[float], None] = time.sleep,
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
-               guard_profile: GuardProfile = RUNTIME_GUARD) -> FastAPI:
+               guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
+               otp_sender: CodeSender | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -681,12 +715,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     seeded = voiceprints is None
     if voiceprints is None:
         voiceprints = VoicePrints()  # fails closed: nobody is enrolled unless the sealed seed loads
-        seed = os.environ.get("VOICEPRINT_SEED")
-        if seed and Path(seed).exists():
-            try:
-                voiceprints = VoicePrints.load(Path(seed), os.environ.get("VOICEPRINT_KEY_FILE"))
-            except Exception as e:
-                log.error("voiceprint seed refused: %s", type(e).__name__)
+        seed, key_file = os.environ.get("VOICEPRINT_SEED"), os.environ.get("VOICEPRINT_KEY_FILE")
+        if seed:
+            # bound to the file even when it is absent or refused: a store written later is read, and an erasure acts on the
+            # file (a file that still does not open fails the erasure as partial, never a false "done")
+            voiceprints = VoicePrints(path=Path(seed), key_file=key_file)
+            if Path(seed).exists():
+                try:
+                    voiceprints = VoicePrints.load(Path(seed), key_file)
+                except Exception as e:
+                    log.error("voiceprint seed refused: %s; nobody matches and an erasure ends partial until it opens", type(e).__name__)
 
     memory_delete = memory_delete or http_memory_delete()
 
@@ -715,6 +753,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
     chat_verify = os.environ.get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker may ask for a secret in chat; off: a number is always refused
+    sender = otp_sender if otp_sender is not None else sender_from_env(os.environ)  # tests inject one
+    if chat_verify and sender is None:  # fail closed: a code nobody can receive is a dead verification path
+        raise ValueError("SYNAPSE_CHAT_VERIFY=1 needs a one-time code sender: set OTP_SENDER (demo_phone in the demo stack)")
     chat_raw: dict[tuple[str, int], tuple[str, str, float]] = {}  # (call, row id) -> (kind, raw text, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
@@ -799,6 +840,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def esc_refused(request, exc):
         return staff_escalation._fail(exc.detail)
 
+    @app.exception_handler(SidRequired)
+    def sid_required(request, exc):
+        return JSONResponse({"detail": "caller sid required", "code": "caller_sid_required"}, status_code=403)
+
     @app.exception_handler(Reverify)
     def reverify(request, exc):
         return JSONResponse({"detail": "reverify", "reverify": True}, status_code=409)
@@ -815,7 +860,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
     bank = store.conn
     _seed(bank)
-    _migrate(bank, dob_pepper)
+    _migrate(bank, dob_pepper, wall_clock())
     if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
         for (cid,) in bank.execute("SELECT id FROM customers").fetchall():
             if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
@@ -823,6 +868,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
+        if c.get("last_message_at"):  # a chat keeps the time since its last accepted line across a restart
+            c["chat_ok"] = clock() - max(0.0, time.time() - c["last_message_at"])
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -835,7 +882,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None, customer_class=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
@@ -847,6 +894,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
+        if customer_class:  # a staff-typed id no customer has: the class, never the text
+            row["customer_class"] = customer_class
         if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
             row["agent"] = who
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
@@ -1196,7 +1245,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(409, "caller not joined")
         if not sid or len(sid) > 64 or not sid.isprintable():  # the same bound as the body sid
             audit(call, "caller_check", "refused", "caller sid required")
-            raise HTTPException(403, "caller sid required")
+            raise SidRequired(403, "caller sid required")
         if sid != call["caller_sid"]:
             if read:
                 raise HTTPException(403, "caller sid mismatch")
@@ -1210,6 +1259,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (call := calls.get(cid)) and call["state"] != "ended":
                 finish(call, "expired", "expired")
                 call_ended(cid)
+        now = clock()
+        for call in list(calls.values()):  # a chat nobody has written to for CHAT_IDLE is ended, like a lapsed token
+            if call["state"] != "ended" and call.get("channel") == "chat" and now - call.get("chat_ok", now) > CHAT_IDLE:
+                finish(call, "idle", "expired")
+                call_ended(call["id"])
 
     @app.get("/healthz")
     def healthz():
@@ -1370,9 +1424,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
                     audit(call, "verify", "refused", "caller not joined")
                     raise HTTPException(409, "caller not joined")
-                row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
+                row = bank.execute("SELECT salt,pin_hash,failures,pin_failure_at FROM customers WHERE id=?",
                                    (body.customer_id,)).fetchone()
+                if row and row[2] and not pin_failures(row[2], row[3]):  # lapsed: written back, so the next miss counts from one
+                    bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL WHERE id=?", (body.customer_id,))
+                    row = (*row[:2], 0, None)
                 known = body.customer_id if row else None  # an unknown id is probe text: never in a row
+                def keypad_miss(klass):
+                    """The one customer-visible trace of a keypad miss: a per-call count, a person after the third. What the id was
+                    (real, invented, locked) goes to staff in the attachment alone, as a class and never as the typed text."""
+                    call["keypad_misses"] = call.get("keypad_misses", 0) + 1
+                    if call["keypad_misses"] == MAX_FAILURES:
+                        fire.append((call["record"].active, "account_locked", "account_locked", {"keypad_misses": klass}))
+
                 res = Resource("call", call_id, owner=call["customer_id"], attrs={
                     "customer_id": body.customer_id, "locked": row is not None and row[2] >= MAX_FAILURES})
                 d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call)),
@@ -1383,27 +1447,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         audit(call, "verify", "refused", "already verified")
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                        _burn_scrypt()
+                        keypad_miss("account locked")
                     deny(d)
                 allowed = True
 
                 def bad_credentials():
                     audit(call, "verify", "refused", "bad credentials")
                     decider.outcome(request, subject, "call.verify", ok=False, reason="bad credentials", call_id=call_id, customer=known)
-                    raise HTTPException(401, "verification failed")
+                    raise HTTPException(401, VERIFY_FAILED)
 
                 if row is None:
-                    # unknown account: same answer as a wrong PIN, nothing to count against
+                    # unknown account: same answer, same cost and same third-miss escalation as a known one (no account oracle)
+                    _burn_scrypt()
+                    keypad_miss("id not verified")
                     bad_credentials()
-                salt, pin_hash, failures = row
+                salt, pin_hash, _, _ = row
                 ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
                 ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
-                    bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
-                    if failures + 1 >= MAX_FAILURES:
-                        fire.append((call["record"].active, "account_locked", "account_locked"))
+                    bank.execute("UPDATE customers SET failures=failures+1, pin_failure_at=? WHERE id=?", (wall_clock(), body.customer_id))
+                    keypad_miss("id verified")
                     bad_credentials()
-                bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
+                bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL, voice_failures=0, voice_failure_at=NULL WHERE id=?",
                              (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
                 call["state"], call["customer_id"] = "verified", body.customer_id
                 call["record"].tier = "strong_verified"  # the keypad checked three factors
@@ -1416,6 +1483,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
         decider.outcome(request, subject, "call.verify", ok=True, call_id=call_id, customer=body.customer_id)
         return {"state": "verified"}
+
+    def pin_failures(count, last_at):
+        """Wrong PINs that still count: all of them lapse PIN_LOCK_DECAY after the last one. A try while locked checks no PIN
+        and moves nothing, so nobody can hold a customer's lock open by trying. A count with no time (a bank the migration
+        has not seen) still counts."""
+        return 0 if count and last_at is not None and wall_clock() - last_at >= PIN_LOCK_DECAY else count
+
+    def pin_locked(cid) -> bool:
+        row = bank.execute("SELECT failures,pin_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        return bool(row) and pin_failures(*row) >= MAX_FAILURES
 
     def live_failures(count, first_at):
         """A failure count lapses VOICE_LOCK_WINDOW seconds after its first failure, so a stranger cannot lock the honest
@@ -1515,23 +1592,27 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"verified": False, "attempts_left": 0}
             return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
-    app.state.otp_outbox = {}  # call id -> the code last "sent"; the demo phone. Memory only: no db, log, audit row or trace sees it
+    app.state.otp_outbox = getattr(sender, "outbox", {})  # the demo sender's: call id -> the code last sent. Memory only: no db, log, audit row or trace sees it
 
     def dob_miss(call, cid, call_id):
         """A wrong date, an unknown or locked customer: one answer, one row, one count (the S3 counters, as /dob)."""
         now = time.time()
-        bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid, call_id, now))
+        known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() is not None
+        bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid if known else None, call_id, now))  # a typed unknown id is never stored
         audit(call, "chat_verify_start", "refused", REASON_NO_MATCH)
-        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() and not dob_locked(cid) and \
-                dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
+        if known and not dob_locked(cid) and dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
             bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
             audit(call, "dob_locked", "allowed", "locked until staff unlock")
-            return {"verified": False, "attempts_left": 0}
+        # the lock is silent: the per-call count, as an unknown id gets, so the lock moment is no account oracle
         return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
     def kill_code(call_id) -> None:
         """A code is dead (expired, used up, replaced, locked out or consumed): the demo phone must stop showing it."""
-        app.state.otp_outbox.pop(call_id, None)
+        if sender is not None:
+            try:
+                sender.withdraw(call_id)
+            except Exception as exc:  # a provider's failure must not abort a call's end; its text may hold the code
+                log.error("code withdraw failed: %s", type(exc).__name__)
 
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
@@ -1545,6 +1626,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["customer_id"]:
                 audit(call, "chat_verify_start", "refused", "already verified")
                 raise HTTPException(409, "already verified")
+            if sender is None:  # no code can go out: refuse before a date is tried or an issue is spent
+                audit(call, "chat_verify_start", "refused", "code not sent")
+                return {"sent": False, "unavailable": True}
             cid = body.customer_id
             spent = dob_count("call_id", call_id) >= MAX_DOB_FAILURES or bank.execute(
                 "SELECT COUNT(*) FROM otp WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_OTP_ISSUES
@@ -1552,17 +1636,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "chat_verify_start", "refused", REASON_TOO_MANY_ATTEMPTS)
                 return {"verified": False, "attempts_left": max(0, MAX_DOB_FAILURES - dob_count("call_id", call_id))}
             row = bank.execute("SELECT dob_salt,dob_hash,contact FROM customers WHERE id=?", (cid,)).fetchone()
-            if not row or row[1] is None or row[2] is None or dob_pepper is None or dob_locked(cid) \
-                    or not hmac.compare_digest(_dob_hash(body.dob, row[0], dob_pepper), row[1]):
+            on_file = bool(row and row[0] is not None and row[1] is not None)
+            # one date hash on every path, against a dummy when no date is on file: an unknown id costs what a wrong date costs
+            match = hmac.compare_digest(_dob_hash(body.dob, row[0] if on_file else bytes(16), dob_pepper or ""),
+                                        row[1] if on_file else bytes(32))
+            if not (on_file and match) or row[2] is None or dob_pepper is None or dob_locked(cid):
                 return dob_miss(call, cid, call_id)
             code = f"{secrets.randbelow(10**6):06d}"
             bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
             kill_code(call_id)  # the old code is gone even if the insert below fails
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
                          (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
-            app.state.otp_outbox[call_id] = code
-            log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
             audit(call, "chat_verify_start", "allowed")
+            failed = None
+            try:
+                sender.send(call_id, row[2], code)
+            except Exception as e:  # any failure, a provider bug too. Only the type leaves this block: an error raised later
+                failed = type(e).__name__  # inside it would chain this one, and its message may hold the code
+            if failed:  # the row counts as an issue (MAX_OTP_ISSUES) but is never live
+                bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))
+                log.warning("chat verify: code not sent: %s", failed)
+                audit(call, "otp_issued", "refused", "code not sent")
+                kill_code(call_id)
+                return {"sent": False, "unavailable": True}
+            log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
             audit(call, "otp_issued", "allowed")
             return {"sent": True}
 
@@ -1728,14 +1825,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 log.warning("forget: memory delete failed: %s", type(e).__name__)
         if deleted is None:
             return {"done": False, "remaining": ["memory"]}, "partial: memory"
-        try:
-            had_voiceprint = voiceprints.delete(cid)
-        except Exception as e:
-            log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
-            return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
-        revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
-        bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
-        return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
+        with lock:  # the lock the enrol and in-call forget routes hold (mutate): no enrol lands between the delete and the consent rows
+            try:
+                had_voiceprint = voiceprints.delete(cid)
+            except Exception as e:
+                log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
+                return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
+            revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
+            bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
+        held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
+        return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 
     @app.post("/calls/{call_id}/forget")
     def forget_me(call_id: str, request: Request, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
@@ -1753,10 +1852,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             request.scope.setdefault("state", {})["act_failed"] = reason  # the chain outcome says error, not ok
         return result
 
+    def staff_typed(cid):
+        """The row subject for an id staff typed: its tail (C**34) when a customer has it, else no id and the class unknown."""
+        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone():
+            return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
+        return {"id": None, "customer_id": None}, "unknown"
+
     @app.post("/admin/customers/{customer_id}/dob_unlock")
     def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        with recorded(request, subject_of(request, None), "staff.dob_unlock", None, customer_id) as armed:
+        with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
             with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
@@ -1764,8 +1869,26 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
                     bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
                     bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
-            audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
-                  "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
+            row, klass = staff_typed(customer_id)
+            audit(row, "dob_unlock", "allowed" if was else "refused", "unlocked" if was else "was not locked",
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
+            if not was:
+                request.scope.setdefault("state", {})["act_failed"] = "was not locked"
+            return {"unlocked": was}
+
+    @app.post("/admin/customers/{customer_id}/pin_unlock")
+    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+        # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
+        with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
+            armed.on = True  # the decision allowed it; a bad token is an error outcome
+            staff_check(x_staff_token)
+            with lock, store.tx():  # the verify route's lock and transaction: a miss cannot land between the check and the reset
+                was = pin_locked(customer_id)  # an unknown id, a lapsed lock and a few misses all answer "was not locked"
+                if was:  # the keypad count only: the date-of-birth lock, voice counts and cards are other locks
+                    bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL WHERE id=?", (customer_id,))
+            row, klass = staff_typed(customer_id)
+            audit(row, "pin_unlock", "allowed" if was else "refused", "unlocked" if was else "was not locked",
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
             if not was:
                 request.scope.setdefault("state", {})["act_failed"] = "was not locked"
             return {"unlocked": was}
@@ -1773,12 +1896,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/admin/customers/{customer_id}/forget")
     def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        with recorded(request, subject_of(request, None), "staff.customer_forget", None, customer_id) as armed:
+        with recorded(request, subject_of(request, None), "staff.customer_forget", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            row, klass = staff_typed(customer_id)  # before the act: what the id was, not what is left of it
             result, reason = forget_customer(customer_id)
-            audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
-                  actor=request.scope.get("state", {}).get("peer") or "admin")
+            audit(row, "forget_me", "allowed" if result["done"] else "refused", reason,
+                  actor=request.scope.get("state", {}).get("peer") or "admin", customer_class=klass)
             if not result["done"]:
                 request.scope.setdefault("state", {})["act_failed"] = reason
             return result
@@ -1788,6 +1912,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """The admin console's view of a customer's voice opt-in: two booleans, never a template."""
         staff_check(x_staff_token)
         return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
+
+    @app.get("/staff/customers/{customer_id}/locks")
+    def staff_customer_locks(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
+        """The console's lock view for an id staff typed: two booleans. An unknown id reads as not locked, so it tells nothing."""
+        staff_check(x_staff_token)
+        return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
 
     @app.get("/staff/voice/summary")
     def staff_voice_summary(x_staff_token: str = Header("")):
@@ -1856,7 +1986,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     agent = call["record"].active
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag")  # a repeat on an open escalation adds none (engine R18)
+                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id))  # a repeat on an open escalation adds none (engine R18)
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
                         call["guard_escalated"] = True
                         audit(call, "guard_flag", "allowed", "guard escalation requested")
@@ -1892,6 +2022,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                      if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
+                    "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 
     @app.post("/calls/{call_id}/handoff")
@@ -2245,6 +2376,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
                     del chat_raw[k]
+            kill_code(call["id"])  # nor does a code: the demo phone stops showing it
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
@@ -2255,18 +2387,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
+    def escalation_kind(call_id) -> str:
+        """"chat" for a pure chat call, else "voice" (chat+voice has a room once its voice leg is up), as the manual escalate route does."""
+        return "chat" if calls.get(call_id, {}).get("channel") == "chat" else "voice"
+
     @contextmanager
     def escalate_after(call_id):
-        """Yields a list of (agent, trigger, reason) to raise once the handler's change and audit row are done, refusal or not.
+        """Yields a list of (agent, trigger, reason[, attachment]) to raise once the handler's change and audit row are done, refusal or not.
         An engine failure is logged by class and never changes the original answer."""
-        fire: list[tuple[str, str, str]] = []
+        fire: list[tuple] = []
         try:
             yield fire
         finally:
             if (eng := getattr(app.state, "escalation", None)) is not None:
-                for agent, trig, why in fire:
+                for agent, trig, why, *attach in fire:
                     try:
-                        eng.trigger(call_id, agent, trig, why)
+                        eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}))
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 
@@ -2443,6 +2579,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 lapsed = chat and (now - chat["last"] > CHAT_IDLE or now - chat["start"] > CHAT_MAX_SECONDS)
                 if lapsed and call["state"] != "ended":
                     finish(call, "message", "expired")
+            joined_now = False
             with mutate(call_id) as call:  # a refusal keeps the counts taken before it
                 if call["state"] == "ended":
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
@@ -2485,6 +2622,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
                     raise (ChatRefused(429, "session_cap") if str(e) == "too many messages" else ChatRefused(409, "ended")) from None
+                call["chat_ok"], call["last_message_at"] = now, time.time()  # the idle clock counts accepted lines only; the wall time survives a restart
+                if not call["caller_joined"]:  # a chat never joins a room: its first accepted message, once stored, is the join
+                    call["caller_joined"] = joined_now = True
+                    audit(call, "caller_joined", "allowed")
+            if joined_now:
+                limiter.mark_joined(call_id)
         return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")
@@ -2524,7 +2667,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
-              call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None)
+              call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
@@ -2536,7 +2681,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if simulator:
         def phone_peek(call_id):
             """The demo phone: the code last sent for this call and the contact it went to. The audit row names neither."""
-            code, call = app.state.otp_outbox.get(call_id), calls.get(call_id)
+            code, call = getattr(sender, "peek", lambda _: None)(call_id), calls.get(call_id)
             # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
             row = bank.execute("SELECT c.contact, o.expires_at FROM otp o JOIN customers c ON c.id=o.customer_id WHERE o.call_id=? AND o.used=0",
                                (call_id,)).fetchone()
@@ -2564,6 +2709,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher)
         app.router.routes.extend(esc_router.routes)
+        if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
+            with app.state.escalation.store.tx():
+                app.state.escalation.store.ensure_queue(Queue("specialists", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0))
 
     if test_posture:
         @app.post("/test/reset_bank")

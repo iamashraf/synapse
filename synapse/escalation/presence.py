@@ -24,6 +24,11 @@ def signed_in(p: Presence, now: float) -> bool:
     return p.state != "offline" and now - p.last_heartbeat < HEARTBEAT_TTL
 
 
+def reachable(p: Presence, now: float) -> bool:
+    """Signed in and no desk page left since the last beat: who the router may offer to and a transfer counts as staff."""
+    return signed_in(p, now) and p.left_at is None
+
+
 def expire_heartbeat(p: Presence, now: float) -> Presence | None:
     if now - p.last_heartbeat < HEARTBEAT_TTL:
         return None

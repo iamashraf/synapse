@@ -49,6 +49,8 @@ HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", 
 # call-state status -> (status, code) for the browser; upstream text never travels on
 MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"), 404: (503, "unavailable"),
           405: (503, "unavailable"), 409: (409, "conflict"), 413: (413, "too_long"), 422: (422, "refused"), 429: (429, "rate")}
+# the PIN pad alone: (status, call-state detail) -> answer. Call-state answers a wrong PIN, an unknown id and a locked account alike; they keep the session
+KEYPAD = {(401, "verification failed"): (422, "wrong_pin")}
 SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
 
 
@@ -57,8 +59,14 @@ class Fail(Exception):
         self.status, self.code, self.headers = status, code, headers or {}
 
 
-def _fail_from(r: httpx.Response) -> Fail:
+def _fail_from(r: httpx.Response, keypad: bool = False) -> Fail:
     status, code = MAPPED.get(r.status_code, (503, "unavailable"))
+    if keypad:
+        try:
+            detail = r.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        status, code = KEYPAD.get((r.status_code, detail), (status, code))
     retry = r.headers.get("retry-after", "")
     return Fail(status, code, {"Retry-After": retry} if status == 429 and retry.isdigit() else None)
 
@@ -274,7 +282,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                 f.write(json.dumps(row) + "\n")
         return {"state": "thanks"}
 
-    def proxy(method: str, upath: str, kind: str, gated: bool):
+    def proxy(method: str, upath: str, kind: str, gated: bool, p: str):
         async def handler(request: Request):
             if gated:
                 raise Fail(404, "not_found")
@@ -283,7 +291,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None,
                          token=(s.keypad or s.fb_keypad) if kind == "text" else None)
             if r.status_code != 200:
-                raise _fail_from(r)
+                raise _fail_from(r, keypad=p == "/customer/keypad")
             if kind == "text":
                 return Response(r.text, media_type="text/plain; charset=utf-8",
                                 headers={"Content-Disposition": 'attachment; filename="synapse-bank-chat.txt"'})
@@ -295,7 +303,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         return handler
 
     for m, p, u, k in PROXIED:
-        app.add_api_route(p, proxy(m, u, k, p == "/customer/demo-phone" and not demo_phone), methods=[m])
+        app.add_api_route(p, proxy(m, u, k, p == "/customer/demo-phone" and not demo_phone, p), methods=[m])
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def static(path: str):

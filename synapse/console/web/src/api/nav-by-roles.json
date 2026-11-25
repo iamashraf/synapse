@@ -203,6 +203,7 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "desk.transfer",
       "sim.run",
       "flows.read",
       "lines.read",
@@ -358,6 +359,13 @@
       },
       {
         "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
+      },
+      {
+        "group": "People",
         "icon": "users",
         "id": "users",
         "label": "Users",
@@ -382,6 +390,7 @@
       "answer.review",
       "cost.read",
       "audit.read",
+      "customers.unlock",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -419,6 +428,7 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "desk.transfer",
       "sim.run"
     ]
   },
@@ -518,6 +528,13 @@
       },
       {
         "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
+      },
+      {
+        "group": "People",
         "icon": "users",
         "id": "users",
         "label": "Users",
@@ -527,6 +544,7 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "desk.transfer",
       "sim.run",
       "calls.watch",
       "calls.monitor",
@@ -542,7 +560,8 @@
       "answer.read",
       "answer.review",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "customers.unlock"
     ]
   },
   "superuser": {
@@ -709,6 +728,13 @@
       },
       {
         "group": "People",
+        "icon": "lock",
+        "id": "customers",
+        "label": "Customer locks",
+        "path": "/customers/locks"
+      },
+      {
+        "group": "People",
         "icon": "users",
         "id": "users",
         "label": "Users",
@@ -732,7 +758,8 @@
       "answer.read",
       "answer.review",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "customers.unlock"
     ]
   }
 }

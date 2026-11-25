@@ -115,4 +115,6 @@ def test_state_changing_and_audit_flags():
     for a in ("bank.list_cards", "call.read_state", "call.read_record", "memory.recall", "knowledge.search"):
         assert not ACTIONS[a].state_changing, a
     assert not ACTIONS["health.read"].audit_allow and not ACTIONS["page.read"].audit_allow
+    assert ACTIONS["staff.escalation_transfer"].state_changing and ACTIONS["staff.escalation_transfer"].audit_allow
+    assert not ACTIONS["staff.transfer_targets"].state_changing
     assert ACTIONS["call.verify"].audit_allow

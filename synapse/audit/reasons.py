@@ -29,13 +29,14 @@ _TEMPLATES = [
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
     "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
-    "partial: memory", "partial: voiceprint", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "forgotten",
+    "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
+    "forgotten: memory and voiceprint", "forgotten: memory", "forgotten: voiceprint", "forgotten: nothing held",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
-    "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
-    "escalation wrap-up saved", "escalation person turn", "escalation handed back", "monitor started", "monitor stopped", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
+    "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

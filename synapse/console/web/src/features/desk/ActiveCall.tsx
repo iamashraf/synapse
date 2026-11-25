@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import { isApiError, type AcceptHandoff } from '@/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiQuery, endpoints, isApiError, type AcceptHandoff } from '@/api';
 import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
-import { useAside, useCallTranscript } from './queries';
+import { useAside, useCallTranscript, usePendingReplies, useSetPendingReplies } from './queries';
 import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
 import { useEnd } from './useEnd';
+import { TransferDialog } from './TransferDialog';
 
 interface ActiveCallProps {
   readonly callId: string;
@@ -15,13 +17,17 @@ interface ActiveCallProps {
   /** Joins a supervisor's whisper, listen only. Absent: the desk does not look for one. */
   readonly joinAside?: JoinAside;
   readonly onWrapUp: () => void;
+  /** The agent holds desk.transfer. Absent: no Transfer control. */
+  readonly canTransfer?: boolean;
+  /** The call moved to another queue: `name` is that queue's name, or null when the server did not say. The desk goes to wrap-up. */
+  readonly onTransferred?: (name: string | null) => void;
 }
 
 function historyTurns(handoff: AcceptHandoff): Turn[] {
   return handoff.kind === 'chat' ? handoff.history.map((line) => ({ at: line.ts, who: line.role, text: line.text })) : [];
 }
 
-function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice }) {
+function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice; readonly onJoined: (joined: boolean) => void }) {
   const session = useRef<VoiceSession | undefined>(undefined);
   const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
   const [muted, setMuted] = useState(false);
@@ -32,6 +38,7 @@ function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff
     mounted.current = true;
     return () => { mounted.current = false; void session.current?.leave(); session.current = undefined; };
   }, []);
+  useEffect(() => { onJoined(state === 'joined'); }, [state, onJoined]);
   const join = () => {
     setState('joining');
     setProblem(undefined);
@@ -91,15 +98,29 @@ function Aside({ join }: { readonly join: JoinAside }) {
   return token === null ? null : <Banner tone="ai" role="status" title={m.call.whispering} />;
 }
 
-function ReplyBox({ eid }: { readonly eid: string }) {
+/** `persons`: how many person lines the polled transcript holds (undefined until it is read). A reply is Sent only once it shows there:
+ *  the server can still drop a taken reply (the call moved on), and the wrap-up says so. */
+function ReplyBox({ eid, callId, persons }: { readonly eid: string; readonly callId: string; readonly persons: number | undefined }) {
   const [text, setText] = useState('');
   const [sentNote, setSentNote] = useState(false);
   const say = useSay(eid);
+  const client = useQueryClient();
+  const pending = usePendingReplies();
+  const setPending = useSetPendingReplies();
+  useEffect(() => {
+    if (persons !== undefined && pending.some((p) => persons > p.after)) setPending((all) => all.filter((p) => persons <= p.after));
+  }, [persons, pending, setPending]);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (text.trim() === '' || say.isPending) return;
     setSentNote(false);
-    say.mutate(text, { onSuccess: () => { setText(''); setSentNote(true); } });
+    say.mutate(text, { onSuccess: () => {
+      // an unread transcript gives no count: the reply then stays pending, so a wrap-up warns rather than a false Sent
+      setPending((all) => [...all, { text, after: (persons ?? Number.MAX_SAFE_INTEGER) + all.length }]);
+      setText('');
+      setSentNote(true);
+      void client.invalidateQueries({ queryKey: apiQuery(endpoints.call, { params: { id: callId } }).queryKey });
+    } });
   };
   const lost = say.error && isApiError(say.error) && say.error.status === 409;
   return (
@@ -114,7 +135,7 @@ function ReplyBox({ eid }: { readonly eid: string }) {
         <div className="row g2">
           <Button type="submit" variant="primary" loading={say.isPending}>{say.isPending ? m.reply.sending : m.reply.send}</Button>
           <span className="xs muted">{m.reply.count(text.length, m.reply.max)}</span>
-          <span role="status" className="xs">{sentNote ? m.reply.sent : ''}</span>
+          <span role="status" className="xs">{!sentNote ? '' : pending.length > 0 ? m.reply.onItsWay : m.reply.sent}</span>
         </div>
       </form>
     </Panel>
@@ -122,11 +143,17 @@ function ReplyBox({ eid }: { readonly eid: string }) {
 }
 
 /** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
-export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: ActiveCallProps) {
+export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, canTransfer = false, onTransferred }: ActiveCallProps) {
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
   const end = useEnd(handoff.eid);
+  const [transferring, setTransferring] = useState(false);
+  const [audioOn, setAudioOn] = useState(false);
+  // A voice call goes live on the agent's own audio: until then (or while the server still says connecting) there is nothing to move.
+  // A failed read of the call's record leaves the rest to the server, which refuses a call that cannot move.
+  const connected = handoff.kind !== 'voice' || audioOn || handoff.state === 'live';
+  const notLive = ended ? m.transfer.notLive : !connected ? m.transfer.joinFirst : detail.isPending ? m.transfer.connecting : undefined;
   const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
   const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
   return (
@@ -135,11 +162,13 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: 
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
           {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
-      {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} />}
+      {canTransfer && <TransferDialog open={transferring} ended={ended} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
+      {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} onJoined={setAudioOn} />}
       {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}
       <Panel title={m.call.transcriptTitle}>
         <p className="xs muted">{m.call.transcriptCaption}</p>
@@ -153,7 +182,7 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp }: 
           </>
         )}
       </Panel>
-      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
+      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} callId={callId} persons={detail.data?.transcript.filter((t) => t.who === 'person').length} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
     </section>
   );
 }

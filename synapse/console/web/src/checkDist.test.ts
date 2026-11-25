@@ -13,9 +13,9 @@ describe('check-dist scan', () => {
 
 describe('check-dist marker list', () => {
   it('pins the forbidden markers exactly, so one cannot be dropped silently', () => {
-    expect([...FORBIDDEN]).toEqual(['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost', 'Caller ending 6042', 'Ines Duarte', 'Sol Supervisor']);
+    expect([...FORBIDDEN]).toEqual(['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost', 'Caller ending 6042', 'Ines Duarte', 'Sol Supervisor', 'C4821', 'e-7f31c2']);
   });
-  it.each(['Caller ending 6042', 'Ines Duarte', 'Sol Supervisor'])('flags %s', (marker) => {
+  it.each(['Caller ending 6042', 'Ines Duarte', 'Sol Supervisor', 'C4821', 'e-7f31c2'])('flags %s', (marker) => {
     expect(scanEntries([{ file: 'a.js', text: marker }])).toEqual([`a.js: ${marker}`]);
   });
 });

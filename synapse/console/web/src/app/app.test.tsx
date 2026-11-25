@@ -67,7 +67,25 @@ describe('shell', () => {
     renderApp('/users');
     expect(await screen.findByText('Not available')).toBeTruthy();
     await screen.findByRole('main');
-    expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me']);
+    expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me', '/api/agent/heartbeat']); // the agent's beat, and no data for /users
+  });
+
+  it('keeps the desk heartbeat running on another page for an agent', async () => {
+    const spy = vi.fn(fixtureTransport);
+    setTransport(spy);
+    renderApp('/desk/calls');
+    await screen.findByRole('main');
+    await vi.waitFor(() => { expect(spy.mock.calls.filter(([request]) => request.url === '/api/agent/heartbeat')).toHaveLength(1); });
+  });
+
+  it('never sends a heartbeat for a role without desk.handle', async () => {
+    setFixtureUser('supervisor');
+    const spy = vi.fn(fixtureTransport);
+    setTransport(spy);
+    renderApp('/calls');
+    await screen.findByRole('main');
+    await new Promise((done) => setTimeout(done, 50));
+    expect(spy.mock.calls.filter(([request]) => request.url.endsWith('/heartbeat'))).toHaveLength(0);
   });
 
   it('asks for a retry when the session cannot load, without raw error text', async () => {

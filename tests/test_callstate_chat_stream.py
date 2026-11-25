@@ -250,6 +250,7 @@ def test_customer_sse_grounding_is_title_only_and_cited_only(tmp_path):  # mutan
 def test_the_state_frame_names_the_secret_the_worker_asked_for_and_clears_it(tmp_path, monkeypatch):
     """The page shows its secret form from `expect`; without it the form never opens on a chat call."""
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
     app = make_app(tmp_path)
     call = new_call(app)
     h = {"Authorization": f"Bearer {call['worker_token']}"}
@@ -264,3 +265,14 @@ def test_the_state_frame_names_the_secret_the_worker_asked_for_and_clears_it(tmp
         return first, second
     first, second = run(go())
     assert first["expect"] == "id" and second["expect"] is None
+
+
+def test_the_first_line_of_a_fresh_call_has_seq_zero_and_is_streamed(tmp_path):
+    """The worker numbers lines from 0: no Last-Event-ID replays everything, and an id of 0 resumes after seq 0."""
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 0, "caller", "first typed line")
+    say(app, call, 1, "agent", "reply")
+    end(app, call)
+    assert [d["seq"] for _, d in messages(stream(app, call).text)] == [0, 1]
+    assert [d["seq"] for _, d in messages(stream(app, call, after=0).text)] == [1]

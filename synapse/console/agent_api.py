@@ -1,28 +1,35 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say, end, restore (mine) and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import json
 import logging
 import re
+import time
 import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from . import masking
 from .auth import Subject, audit, require
 from .calls_api import CallsConfig, _cause, _down as _calls_down
-from .callstate_client import CallStateDown, Refused
+from .callstate_client import OWN_REFUSALS, REFUSALS, CallStateDown, Refused
 from .errors import ApiError
+from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
 ACTION = "desk.handle"
 CALL_ID = re.compile(r"[0-9a-f]{32}")
+QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
+TRANSFER = "agent.transfer"
+UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
+SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}  # CallStateDown causes after the request went out
+NOT_NOW = "This call cannot be transferred right now."  # the transfer routes' words for any other refusal: call-state's never travel on
 
 
 class Presence(BaseModel):  # the same fields and limits as call-state's
@@ -32,6 +39,17 @@ class Presence(BaseModel):  # the same fields and limits as call-state's
     display_name: str | None = Field(None, max_length=64)
     team: str | None = Field(None, max_length=32)
     skills: list[str] | None = Field(None, max_length=8)
+
+
+class HeartbeatOut(BaseModel):  # the web reads the presence from this reply; anything else upstream adds is dropped
+    ok: bool
+    presence: Literal["ready", "not_ready", "offline", "reserved", "on_call", "wrap_up"] | None
+    reason: str | None
+
+
+class Page(BaseModel):  # the desk page's id (call-state's shape); optional: a page built before it sends no body
+    model_config = ConfigDict(extra="forbid")
+    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
 
 
 class Wrapup(BaseModel):
@@ -44,7 +62,7 @@ class Monitor(BaseModel):
     mode: Literal["listen", "whisper"]
 
 
-class Say(BaseModel):  # the same cap as call-state's; the text is spoken to a caller, so no control or invisible characters
+class Say(BaseModel):  # the same cap as call-state's; the text is shown to the chat customer as a person line (never spoken), so no control or invisible characters
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=1000)
 
@@ -55,6 +73,31 @@ class Say(BaseModel):  # the same cap as call-state's; the text is spoken to a c
         if not v:
             raise ValueError("empty")  # the 422 body names the field and kind only, never the input
         return v
+
+
+class TransferIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    qid: str = Field(pattern=QID)
+
+
+class TransferOut(BaseModel):
+    """call-state's answer: `queued` with the NEW eid (the target queue's row, never the desk's own call), or `transferred` with the
+    old eid when a retry finds the new row has ended since. Either way the call moved."""
+    eid: str = Field(pattern=r"^[0-9a-f]{12}$")
+    state: Literal["queued", "transferred"]
+    qid: str = Field(pattern=QID)
+    name: str | None = Field(None, max_length=64)  # None when the queue was removed since
+
+
+class Target(BaseModel):
+    qid: str = Field(pattern=QID)
+    name: str = Field(max_length=64)
+    open: StrictBool
+    staffed: StrictBool
+
+
+class Targets(BaseModel):
+    queues: list[Target] = Field(max_length=20)
 
 
 def _down(*a) -> ApiError:
@@ -77,11 +120,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
     client = calls.client
 
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
-                    audited: str | None = None, role: str | None = None, call_id: str | None = None) -> dict:
+                    audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
         if audited:
             audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id)
         if client is None:
-            raise _down(request, who, call_id, "missing", audited or ACTION)
+            raise _down(request, who, call_id, "missing", audited or action)
         try:
             out = await client.desk(method, path, who.user.name, body, role)
         except Refused as e:
@@ -91,7 +134,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e), audited or ACTION) from None
+            raise _down(request, who, call_id, _cause(e), audited or action) from None
         if audited:
             _outcome(request, who, audited, "success", "ok", call_id)
         return out
@@ -105,16 +148,29 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
-    @r.post("/heartbeat")
-    async def heartbeat(request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "POST", "/staff/heartbeat")  # not audited, as in call-state: one row every few seconds
+    # Beats and leavings have their own per-session limits, off the shared 30: every console tab beats every 15 s.
+    # 40 = 8 tabs x 4 beats a minute + 8 for the at-once beats of reloads and closes; 10 leavings = 8 tabs closing at once + 2
+    tabs = "Too many console tabs are open for this sign-in. Close some and try again."
+    beats, leavings = (RateLimit(time.time, limit=40), tabs), (RateLimit(time.time, limit=10), tabs)
+
+    @r.post("/heartbeat", response_model=HeartbeatOut)
+    async def heartbeat(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, beats))):
+        return await proxy(request, who, "POST", "/staff/heartbeat", body.model_dump() if body else None)  # not audited, as in call-state: one row every few seconds
+
+    @r.post("/leaving")
+    async def leaving(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, leavings))):
+        # the desk page's pagehide: once per close, so audited here (call-state does not audit it, like the heartbeat)
+        await proxy(request, who, "POST", "/staff/leaving", body.model_dump() if body else None, audited="agent.leaving")
+        return {"ok": True}
 
     @r.get("/escalations/offers")
     async def offers(request: Request, who: Subject = Depends(require(ACTION))):
         out = await proxy(request, who, "GET", "/staff/escalations/offers")
         try:
             return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", ""))),
-                                 "verification": masking.mask_text(str(o.get("verification", "")))} for o in out["offers"]]}
+                                 "verification": masking.mask_text(str(o.get("verification", ""))),
+                                 **({"transferred_from": masking.mask_text(str(v))} if (v := o.get("transferred_from")) else {})}
+                                for o in out["offers"]]}
         except (KeyError, TypeError, AttributeError):
             raise _down(request, who, None, "down", ACTION) from None
 
@@ -140,6 +196,47 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def end(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
         # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check)
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", audited="agent.end")
+
+    @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
+    async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
+        try:
+            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets", action="desk.transfer")  # a read: not audited
+        except ApiError as x:
+            if x.code in REFUSALS:  # a call-state refusal, not the console's own 404 or 503
+                x.message = NOT_NOW
+            raise
+        try:
+            return Targets.model_validate(out)
+        except ValidationError:
+            raise _down(request, who, None, "down", "desk.transfer") from None
+
+    transfers = RateLimit(time.time, limit=5)  # per session: below call-state's 10 and the app's 30, so the desk sees this message
+
+    @r.post("/escalations/{eid}/transfer", response_model=TransferOut)
+    async def transfer(eid: str, body: TransferIn, request: Request, who: Subject = Depends(require("desk.transfer"))):
+        ctx, res = request.app.state.ctx, f"esc:{eid_of(eid)}"  # the audit rows name the escalation, never the queue
+        if client is None:
+            raise _down(request, who, None, "missing", TRANSFER, res)
+        if not transfers.allow(who.sid):
+            audit(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit")
+            raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
+        audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok")
+        try:
+            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump())
+            out = TransferOut.model_validate(raw)
+        except Refused as e:
+            log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
+            _outcome(request, who, TRANSFER, "refused", "denied", resource=res)
+            raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW,
+                           headers={"Retry-After": "60"} if e.status == 429 else None) from None
+        except (CallStateDown, ValidationError) as e:
+            log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            if isinstance(e, ValidationError) or str(e) in SENT:  # call-state may have moved the call
+                _outcome(request, who, TRANSFER, "failure", "outcome unknown", resource=res)
+                raise ApiError(503, "outcome_unknown", UNKNOWN) from None
+            raise _down(request, who, None, _cause(e), TRANSFER, res) from None
+        _outcome(request, who, TRANSFER, "success", "transferred", resource=res)
+        return out
 
     @r.post("/wrapup")
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):
@@ -189,9 +286,10 @@ def build_router(calls: CallsConfig) -> APIRouter:
     return r
 
 
-def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str, call_id: str | None = None) -> None:
+def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str, call_id: str | None = None,
+             resource: str | None = None) -> None:
     """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, outcome, call_id=call_id, reason=reason)
+        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason)
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

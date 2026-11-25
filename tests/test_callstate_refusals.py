@@ -120,6 +120,7 @@ def test_refusals_through_create_app(tmp_path, monkeypatch):
     monkeypatch.setenv("AUDIT_KEY_DIR", str(tmp_path / "keys"))
     monkeypatch.setenv("AUDIT_DIR", str(tmp_path / "audit"))
     monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")  # chat verify fails closed without a code sender
     app, c, _ = build(tmp_path, monkeypatch, dob_pepper="p" * 32)  # create_app takes the pepper; __main__ reads DOB_PEPPER_FILE
     try:
         j = c.post("/calls", json={"channel": "chat"}).json()

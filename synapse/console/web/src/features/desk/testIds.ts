@@ -5,4 +5,6 @@ export const deskTestIds = {
   announce: 'desk-announce',
   reply: 'desk-reply',
   awayReason: 'desk-away-reason',
+  transfer: 'desk-transfer',
+  wrapupTransferred: 'desk-wrapup-transferred',
 } as const;

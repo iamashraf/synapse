@@ -1,5 +1,6 @@
 """Waiting mode: the cancel phrase, the turn gate and the directive pump."""
 import asyncio
+import random
 import logging
 import re
 import time
@@ -44,8 +45,14 @@ def is_cancel(text: str) -> bool:
 class DirectivePump:
     def __init__(self, client, say: Callable[[str], Awaitable[None]], on_mode: Callable[[str], None], *,
                  wait: float = 20.0, fail_safe: float = 60.0, clock=time.monotonic, backoff: float = 1.0,
-                 dead_end: Callable[[], Awaitable[bool]] | None = None):
+                 dead_end: Callable[[], Awaitable[bool]] | None = None,
+                 person: Callable[[int, str], Awaitable[bool]] | None = None, catch_up: bool = False, person_tries: int = 10,
+                 park_interval: float = 30.0, park_jitter: float = 0.25, park_tick: float = 1.0):
         self.client, self.say, self.on_mode = client, say, on_mode
+        # a person's typed chat reply: person(seq, text) delivers it as a person line (never spoken) and answers True once it is
+        # settled; False keeps the directive and the pump asks for it again
+        self.person = person
+        self.catch_up = catch_up  # a restarted worker: of the status lines waiting at the start only the newest is said
         self.dead_end = dead_end  # no person is coming: True when it ended the call itself, in place of the directive's line
         self.wait, self.fail_safe, self.clock, self.backoff = wait, fail_safe, clock, backoff
         self.after = 0
@@ -53,12 +60,83 @@ class DirectivePump:
         self._failing_since: float | None = None
         self._tripped = False
         self.malformed = 0
+        self._held: tuple[str, bool] | None = None
+        self._waiters: set[asyncio.Task] = set()  # lines waiting for the person to leave the voice room; cancelled with the pump
+        self.person_tries = person_tries  # tries per person turn: then the pump moves on and the turn stays open for the next worker
+        self._tries: dict[int, int] = {}
+        # a turn the fast tries could not deliver is parked: retried on a slow timer (jittered) and at once when the caller's sid
+        # changes, without holding later directives, until it lands or the call ends (the sink answers True for a final refusal)
+        self.park_interval, self.park_jitter, self.park_tick = park_interval, park_jitter, park_tick
+        self._parked: dict[int, str] = {}
+        self._parker: asyncio.Task | None = None
+        self._wake = asyncio.Event()
+        self._delay = backoff
 
     def consumed(self, seq: int) -> None:
         """A tool already spoke directives up to seq."""
         self.after = max(self.after, seq)
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        finally:
+            if self._parker is not None:
+                self._parker.cancel()
+            for w in list(self._waiters):
+                w.cancel()
+
+    async def _speak(self, line: str, wait_staff: bool) -> None:
+        """A line that waits for staff runs beside the pump so it never holds up later directives."""
+        if not wait_staff:
+            await self.say(line)
+            return
+        t = asyncio.create_task(self.say(line, wait_staff=True))
+        self._waiters.add(t)
+        t.add_done_callback(self._waiters.discard)
+        t.add_done_callback(lambda t: t.cancelled() or t.exception() is None or log.warning("a transfer line failed: %s", type(t.exception()).__name__))
+
+    def _park(self, seq: int, text: str) -> None:
+        self._parked[seq] = text
+        if self._parker is None or self._parker.done():
+            self._parker = asyncio.create_task(self._park_loop())
+            self._parker.add_done_callback(self._parker_done)
+        else:
+            self._wake.set()  # a turn behind a parked one: try now, the oldest goes first
+
+    @staticmethod
+    def _parker_done(t: asyncio.Task) -> None:
+        if not t.cancelled() and t.exception() is not None:
+            log.error("the parked person turn retry stopped: %s", type(t.exception()).__name__)  # the type only, never the text
+
+    async def _park_loop(self) -> None:
+        sid = getattr(self.client, "caller_sid", None)
+        waited, due = 0.0, self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
+        while self._parked:
+            try:
+                await asyncio.wait_for(self._wake.wait(), self.park_tick)
+                woken = True
+            except asyncio.TimeoutError:
+                woken = False
+            self._wake.clear()
+            waited += self.park_tick
+            now_sid = getattr(self.client, "caller_sid", None)
+            if not woken and now_sid == sid and waited < due:
+                continue
+            sid, waited = now_sid, 0.0
+            due = self.park_interval * (1 + random.uniform(-self.park_jitter, self.park_jitter))
+            for seq, text in list(self._parked.items()):  # oldest first; one that still fails holds back only the ones after it
+                try:
+                    ok = await self.person(seq, text)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    log.warning("a parked person turn was dropped: %s", type(e).__name__)
+                    ok = True
+                if not ok:
+                    break
+                del self._parked[seq]
+
+    async def _run(self) -> None:
         while True:
             try:
                 answer = await self.client.directives(self.after, self.wait, self.mode)
@@ -68,24 +146,53 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
-            for d in (answer.get("directives") or []) if isinstance(answer, dict) else []:
+            retry = False
+            got = (answer.get("directives") or []) if isinstance(answer, dict) else []
+            for d in got:
                 try:
                     if d["seq"] <= self.after:
+                        continue
+                    if d["key"] == "person_say":
+                        if self._parked and isinstance(d.get("text"), str) and d["text"]:
+                            self._park(d["seq"], d["text"])  # an older turn is parked: this one waits behind it, oldest first
+                            self.after = d["seq"]
+                            continue
+                        if self.person is not None and isinstance(d.get("text"), str) and d["text"] and not await self.person(d["seq"], d["text"]):
+                            n = self._tries[d["seq"]] = self._tries.get(d["seq"], 0) + 1
+                            if n < self.person_tries:
+                                retry = True  # not delivered: later directives wait, so the order holds
+                                self._delay = min(self.backoff * 2 ** (n - 1), self.backoff * 8)
+                                break
+                            log.warning("a person turn was not delivered after %d tries; it is parked and retried slowly", n)
+                            self._park(d["seq"], d["text"])
+                        self._tries.pop(d["seq"], None)
+                        self.after = d["seq"]
                         continue
                     self.after = d["seq"]
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
-                    if line:
-                        await self.say(line)
+                    wait_staff = d["key"] == "transferred"
+                    if line and self.catch_up:
+                        self._held = (line, wait_staff)  # the newest wins, even across a retry
+                    elif line:
+                        await self._speak(line, wait_staff)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:  # a malformed directive is skipped; the pump keeps going (type only, never its text)
+                    self.after = max(self.after, d["seq"]) if isinstance(d, dict) and isinstance(d.get("seq"), int) else self.after
                     self.malformed += 1
                     log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
+            if got and not retry:  # a retry keeps the held line: the catch-up says one status line, after the person turn
+                self.catch_up = False  # the backlog is done; later lines are said as they come
+                line, self._held = self._held, None
+                if line:
+                    await self._speak(*line)
             if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
+            if retry:
+                await asyncio.sleep(self._delay)
 
     async def _failed(self, e: Exception) -> None:
         now = self.clock()

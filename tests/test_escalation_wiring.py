@@ -174,13 +174,123 @@ async def test_no_assistant_line_once_staff_joined_and_lines_resume_after_they_l
     say = agent_mod.fixed_line_say(SimpleNamespace(say=H), staff)
     t = asyncio.create_task(say("accepted"))  # in flight when the staff voice arrives
     await asyncio.sleep(0)
-    staff.joined()
+    staff.joined('agent-human-a')
     await t
     await say("late")  # a directive that trails the join
     assert said == ["accepted"] and cut == ["accepted"]
-    staff.left()
+    staff.left('agent-human-a')
     t = asyncio.create_task(say("back"))
     await asyncio.sleep(0)
     assert said == ["accepted", "back"]
-    staff.joined()
+    staff.joined('agent-human-a')
     await t
+
+
+async def _expired(aw, timeout):
+    aw.close()
+    raise asyncio.TimeoutError
+
+
+def _staff_say(wait=10.0, timer=asyncio.wait_for):
+    from synapse.workers.human import StaffOnCall
+    said = []
+
+    class H:
+        def __init__(self, t):
+            said.append(t)
+
+        def __await__(self):
+            return asyncio.sleep(0).__await__()
+
+        def done(self):
+            return True
+
+        def interrupt(self):
+            pass
+    staff = StaffOnCall(timer)
+    return staff, said, agent_mod.fixed_line_say(SimpleNamespace(say=H), staff, wait=wait)
+
+
+async def test_transfer_line_waits_for_the_person_to_leave_and_is_said_the_moment_they_do():
+    staff, said, say = _staff_say()  # wait 10 s: an event, not the timer, ends it
+    staff.joined('agent-human-a')
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert said == [] and not t.done()
+    staff.left('agent-human-a')
+    await asyncio.wait_for(t, 1)
+    assert said == ["passing"]
+
+
+async def test_transfer_line_is_said_anyway_when_the_person_never_leaves():
+    staff, said, say = _staff_say(timer=_expired)  # the injected timer runs out at once
+    staff.joined('agent-human-a')
+    await asyncio.wait_for(say("passing", wait_staff=True), 1)
+    assert said == ["passing"]
+
+
+async def test_transfer_line_is_said_at_once_when_the_person_is_already_gone_or_never_came():
+    staff, said, say = _staff_say(wait=30)
+    await asyncio.wait_for(say("passing", wait_staff=True), 1)
+    staff.joined('agent-human-a')
+    staff.left('agent-human-a')
+    await asyncio.wait_for(say("again", wait_staff=True), 1)
+    assert said == ["passing", "again"]
+
+
+async def test_other_lines_are_still_dropped_at_once_while_the_person_is_live():
+    staff, said, say = _staff_say(wait=30)
+    staff.joined('agent-human-a')
+    await asyncio.wait_for(say("accepted"), 1)
+    assert said == []
+
+
+async def test_cancelling_the_wait_says_nothing_and_leaks_no_task():
+    staff, said, say = _staff_say()
+    staff.joined('agent-human-a')
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    await asyncio.sleep(0)
+    before = len(asyncio.all_tasks())
+    t.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    staff.left('agent-human-a')
+    await asyncio.sleep(0)
+    assert said == [] and len(asyncio.all_tasks()) < before
+
+
+async def test_two_staff_one_leaves_is_still_live_and_the_line_waits_for_the_last():
+    staff, said, say = _staff_say()
+    staff.joined('agent-human-a')
+    staff.joined('agent-human-b')
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    staff.left('agent-human-a')
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert staff.live and said == [] and not t.done()
+    staff.left('agent-human-b')
+    await asyncio.wait_for(t, 1)
+    assert said == ["passing"] and not staff.live
+
+
+def test_the_same_identity_joining_twice_counts_once():
+    from synapse.workers.human import StaffOnCall
+    staff = StaffOnCall()
+    staff.joined('agent-human-a')
+    staff.joined('agent-human-a')
+    staff.left('agent-human-a')
+    assert not staff.live
+    staff.left('agent-human-z')  # a leave for one never seen changes nothing
+    assert not staff.live
+
+
+async def test_a_status_line_during_the_wait_is_dropped_not_spoken_over_the_person():
+    staff, said, say = _staff_say()
+    staff.joined('agent-human-a')
+    t = asyncio.create_task(say("passing", wait_staff=True))
+    await say("reassure")
+    assert said == []
+    staff.left('agent-human-a')
+    await asyncio.wait_for(t, 1)
+    assert said == ["passing"]

@@ -5,9 +5,10 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle", "sim.run"),
+    "agent": ("calls.read", "desk.handle", "desk.transfer", "sim.run"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run"),
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run",
+                   "customers.unlock"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
@@ -82,12 +83,15 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/audit/verify", "audit.read"),
     ("PUT", "/api/agent/presence", "desk.handle"),
     ("POST", "/api/agent/heartbeat", "desk.handle"),
+    ("POST", "/api/agent/leaving", "desk.handle"),
     ("GET", "/api/agent/escalations/offers", "desk.handle"),
     ("GET", "/api/agent/escalations/mine", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/accept", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/decline", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/say", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/end", "desk.handle"),
+    ("GET", "/api/agent/escalations/{eid}/transfer-targets", "desk.transfer"),
+    ("POST", "/api/agent/escalations/{eid}/transfer", "desk.transfer"),
     ("POST", "/api/agent/wrapup", "desk.handle"),
     ("POST", "/api/studio/chat/sessions", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
@@ -112,6 +116,8 @@ ROUTES = (  # (method, path, action)
     ("DELETE", "/api/documents/{doc_id}", "document.approve"),
     ("POST", "/api/admin/erasure", "erasure.run"),
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
+    ("POST", "/api/customers/locks", "customers.unlock"),
+    ("POST", "/api/customers/unlock", "customers.unlock"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
@@ -129,6 +135,7 @@ NAV = (
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
     ("privacy", "Privacy", "People", "list", "erasure.run", "/admin/privacy", None),
+    ("customers", "Customer locks", "People", "lock", "customers.unlock", "/customers/locks", None),
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),

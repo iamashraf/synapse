@@ -92,6 +92,17 @@ def test_log_change_and_queue_replacement():
         s.queue_for("unmapped")
 
 
+def test_ensure_queue_adds_a_queue_once_and_leaves_the_rest():
+    s = EscalationStore(conn_at(":memory:"))
+    general, mapping = s.queues(), s.queue_map()
+    spec = dataclasses.replace(general[0], qid="specialists", name="Specialists")
+    with s.tx():
+        assert s.ensure_queue(spec) is True
+    with s.tx():
+        assert s.ensure_queue(dataclasses.replace(spec, name="Changed")) is False  # present: untouched
+    assert s.queues() == [*general, spec] and s.queue_map() == mapping
+
+
 def test_a_failed_write_raises_unavailable_and_changes_nothing():
     s = EscalationStore(conn_at(":memory:"))
     s.conn.execute("DROP TABLE directives")
@@ -129,6 +140,24 @@ def test_sql_is_parameterised():
         assert literal(c.args[0]), ast.unparse(c)
 
 
+def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_path):
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("""CREATE TABLE presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL, last_heartbeat REAL, last_idle_at REAL,
+        skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL, wrapup_extended INT)""")
+    c.execute("""INSERT INTO presence VALUES('ann', 'ready', NULL, 1.0, 1.0, 1.0, '[]', 't1', 'Ann', NULL, 0)""")
+    c.close()
+    for _ in range(2):  # opening again is a no-op
+        s = EscalationStore(conn_at(p))
+        old = s.presence("ann")
+        assert (old.state, old.left_at) == ("ready", None)
+    assert old.left_pages == ()
+    s.put_presence(dataclasses.replace(old, left_at=5.0, left_pages=("a" * 32, "b" * 32)))
+    assert (s.presence("ann").left_at, s.presence("ann").left_pages) == (5.0, ("a" * 32, "b" * 32))
+    s.conn.execute("UPDATE presence SET left_page = ? WHERE user = 'ann'", ("c" * 32,))  # one id, as the first version wrote it
+    assert s.presence("ann").left_pages == ("c" * 32,)
+
+
 def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
     p = str(tmp_path / "old.db")
     c = conn_at(p)
@@ -138,6 +167,8 @@ def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
     for _ in range(2):  # opening again is a no-op
         s = EscalationStore(conn_at(p))
         assert [(d.seq, d.key, d.text) for d in s.directives_after("c1", 0)] == [(1, "queued", None)]
+        assert s.conn.execute("SELECT taken FROM directives").fetchall() == [(1,)]  # a row from before the column was handled by the old protocol
+        assert [r[1] for r in s.conn.execute("PRAGMA table_info(directives)")].count("taken") == 1
     assert s.add_directive("c1", "e1", "person_say", 2.0, "hello") == 2
     assert s.directives_after("c1", 1)[0].text == "hello"
 
@@ -149,3 +180,69 @@ def test_purge_directive_text_blanks_old_text_keeps_the_row():
     s.add_directive("c1", "e1", "queued", 10.0)
     assert s.purge_directive_text(50.0) == 1
     assert [(d.seq, d.text) for d in s.directives_after("c1", 0)] == [(1, None), (2, "new"), (3, None)]
+
+
+def _person(s, text="hi", call="c1", author="ann"):
+    return s.add_directive(call, "e1", "person_say", 1.0, text, author=author)
+
+
+def _held(s, state="live", owner="ann"):
+    """Escalation e1 of c1 in `state`, owned by `owner`: what a person turn's state is checked against."""
+    s.conn.execute("INSERT OR REPLACE INTO escalations(eid, call_id, state, owner) VALUES('e1', 'c1', ?, ?)", (state, owner))
+
+
+def test_take_person_directive_is_once_and_only_for_that_calls_person_say():
+    s = EscalationStore(conn_at(":memory:"))
+    _held(s)
+    q, a = s.add_directive("c1", "e1", "queued", 1.0), _person(s)
+    assert s.directive_state("c1", a) == "open" and s.directive_state("c1", q) is None and s.directive_state("c2", a) is None
+    assert s.take_person_directive("c1", a) is True and s.take_person_directive("c1", a) is False
+    assert s.directive_state("c1", a) == "taken" and s.take_person_directive("c1", q) is False
+
+
+def test_directive_cursor_is_before_the_oldest_person_turn_not_yet_taken_else_before_the_newest():
+    s = EscalationStore(conn_at(":memory:"))
+    assert s.directive_cursor("c1") == 0
+    q, a, b = s.add_directive("c1", "e1", "queued", 1.0), _person(s, "a"), _person(s, "b")
+    assert s.directive_cursor("c1") == a - 1
+    s.take_person_directive("c1", a)
+    assert s.directive_cursor("c1") == b - 1
+    s.take_person_directive("c1", b)
+    assert s.directive_cursor("c1") == b - 1  # the newest is replayed: a repeat is a no-op for a person turn, one line for a status
+    s.purge_directive_text(10.0)
+    c = _person(s, "c")
+    s.purge_directive_text(10.0)  # its text is gone: nothing can be delivered, so it holds no cursor back
+    assert s.directive_cursor("c1") == c - 1 and s.take_person_directive("c1", c) is True
+
+
+def test_purge_directives_never_lets_a_seq_be_reused():
+    s = EscalationStore(conn_at(":memory:"))
+    _person(s)
+    last = _person(s)
+    s.purge_directives(1000.0)
+    assert s.add_directive("c1", "e1", "queued", 2000.0) == last + 1
+
+
+def test_a_directive_of_another_call_cannot_be_taken():
+    s = EscalationStore(conn_at(":memory:"))
+    _held(s)
+    a = _person(s, "hi", call="c1")
+    assert s.take_person_directive("c2", a) is False and s.directive_state("c1", a) == "open"
+
+
+@pytest.mark.parametrize("state,owner,author", [("connecting", "ann", "ann"), ("live", "ann", "ann")])
+def test_an_open_person_turn_of_the_rows_owner_is_open(state, owner, author):
+    s = EscalationStore(conn_at(":memory:"))
+    _held(s, state, owner)
+    assert s.directive_state("c1", _person(s, author=author)) == "open"
+
+
+@pytest.mark.parametrize("state,owner,author", [("closed", "ann", "ann"), ("returned", "ann", "ann"), ("live", "sue", "ann"),
+                                                ("live", None, "ann"), ("live", "ann", None), (None, None, "ann")])
+def test_a_person_turn_whose_author_no_longer_holds_the_row_is_stale(state, owner, author):
+    s = EscalationStore(conn_at(":memory:"))
+    if state is not None:  # None: the row is gone
+        _held(s, state, owner)
+    a = _person(s, author=author)
+    assert s.directive_state("c1", a) == "stale"
+    assert s.take_person_directive("c1", a) is True and s.directive_state("c1", a) == "taken"

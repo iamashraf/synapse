@@ -14,11 +14,20 @@ describe('OfferCard', () => {
     expect(screen.getByText('<b>fraud</b>')).toBeTruthy();
     expect(document.querySelector('img')).toBeNull();
   });
+  it('names the channel: Chat for a chat offer, Voice call for a voice one', () => {
+    const { rerender } = render(<OfferCard offer={offer} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Chat')).toBeTruthy();
+    expect(screen.queryByText('Voice call')).toBeNull();
+    rerender(<OfferCard offer={{ ...offer, kind: 'voice' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Voice call')).toBeTruthy();
+  });
   it('shows the caller tier as a badge, verified or not', () => {
     const { rerender } = render(<OfferCard offer={{ ...offer, verification: 'not verified' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByText('not verified')).toBeTruthy();
     rerender(<OfferCard offer={{ ...offer, verification: 'verified: keypad' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByText('verified: keypad')).toBeTruthy();
+    rerender(<OfferCard offer={{ ...offer, verification: 'Keypad misses: account locked' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Keypad misses: account locked')).toBeTruthy();
   });
   it('calls accept and decline with the offer', async () => {
     const onAccept = vi.fn();
@@ -39,5 +48,16 @@ describe('OfferCard', () => {
   it('shows busy on accept', () => {
     render(<OfferCard offer={offer} now={940_000} busy onAccept={() => undefined} onDecline={() => undefined} />);
     expect(screen.getByRole('button', { name: 'Accept' }).getAttribute('aria-busy')).toBe('true');
+  });
+  it('says who transferred the call, and shows nothing extra without it', () => {
+    const { rerender } = render(<OfferCard offer={{ ...offer, trigger: 'transfer', transferredFrom: 'General' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Transferred from General')).toBeTruthy();
+    rerender(<OfferCard offer={offer} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.queryByText(/Transferred from/)).toBeNull();
+  });
+  it('writes the transfer trigger in words, with the raw key beside it', () => {
+    render(<OfferCard offer={{ ...offer, trigger: 'transfer', transferredFrom: 'General' }} now={940_000} busy={false} onAccept={() => undefined} onDecline={() => undefined} />);
+    expect(screen.getByText('Transferred', { selector: 'dd *, dd' }).getAttribute('title')).toBe('transfer');
+    expect(screen.queryByText('transfer')).toBeNull();
   });
 });

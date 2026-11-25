@@ -12,6 +12,7 @@ export type {
   AcceptBody,
   AcceptHandoff,
   AgentPresenceAck,
+  Heartbeat,
   AcceptResult,
   BindBody,
   ChatMessage,
@@ -60,4 +61,7 @@ export type {
   WrapupAck,
   SayBody,
   WrapupBody,
+  TransferBody,
+  TransferOut,
+  TransferTargets,
 } from './types';

@@ -56,7 +56,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <div className="row"><Btn variant="primary" icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn></div>
       </div>
     );
-  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" onPin={(entry) => { void actions.keypad(entry); }} /></div>;
+  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" wrong={state.error === 'wrong_pin'} onPin={(entry) => { actions.dismissError(); void actions.keypad(entry); }} /></div>;
   else if (kind === 'id' || kind === 'dob' || kind === 'code') {
     bottom = (
       <>
@@ -78,7 +78,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         </div>
       </header>
       <Steps expect={state.expect} />
-      {state.error && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
+      {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
       {queued ? (
         <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
           {t('q_pos', position)}

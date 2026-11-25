@@ -82,12 +82,18 @@ def humans_enabled(env: Mapping[str, str]) -> bool:
     return env.get("ESCALATION_HUMANS") == "1"
 
 
-def fixed_line_say(session, staff=None):
+TRANSFER_WAIT = 10.0  # seconds the transfer line waits for the transferring person to leave the voice room
+
+
+def fixed_line_say(session, staff=None, wait: float = TRANSFER_WAIT):
     """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised.
-    With `staff` (a StaffOnCall), nothing is said while a staff voice is on the call."""
-    async def say(text: str) -> None:
+    With `staff` (a StaffOnCall), nothing is said while a staff voice is on the call. `wait_staff` (the transfer line) waits up
+    to `wait` seconds for them to leave, then speaks anyway: the customer must hear it."""
+    async def say(text: str, wait_staff: bool = False) -> None:
         if staff is not None and staff.live:
-            return
+            if not wait_staff:
+                return
+            await staff.wait_left(wait)
         try:
             handle = session.say(text)
             if staff is not None:
@@ -372,11 +378,13 @@ async def entrypoint(ctx: JobContext):
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
     consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
+    directive_after = 0  # the newest directive a worker took; the pump starts after it (a failed read starts at 0)
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
             client.seed_seq(record)
+            directive_after = int(record.get("directive_after") or 0)
             first = resumed_agent(record, **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
@@ -391,6 +399,7 @@ async def entrypoint(ctx: JobContext):
             rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
             client.seed_seq(rec)
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
+            directive_after = int(rec.get("directive_after") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)(**kw)
@@ -505,7 +514,9 @@ async def entrypoint(ctx: JobContext):
         def on_mode(mode: str) -> None:
             set_mode(deps, mode)
         staff = StaffOnCall()
-        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session))
+        deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
+                                  person=lambda seq, text: client.person_line(seq, text), catch_up=directive_after > 0)
+        deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)
@@ -518,13 +529,13 @@ async def entrypoint(ctx: JobContext):
         def staff_audio(p, *_):  # (participant) or (publication, participant): the last argument is the participant
             who = staff_audio_identity(p)
             if who:
-                staff.joined()  # the assistant goes quiet at once; call-state's own join comes later
+                staff.joined(who)  # the assistant goes quiet at once; call-state's own join comes later
                 relay(who, "track_published")
         ctx.room.on("participant_connected", staff_audio)
         ctx.room.on("track_published", lambda pub, p: staff_audio(p))
         def staff_left(p):
             if p.identity.startswith(AGENT_PREFIX):
-                staff.left()
+                staff.left(p.identity)
                 relay(p.identity, "participant_left")
         ctx.room.on("participant_disconnected", staff_left)
         for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)

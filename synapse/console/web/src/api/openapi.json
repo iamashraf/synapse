@@ -1331,6 +1331,51 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeartbeatOut": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "presence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ready",
+                  "not_ready",
+                  "offline",
+                  "reserved",
+                  "on_call",
+                  "wrap_up"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presence"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ok",
+          "presence",
+          "reason"
+        ],
+        "title": "HeartbeatOut",
+        "type": "object"
+      },
       "Invite": {
         "properties": {
           "code": {
@@ -1571,6 +1616,44 @@
         "title": "LineOut",
         "type": "object"
       },
+      "LocksIn": {
+        "additionalProperties": false,
+        "properties": {
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id"
+        ],
+        "title": "LocksIn",
+        "type": "object"
+      },
+      "LocksOut": {
+        "properties": {
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "dob_locked": {
+            "title": "Dob Locked",
+            "type": "boolean"
+          },
+          "pin_locked": {
+            "title": "Pin Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customer",
+          "pin_locked",
+          "dob_locked"
+        ],
+        "title": "LocksOut",
+        "type": "object"
+      },
       "Member": {
         "properties": {
           "call_id": {
@@ -1656,6 +1739,25 @@
           "mode"
         ],
         "title": "Monitor",
+        "type": "object"
+      },
+      "Page": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "title": "Page",
         "type": "object"
       },
       "PathItem": {
@@ -2243,6 +2345,53 @@
         "title": "Summary",
         "type": "object"
       },
+      "Target": {
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "qid": {
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
+          },
+          "staffed": {
+            "title": "Staffed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "qid",
+          "name",
+          "open",
+          "staffed"
+        ],
+        "title": "Target",
+        "type": "object"
+      },
+      "Targets": {
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "maxItems": 20,
+            "title": "Queues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues"
+        ],
+        "title": "Targets",
+        "type": "object"
+      },
       "TeamBody": {
         "additionalProperties": false,
         "properties": {
@@ -2497,6 +2646,124 @@
           "text"
         ],
         "title": "TranscriptItem",
+        "type": "object"
+      },
+      "TransferIn": {
+        "additionalProperties": false,
+        "properties": {
+          "qid": {
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "qid"
+        ],
+        "title": "TransferIn",
+        "type": "object"
+      },
+      "TransferOut": {
+        "description": "call-state's answer: `queued` with the NEW eid (the target queue's row, never the desk's own call), or `transferred` with the\nold eid when a retry finds the new row has ended since. Either way the call moved.",
+        "properties": {
+          "eid": {
+            "pattern": "^[0-9a-f]{12}$",
+            "title": "Eid",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "qid": {
+            "pattern": "^[a-z0-9_-]{1,32}$",
+            "title": "Qid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "transferred"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "eid",
+          "state",
+          "qid"
+        ],
+        "title": "TransferOut",
+        "type": "object"
+      },
+      "UnlockIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "confirm_customer_id": {
+            "title": "Confirm Customer Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "pattern": "^C[0-9]{4}$",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pin",
+              "dob"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "kind",
+          "confirm",
+          "confirm_customer_id"
+        ],
+        "title": "UnlockIn",
+        "type": "object"
+      },
+      "UnlockOut": {
+        "properties": {
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pin",
+              "dob"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customer",
+          "kind",
+          "unlocked"
+        ],
+        "title": "UnlockOut",
         "type": "object"
       },
       "UploadIn": {
@@ -3367,9 +3634,159 @@
         "summary": "Say"
       }
     },
+    "/api/agent/escalations/{eid}/transfer": {
+      "post": {
+        "operationId": "transfer_api_agent_escalations__eid__transfer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfer"
+      }
+    },
+    "/api/agent/escalations/{eid}/transfer-targets": {
+      "get": {
+        "operationId": "transfer_targets_api_agent_escalations__eid__transfer_targets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Targets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfer Targets"
+      }
+    },
     "/api/agent/heartbeat": {
       "post": {
         "operationId": "heartbeat_api_agent_heartbeat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Page"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeartbeatOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Heartbeat"
+      }
+    },
+    "/api/agent/leaving": {
+      "post": {
+        "operationId": "leaving_api_agent_leaving_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Page"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -3378,9 +3795,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "Heartbeat"
+        "summary": "Leaving"
       }
     },
     "/api/agent/presence": {
@@ -4191,6 +4618,82 @@
           }
         },
         "summary": "Cost"
+      }
+    },
+    "/api/customers/locks": {
+      "post": {
+        "operationId": "locks_api_customers_locks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocksIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Locks"
+      }
+    },
+    "/api/customers/unlock": {
+      "post": {
+        "operationId": "unlock_api_customers_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlock"
       }
     },
     "/api/demo/simulator": {

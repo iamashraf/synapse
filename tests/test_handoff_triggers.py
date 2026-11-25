@@ -96,6 +96,15 @@ def test_an_injection_flag_escalates_and_locks(tmp_path, monkeypatch):
     assert not any("ignore" in str(r) for r in w.rows())  # no caller text anywhere
 
 
+def test_a_guard_escalation_on_a_chat_call_is_a_chat_escalation(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch)
+    w.ready()
+    cid = w.c.post("/calls", json={"channel": "chat"}).json()["call_id"]
+    h = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+    assert flag(w, cid, h, kind="injection").status_code == 204
+    assert w.app.state.escalation.store.open_escalation_of(cid).kind == "chat"
+
+
 @pytest.mark.parametrize("body", [{}, {"kind": "other"}])
 def test_a_non_injection_flag_only_locks(tmp_path, monkeypatch, body):
     w = world(tmp_path, monkeypatch)

@@ -17,6 +17,7 @@ class Offer:
 @dataclass(frozen=True)
 class Decline:
     user: str
+    left: bool = False  # the desk page closed: back to the queue without barring the agent, who may be back after a reload
 
 @dataclass(frozen=True)
 class RingExpired:
@@ -29,6 +30,11 @@ class Accept:
 @dataclass(frozen=True)
 class TakeOver:
     user: str
+
+@dataclass(frozen=True)
+class Transfer:
+    user: str
+    qid: str
 
 @dataclass(frozen=True)
 class TrackSeen: pass
@@ -48,7 +54,7 @@ class CallEnded: pass
 class ReassureDue: pass
 
 Event = (Trigger | Offer | Decline | RingExpired | Accept | TrackSeen | ConnectTimeout | MaxWait | Cancel
-         | HandBack | MediaLost | TakeOver | CallEnded | ReassureDue)
+         | HandBack | MediaLost | TakeOver | CallEnded | ReassureDue | Transfer)
 
 # Effects (closed set; AddDeclined and SetOwner are additions to the plan's list, see the decision record)
 @dataclass(frozen=True)
@@ -146,6 +152,8 @@ TABLE: dict[tuple[str | None, str], str] = {
     **{(s, "CallEnded"): "R15" for s in OPEN + FINAL},
     ("queued", "ReassureDue"): "R17",
     **{(s, "Trigger"): "R18" for s in OPEN},
+    ("live", "Transfer"): "R19",
+    (None, "Transfer"): "R20",  # the target side: the new row, through open_transfer
 }
 for _r in ("R1", "R2"):  # rows reached only through open_escalation
     TABLE[(None, f"Trigger:{_r}")] = _r
@@ -157,6 +165,10 @@ def open_escalation(ev: Trigger, ctx: StepCtx) -> Move:
     if not ctx.open_now:
         return Move("unstaffed", (Say("outside_hours"), SetMode("active")), "R2")
     return Move("queued", (Say("queued"), SetMode("waiting"), Deadline("max_wait", ctx.now + ctx.snap.max_wait_s)), "R3")
+
+
+def open_transfer(ctx: StepCtx) -> Move:
+    return Move("queued", (Say("transferred"), SetMode("waiting"), Deadline("max_wait", ctx.now + ctx.snap.max_wait_s)), "R20")
 
 
 def _agent(user, state, reason=None, **kw):
@@ -177,7 +189,7 @@ def _trigger_open(state, ev: Trigger, e, ctx):
 
 _HANDLERS = {
     ("queued", "Offer"): lambda s, ev, e, c: Move("offered", (SetPresence(ev.user, "reserved"), Deadline("ring", c.now + c.snap.ring_s)), "R4"),
-    ("offered", "Decline"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "ready"), AddDeclined(ev.user)), "R5"),
+    ("offered", "Decline"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "ready"),) + (() if ev.left else (AddDeclined(ev.user),)), "R5"),
     ("offered", "RingExpired"): lambda s, ev, e, c: Move("queued", (SetPresence(ev.user, "not_ready", "missed_offer"), AddDeclined(ev.user)), "R6"),
     ("offered", "Accept"): lambda s, ev, e, c: Move("connecting", (MintToken(ev.user), Say("accepted"), Deadline("connect", c.now + CONNECT_S)), "R7"),
     ("connecting", "TrackSeen"): lambda s, ev, e, c: Move("live", (SetMode("passive"),) + _agent(e.owner, "on_call") + ((OnLive(e.owner),) if e.owner else ()), "R8"),
@@ -188,6 +200,8 @@ _HANDLERS = {
     ("live", "MediaLost"): lambda s, ev, e, c: Move("returned", (Say("back_to_ai"), SetMode("active")) + _agent(e.owner, "wrap_up", forced_note=True) + (Outcome("media_lost"),), "R13"),
     ("live", "TakeOver"): lambda s, ev, e, c: Move("live", (SetOwner(ev.user),) + _agent(e.owner, "wrap_up") + (SetPresence(ev.user, "on_call"),), "R14"),
     ("queued", "ReassureDue"): lambda s, ev, e, c: Move("queued", (Say("reassure"),), "R17"),
+    ("live", "Transfer"): lambda s, ev, e, c: Move("closed", (SetMode("active"),) + _agent(e.owner, "wrap_up") + ((RevokeToken(e.owner),) if e.owner else ()) + (Outcome("transferred"),), "R19"),
+    (None, "Transfer"): lambda s, ev, e, c: open_transfer(c),
 }
 
 

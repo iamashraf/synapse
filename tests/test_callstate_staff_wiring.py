@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 import sqlite3
 
 import pytest
@@ -326,7 +327,10 @@ def test_a_call_from_start_to_hangup_through_the_staff_routes(tmp_path, monkeypa
     assert [e["data"]["text"] for e in feed["items"] if e["kind"] == "call.transcript"] == texts
     assert texts[0] == ORDINARY and not any(ch.isdigit() for t in texts[1:] for ch in t), texts
     everything = json.dumps([ended, feed, live]) + (tmp_path / "audit.jsonl").read_text() + caplog.text
-    for planted in ("4821", "4111", "1111", "48 21", "4 8 2 1", "four eight two one", "123456789012", worker, keypad, STAFF):
+    text = re.sub(r"[0-9a-f]{16,}", "", everything)  # random call and trace ids may hold any digits (as short_secret_text)
+    for planted in ("4821", "4111", "1111", "48 21", "4 8 2 1", "four eight two one", "123456789012"):
+        assert planted not in text, planted
+    for planted in (worker, keypad, STAFF):  # whole tokens: searched in the raw text
         assert planted not in everything, planted
     assert worker not in json.dumps(c.get("/staff/calls", headers=H).json())
 

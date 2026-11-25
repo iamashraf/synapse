@@ -28,8 +28,14 @@ def accept(w, user="ann"):
 
 def test_none_open_is_200_open_null_with_the_presence(w):
     w.ready()
-    assert get(w).json() == {"open": None, "presence": "ready"}
-    assert get(w, "nobody").json() == {"open": None, "presence": None}  # same shape: no oracle on who exists
+    assert get(w).json() == {"open": None, "presence": "ready", "reason": None}
+    assert get(w, "nobody").json() == {"open": None, "presence": None, "reason": None}  # same shape: no oracle on who exists
+
+
+def test_the_away_reason_comes_back_with_the_presence(w):
+    w.ready()
+    assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "meal"}, headers=w.h()).status_code == 200
+    assert get(w).json() == {"open": None, "presence": "not_ready", "reason": "meal"}
 
 
 def test_offered_or_queued_is_not_open_for_the_desk(w):
@@ -90,6 +96,64 @@ def test_wrap_up_returns_the_returned_escalation_without_a_token(w):
     assert get(w).json()["open"] is None  # wrap-up saved: nothing to restore
 
 
+def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
+    from tests.test_staff_escalation import _spec_queue
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    o = get(w).json()["open"]
+    assert (o["transferred"], o["transferred_to"]) == (False, None)  # live: not transferred
+    _spec_queue(eng)
+    w.ready("bob")
+    assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
+    o = get(w).json()["open"]
+    assert (o["eid"], o["state"], o["transferred"], o["transferred_to"]) == (eid, "wrap_up", True, "Specialists")
+    assert "transfer_of" not in json.dumps(o)
+
+
+def _ann_transfers_bob_lives(w):
+    from tests.test_staff_escalation import _spec_queue
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    _spec_queue(eng)
+    w.ready("bob")
+    assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
+    eng.tick()
+    new = eng.store.open_escalation_of(CALL).eid
+    assert w.c.post(f"/staff/escalations/{new}/accept", headers=w.h("bob")).status_code == 200
+    eng.track_seen(CALL)
+    assert get(w).json()["open"]["transferred_to"] == "Specialists"
+    return eng, new
+
+
+def test_each_wrap_up_names_only_its_own_hop_along_a_chain(w):
+    from tests.test_staff_escalation import _spec_queue
+    eng, new = _ann_transfers_bob_lives(w)
+    _spec_queue(eng, qid="third", name="Third")
+    w.ready("carol")  # ann is in wrap-up: someone ready must staff the target
+    assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("bob")).status_code == 200
+    assert get(w).json()["open"]["transferred_to"] is None  # ann never chose Third
+    assert (get(w, "bob").json()["open"]["transferred"], get(w, "bob").json()["open"]["transferred_to"]) == (True, "Third")
+
+
+def test_a_fresh_escalation_after_the_receiver_hands_back_is_not_the_first_persons_hop(w):
+    eng, new = _ann_transfers_bob_lives(w)
+    assert w.c.post(f"/staff/escalations/{new}/hand_back", headers=w.h("bob")).status_code == 200
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # the AI raises a new one
+    assert eng.store.open_escalation_of(CALL) is not None
+    assert get(w).json()["open"]["transferred_to"] is None
+
+
+def test_wrap_up_after_a_hand_back_is_not_transferred(w):
+    eid = accept(w)
+    eng = w.app.state.escalation
+    eng.track_seen(CALL)
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
+    o = get(w).json()["open"]
+    assert (o["transferred"], o["transferred_to"]) == (False, None)
+
+
 def test_ended_escalation_returns_no_token(w):
     eid = accept(w)
     eng = w.app.state.escalation
@@ -144,7 +208,7 @@ def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
     store = w.app.state.escalation.store
     store.put_presence(replace(store.presence("bob"), state="wrap_up"))
     b = get(w, "bob")
-    assert b.json() == {"open": None, "presence": "wrap_up"} and eid not in b.text and CALL not in b.text
+    assert b.json() == {"open": None, "presence": "wrap_up", "reason": None} and eid not in b.text and CALL not in b.text
 
 
 def test_a_mint_failure_is_503_media_unavailable_not_a_bare_500(w, monkeypatch):

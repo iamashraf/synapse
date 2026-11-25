@@ -1,0 +1,32 @@
+# Release notes
+
+Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
+
+## Flow fixes (branch `fix/flow-fixes`)
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Person turns typed before the upgrade | The upgrade marks every existing directive row delivered, so a person's chat reply that was not yet on screen is never shown. A person turn with no recorded author is refused as not current. | Tell agents on live chats to resend their last reply. |
+| PIN locks re-stamped | A customer with wrong PINs from before `pin_failure_at` existed has the count stamped with the upgrade time. An old keypad lock ends 24 hours (`PIN_LOCK_DECAY`) after the upgrade, not after the last wrong PIN. | None. Unlock early with the console's PIN unlock. |
+| `dob_failure_log` | A date-of-birth miss for a typed id no customer has is stored with `customer_id` NULL. The upgrade blanks such ids in existing rows too; the rows still count. The typed text is never kept. | Reports that group by `customer_id` see these rows as NULL. |
+| `forget_me` audit reason | Was `memory=<n> voiceprint=<bool>`. Now `forgotten: memory and voiceprint`, `forgotten: memory`, `forgotten: voiceprint` or `forgotten: nothing held`. | Update any log search on the old text. |
+| Transfer targets | A queue is staffed only by someone else who is Ready, has a desk page open and has the queue's skills. The desk shows "Nobody ready" otherwise. | None. |
+| Demo voiceprint key | `scripts/stack.sh` with `STACK_DEMO=1` moves `.secrets/demo/voiceprint/key` to `.secrets/demo/voiceprint-key/key`. Two different keys stop the script. | See `demos/reseed-demo-callers.md`. |
+
+### Rollback
+
+The upgrade adds two columns to the `presence` table in call-state's database (`left_at`, `left_page`: 13 columns, was 11). The previous build writes 11 values, so every presence write fails after a rollback: agents cannot change status and heartbeats fail.
+
+Before starting the previous build, with call-state stopped, drop them from the database file (`STATE_DB`: `/state/state.db` in the `callstate_state` volume on the stack, `results/state.db` by default elsewhere):
+
+```sh
+sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN left_page; ALTER TABLE presence DROP COLUMN left_at;'
+```
+
+`DROP COLUMN` needs SQLite 3.35 or later. Checked: on a database the new build created, after this step the previous build's store writes presence and directives. The `directives` columns (`taken`, `author`) can stay: the previous build names its columns on every write.
+
+### Known follow-ups
+
+- Takeover (no route yet): a taker with no presence row gets one named by their user id, with no team, so a future take-over route must set the display name and team, and the wall's member list should decide whether to show such rows.

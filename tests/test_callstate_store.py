@@ -93,7 +93,7 @@ def test_restart_keeps_lockout(tmp_path):
         assert verify(a, mk(a), pin="0000").status_code == 401
     b = make_app(tmp_path, limiter=lim(per_client=10))  # the three reloaded calls still count toward the per-client cap
     r = verify(b, mk(b))
-    assert r.status_code == 403 and r.json()["detail"] == "account locked"
+    assert r.status_code == 401 and r.json()["detail"] == "verification failed"
 
 
 def test_restart_keeps_record_and_tier(tmp_path):

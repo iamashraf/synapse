@@ -53,6 +53,7 @@ CALLSTATE = {
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
+    "GET /staff/customers/{customer_id}/locks": {"console"},  # the lock page's read: staff only, never a customer route
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},
     "POST /staff/flows/reload": C,
@@ -64,9 +65,9 @@ CALLSTATE = {
     "POST /calls/{call_id}/escalation/media": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
-        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor", "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "GET /staff/escalations/aside", "POST /staff/calls/{call_id}/monitor/renew",
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor", "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "GET /staff/escalations/aside", "POST /staff/calls/{call_id}/monitor/renew",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine",
-        "GET /staff/routing/mode", "PUT /staff/routing/mode")},
+        "GET /staff/routing/mode", "PUT /staff/routing/mode", "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer")},
     "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
@@ -82,7 +83,8 @@ CALLSTATE = {
     "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
     "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
-    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},  # console: the supervisor's lock page, a deliberate new right
+    "POST /admin/customers/{customer_id}/pin_unlock": {"retention", "console"},
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,

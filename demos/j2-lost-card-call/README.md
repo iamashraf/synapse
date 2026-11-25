@@ -69,11 +69,11 @@ The narrator speaks in the order things happen: the muted ID, the match reply, "
 
 ## Reproduce
 
-Needs the live stack with the demo voiceprint seed (C2001 enrolled, see [../reseed-demo-callers.md](../reseed-demo-callers.md)). The run changes live state: the card ends up frozen. Reseed and clear the callers' memory first, then make the narrator clips, then record from `e2e/` (about 4 minutes). The take spends model calls.
+Needs the live stack with the demo voiceprint seed (C2001 enrolled, see [../reseed-demo-callers.md](../reseed-demo-callers.md)). The run changes live state: the card ends up frozen. Erase the callers on the console, then reseed, then make the narrator clips, then record from `e2e/` (about 4 minutes). The take spends model calls.
 
 ```sh
 export DEMO_OUT=$PWD/results/demo-out D=$PWD/results/demo-out/j2-lost-card-call
-DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$HOME/synapse-run/demo-out scripts/demo_reseed.sh   # then step 6: clear memory on the Privacy page
+DEMO_RESEED_CONFIRM=1 BACKUP_DIR=$HOME/synapse-run/demo-out scripts/demo_reseed.sh   # after step 0: erase C2001..C2003 on the Privacy page
 scripts/demo_narration.sh j2-lost-card-call
 # caller WAVs in the enrolled voice: $DEMO_OUT/wav-voice (scripts/demo_caller_wavs.sh, enrolled by scripts/demo_voice_enrol.sh)
 cd e2e && DEMO_CONFIRM=1 perl -e 'alarm 1200; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j2-lost-card-call.spec.mjs

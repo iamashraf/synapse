@@ -629,6 +629,15 @@ def test_worker_dies_after_the_post_before_the_next_poll_nothing_is_posted_twice
     assert [m["text"] for m in _lines(w, call)] == ["once only"]
 
 
+def test_a_person_line_without_a_caller_sid_on_chat_voice_is_not_settled(w):
+    call, _, eid = _escalated_chat(w, "chat+voice")
+    cid = call["call_id"]
+    assert _say(w, eid, "x").status_code == 200
+    nosid = _worker(w, cid)
+    nosid.caller_sid = None
+    assert _run(nosid.person_line(3, "x")) is False and w.app.state.escalation.directive_state(cid, 3) == "open"  # 403 caller sid required
+
+
 def test_person_line_on_an_ended_call_gives_up_instead_of_retrying_forever(w):
     call, client, eid = _escalated_chat(w, "chat")
     assert _say(w, eid, "too late").status_code == 200
@@ -652,9 +661,27 @@ def test_directive_poll_after_is_bounded_and_the_poll_writes_nothing(w):
     wh = {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
     assert w.c.get(f"/calls/{cid}/directives", params={"after": 2**63}, headers=wh).status_code == 422
     assert _say(w, eid, "x").status_code == 200
+    eng = w.app.state.escalation
+    eng.store.add_directive(cid, eid, "reassure", 1.0)  # the person turn (3) is no longer the newest row
     w.c.get(f"/calls/{cid}/directives", params={"after": 0}, headers=wh)
     w.c.get(f"/calls/{cid}/directives", params={"after": 99}, headers=wh)
-    assert _record(w, cid)["directive_after"] == 2  # still before the person turn: only a transcript post takes it
+    assert eng.directive_state(cid, 3) == "open" and _record(w, cid)["directive_after"] == 2  # only a transcript post takes it
+
+
+def test_a_person_turn_refused_for_its_caller_sid_is_not_settled_and_lands_once_when_the_sid_is_accepted(w):
+    call, _, eid = _escalated_chat(w, "chat+voice")
+    cid = call["call_id"]
+    assert _say(w, eid, "for the right worker").status_code == 200
+    other = _worker(w, cid)
+    other.caller_sid = "PA_someone_else"  # a new participant: call-state answers 409 reverify and binds it
+    assert _run(other.person_line(3, "for the right worker")) is False
+    assert w.app.state.escalation.directive_state(cid, 3) == "open" and _lines_so_far(w, cid) == 0
+    assert _run(other.person_line(3, "for the right worker")) is True  # the retry carries the bound sid
+    assert w.app.state.escalation.directive_state(cid, 3) == "taken" and [m["text"] for m in _lines(w, call)] == ["for the right worker"]
+
+
+def _lines_so_far(w, cid):
+    return len([l for l in w.app.state.calls[cid].get("transcript") or [] if l["who"] == "person"])
 
 
 def test_person_turn_typed_while_the_worker_is_down_is_posted_after_resume_once(w):

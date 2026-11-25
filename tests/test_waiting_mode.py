@@ -342,3 +342,22 @@ async def test_a_fresh_worker_says_every_line_in_order():
 async def test_catch_up_ends_with_the_first_answer_that_has_directives():
     _, _, spoken, _ = await run_pump([ans("waiting"), ans("waiting", 1, 2), ans("waiting", 3, 4)], catch_up=True)
     assert len(spoken) == 3  # newest of the backlog, then each later line
+
+
+async def test_one_status_line_for_the_whole_catch_up_even_across_a_retry():
+    got = []
+    first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
+    again = {"mode": "waiting", "directives": [person(5)["directives"][0], {"seq": 6, "key": "reassure"}]}
+    pump, _, spoken, _ = await run_pump([first, again], person=sink(got, [False, True]), catch_up=True, backoff=0)
+    assert got == [(5, "hello there")] * 2 and len(spoken) == 1 and spoken[0].startswith("Thanks for waiting")  # the newest, not the first
+
+
+async def test_catch_up_is_not_over_while_a_person_turn_is_still_being_retried():
+    first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
+    pump, _, spoken, _ = await run_pump([first, first], person=sink([], [False, False]), catch_up=True, backoff=0)
+    assert pump.catch_up is True and spoken == []  # nothing said while the person turn is stuck
+async def test_a_held_status_line_is_not_said_before_a_failed_person_turn_and_not_again_after_the_retry():
+    got = []
+    first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
+    pump, _, spoken, _ = await run_pump([first, first], person=sink(got, [False, True]), catch_up=True, backoff=0)
+    assert len(spoken) == 1

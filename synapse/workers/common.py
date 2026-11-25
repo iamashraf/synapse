@@ -358,7 +358,9 @@ class CallStateClient:
                                       headers=self._sid())
         except Exception:
             return False
-        return r.status_code == 204 or (400 <= r.status_code < 500 and r.status_code not in (408, 429))
+        if r.status_code == 409:  # "call ended" is final; any other 409 is the participant check (a new sid, reverify): not settled, try again
+            return "call ended" in r.text
+        return r.status_code == 204 or (400 <= r.status_code < 500 and r.status_code not in (403, 408, 429))  # 403: sid missing or token fenced
 
     async def transcript_update(self, seq, text, final=False) -> bool:  # grow a non-final line; never raises, no retry
         try:

@@ -58,6 +58,7 @@ class DirectivePump:
         self._failing_since: float | None = None
         self._tripped = False
         self.malformed = 0
+        self._held: str | None = None
 
     def consumed(self, seq: int) -> None:
         """A tool already spoke directives up to seq."""
@@ -73,7 +74,7 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
-            retry, held = False, None
+            retry = False
             got = (answer.get("directives") or []) if isinstance(answer, dict) else []
             for d in got:
                 try:
@@ -90,7 +91,7 @@ class DirectivePump:
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
                     if line and self.catch_up:
-                        held = line
+                        self._held = line  # the newest wins, even across a retry
                     elif line:
                         await self.say(line)
                 except asyncio.CancelledError:
@@ -99,10 +100,11 @@ class DirectivePump:
                     self.after = max(self.after, d["seq"]) if isinstance(d, dict) and isinstance(d.get("seq"), int) else self.after
                     self.malformed += 1
                     log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
-            if held:
-                await self.say(held)
-            if got and not retry:
+            if got and not retry:  # a retry keeps the held line: the catch-up says one status line, after the person turn
                 self.catch_up = False  # the backlog is done; later lines are said as they come
+                held, self._held = self._held, None
+                if held:
+                    await self.say(held)
             if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)

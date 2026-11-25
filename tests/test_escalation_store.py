@@ -186,3 +186,9 @@ def test_purge_directives_never_lets_a_seq_be_reused():
     last = _person(s)
     s.purge_directives(1000.0)
     assert s.add_directive("c1", "e1", "queued", 2000.0) == last + 1
+
+
+def test_a_directive_of_another_call_cannot_be_taken():
+    s = EscalationStore(conn_at(":memory:"))
+    a = _person(s, "hi", call="c1")
+    assert s.take_person_directive("c2", a) is False and s.directive_state("c1", a) == "open"

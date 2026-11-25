@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
@@ -146,7 +146,7 @@ describe('Changes view', () => {
     // The new tool is a chip, not JSON text.
     expect(within(changed).getByText('order_replacement_card')).toBeTruthy();
     expect(within(changed).queryByText(/\[/)).toBeNull();
-    expect(window.location.search).toBe('?version=v005&view=changes&compare=v004');
+    expect(window.location.search).toBe('?version=v005&view=changes&from=v004');
   });
 
   it('marks the canvas, is read only and selects a step from its card', async () => {
@@ -162,14 +162,14 @@ describe('Changes view', () => {
     expect(within(foot).getByRole('button', { name: 'Reject…' })).toBeTruthy();
   });
 
-  it('follows ?compare= and changes it from the select', async () => {
+  it('follows ?from= and changes it from the select', async () => {
     setFixtureUser('supervisor');
-    renderApp('/flows/card-lost?version=v003&view=changes&compare=v001');
+    renderApp('/flows/card-lost?version=v003&view=changes&from=v001');
     const dock = await screen.findByRole('region', { name: 'Changes' });
     expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
     await userEvent.selectOptions(within(dock).getByRole('combobox', { name: 'Compare with' }), 'v002');
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
-    expect(window.location.search).toBe('?version=v003&view=changes&compare=v002');
+    expect(window.location.search).toBe('?version=v003&view=changes&from=v002');
   });
 
   it('says unsaved edits are not shown, and keeps them for the Editor', async () => {
@@ -204,9 +204,27 @@ describe('Changes view: which versions', () => {
     expect(screen.queryByRole('button', { name: 'Tidy L' })).toBeNull();
   });
 
-  it('swaps when ?compare= names a newer version: Changes still reads from the older to the newer', async () => {
-    const dock = await dockFor('/flows/card-lost?version=v002&view=changes&compare=v003');
+  it('shows from the older to the newer when ?to= names a newer version: Changes still reads from the older to the newer', async () => {
+    const dock = await dockFor('/flows/card-lost?version=v002&view=changes&to=v003');
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
+  });
+
+  it('keeps the span canonical when ?to= names a newer version: From only changes from, and a reload shows the same diff', async () => {
+    const url = '/flows/card-lost?version=v001&view=changes&to=v003';
+    const dock = await dockFor(url);
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
+    const select = within(dock).getByRole('combobox', { name: 'Compare with' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['v2', 'v1']);
+    await userEvent.selectOptions(select, 'v001');
+    expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+    expect(window.location.search).toBe('?version=v001&view=changes&from=v001&to=v003');
+    cleanup();
+    const again = await dockFor(window.location.pathname + window.location.search);
+    expect(await within(again).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
+    // switching view and back writes the same span
+    await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
+    expect(window.location.search).toBe('?version=v001&view=changes&from=v001&to=v003');
   });
 
   it('opens the oldest version with nothing newer asked: nothing older to compare with', async () => {
@@ -267,6 +285,6 @@ describe('Versions view', () => {
     const row = rowOf('v5');
     await userEvent.click(within(row).getByRole('button', { name: 'Review' }));
     expect(await screen.findByRole('heading', { name: 'Changes from v4 to v5' })).toBeTruthy();
-    expect(window.location.search).toBe('?version=v005&view=changes&compare=v004');
+    expect(window.location.search).toBe('?version=v005&view=changes&from=v004');
   });
 });

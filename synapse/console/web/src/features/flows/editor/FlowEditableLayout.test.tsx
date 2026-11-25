@@ -77,7 +77,7 @@ describe('the layout a user keeps in this browser', () => {
   it('lays the stored positions over the version in the Changes view', async () => {
     await mount();
     await userEvent.click(screen.getByRole('button', { name: 'drag start step' }));
-    await remount('admin', '/flows/card-lost?version=v003&view=changes&compare=v002');
+    await remount('admin', '/flows/card-lost?version=v003&view=changes&from=v002');
     await waitFor(() => { expect(layoutOf()).toContain('"x":777'); });
   });
 

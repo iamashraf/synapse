@@ -37,8 +37,8 @@
 .flows-pill-button { padding: 0; background: none; border: 0; border-radius: var(--r-pill); font: inherit; cursor: pointer; }
 .flows-pill-button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 
-/* Below 1200 px the bar may take a second row rather than overlap itself. Below 1024 px the page scrolls (the shell drawer is in) and the canvas gets a fixed height. */
-@media (max-width: 1199.98px) {
+/* Below 1250 px the bar may take a second row rather than overlap itself. Below 1024 px the page scrolls (the shell drawer is in) and the canvas gets a fixed height. */
+@media (max-width: 1249.98px) {
   .flows-bar { height: auto; min-height: var(--editor-bar-h); flex-wrap: wrap; padding-top: var(--s-1); padding-bottom: var(--s-1); }
   .flows-bar-start, .flows-bar-mid { flex-wrap: wrap; }
 }

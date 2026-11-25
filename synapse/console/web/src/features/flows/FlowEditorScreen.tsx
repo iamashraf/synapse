@@ -16,10 +16,15 @@ const viewFromUrl = (): EditorView => {
   const view = new URLSearchParams(window.location.search).get('view');
   return view === 'changes' || view === 'versions' ? view : 'editor';
 };
-const compareFromUrl = () => new URLSearchParams(window.location.search).get('compare') ?? '';
-/** The page address for a version and a view; the Editor view is the default and stays out of the URL. Changes adds what it compares with. */
-const addressOf = (path: string, version: string, view: EditorView, compare = '') =>
-  `${path}?version=${encodeURIComponent(version)}${view === 'editor' ? '' : `&view=${view}`}${view === 'changes' && compare !== '' ? `&compare=${encodeURIComponent(compare)}` : ''}`;
+const paramFromUrl = (key: string) => new URLSearchParams(window.location.search).get(key) ?? '';
+/** What Changes shows: always from the older to the newer. `to` is the open version unless it says otherwise. */
+interface Span { readonly from: string; readonly to: string }
+/** The page address for a version and a view; the Editor view is the default and stays out of the URL. Changes carries `from` and, when it is not the open version, `to`. */
+const addressOf = (path: string, version: string, view: EditorView, span?: Span) => {
+  const base = `${path}?version=${encodeURIComponent(version)}${view === 'editor' ? '' : `&view=${view}`}`;
+  if (view !== 'changes' || span === undefined) return base;
+  return `${base}${span.from === '' ? '' : `&from=${encodeURIComponent(span.from)}`}${span.to === version || span.to === '' ? '' : `&to=${encodeURIComponent(span.to)}`}`;
+};
 export type { EditorView };
 
 /** The active version, else the newest. */
@@ -35,8 +40,9 @@ export default function FlowEditorScreen() {
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
   const [view, setView] = useState(viewFromUrl);
-  const [compare, setCompare] = useState(compareFromUrl);
-  // After a refused save: the newest version, which Changes shows against the open one while the edits stay put.
+  const [askedFrom, setAskedFrom] = useState(() => paramFromUrl('from'));
+  const [askedTo, setAskedTo] = useState(() => paramFromUrl('to'));
+  // After a refused save: the newest version, which is not in the list yet. Changes may show it against the open one while the edits stay put.
   const [newer, setNewer] = useState<string | null>(null);
   // What the user asked for while edits are unsaved; it runs once they confirm.
   const [pending, setPending] = useState<(() => void) | null>(null);
@@ -80,20 +86,20 @@ export default function FlowEditorScreen() {
     const older = newestFirst(flow.versions).filter((v) => v.version.localeCompare(shown, 'en', { numeric: true }) < 0);
     return older.find((v) => v.version === asked)?.version ?? older[0]?.version ?? '';
   };
-  // ?compare= names a version newer than the open one: swap, so Changes still reads from the older to the newer.
-  const swapped = view === 'changes' && compare !== '' && compare.localeCompare(version, 'en', { numeric: true }) > 0 && flow.versions.some((v) => v.version === compare) ? compare : null;
-  const toNewer = newer ?? swapped;
-  const shown = toNewer ?? version;
-  const from = compareFor(shown, toNewer === null ? compare : swapped !== null && newer === null ? version : compare || version);
+  // The span is canonical: `to` is a version we know (or the one a refused save named), `from` an older one, else the one just before `to`.
+  const to = askedTo !== '' && (flow.versions.some((v) => v.version === askedTo) || askedTo === newer) ? askedTo : version;
+  const from = compareFor(to, askedFrom);
+  const span = { from, to };
   const allowed = can('flows.draft', flow);
   // Edits in hand keep Save even when a list refetch shows a newer version: the save then answers with the conflict.
   const editable = allowed && (isLatest || dirty);
   const open = (next: string) => {
     leave(() => {
       setChosen(next);
-      setCompare('');
+      setAskedFrom('');
+      setAskedTo('');
       setNewer(null);
-      navigate(addressOf(path, next, view, compareFor(next, '')), { replace: true });
+      navigate(addressOf(path, next, view, { from: compareFor(next, ''), to: next }), { replace: true });
     });
   };
   // From the Versions view: show the version in the editor (or its changes), asking before edits are discarded.
@@ -101,10 +107,11 @@ export default function FlowEditorScreen() {
     if (next === version) { switchView(to); return; }
     leave(() => {
       setChosen(next);
-      setCompare('');
+      setAskedFrom('');
+      setAskedTo('');
       setNewer(null);
       setView(to);
-      navigate(addressOf(path, next, to, compareFor(next, '')), { replace: true });
+      navigate(addressOf(path, next, to, { from: compareFor(next, ''), to: next }), { replace: true });
     });
   };
   // A saved draft is a new version: edits are clean now, so open it without asking. After "Save mine" it opens on Changes from the newest version it was saved on top of.
@@ -112,14 +119,15 @@ export default function FlowEditorScreen() {
     const to: EditorView = compareWith === undefined ? view : 'changes';
     setDirty(false);
     setChosen(next);
-    setCompare(compareWith ?? '');
+    setAskedFrom(compareWith ?? '');
+    setAskedTo('');
     setNewer(null);
     setView(to);
-    navigate(addressOf(path, next, to, compareWith ?? compareFor(next, '')), { replace: true });
+    navigate(addressOf(path, next, to, { from: compareWith ?? compareFor(next, ''), to: next }), { replace: true });
   };
   // A save was refused: show what the newest version changed, keeping the edits (the editor stays mounted).
-  const compareNewest = (newest: string) => { setNewer(newest); setCompare(version); setView('changes'); navigate(addressOf(path, version, 'changes', version), { replace: true }); };
-  const switchView = (next: EditorView) => { setNewer(null); setView(next); navigate(addressOf(path, version, next, from), { replace: true }); };
+  const compareNewest = (newest: string) => { setNewer(newest); setAskedFrom(version); setAskedTo(newest); setView('changes'); navigate(addressOf(path, version, 'changes', { from: version, to: newest }), { replace: true }); };
+  const switchView = (next: EditorView) => { setView(next); navigate(addressOf(path, version, next, span), { replace: true }); };
   const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
 
   const start = (
@@ -162,10 +170,10 @@ export default function FlowEditorScreen() {
   );
   const changes = {
     from,
-    to: toNewer ?? undefined,
+    to: to === version ? undefined : to,
     versions: flow.versions,
-    onFrom: (next: string) => { setCompare(next); navigate(addressOf(path, version, 'changes', next), { replace: true }); },
-    foot: toNewer === null ? <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} /> : null,
+    onFrom: (next: string) => { setAskedFrom(next); navigate(addressOf(path, version, 'changes', { from: next, to }), { replace: true }); },
+    foot: to === version ? <PublishControls key={version} flow={name} summary={flow} info={info} dirty={dirty} /> : null,
   };
   const versionsView = <VersionsView flow={flow} version={version} dirty={dirty} onOpen={(next) => { show(next, 'editor'); }} onReview={(next) => { show(next, 'changes'); }} />;
   return (

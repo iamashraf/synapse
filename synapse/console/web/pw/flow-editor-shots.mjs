@@ -85,7 +85,7 @@ const screens = {
       await page.getByText(/Your edits are not saved and are still here/).waitFor();
     },
     mockup: 'conflict',
-    widths: [1024, 1100], // the longest bar: unsaved, a warning, Save draft off, dock open
+    widths: [1024, 1100, 1200, 1204, 1249, 1250, 1260], // the longest bar: unsaved, a warning, Save draft off, dock open
     zoom: { min: 95 },
   },
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.

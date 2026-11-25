@@ -95,7 +95,7 @@ describe('validate and save draft', () => {
     await staleSave();
     await userEvent.click(screen.getByRole('button', { name: 'See what changed in v4' }));
     expect(await screen.findByText(/Changes? from v3 to v4|v3.*v4/)).toBeTruthy();
-    expect(window.location.search).toBe('?version=v003&view=changes&compare=v003');
+    expect(window.location.search).toBe('?version=v003&view=changes&from=v003&to=v004');
     await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^say-?\d*, Say$/ })).toBeTruthy();
@@ -105,7 +105,7 @@ describe('validate and save draft', () => {
     await staleSave();
     await userEvent.click(screen.getByRole('button', { name: 'Save mine as v5 and compare' }));
     expect(await screen.findByText('Draft saved.')).toBeTruthy();
-    await waitFor(() => { expect(window.location.search).toBe('?version=v005&view=changes&compare=v004'); });
+    await waitFor(() => { expect(window.location.search).toBe('?version=v005&view=changes&from=v004'); });
   });
 
   it('keeps Save on an older version while there are edits, and the save then reports the conflict', async () => {

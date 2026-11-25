@@ -53,10 +53,18 @@ describe('long-text fixtures', () => {
     expect(await navigator.clipboard.readText()).toBe('long-text-1');
   });
 
-  it('css: no fixed height on boxes, values wrap', () => {
+  it('wall: the id, flow and agent cells truncate on one line, full text in the title', async () => {
+    const table = await openWall();
+    const row = table.getAllByTestId(wallTestIds.row).find((r) => r.textContent.includes('long-text-1'));
+    if (!row) throw new Error('no long-text-1 row');
+    for (const title of ['long-text-1', LONG_AGENT]) expect(row.querySelector(`[title="${title}"] .trunc, .trunc[title="${title}"]`)).toBeTruthy();
+    expect(row.querySelector('.wall-long.trunc[title*="@"]')).toBeTruthy();
+  });
+
+  it('css: no fixed height on boxes, detail values wrap, wall rows stay one line', () => {
     expect(detailCss).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(wallCss).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(wallCss).not.toMatch(/\.tbl td\s*\{[^}]*overflow-wrap/); // not on every cell: timers and pills must not break mid-word
+    expect(wallCss).not.toMatch(/overflow-wrap/); // wall rows keep --row-h-compact: long values truncate instead
+    expect(wallCss).toMatch(/\.wall-long\s*\{[^}]*max-width/);
     expect(wallCss).toMatch(/\.wall \.tbl th, \.wall \.tbl td\s*\{[^}]*white-space:\s*nowrap/); // timers, pills and short names stay on one line
     expect(/[^-]height:\s*[\d.]+px/.test(detailCss + wallCss)).toBe(false);
   });

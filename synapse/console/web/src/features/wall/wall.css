@@ -1,5 +1,7 @@
 /* Live wall. Compact rows, tokens only. */
 .wall { --row-h: var(--row-h-compact); }
+/* The wall is compact at either density: no vertical cell padding, so a row is --row-h-compact tall. */
+.wall .tbl td { padding-block: 0; }
 /* Wide table: scroll sideways inside the panel (no page-level horizontal scroll); the first column stays put.
    shortcut: a sideways scroller cannot also let the header stick to the shell's scroll, so the header scrolls away with long lists. */
 .wall .tblwrap {
@@ -25,8 +27,8 @@
   /* Static tint instead of the fade; the screen removes the marker after 2.4 s. */
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
-/* Cells never wrap: a column is as wide as its text and the table scrolls sideways. Only the id and flow path (hex and long paths) and the agent pill (free text) wrap. */
+/* Cells never wrap, so every row keeps --row-h-compact: a column is as wide as its text and the table scrolls sideways.
+   The id, flow path and agent (long hex ids, long paths, free text) truncate with an ellipsis; the full text is in the title. */
 .wall .tbl th, .wall .tbl td { white-space: nowrap; }
-.wall .tbl .wall-long { white-space: normal; overflow-wrap: anywhere; } /* only the id and flow path spans; on every td it would let timers and pills break mid-word */
-.wall .tbl td .wall-agent .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); text-align: start; overflow-wrap: anywhere; }
-.wall .tbl td .pill { white-space: nowrap; }
+.wall .tbl .wall-long { display: block; max-width: 24ch; }
+.wall .tbl td .wall-agent .pill { max-width: 24ch; }

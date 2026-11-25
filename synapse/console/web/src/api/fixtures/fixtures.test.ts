@@ -22,7 +22,7 @@ describe('fixture API', () => {
     setFixtureUser('admin');
     const admin = await request(endpoints.me);
     // Admins hold no calls.* permission (contract v1.6b).
-    expect(admin.permissions).toEqual(['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve']);
+    expect(admin.permissions).toEqual(['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve', 'document.withdraw']);
     expect(admin.role).toBe('admin');
     expect(admin.nav.map((entry) => entry.path)).toContain('/flows');
   });

@@ -420,6 +420,13 @@ def test_withdraw_has_its_own_limit_of_3(env, wup):
     assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200   # the other document actions still answer
 
 
+def test_withdraw_limit_is_per_session(env, wup):
+    env.app.state.ctx.users.add_user("alex", PW, "admin")
+    other = env.session("alex")
+    assert [post(env.admin, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]
+    assert [post(other, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]   # a constant key would refuse the second session
+
+
 def test_withdraw_needs_its_own_action_not_approve(env, wup, monkeypatch):
     monkeypatch.setitem(ROLE_PERMISSIONS, "admin", tuple(p for p in ROLE_PERMISSIONS["admin"] if p != "document.withdraw"))
     n = len(wup.seen)

@@ -161,3 +161,89 @@ it('a timeout on a write says the result is not known', async () => {
   expect(await screen.findByText('The result is not known.')).toBeTruthy();
   expect(screen.queryByText('Nothing was changed.')).toBeNull();
 });
+
+describe('withdraw', () => {
+  const approveFirst = async () => {   // the seed has no approved, non-built-in document: approve the draft through the page
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }));
+    return screen.findByRole('button', { name: 'Withdraw' });
+  };
+  const openDialog = async () => { await userEvent.click(await approveFirst()); return screen.findByRole('dialog'); };
+  const submit = async (dialog: HTMLElement) => {
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw document' }));
+  };
+
+  it('shows the button only for an approved, non-built-in document', async () => {
+    mountDetail('card-fees');
+    await screen.findByText(/read only here/);
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+  it('a draft has no Withdraw button', async () => {
+    mountDetail('wire-fees');
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+  it('states the consequence and enables confirm only for the typed name', async () => {
+    const dialog = await openDialog();
+    expect(within(dialog).getByText('Withdraw this document?')).toBeTruthy();
+    expect(within(dialog).getByText('The agent stops finding it at once. Answers already given keep their record. This cannot be undone here.')).toBeTruthy();
+    const go = within(dialog).getByRole('button', { name: 'Withdraw document' });
+    expect(go.getAttribute('aria-disabled') === 'true' || (go as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    expect(go.getAttribute('aria-disabled')).not.toBe('true');
+  });
+  it('success shows the pill, the banner and who and when', async () => {
+    await submit(await openDialog());
+    expect(await screen.findByText('Withdrawn. The knowledge agent can no longer find it.')).toBeTruthy();
+    expect(await screen.findAllByText('Withdrawn')).not.toHaveLength(0);
+    expect(screen.getByText('Withdrawn by')).toBeTruthy();
+    expect(screen.getByText('Withdrawn on')).toBeTruthy();
+    expect(screen.getByText('The agent cannot find this document. It was withdrawn.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+  it('a withdrawn row in the list shows the pill', async () => {
+    await submit(await openDialog());
+    await screen.findByText('Withdrawn. The knowledge agent can no longer find it.');
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    expect(await within(row(1)).findByText('Withdrawn')).toBeTruthy();
+  });
+  it('a withdrawn document with no recorded actor still renders', async () => {
+    fixtureControl.scenario = 'noActor';
+    await submit(await openDialog());
+    expect(await screen.findByText('Withdrawn by')).toBeTruthy();
+    expect(screen.getAllByText('not recorded')).toHaveLength(2);
+  });
+  it.each([
+    ['inUse', 'Another document points to this one as its replacement. Withdraw or change that document first.', 'Nothing was changed.'],
+    ['rateLimited', 'Too many withdrawals. Try again in a minute.', 'Nothing was changed.'],
+    ['unknown', 'The result is not known', 'The result is not known.'],
+    ['forbidden', 'Nothing was changed.', 'Nothing was changed.'],
+  ] as const)('%s shows the server message in the dialog and keeps it open', async (scenario, text, title) => {
+    const dialog = await openDialog();
+    fixtureControl.scenario = scenario;
+    await submit(dialog);
+    expect(await within(dialog).findByText(title)).toBeTruthy();
+    expect(within(dialog).getByText(new RegExp(text.slice(0, 30), 'i'))).toBeTruthy();
+    expect(screen.queryByText('Withdrawn. The knowledge agent can no longer find it.')).toBeNull();
+  });
+  it('withdrawn but needs attention: closes, refreshes and shows it as withdrawn with the notice', async () => {
+    const dialog = await openDialog();
+    fixtureControl.scenario = 'needsAttention';
+    await submit(dialog);
+    expect(await screen.findByText('The document is withdrawn, but the service needs attention.')).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(await screen.findByText('Withdrawn by')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+  it('cancel returns focus to the Withdraw button', async () => {
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Withdraw' }));
+  });
+});

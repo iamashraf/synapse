@@ -17,6 +17,7 @@ from synapse import specialists
 from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
+from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span
@@ -585,8 +586,17 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
         log.warning("could not publish the active agent: %s", type(e).__name__)
 
 
+def use_livekit_credentials(env=os.environ) -> None:
+    """Hand the key pair to the server here, in the main process: unset, the SDK reads a plain LIVEKIT_API_SECRET.
+    The SDK then copies both into this process's own environment for its job processes (visible inside the
+    container only, never in `podman inspect`)."""
+    check_secret_env(env)
+    server.update_options(api_key=env.get("LIVEKIT_API_KEY", ""), api_secret=secret_from_env("LIVEKIT_API_SECRET", env).reveal())
+
+
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    use_livekit_credentials()
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
     from synapse.providers.factory import refuse_foreign_anthropic_base_url

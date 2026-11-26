@@ -108,6 +108,7 @@ x-worker-env: &worker-env
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
   WORKER_HOST: 0.0.0.0
+  SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
   DRAIN_TIMEOUT: "120"
   # onnxruntime (Silero VAD) otherwise sends 1DS telemetry to events.data.microsoft.com
   ORT_DISABLE_TELEMETRY: "1"
@@ -164,6 +165,7 @@ services:
     environment:
       <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       MEMORY_URL: http://memory:8801  # the forget route deletes a customer's memory here; the staff token goes with it
       LIVEKIT_URL: http://livekit:9980
       LIVEKIT_WS_URL: ws://call.localhost:9980
@@ -224,6 +226,7 @@ services:
     environment:
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
       CONSOLE_CALLSTATE_URL: http://callstate:8800
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
@@ -262,6 +265,7 @@ services:
     environment:
       <<: *tracing
       MEMORY_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
@@ -287,6 +291,7 @@ services:
     command: ["python", "-m", "synapse.knowledge"]
     environment:
       KNOWLEDGE_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
@@ -368,6 +373,7 @@ services:
     command: ["python", "-m", "synapse.studio"]
     environment:
       STUDIO_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       STUDIO_PORT: "8804"
       STUDIO_DB: /data/studio.db
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token

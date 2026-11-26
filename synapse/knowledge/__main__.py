@@ -2,6 +2,7 @@ import logging
 import os
 
 from synapse.knowledge import search
+from synapse.providers.secrets import check_secret_env
 from synapse.knowledge.app import create_app
 from synapse.serving import serve
 from synapse.tls import policies, switch
@@ -18,6 +19,7 @@ def build_listeners(env=os.environ) -> list[Listener]:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     if value := os.environ.get("KNOWLEDGE_GATE_THRESHOLD"):
         search.configure_threshold(float(value))   # below the hard floor stops startup
     listeners = build_listeners()

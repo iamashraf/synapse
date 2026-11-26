@@ -588,8 +588,10 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 def use_livekit_credentials(env=os.environ) -> None:
     """Hand the key pair to the server here, in the main process: unset, the SDK reads a plain LIVEKIT_API_SECRET.
-    The SDK then copies both into this process's own environment for its job processes (visible inside the
-    container only, never in `podman inspect`)."""
+    The SDK then copies both into this process's own environment for its job processes (never in `podman inspect`,
+    but readable through the podman socket). So a job process has a plain LIVEKIT_API_SECRET beside its _FILE: never call
+    check_secret_env or secret_from_env("LIVEKIT_API_SECRET") there, strict mode would refuse it
+    (tests/test_secret_reads_use_helper.py pins this)."""
     check_secret_env(env)
     server.update_options(api_key=env.get("LIVEKIT_API_KEY", ""), api_secret=secret_from_env("LIVEKIT_API_SECRET", env).reveal())
 

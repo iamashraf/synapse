@@ -1,4 +1,4 @@
-"""GET /api/calls/{id}/actions: supervisor only, three fields per act, one audit row per view, closed audit reasons."""
+"""GET /api/calls/{id}/actions: supervisor only, three fields per act, one audit row per session and call, closed audit reasons."""
 import asyncio
 
 import httpx

@@ -39,3 +39,5 @@
 .item-reason { display: flex; gap: var(--s-1); align-items: flex-start; padding: 0 var(--s-2) var(--s-1) calc(var(--s-2) + var(--icon) + var(--s-2)); font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); }
 .pop-sep { height: var(--bw); margin: var(--s-1) 0; background: var(--line); }
 @media (max-width: 48rem) { .item { min-height: var(--target-touch); } }
+/* A Popover holds content, not a list: room to breathe, never wider than the screen. */
+.pop-panel { width: var(--pop-panel-w); max-width: calc(100vw - 2 * var(--s-2)); max-height: var(--available-height, 100vh); padding: var(--s-3); }

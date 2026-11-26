@@ -1,18 +1,4 @@
-/* The profile menu in the top bar. Quiet: no primary styling. Tokens only. */
-.profile { position: relative; }
+/* The profile popover in the top bar. Quiet: no primary styling. The surface is ui/Popup.css (.pop-panel). Tokens only. */
 .profile-btn { gap: var(--s-2); }
-.profile-panel {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: var(--z-skip);
-  width: 20rem;
-  max-width: 90vw;
-  padding: var(--s-3);
-  background: var(--bg-surface);
-  border-radius: var(--r-1);
-  box-shadow: var(--shadow-pop);
-}
 .profile-panel ul { padding-left: var(--s-4); }
-/* The panel's rows start at the left edge; the top bar's narrow-width rule (.top-end .row: flex-end) must not pull them right. */
-.top-end .profile-panel .row { justify-content: flex-start; }
+.profile-panel .row { justify-content: flex-start; }

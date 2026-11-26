@@ -343,7 +343,7 @@ describe('Inspector header and tabs', () => {
     expect(p.getByText('Confirm')).toBeTruthy();
     expect(p.queryByRole('button', { name: 'Make start step' })).toBeNull();
     await userEvent.click(p.getByRole('button', { name: 'Step actions' }));
-    const menu = within(p.getByRole('menu', { name: 'Step actions' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Step actions' }));
     expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Make start step', 'Delete step']);
     await userEvent.keyboard('{Escape}');
     expect(p.queryByRole('menu')).toBeNull();
@@ -371,13 +371,13 @@ describe('Inspector header and tabs', () => {
   it('deletes the step, not the edge, when an edge is the selection', async () => {
     render(<Harness graph={lostCardV5} start={{ kind: 'edge', id: 'freeze_confirm:no:lost_card' }} />);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));
-    await userEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Delete step' }));
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete step' }));
     expect(graphOut().nodes.some((n) => n.id === 'freeze_confirm')).toBe(false);
   });
 
   it('makes another step the start from the menu, and disables the start step actions with a reason', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
-    const menuOf = async () => { await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' })); return within(screen.getByRole('menu')); };
+    const menuOf = async () => { await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' })); return within(await screen.findByRole('menu')); };
     let menu = await menuOf();
     const del = menu.getByRole('menuitem', { name: 'Delete step' });
     expect(del.getAttribute('aria-disabled')).toBe('true');
@@ -395,7 +395,7 @@ describe('Inspector header and tabs', () => {
   it('shows the same reason on both actions when read only, and clicks change nothing', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} reason="No permission" start={{ kind: 'node', id: 'greet' }} />);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));
-    const menu = within(screen.getByRole('menu'));
+    const menu = within(await screen.findByRole('menu'));
     for (const name of ['Make start step', 'Delete step']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(menu.getByRole('menuitem', { name }));

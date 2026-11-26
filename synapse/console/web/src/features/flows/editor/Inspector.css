@@ -32,13 +32,6 @@
 .flows-chip { display: inline-flex; align-items: center; gap: var(--s-1); padding-left: var(--s-2); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); font-size: var(--fs-xs); }
 .flows-chips .in { flex: 1; min-width: calc(var(--s-7) * 2); }
 /* Step actions menu */
-.flows-menu { position: relative; }
-.flows-menu-list { position: absolute; right: 0; top: 100%; z-index: var(--z-top); margin-top: var(--s-1); min-width: calc(var(--s-7) * 4); display: flex; flex-direction: column; padding: var(--s-1); background: var(--bg-surface); border: var(--bw) solid var(--line-strong); border-radius: var(--r-2); box-shadow: var(--shadow-pop); }
-.flows-menu-item { min-height: var(--ctl-h); padding: 0 var(--s-2); background: transparent; color: var(--text); font: inherit; text-align: left; border: 0; border-radius: var(--r-1); cursor: pointer; }
-.flows-menu-item:hover { background: var(--bg-hover); }
-.flows-menu-item:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(-1 * var(--ring)); }
-.flows-menu-item[aria-disabled="true"] { color: var(--text-2); cursor: not-allowed; }
-.flows-menu-reason { padding: 0 var(--s-2) var(--s-1); font-size: var(--fs-xs); color: var(--text-2); }
 /* Connections tab: one compact row per outgoing edge */
 .flows-connections { display: flex; flex-direction: column; gap: var(--s-2); }
 .flows-connections h5 { margin: 0 0 var(--s-1); }

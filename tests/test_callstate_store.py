@@ -521,3 +521,23 @@ def test_the_reset_answers_unchanged_under_the_guard(tmp_path, monkeypatch):
     assert (r.status_code, r.json()) == (200, {"reset": True})
     r = reset(a, token="wrong")
     assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})
+
+
+def test_a_delete_right_after_open_leaves_no_text_in_the_raw_files(tmp_path):
+    """secure_delete is set when the store opens, not first by a retention purge: a forget's summary blank and the
+    escalation store's directive purge share this connection and may run before any purge has."""
+    canary = "zanzibarquokka"
+    s = Store(tmp_path / "state.db")
+    with s.tx():
+        s.add_events([{"call_id": "c1", "trace_id": "t", "at": "2026-01-01T00:00:00Z", "kind": "call.transcript",
+                       "data": {"text": f"caller: my dog is called {canary}. " * 200}}])
+    assert any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))
+    with s.tx():
+        s.delete_call("c1")
+    assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))
+    with s.tx():  # a blank by UPDATE, as the summary blank is: the old cell's bytes are zeroed too
+        s.add_events([{"call_id": "c2", "trace_id": "t", "at": "2026-01-01T00:00:00Z", "kind": "call.transcript",
+                       "data": {"text": f"caller: my cat is called {canary}. " * 200}}])
+    with s.tx():
+        s.conn.execute("UPDATE call_events SET data='{}' WHERE call_id='c2'")
+    assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))

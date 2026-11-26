@@ -95,6 +95,7 @@ class AnswerLog:
     @contextmanager
     def _db(self):
         db = sqlite3.connect(self.path, timeout=5)
+        db.execute("PRAGMA secure_delete=ON")  # per connection: a purge zeroes the freed pages, so the text leaves the file
         db.row_factory = sqlite3.Row
         try:
             with db:   # commits on a clean exit, rolls back on an error

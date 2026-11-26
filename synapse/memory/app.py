@@ -1,9 +1,11 @@
 import hmac
 import json
+import logging
 import os
 import re
 import sqlite3
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Protocol
@@ -53,6 +55,9 @@ class HttpCallState:
 MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
 FORGET_FENCE = timedelta(hours=1)  # longer than a call lives (CALL_MAX_SECONDS, 30 minutes)
+LOCK_WAIT = 5.0  # seconds a statement waits for another connection's lock
+CLEAR_DEADLINE = 30.0  # seconds the one-time clear may take at startup; past it, the service starts and the next start retries
+log = logging.getLogger("synapse.memory")
 
 
 class SaveBody(BaseModel):
@@ -70,6 +75,35 @@ def _fts_query(q: str) -> str:
     return " OR ".join(f'"{w}"' for w in re.findall(r"\w+", q))
 
 
+def _clear_freed_text(db: sqlite3.Connection, ts: str) -> None:
+    """Once per database (ADR 0076): turn on the FTS5 secure-delete option, then clear what older builds' deletes left.
+    They freed pages without zeroing them and kept FTS5 segments, so forgotten text was still in the file.
+    `rebuild` rewrites the index from live rows; VACUUM rewrites the file. A lock, a full disk or the deadline rolls back
+    and leaves the marker unset: the service starts and the next start retries. Logs counts only."""
+    if (db.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone()
+            and db.execute("SELECT 1 FROM meta WHERE key='freed_text_cleared'").fetchone()):
+        return
+    pages, free = (db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_count", "freelist_count"))
+    deadline = time.monotonic() + CLEAR_DEADLINE
+    db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)  # a true return interrupts the statement
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")  # a write: inside, so a lock cannot stop the start
+        db.execute("INSERT INTO mem(mem, rank) VALUES('secure-delete', 1)")  # FTS5 removes index entries instead of leaving delete markers
+        db.commit()  # its own commit: a store too big to clear in time still gets it
+        db.execute("INSERT INTO mem(mem) VALUES('rebuild')")
+        db.commit()
+        db.execute("VACUUM")  # outside a transaction: the commit above closed it
+        db.execute("INSERT INTO meta(key, value) VALUES('freed_text_cleared', ?)", (ts,))
+        db.commit()
+    except sqlite3.OperationalError as e:
+        db.rollback()
+        log.warning("memory store clear not done (%s): retried on the next start", e.sqlite_errorname)
+        return
+    finally:
+        db.set_progress_handler(None, 0)
+    log.info("memory store cleared: %d pages (%d free) now %d", pages, free, db.execute("PRAGMA page_count").fetchone()[0])
+
+
 def create_app(callstate: CallStateClient | None = None, db_path: str | None = None,
                retention_days: int | None = None, now=None,
                tracer_provider: TracerProvider | None = None, audit_path: str | None = None) -> FastAPI:
@@ -81,12 +115,14 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     now = now or (lambda: datetime.now(timezone.utc))
     audit_path = Path(audit_path or db_path.parent / "audit.jsonl")
 
-    db = sqlite3.connect(db_path, check_same_thread=False)
+    db = sqlite3.connect(db_path, timeout=LOCK_WAIT, check_same_thread=False)
+    db.execute("PRAGMA secure_delete=ON")  # freed pages are zeroed: a forget leaves no text in the file
     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5"
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     # a call's running transcript, replaced on every write and dropped when its transcript is saved
     db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")  # a customer delete's fence
+    _clear_freed_text(db, now().isoformat(timespec="seconds"))
     lock = threading.RLock()
     staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

@@ -263,3 +263,17 @@ def test_times_are_emitted_in_z_form_and_old_rows_are_normalised(tmp_path):
     old = log.get("a" * 32)
     assert old["created_at"] == "2026-11-01T10:00:00Z" and old["review"]["reviewed_at"] == "2026-11-02T10:00:00Z"
     assert datetime.fromisoformat(old["created_at"].replace("Z", "+00:00")) == datetime(2026, 11, 1, 10, tzinfo=UTC)
+
+
+def test_purge_leaves_no_text_in_the_raw_files(tmp_path):
+    canary = "zanzibarquokka"  # no digits: masking must not be what removes it
+    log = AnswerLog(tmp_path / "a.db")
+    old = (datetime.now(UTC) - timedelta(days=91)).isoformat()
+    log.add(rec("a" * 32, question=f"is my dog {canary} covered", spoken=f"{canary} is covered. " * 70, created_at=old))
+    log.add(rec("b" * 32))
+    log.review("a" * 32, "correct", "reviewer.one", note=f"fine for {canary}")
+    assert any(canary.encode() in p.read_bytes() for p in tmp_path.glob("a.db*"))
+    assert log.purge(90) == 1
+    # every connection is closed, so the WAL was checkpointed and removed; a connection held open keeps old frames in -wal
+    assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("a.db*"))
+    assert log.get("b" * 32) is not None

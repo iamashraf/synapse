@@ -535,3 +535,9 @@ def test_a_delete_right_after_open_leaves_no_text_in_the_raw_files(tmp_path):
     with s.tx():
         s.delete_call("c1")
     assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))
+    with s.tx():  # a blank by UPDATE, as the summary blank is: the old cell's bytes are zeroed too
+        s.add_events([{"call_id": "c2", "trace_id": "t", "at": "2026-01-01T00:00:00Z", "kind": "call.transcript",
+                       "data": {"text": f"caller: my cat is called {canary}. " * 200}}])
+    with s.tx():
+        s.conn.execute("UPDATE call_events SET data='{}' WHERE call_id='c2'")
+    assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))

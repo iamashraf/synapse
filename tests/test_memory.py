@@ -611,3 +611,21 @@ def test_a_clear_past_its_deadline_rolls_back_and_the_service_starts(tmp_path, c
     with sqlite3.connect(data / "m.db") as db:  # the FTS5 option has its own commit: new forgets are clean already
         assert db.execute("SELECT v FROM mem_config WHERE k='secure-delete'").fetchone() == (1,)
     assert recall(c, "b", "stays").json()["entries"][0]["text"] == "caller: another customer's call stays"
+
+
+def test_a_forget_in_a_grown_store_leaves_no_text(tmp_path, staff):
+    """Hundreds of rows around the canary: b-tree splits and FTS5 segment merges, as a live store has had."""
+    data = tmp_path / "data"
+    c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
+    filler = lambda n: [save(c, "b", f"caller {w} asked about fees and travel notices, round {w}") for w in
+                        ("alpha bravo charlie delta echo foxtrot golf hotel india juliet".split() * n)]
+    filler(20)
+    save(c, "e", f"caller: my dog is called {CANARY}. " * 200)
+    filler(20)
+    save(c, "e", f"The caller's dog {CANARY} was mentioned.", kind="summary")
+    c.put("/calls/a/checkpoint", json={"text": f"caller: {CANARY} checkpoint"}, headers=auth("a"))
+    filler(20)
+    assert _scan(data)
+    c.delete("/customers/C1001/memory", headers=staff)
+    assert _scan(data) == [], "forgotten text left in the raw store files"
+    assert len(recall(c, "b", "fees", limit=50).json()["entries"]) == 50

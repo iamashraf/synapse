@@ -75,6 +75,7 @@ def test_every_call_it_cannot_take_gets_one_answer(w):
     live = new_call(w, human=True)
     assert take(w, live, user="tom").status_code == 200
     err(take(w, live, user="tom"), 409, "take_over_busy")  # tom owns it now: busy, its own line
+    same(take(w, live, user="tom"), take(w, "f" * 32, user="tom"), take(w, "x", user="tom"))  # busy says nothing about the call
     owned = take(w, live, user="ann")  # ann is in wrap-up: busy too
     err(owned, 409, "take_over_busy")
     status, body = same(unknown, junk, ai_only, not_live)

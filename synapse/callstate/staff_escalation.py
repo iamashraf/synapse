@@ -582,10 +582,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             raise Refused("media_unavailable")  # the previous person could not be taken out of the room
         try:
             with eng.lock:  # the previous owner read with the move
-                pre = eng.store.open_escalation_of(call_id) if rec.call_id else None
-                m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team) if pre else None
-                if m is None:
-                    raise EscalationRefused("no_open_escalation")
+                pre = eng.store.open_escalation_of(call_id)
+                m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team)  # a busy taker first, for any id
                 token = media.tokens.pop((call_id, user), None)
         except EscalationRefused as e:
             raise Refused("take_over_busy" if e.code == "taker_busy" else "take_over_refused") from None

@@ -1480,3 +1480,13 @@ def test_a_voice_taker_who_joins_keeps_the_call(env):
     env.t += 60
     env.eng.tick()
     assert env.store.get(eid).state == "live"
+
+
+def test_a_take_over_whose_move_fails_revokes_the_token_and_writes_nothing(env):
+    to_live(env)
+    env.sink.fail_on = "escalation"  # the move's event write fails inside the transaction
+    with pytest.raises(EscalationUnavailable):
+        env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+    env.sink.fail_on = None
+    assert env.hooks.log[-2:] == [("mint", CALL, "sup"), ("revoke", CALL, "sup")]
+    assert env.row().owner == "u1" and env.store.presence("sup") is None and env.store.presence("u1").state == "on_call"

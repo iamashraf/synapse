@@ -57,7 +57,7 @@ async function openEverything(where) {
     if (!(await t.isVisible())) continue;
     await t.click({ timeout: 2000 }).catch(() => undefined);
     await page.waitForTimeout(150);
-    if (await page.locator('[role="listbox"], [role="menu"], [role="dialog"]:not(dialog)').count()) opened++;
+    if (await page.locator('[role="listbox"]:visible, [role="menu"]:visible, [role="dialog"]:not(dialog):visible').count()) opened++;
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
   }
@@ -94,8 +94,11 @@ if (!fixtures) {
   if (await bind.count()) {
     await bind.click();
     const version = page.locator('dialog[open]').getByRole('combobox', { name: 'Version' });
-    const values = await version.click().then(() => page.locator('[role="option"]').evaluateAll((os) => os.map((o) => o.getAttribute('data-value'))));
+    await version.click();
+    await page.locator('[role="listbox"]:visible').waitFor();
+    const values = await page.locator('[role="listbox"]:visible [role="option"]:not([aria-selected="true"])').evaluateAll((os) => os.map((o) => o.getAttribute('data-value')));
     await page.keyboard.press('Escape');
+    if ((await page.locator('dialog[open]').count()) !== 1) problems.push('Escape on an open Select closed the dialog around it');
     const target = values.find(Boolean);
     if (target) {
       await pickOption(page, version, target);

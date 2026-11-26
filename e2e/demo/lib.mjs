@@ -19,9 +19,9 @@ const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent',
 async function pickIn(page, trigger, option) {
   await trigger.click();
   await option.click();
-  await page.locator('[role="listbox"]').waitFor({ state: 'detached' }).catch(() => undefined);
+  await option.waitFor({ state: 'hidden' }); // a closed Select keeps its list mounted, hidden
 }
-export const pickOption = (page, trigger, value) => pickIn(page, trigger, page.locator(`[role="option"][data-value="${value}"]`));
+export const pickOption = (page, trigger, value) => pickIn(page, trigger, page.locator(`[role="listbox"]:visible [role="option"][data-value="${value}"]`));
 export const pickOptionByLabel = (page, trigger, label) => pickIn(page, trigger, page.getByRole('option', { name: label, exact: true }));
 export const pickOptionByIndex = (page, trigger, index) => pickIn(page, trigger, page.getByRole('option').nth(index));
 // Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user via the RoleSwitcher's "Fixture user" select.

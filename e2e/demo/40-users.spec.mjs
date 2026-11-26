@@ -82,7 +82,7 @@ test(`${ID} add a person, invite, team, disable`, async ({ kase }) => {
     await expect.poll(() => options.count()).toBeGreaterThan(1); // "No team" plus at least one team
     const teamName = (await options.nth(1).textContent()).trim();
     await options.nth(1).click();
-    await page.locator('[role="listbox"]').waitFor({ state: 'detached' });
+    await page.locator('[role="listbox"]:visible').waitFor({ state: 'hidden' });
     await team.done();
     logWrite(`assign ${NAME} to team ${teamName}`);
     await move.getByRole('button', { name: `Move ${NAME}` }).click();

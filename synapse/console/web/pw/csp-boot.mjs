@@ -1,4 +1,4 @@
-/* global console, process, document, history, dispatchEvent, PopStateEvent, URL */
+/* global console, process, document, history, dispatchEvent, PopStateEvent, URL, localStorage, getComputedStyle, HTMLInputElement */
 // Boots a built bundle under the exact production CSP header and fails on any violation (ADR 0084).
 // The header is read from <dir>/csp-header.txt (scripts/write-csp.mjs writes exactly cspHeader there).
 //   node pw/csp-boot.mjs dist                 the production build: the sign-in page must render
@@ -73,6 +73,25 @@ await page.waitForTimeout(800);
 if (!fixtures) {
   if ((await page.locator('form').count()) === 0) problems.push('the sign-in form did not render');
   await openEverything('sign-in');
+  // Remembered usernames make the field a combobox that loads lazily (ui/LazyAutocomplete): it must keep focus and arrive styled.
+  await page.evaluate(() => { localStorage.setItem('synapse.recent-usernames', JSON.stringify(['ari', 'bea'])); });
+  await page.reload();
+  const field = page.getByLabel('Username');
+  await field.focus();
+  await page.keyboard.type('a'); // may land in the plain fallback input before the chunk arrives
+  await page.getByRole('combobox', { name: 'Username' }).waitFor({ timeout: 5000 });
+  await page.keyboard.type('r');
+  const list = page.locator('[role="listbox"]:visible');
+  await list.waitFor({ timeout: 5000 }).catch(() => { problems.push('sign-in: the recent-usernames list did not open'); });
+  const state = await page.evaluate(() => {
+    const a = document.activeElement;
+    const pop = document.querySelector('.pop');
+    const css = pop ? getComputedStyle(pop) : null;
+    return { role: a?.getAttribute('role'), value: a instanceof HTMLInputElement ? a.value : null, border: css?.borderTopWidth, radius: css?.borderTopLeftRadius, bg: css?.backgroundColor };
+  });
+  if (state.role !== 'combobox' || state.value !== 'ar') problems.push(`sign-in: focus or text lost across the lazy swap (${JSON.stringify(state)})`);
+  if (state.border !== '1px' || state.radius !== '6px' || state.bg === 'rgba(0, 0, 0, 0)') problems.push(`sign-in: the lazy list arrived unstyled (${JSON.stringify(state)})`);
+  await page.keyboard.press('Escape');
 } else {
   const paths = ['/', '/wall', '/desk', '/desk/calls', '/desk/call/x', '/desk/wrapup/x', '/states', '/overview', '/agents', '/tools', '/cost', '/policies', '/knowledge/answers', '/knowledge/documents', '/flows', '/flows/lost_card_line', '/lines', '/users', '/admin/privacy', '/audit', '/settings', '/simulator', '/team', '/queue', '/alerts', '/quality', '/customers/locks'];
   for (const role of ['agent', 'supervisor', 'admin', 'superuser']) {

@@ -2439,7 +2439,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (eng := getattr(app.state, "escalation", None)) is not None:
                 for agent, trig, why, *attach in fire:
                     try:
-                        eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}))
+                        eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}),
+                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # capped per peer like /escalate (ADR 0097)
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 

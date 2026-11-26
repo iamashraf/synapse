@@ -195,3 +195,39 @@ def test_a_call_without_a_peer_has_its_own_count(w):
             assert esc(w, cid, h).json()["mode"] == "waiting"
             cancel(w, cid, h)
     assert all(esc(w, cid, h).json()["eid"] is None for cid, h in cids)
+
+
+def test_a_repeated_hop_limit_escalation_from_call_state_is_capped_and_says_the_line(w):
+    """The call-state trigger: each refused handoff past the limit fires hop_limit again once the last row has closed."""
+    from tests.test_callstate import handoff, worker
+    call = w.c.post("/calls", headers=gw()).json()
+    a = call["call_id"]
+    call["worker_token"] = w.app.state.calls[a]["worker_token"]
+    w.c.post(f"/calls/{a}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
+    w.app.state.calls[a]["record"].hops = 6
+    eng = w.app.state.escalation
+    for _ in range(2):
+        assert handoff(w.c, call, "lost_card").status_code == 403
+        assert eng.store.open_escalation_of(a).trigger == "hop_limit"
+        eng.cancel(a)
+    assert handoff(w.c, call, "lost_card").status_code == 403  # the answer never changes
+    assert eng.store.open_escalation_of(a) is None
+    assert eng.directive_json(a, 0)[-1]["key"] == "escalation_limit"  # the worker's directive poll says it
+
+
+def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_the_legacy_row_names_the_cap(tmp_path, monkeypatch):
+    """The chain's outcome row of a gated worker route carries no reason on success (every escalation.raise alike)."""
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    token_file(tmp_path, monkeypatch)
+    monkeypatch.setenv("ESCALATIONS_PER_PEER_HOUR", "1")
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    w.ready()
+    a, ha = peer_call(w)
+    esc(w, a, ha)
+    cancel(w, a, ha)
+    assert esc(w, a, ha).json()["eid"] is None
+    rows = chain_rows(chain, action="escalation.raise", call_id=a)
+    assert [(r["kind"], r["decision"], r["reason"]) for r in rows][-2:] == [("attempt", "allow", "allowed"), ("outcome", "ok", "")]
+    assert [x["reason"] for x in w.rows() if x["action"] == "escalation.raise" and x["call_id"] == a][-1] == "escalation limit"
+    assert PEER not in str(rows)

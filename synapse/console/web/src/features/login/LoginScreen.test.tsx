@@ -395,7 +395,7 @@ describe('login screen: recent usernames', () => {
     rememberUsername('bea');
     rememberUsername('ari');
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
-    const field = screen.getByRole('combobox', { name: 'Username' });
+    const field = await screen.findByRole('combobox', { name: 'Username' }); // the sign-in combobox loads lazily (ui/LazyAutocomplete)
     expect(field.getAttribute('autocomplete')).toBe('username');
     await user.type(field, 'a');
     const list = await screen.findByRole('listbox', { name: messages.recentUsernames });

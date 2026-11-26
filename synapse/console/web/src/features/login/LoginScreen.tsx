@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRecentUsernames } from '@/auth';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
-import { Autocomplete, Banner, Button, Field, Input } from '@/ui';
+import { Banner, Button, Field, Input, LazyAutocomplete } from '@/ui';
 import { messages } from './messages';
 import { loginTestIds } from './testIds';
 
@@ -99,7 +99,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
               const common = { ...control, ref: first, 'data-testid': loginTestIds.username, autoComplete: 'username', onBlur: () => { setTouched((previous) => ({ ...previous, username: true })); } };
               // Remembered names make the field a combobox with suggestions; without any it stays a plain input.
               return names.length === 0 ? <Input {...common} value={username} onChange={(event) => { setUsername(event.target.value); }} /> : (
-                <Autocomplete
+                <LazyAutocomplete
                   {...common}
                   value={username}
                   onValueChange={setUsername}

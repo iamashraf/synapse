@@ -89,3 +89,29 @@ def test_no_token_reaches_the_audit_file(tmp_path):
     token = fresh(app, call).json()["token"]
     text = (tmp_path / "audit.jsonl").read_text()
     assert token not in text and call["keypad_token"] not in text  # the decision row is the policy chain's (P3r)
+
+
+def test_a_refresh_writes_an_attempt_and_an_outcome_row_and_a_refusal_closes_its_attempt(tmp_path):
+    """A refresh mints a token, so it is state-changing like staff.escalation_mine: every attempt has its outcome."""
+    from test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    app = make_app(tmp_path, audit_chain=chain)
+    call = client(app).post("/calls").json()
+    assert [fresh(app, call).status_code for _ in range(6)] == [200] * 5 + [429]
+    client(app).post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    assert fresh(app, call).status_code == 404
+    rows = [(r["kind"], r["decision"]) for r in chain_rows(chain, action="call.token_refresh")]
+    assert rows == [("attempt", "allow"), ("outcome", "ok")] * 5 + [("attempt", "allow"), ("outcome", "error")] * 2
+
+
+def test_every_state_changing_caller_route_closes_its_attempt(tmp_path):
+    """The outcome row is the caller gate's, so chat-leg and voice forget (already state-changing) close theirs too."""
+    from test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    app = make_app(tmp_path, audit_chain=chain, dispatcher=LK())
+    call = client(app).post("/calls").json()
+    h = {"X-Keypad-Token": call["keypad_token"]}
+    assert client(app).post(f"/calls/{call['call_id']}/chat-leg", headers=h).status_code == 200
+    assert client(app).post(f"/calls/{call['call_id']}/voice/forget", headers=h).status_code == 409  # not verified
+    for action, last in (("call.chat_leg", "ok"), ("call.voice_forget", "error")):
+        assert [(r["kind"], r["decision"]) for r in chain_rows(chain, action=action)] == [("attempt", "allow"), ("outcome", last)]

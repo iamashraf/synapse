@@ -114,7 +114,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "escalation.decline", "call.flag", "call.guard_flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.summary_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.caller_verify_start", "call.caller_verify_code",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-          "call.chat_leg", "call.feedback",
+          "call.chat_leg", "call.feedback", "call.token_refresh",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over"}

@@ -333,6 +333,14 @@ class SidRequired(HTTPException):
     """A worker request on a voice or chat+voice call carried no participant sid. The answer has a code a worker can match."""
 
 
+class NotFound(HTTPException):
+    """The plain 404 a caller route gives for a call it cannot serve; its chain outcome row says the registered "not found"."""
+    audit_reason = "not found"
+
+    def __init__(self):
+        super().__init__(404)
+
+
 class Reverify(HTTPException):
     """A request carried a new participant's sid: the verification is dropped and the answer says so."""
 
@@ -1209,6 +1217,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    call_id=call_id, customer=call["customer_id"])
             if not d.allow:
                 deny(d, authed=audience is not None)
+            with recorded(request, subject, action, call_id, call["customer_id"]) as armed:  # a state-changing act's outcome row
+                armed.on = True
+                yield
         return Depends(gate)
 
     def refuse_oversize(call_id, size, authorization):
@@ -2529,7 +2540,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """One rating and a short comment after the call; the comment is masked before it is stored, and no row carries it."""
         budget(feedback_w, call_id)
         if call_id not in calls:  # an ended call that left memory (restart): the gate read it from the store, mutate cannot
-            raise HTTPException(404)
+            raise NotFound()
         with mutate(call_id) as call:
             if call["state"] != "ended":
                 raise HTTPException(409, "call not ended")
@@ -2592,7 +2603,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             call = calls.get(call_id)
             if call is None or call["state"] == "ended" or call.get("channel", "voice") == "chat":
-                raise HTTPException(404)  # unknown, ended or chat only: one answer; a chat call's voice token comes from voice-leg
+                raise NotFound()  # unknown, ended or chat only: one answer; a chat call's voice token comes from voice-leg
             budget(token_w, call_id)
             return {"token": caller_jwt(call), "livekit": livekit_info()}
 

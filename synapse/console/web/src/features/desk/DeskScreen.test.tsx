@@ -458,6 +458,18 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('keeps the wrap-up form open when the header toggle leaves wrap-up, and saves it', async () => {
+    const user = await acceptChat();
+    serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'offline', disposition: 'callback_needed' })
+      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined)); // the server moves a wrap-up by hand (ADR 0090)
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Offline' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true'); });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('You are offline');
+  });
+
   it('hands the call back to the AI from the desk, lands in wrap-up, and saves', async () => {
     const user = await acceptChat();
     await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));

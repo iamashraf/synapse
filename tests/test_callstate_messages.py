@@ -121,6 +121,11 @@ REFUSED = [
     ("4\u200b8\u200b2\u200b1", "zero-width spaces, removed first"),
     ("14 March 1988", "a date of birth"),
     ("born on the fourteenth of March eighty eight", "a spoken date of birth"),
+    ("my date of birth is 14/03/1988", "a numeric date of birth"),
+    ("dob 14-03-88", "a short date of birth"),
+    ("born 14 March 2015", "a child's date of birth: a recent year is still a birth"),
+    ("+4111 1111 1111 1111", "a card with a plus in front: the phone exemption stops at 15 digits"),
+    ("my pin is four thousand eight hundred and twenty one", "a pin in hundreds and thousands"),
 ]
 PASSED = [
     ("my order number is 12345", "order number"),
@@ -134,6 +139,7 @@ PASSED = [
     ("press 1 please", "a menu key"),
     ("effective 1 January 2026", "an effective date"),
     ("I tried my pin 3 times", "pin, but 1 digit"),
+    ("it's 482913", "a code with a word before it and no cue: passes, stored masked (ADR 0092 costs)"),
 ]
 
 

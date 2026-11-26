@@ -190,16 +190,16 @@ _NEAR_CUE = re.compile(rf"(?i)(?<![a-z])(?:card|code)(?:[\s:#=,.\-]+(?:number|no
 def chat_secret(text: str) -> bool:
     """True when a chat message plausibly carries a secret, so the chat refuses it (ADR 0092). Narrower than `redact_keypad`,
     which still masks every 4+ digit run in what is stored and shown. Refused: a run of 12 or more digits (a card, Luhn not
-    checked), a message that is only a 4 to 8 digit code, a run of 3 or more next to a strong cue anywhere in the message
-    (pin, cvv, otp, password, ...), 4 or more right after "card" or "code", and a date with a birth-like year. Number words count
-    as `redact_keypad` counts them. A run after "+" is a phone number. English words only."""
+    checked; after "+" a phone number up to 15), a message that is only a 4 to 8 digit code, a run of 3 or more anywhere in a
+    message that names a secret (pin, cvv, otp, password, ...) or a birth (born, dob, ...), 4 or more right after "card" or
+    "code", and a dated year that is not 2011 to 2099. Number words count as `redact_keypad` counts them. English words only."""
     text = _normalise(text)
     weight = lambda run: sum(_weight(i.group()) for i in _ITEM_RE.finditer(run))  # noqa: E731
-    runs = [weight(m.group()) for m in _RUN.finditer(text) if text[max(0, m.start() - 1):m.start()] != "+"]
+    phone = lambda m, n: text[max(0, m.start() - 1):m.start()] == "+" and n <= 15  # noqa: E731
     bare = text.strip(" \t\n.,!?")
-    return (any(n >= 12 for n in runs)
+    return (any(n >= 12 and not phone(m, n) for m in _RUN.finditer(text) for n in [weight(m.group())])
             or (bool(_RUN.fullmatch(bare)) and 4 <= weight(bare) <= 8)
-            or (bool(_CUE.search(text)) and any(n >= 3 for n in runs))
+            or (bool(_CUE.search(text) or _BIRTH.search(text)) and any(weight(m.group()) >= 3 for m in _CUED_RUN.finditer(text)))
             or any(weight(m["run"]) >= 4 for m in _NEAR_CUE.finditer(text))
             or any(m["y"] and not _DATE_YEAR.fullmatch(m["y"].strip(" ,.-'")) for m in _DATE.finditer(text)))
 

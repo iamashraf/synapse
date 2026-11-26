@@ -4,7 +4,7 @@ Every state change writes its console audit rows (closed reason codes, `flow@ver
 and calls the store with actor `u<user id>` and channel `console`. The seams a later task fills in are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
 call-state took it. The default `adopt` refuses (a bind is never 200 without call-state); `publish_event` defaults to doing nothing.
-A publish needs no push to call-state: it re-checks the flow set's stamp on every call and adopts a change itself.
+A publish needs no push to call-state: it re-checks the flow set's stamp at each call start and adopts a change itself.
 """
 import json
 import logging

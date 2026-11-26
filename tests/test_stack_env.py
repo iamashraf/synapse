@@ -281,3 +281,21 @@ def test_up_no_longer_passes_the_reset_token_through_the_environment():
     case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]
     assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case and '"") export SYNAPSE_TEST_POSTURE= ;;' in case
     assert "TEST_RESET_TOKEN" not in case  # the token is a mounted file, read by the service only in the test posture
+
+
+def test_secrets_check_prints_names_modes_and_states_and_fails_on_a_difference(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LIVEKIT_API_KEY=APIabc\nLANGFUSE_SALT=dummy-salt-a\n")
+    assert run(tmp_path).returncode == 0
+    check = f'ROOT="{STACK.parents[1]}"; secrets_check'
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "langfuse/salt" in r.stdout and "same as .env" in r.stdout and "compose inline credentials: PASS" in r.stdout
+    sec(tmp_path, "langfuse/salt").write_text("dummy-salt-b")
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 1 and "DIFFERS from .env" in r.stdout
+    sec(tmp_path, "langfuse/redis_auth").unlink()
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 1 and "MISSING" in r.stdout
+    values = [p.read_text() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()]
+    assert not [v for v in values if v in r.stdout + r.stderr]

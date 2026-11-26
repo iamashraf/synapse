@@ -268,7 +268,7 @@ secrets_check() {
     [ "$mode" = 600 ] || rc=1
     line=none
     if grep -q "^$k=" "$ENV_FILE" 2>/dev/null; then
-      if [ "$(env_line_value "$k")" = "$(cat "$f")" ]; then line="same as .env (remove the line at rollout step 12)"; else line="DIFFERS from .env"; fi
+      if [ "$(env_line_value "$k")" = "$(cat "$f")" ]; then line="same as .env (remove the line at rollout step 12)"; else line="DIFFERS from .env"; rc=1; fi
     fi
     printf '%-30s mode %s  %s\n' "${pair#*=}" "$mode" "$line"
   done

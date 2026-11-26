@@ -23,9 +23,11 @@ def test_plain_secret_refused_under_strict_and_missing_fails_closed(monkeypatch)
         agent.use_livekit_credentials({"LIVEKIT_API_KEY": "APIid"})
 
 
-def test_import_does_not_read_the_secret(monkeypatch):
-    import importlib
-    # the SDK writes LIVEKIT_API_SECRET into a running worker's env beside _FILE: a re-import must not refuse that
-    monkeypatch.setenv("LIVEKIT_API_SECRET_FILE", "/nonexistent")
-    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
-    importlib.reload(agent)
+def test_import_does_not_read_the_secret():
+    import os
+    import subprocess
+    import sys
+    # the SDK writes LIVEKIT_API_SECRET into a running worker's env beside _FILE: an import in a job process must not refuse that
+    env = {**os.environ, "LIVEKIT_API_SECRET": "f" * 32, "LIVEKIT_API_SECRET_FILE": "/nonexistent", "SYNAPSE_REQUIRE_SECRET_FILES": "1"}
+    r = subprocess.run([sys.executable, "-c", "import synapse.workers.agent"], env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]

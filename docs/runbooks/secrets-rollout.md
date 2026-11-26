@@ -8,6 +8,7 @@ This runbook moves the live stack's credentials from environment values to files
 - Use the overlays the stack runs with. Today that is `O="STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1"`.
 - Recreate with `env $O scripts/stack.sh recreate <service>`. It runs `compose up -d --no-deps --force-recreate` on that service only.
 - Verify each step three ways: the service is healthy (`scripts/stack.sh status`), its feature works, and `scripts/check_inspect_clean.sh` prints `PASS <container>`. The script prints names and PASS/FAIL only.
+- No `scripts/stack.sh up` (or `down`) until step 12 is done: `up` recreates services on the new wiring all at once. The certificate renewer only runs `podman restart`, which keeps each container's old wiring.
 - Steps 6 to 11 recreate shared Langfuse services and pause sibling project's traces. Get the owner's GO and warn sibling project first.
 
 ## Rollback for any step
@@ -15,18 +16,18 @@ This runbook moves the live stack's credentials from environment values to files
 The old compose still works until step 12, because `.env` keeps its lines. To roll back one service:
 
 ```sh
-git checkout b9fd78c7 -- deploy/compose.yaml deploy/compose.mtls.yaml   # the pre-0110 files, working tree only
+git restore --source b9fd78c7 --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml   # the pre-0110 files, nothing staged
 env $O scripts/stack.sh recreate <service>
-git checkout HEAD -- deploy/compose.yaml deploy/compose.mtls.yaml       # back to 0110; that service stays on the old wiring
+git restore --source HEAD --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml       # back to 0110; that service stays on the old wiring
 ```
 
-The new image reads a plain value with a warning, so an app service rolled back this way starts. Do not roll back past step 12.
+The new image reads a plain value with a warning, so an app service rolled back this way starts. The image's source id does not cover the compose files, so `recreate` does not call the image stale. Do not roll back past step 12.
 
 ## Steps
 
 | # | What | Command | Feature check |
 |---|---|---|---|
-| 1 | Copy each `.env` value into its file (no container changes) | `scripts/stack.sh ensure-secrets`, then `scripts/stack.sh secrets-check` | every file `mode 600  same as .env` |
+| 1 | Copy each `.env` value into its file (no container changes) | `scripts/stack.sh ensure-secrets`, then `scripts/stack.sh secrets-check` | no MISSING, no DIFFERS (exit 0); `livekit/keys` has no `.env` line |
 | 2 | New image; console and knowledge get the start-up check | `scripts/build_images.sh app`, then `env $O scripts/stack.sh recreate console knowledge` | console login, an answers page |
 | 3 | callstate: livekit secret, tracing key, test token | `env $O scripts/stack.sh recreate callstate` | a call starts; a trace lands in Langfuse |
 | 4 | memory: tracing key | `env $O scripts/stack.sh recreate memory` | a recall in a call; a memory span in Langfuse |

@@ -32,7 +32,8 @@ MOVE_REASON = {"queued": "escalation queued", "offered": "escalation offered", "
                "closed": "escalation closed"}
 
 _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
-_CAP_EXEMPT = ("regulated_topic",)  # fraud, bereavement, vulnerability: refusing one is the costly failure, so never capped (ADR 0097)
+_CAP_EXEMPT = ("regulated_topic",  # fraud, bereavement, vulnerability: refusing one is the costly failure, so never capped (ADR 0097)
+               "account_locked")  # once per call; only a person can help, and behind carrier NAT a shared peer's count would strand them
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20

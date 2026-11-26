@@ -159,8 +159,8 @@ def test_the_hour_slides(w):
     assert esc(w, a, ha).json()["mode"] == "waiting"
 
 
-@pytest.mark.parametrize("trigger,reason", [("ai_flag", "cannot_help"), ("regulated_topic", "fraud")])
-def test_high_priority_and_regulated_topics_are_exempt_and_not_counted(w, trigger, reason):
+@pytest.mark.parametrize("trigger,reason", [("ai_flag", "cannot_help"), ("regulated_topic", "fraud"), ("account_locked", "account_locked")])
+def test_high_priority_regulated_topics_and_a_locked_account_are_exempt_and_not_counted(w, trigger, reason):
     a, ha = peer_call(w)
     for _ in range(3):
         assert esc(w, a, ha, trigger, reason).json()["mode"] == "waiting"

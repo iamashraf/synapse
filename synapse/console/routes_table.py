@@ -6,7 +6,7 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "desk.transfer", "sim.run"),
-    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
+    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run",
                    "customers.unlock"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
@@ -71,6 +71,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("DELETE", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("POST", "/api/calls/{call_id}/monitor/renew", "calls.monitor"),
+    ("POST", "/api/calls/{call_id}/take-over", "calls.take_over"),
     ("GET", "/api/agent/aside", "desk.handle"),
     ("GET", "/api/team/presence", "calls.watch"),
     ("GET", "/api/queue/overview", "calls.watch"),

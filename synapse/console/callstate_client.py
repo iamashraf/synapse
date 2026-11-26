@@ -23,7 +23,8 @@ UNLOCK_PATHS = {"pin": "pin_unlock", "dob": "dob_unlock"}  # a closed map: no ot
 # call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
-                      "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited"})
+                      "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited",
+                      "take_over_forbidden", "take_over_refused", "take_over_busy", "take_over_rate_limited"})
 # the transfer refusals: the console's own status and words, so call-state's text never travels on
 OWN_REFUSALS = {"bad_target": (422, "That queue cannot take a transfer."),
                 "target_unavailable": (409, "That queue cannot take the call right now."),

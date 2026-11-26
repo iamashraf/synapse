@@ -4632,6 +4632,43 @@
         "summary": "Call Refusals"
       }
     },
+    "/api/calls/{call_id}/take-over": {
+      "post": {
+        "operationId": "take_over_api_calls__call_id__take_over_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Over"
+      }
+    },
     "/api/catalogue": {
       "get": {
         "operationId": "get_catalogue_api_catalogue_get",

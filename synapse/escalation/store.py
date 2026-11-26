@@ -61,6 +61,7 @@ class EscalationStore:
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
             if "left_at" not in cols:  # a database from before the leaving mark
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
@@ -223,6 +224,10 @@ class EscalationStore:
     @_guard
     def closed_in(self, qid: str) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
+
+    @_guard
+    def queued_since(self, t: float) -> list[Escalation]:
+        return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE queued_at >= ?", (t,))]
 
     @_guard
     def all_open(self) -> list[Escalation]:

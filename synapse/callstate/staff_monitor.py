@@ -46,9 +46,38 @@ def _presence(p, now: float, busy: dict[str, str]) -> tuple[str, str | None]:
     return p.state, None
 
 
+def _window(rows, now: float, today: bool) -> dict | None:
+    """The team tiles for escalations queued in one window. None when nothing was offered: no data, never zeros.
+
+    Service level counts a wait once it is decided: answered, ended unanswered, or still waiting past the row's own target.
+    Desk-wide, like the queue rows: an unanswered wait has no owner to scope it by. A transfer is its own offer."""
+    if not rows:
+        return None
+    answered = [e for e in rows if e.accepted_at is not None]
+    decided = [e for e in rows if e.accepted_at is not None or e.state not in WAITING or now - e.queued_at > e.snapshot.sl_target_s]
+    met = sum(1 for e in answered if e.accepted_at - e.queued_at <= e.snapshot.sl_target_s)
+    # shortcut: handle time is live time only (live to end); the row keeps no wrap-up end, add one to count wrap-up
+    handled = [e.ended_at - e.live_at for e in rows if e.live_at is not None and e.ended_at is not None]
+    return {"service_level": round(met / len(decided), 4) if decided else None,
+            "asa_seconds": round(sum(e.accepted_at - e.queued_at for e in answered) / len(answered)) if answered else None,
+            "handle_seconds": round(sum(handled) / len(handled)) if today and handled else None,
+            "returned_to_ai": sum(1 for e in rows if e.state == "returned" and e.accepted_at is None) if today else None,
+            # shortcut: escalation and containment rates need ended-call counts and consults do not exist yet; null (no data) until they do
+            "escalation_rate": None, "containment_rate": None, "consults": None}
+
+
+def windows(store, now: float) -> dict:
+    """Last hour and today (UTC midnight; queues carry a tz but the desk has no one site zone yet). One read, bounded by time."""
+    day = now - now % 86400
+    rows = store.queued_since(min(day, now - 3600))
+    return {"hour": _window([e for e in rows if e.queued_at >= now - 3600], now, False),
+            "today": _window([e for e in rows if e.queued_at >= day], now, True)}
+
+
 def view(ctx: Ctx, eng: EscalationEngine) -> dict:
     with eng.lock:
         now, open_, people, queues = eng.clock(), eng.store.all_open(), eng.store.all_presence(), eng.store.queues()
+        metrics = windows(eng.store, now)
     names = {q.qid: q.name for q in queues}
     busy = {(e.owner if e.state in ("connecting", "live") else e.offered_to): e.call_id
             for e in open_ if e.state in ("connecting", "live", "offered") and (e.owner or e.offered_to)}
@@ -81,7 +110,7 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
             alerts.append({"id": _id(call_id, kind), "kind": kind, "call_id": call_id, "caller_label": _label(call_id),
                            "line": _line(ctx, call_id), "detail_code": value, "raised_at": at, "waited_seconds": None})
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
-    return {"server_time": _iso(now), "members": members, "queues": counts,
+    return {"server_time": _iso(now), "members": members, "queues": counts, "metrics": metrics,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,
                          "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": _iso(e.queued_at)} for e in waiting],
             "alerts": alerts[:MAX_ALERTS], "truncated": len(alerts) > MAX_ALERTS}

@@ -882,6 +882,45 @@
         "title": "ConnectorIn",
         "type": "object"
       },
+      "Consults": {
+        "properties": {
+          "answer_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Rate"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "median_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Seconds"
+          }
+        },
+        "title": "Consults",
+        "type": "object"
+      },
       "CostReport": {
         "properties": {
           "roles": {
@@ -3203,15 +3242,110 @@
         "title": "Waiting",
         "type": "object"
       },
+      "Window": {
+        "description": "Every measure is null when its denominator is 0 (no data), never 0. Rates are 0 to 1.",
+        "properties": {
+          "asa_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asa Seconds"
+          },
+          "consults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Consults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "containment_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Containment Rate"
+          },
+          "escalation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Rate"
+          },
+          "handle_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle Seconds"
+          },
+          "returned_to_ai": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned To Ai"
+          },
+          "service_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Level"
+          }
+        },
+        "title": "Window",
+        "type": "object"
+      },
       "Windows": {
         "properties": {
           "hour": {
-            "title": "Hour",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Window"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "today": {
-            "title": "Today",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Window"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "Windows",

@@ -40,9 +40,26 @@ class TeamQueue(BaseModel):
     target_seconds: int
 
 
+class Consults(BaseModel):
+    count: int | None = None
+    answer_rate: float | None = None
+    median_seconds: int | None = None
+
+
+class Window(BaseModel):
+    """Every measure is null when its denominator is 0 (no data), never 0. Rates are 0 to 1."""
+    service_level: float | None = None
+    asa_seconds: int | None = None
+    handle_seconds: int | None = None
+    escalation_rate: float | None = None
+    containment_rate: float | None = None
+    returned_to_ai: int | None = None
+    consults: Consults | None = None
+
+
 class Windows(BaseModel):
-    hour: None = None  # shortcut: no service-level, speed-of-answer or handle-time history yet; both windows are null (no data)
-    today: None = None
+    hour: Window | None = None  # null: nothing was offered in the window
+    today: Window | None = None
 
 
 class TeamView(BaseModel):
@@ -119,7 +136,8 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.get("/team/presence", response_model=TeamView)
     async def team(request: Request, who: Subject = Depends(require(ACTION))):
         return await fetch(request, who, lambda raw, ctx, me: TeamView.model_validate({
-            "server_time": raw["server_time"], "members": scoped(ctx, me, raw["members"]), "queues": raw["queues"], "metrics": {}}))
+            "server_time": raw["server_time"], "members": scoped(ctx, me, raw["members"]), "queues": raw["queues"],
+            "metrics": raw.get("metrics") or {}}))  # an older call-state sends none: the tiles show no data
 
     @r.get("/queue/overview", response_model=QueueView)
     async def queue(request: Request, who: Subject = Depends(require(ACTION))):

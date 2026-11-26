@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.providers.secrets import secret_from_env
 from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
 from opentelemetry import context as otel_context
@@ -308,7 +309,8 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
         return None
     headers = None
     if not relay:
-        public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
+        public = env.get("LANGFUSE_PUBLIC_KEY", "")  # the key id: config
+        secret = (s := secret_from_env("LANGFUSE_SECRET_KEY", env, required=False)) and s.reveal()
         if not public or not secret:
             raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
         headers = exporter_headers(public, secret)

@@ -110,7 +110,7 @@ h1, h2, h3 { overflow-wrap: anywhere; }
   }
   .side.is-open { visibility: visible; }
   /* The drawer shows the labels: the rail's name tooltips would only repeat them. */
-  .app.is-rail .side .tip-text { display: none; }
+  .tip-pop.tip-rail { display: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim); }
 }
 @media (max-width: 767.98px) {
@@ -127,8 +127,6 @@ h1, h2, h3 { overflow-wrap: anywhere; }
   .app.is-rail .nav > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .app.is-rail .nav { justify-content: center; padding: 0; }
   .app.is-rail .nav-group { align-items: stretch; }
-  .app.is-rail .side .tip { display: flex; flex-direction: column; }
-  .app.is-rail .side .tip-text { top: 50%; left: calc(100% + var(--tip-gap)); transform: translateY(-50%); }
   .app.is-rail .main { padding: 0; overflow: hidden; }
   .app.is-rail .main > .col { height: 100%; gap: 0; }
 }

@@ -226,7 +226,7 @@ async function effectiveChecks(page, name, theme) {
 /** The bar's height, how far anything drawn runs past its right edge (tooltip text aside), whether its three groups sit side by side, and whether the name is cut. */
 const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluate((el) => {
           const box = el.getBoundingClientRect();
-          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
+          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-pop') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
           const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
           const h1 = el.querySelector('h1');
           const spill = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => {

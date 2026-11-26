@@ -166,7 +166,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
                     <span>{entry.label}</span>
                   </Link>
                 );
-                return rail ? <Tooltip key={entry.id} text={entry.label}>{link}</Tooltip> : <Fragment key={entry.id}>{link}</Fragment>;
+                return rail ? <Tooltip key={entry.id} text={entry.label} side="right" className="tip-rail">{link}</Tooltip> : <Fragment key={entry.id}>{link}</Fragment>;
               })}
             </div>
           ))}

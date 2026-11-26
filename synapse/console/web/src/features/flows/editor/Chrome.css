@@ -63,4 +63,3 @@
 @media (max-width: 1360px) { .flows-bar-crumb, .flows-editor-sha { display: none; } }
 
 /* A bar tooltip grows leftwards from the right edge of its trigger, so it stays on a narrow screen. */
-.flows-bar-mid .tip-text, .flows-bar-end .tip-text { left: auto; right: 0; transform: none; }

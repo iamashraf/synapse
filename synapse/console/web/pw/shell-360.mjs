@@ -31,9 +31,11 @@ for (const role of ['agent', 'supervisor', 'admin', 'superuser']) {
     const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     console.log(`${role} ${p}: scrollWidth ${sw} clientWidth ${cw} ${sw <= cw ? 'ok' : 'FAIL'}`);
     if (sw > cw) failed++;
-    for (const tip of await page.locator('.top .tip').all()) { // every top-bar tooltip, shown, fits in the viewport
+    for (const tip of await page.locator('.top [data-tip]').all()) { // every top-bar tooltip, shown, fits in the viewport
+      if (!(await tip.isVisible())) continue;
       await tip.hover();
-      const box = await tip.locator('.tip-text').boundingBox();
+      await page.locator('.tip-pop').last().waitFor({ state: 'visible', timeout: 2000 }).catch(() => undefined);
+      const box = await page.locator('.tip-pop').last().boundingBox();
       const fits = box !== null && box.x >= 0 && box.x + box.width <= cw;
       console.log(`  tooltip x ${box && Math.round(box.x)}..${box && Math.round(box.x + box.width)} ${fits ? 'ok' : 'FAIL'}`);
       if (!fits) failed++;

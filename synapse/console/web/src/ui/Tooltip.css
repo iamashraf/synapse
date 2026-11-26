@@ -1,11 +1,5 @@
-.tip { position: relative; display: inline-flex; }
-.top-end .tip-text { left: auto; right: 0; transform: none; } /* the trigger sits at the right edge: grow leftwards so the text stays on screen */
-.tip-text {
-  position: absolute;
-  top: calc(100% + var(--tip-gap));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-overlay);
+/* The tooltip surface (ui/Tooltip). Placement and flipping come from the positioner. Tokens only. */
+.tip-pop {
   background: var(--text);
   color: var(--text-inverse);
   font-size: var(--fs-xs);
@@ -13,12 +7,9 @@
   padding: var(--s-1) var(--s-2);
   border-radius: var(--r-1);
   width: max-content;
-  max-width: min(var(--toast-w), calc(100vw - 2 * var(--s-4)));
+  max-width: min(var(--toast-w), var(--available-width, 100vw));
   overflow-wrap: anywhere;
-  opacity: 0;
-  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--dur-1) var(--ease) var(--dur-1);
+  transition: opacity var(--dur-1) var(--ease);
 }
-.tip:hover .tip-text, .tip:focus-within .tip-text { opacity: 1; visibility: visible; }
-.tip[data-dismissed] .tip-text { opacity: 0; visibility: hidden; }
+.tip-pop[data-starting-style], .tip-pop[data-ending-style] { opacity: 0; }

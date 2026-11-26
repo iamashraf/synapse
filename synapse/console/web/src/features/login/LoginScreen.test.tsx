@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { endpoints, request as apiRequest, setTransport, type Transport } from '@/api';
@@ -390,13 +390,24 @@ describe('login screen: recent usernames', () => {
   const stored = () => window.localStorage.getItem('synapse.recent-usernames');
   const clear = messages.clearRecent;
 
-  it('offers remembered names as datalist options on the username field', () => {
+  it('offers remembered names as suggestions on the username field (a combobox), filtered by what is typed', async () => {
+    const user = userEvent.setup();
     rememberUsername('bea');
     rememberUsername('ari');
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
-    expect(screen.getByLabelText('Username').getAttribute('list')).toBe('recent-usernames');
-    const options = [...document.querySelectorAll('datalist#recent-usernames option')].map((o) => o.getAttribute('value'));
-    expect(options).toEqual(['ari', 'bea']);
+    const field = screen.getByRole('combobox', { name: 'Username' });
+    expect(field.getAttribute('autocomplete')).toBe('username');
+    await user.type(field, 'a');
+    const list = await screen.findByRole('listbox', { name: messages.recentUsernames });
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['ari']);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect((field as HTMLInputElement).value).toBe('ari');
+  });
+
+  it('is a plain text field when nothing is remembered', () => {
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    expect(screen.getByRole('textbox', { name: 'Username' })).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('hides Clear when nothing is remembered', () => {
@@ -409,7 +420,7 @@ describe('login screen: recent usernames', () => {
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     await userEvent.click(screen.getByRole('button', { name: clear }));
     expect(stored()).toBeNull();
-    expect(document.querySelectorAll('datalist#recent-usernames option')).toHaveLength(0);
+    expect(screen.queryByRole('combobox', { name: 'Username' })).toBeNull();
     expect(screen.queryByRole('button', { name: clear })).toBeNull();
   });
 

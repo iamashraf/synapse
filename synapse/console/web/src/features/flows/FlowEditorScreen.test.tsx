@@ -179,7 +179,7 @@ describe('Changes view', () => {
     await canvas();
     const before = within(screen.getByRole('group', { name: 'Flow canvas' })).getAllByRole('button', { name: /, (AI|Confirm|Action|Hand to a person|End|Say)/ }).length;
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
     await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     expect(await screen.findByText('Unsaved edits are not shown here. Save draft to include them.')).toBeTruthy();
     await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
@@ -287,7 +287,7 @@ describe('Versions view', () => {
     renderApp('/flows/lost_card_line?version=v005');
     await canvas();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
     await userEvent.click(screen.getByRole('tab', { name: 'Versions' }));
     await screen.findByRole('table', { name: 'Versions of lost_card_line' });
     const row = rowOf('v4');

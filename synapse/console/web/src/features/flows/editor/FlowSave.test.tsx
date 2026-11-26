@@ -14,7 +14,7 @@ const open = async (path = '/flows/card-lost?version=v003') => {
 const saveButton = () => screen.getByRole('button', { name: 'Save draft' });
 const addStep = async (label: string) => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-  await userEvent.click(await screen.findByRole('button', { name: `Add step: ${label}` }));
+  await userEvent.click(await screen.findByRole('option', { name: `Add step: ${label}` }));
 };
 const addSay = () => addStep('Say');
 /** Answers the given routes with a scenario; the rest as normal. */

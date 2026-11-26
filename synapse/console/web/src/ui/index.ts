@@ -1,4 +1,5 @@
 /** The public surface of ui/. Features import from '@/ui', never from a file inside it. */
+export { Autocomplete, type AutocompleteItem } from './Autocomplete';
 export { Avatar, initials, type Presence } from './Avatar';
 export { Banner } from './Banner';
 export { Button } from './Button';

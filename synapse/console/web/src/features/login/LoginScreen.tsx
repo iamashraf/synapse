@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRecentUsernames } from '@/auth';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
-import { Banner, Button, Field, Input } from '@/ui';
+import { Autocomplete, Banner, Button, Field, Input } from '@/ui';
 import { messages } from './messages';
 import { loginTestIds } from './testIds';
 
@@ -95,20 +95,20 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
             </div>
           )}
           <Field label={messages.username} hint={messages.usernameHint} {...(usernameError && { error: usernameError })}>
-            {(control) => (
-              <Input
-                {...control}
-                ref={first}
-                data-testid={loginTestIds.username}
-                value={username}
-                autoComplete="username"
-                list="recent-usernames"
-                onChange={(event) => { setUsername(event.target.value); }}
-                onBlur={() => { setTouched((previous) => ({ ...previous, username: true })); }}
-              />
-            )}
+            {(control) => {
+              const common = { ...control, ref: first, 'data-testid': loginTestIds.username, autoComplete: 'username', onBlur: () => { setTouched((previous) => ({ ...previous, username: true })); } };
+              // Remembered names make the field a combobox with suggestions; without any it stays a plain input.
+              return names.length === 0 ? <Input {...common} value={username} onChange={(event) => { setUsername(event.target.value); }} /> : (
+                <Autocomplete
+                  {...common}
+                  value={username}
+                  onValueChange={setUsername}
+                  listLabel={messages.recentUsernames}
+                  items={names.filter((n) => n.toLowerCase().startsWith(username.trim().toLowerCase()) && n !== username).map((n) => ({ id: n, label: n }))}
+                />
+              );
+            }}
           </Field>
-          <datalist id="recent-usernames">{names.map((n) => <option key={n} value={n} />)}</datalist>
           {names.length > 0 && <Button type="button" variant="quiet" onClick={forget}>{messages.clearRecent}</Button>}
           <Field label={messages.password} {...(passwordError && { error: passwordError })}>
             {(control) => (

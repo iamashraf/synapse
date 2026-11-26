@@ -50,8 +50,6 @@
   .flows-dock-sep { display: none; }
 }
 
-.flows-search-list { list-style: none; margin: var(--s-2) 0 0; padding: 0; max-height: 40vh; overflow: auto; }
-.flows-search-list .flows-flyout-item.is-current { background: var(--bg-hover); }
 .flows-strip-actions { display: flex; flex-wrap: nowrap; flex: none; gap: var(--s-2); align-items: center; }
 
 /* Scoped to the editor root: once this chunk loads, a bare element rule would restyle disabled fields on every screen. Text keeps full strength (contrast). */

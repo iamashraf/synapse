@@ -41,3 +41,11 @@
 @media (max-width: 48rem) { .item { min-height: var(--target-touch); } }
 /* A Popover holds content, not a list: room to breathe, never wider than the screen. */
 .pop-panel { width: var(--pop-panel-w); max-width: calc(100vw - 2 * var(--s-2)); max-height: var(--available-height, 100vh); padding: var(--s-3); }
+/* Autocomplete: groups with a sentence-case label, and the inline list (a search inside a dialog or flyout). */
+.pop-group { display: flex; flex-direction: column; }
+.pop-group-label { margin: var(--s-2) var(--s-2) var(--s-1); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium); color: var(--text-3); }
+.pop-inline { display: flex; flex-direction: column; gap: var(--bw); max-height: var(--pop-max-h); overflow-y: auto; }
+.pop-empty { margin: var(--s-1) var(--s-2); }
+.ac-field { position: relative; display: flex; align-items: center; }
+.ac-field .ic { position: absolute; left: var(--s-2); color: var(--text-3); pointer-events: none; }
+.ac-field .in { padding-left: var(--s-6); }

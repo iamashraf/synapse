@@ -69,10 +69,7 @@ function ScopePanel({ item }: { readonly item: RetrievalItem }) {
       </Field>
       <Field label={m.fields.citation.label} {...(item.citationLocked ? { hint: m.locked } : {})}>
         {(c) => (
-          <Select {...c} disabled={item.citationLocked} value={draft.citation ? 'yes' : 'no'} onChange={(e) => { set({ citation: e.target.value === 'yes' }); }}>
-            <option value="yes">{m.fields.citation.required}</option>
-            <option value="no">{m.fields.citation.optional}</option>
-          </Select>
+          <Select {...c} disabled={item.citationLocked} value={draft.citation ? 'yes' : 'no'} options={[{ value: 'yes', label: m.fields.citation.required }, { value: 'no', label: m.fields.citation.optional }]} onValueChange={(v) => { set({ citation: v === 'yes' }); }} />
         )}
       </Field>
       <Button variant="primary" loading={save.isPending} aria-label={m.saveFor(name)} onClick={submit}>{m.save}</Button>

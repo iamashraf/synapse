@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { PopupContainer } from './popupLayer';
 import './Dialog.css';
 
 interface DialogProps {
@@ -57,7 +58,7 @@ export function Dialog({ open, onClose, title, tone = 'default', children }: Dia
         {tone === 'danger' && <Icon name="alert" />}
         <h3 id={titleId}>{title}</h3>
       </header>
-      {open && children}
+      <PopupContainer value={ref}>{open && children}</PopupContainer>
     </dialog>
   );
 }

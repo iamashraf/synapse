@@ -170,18 +170,21 @@ describe('security in the browser (spec 6.4)', () => {
 
 const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
+/** Base UI (ADR 0084): headless popups behind our own ui/ wrappers, styled only by tokens.css. */
+const isBaseUi = (specifier: string) => specifier.startsWith('@base-ui/react/');
+const isUiFile = (path: string) => path.startsWith('/src/ui/');
 
 /** The console files that may import livekit-client (the customer page has its own). */
 const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts', '/src/features/simulator/livekit.ts'];
 
-describe('hand-rolled by decision', () => {
-  it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
+describe('the dependency list (ADR 0084 widened it for @base-ui/react in ui/ only)', () => {
+  it('imports only react, react-dom, TanStack Query, Base UI in ui/ and the app itself at run time', () => {
     const allowed = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']);
     const external = appSources
       .filter(([path]) => !path.endsWith('.css'))
       .flatMap(([path, source]) =>
         importsOf(source)
-          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)) && !(LIVEKIT_FILES.includes(path) && s === 'livekit-client'))
+          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)) && !(isUiFile(path) && isBaseUi(s)) && !(LIVEKIT_FILES.includes(path) && s === 'livekit-client'))
           .map((s) => `${path}: ${s}`),
       );
     expect(external).toEqual([]);
@@ -199,5 +202,13 @@ describe('hand-rolled by decision', () => {
     expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
     expect(importsOf("import { x } from '@xyflow/react'; import '@xyflow/react/dist/style.css';").every(isXyflow)).toBe(true);
     expect(Object.entries(sources).some(([path, source]) => isCanvasFile(path) && importsOf(source).some(isXyflow))).toBe(true);
+  });
+
+  it('lets only ui/ import @base-ui/react, by subpath (never the barrel), so features keep our wrappers', () => {
+    const outside = Object.entries(sources)
+      .filter(([path, source]) => !isUiFile(path) && importsOf(source).some((s) => s === '@base-ui/react' || isBaseUi(s)))
+      .map(([path]) => path);
+    expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
+    expect(appSources.filter(([, source]) => importsOf(source).includes('@base-ui/react')).map(([path]) => path)).toEqual([]);
   });
 });

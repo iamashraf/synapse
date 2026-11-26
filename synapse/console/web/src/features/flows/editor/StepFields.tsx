@@ -136,11 +136,17 @@ function FieldRow({ draftKey, field, value, agent, catalogue, disabled, reasonId
     <Field label={label} {...(tool?.stateChanging === true ? { hint: m.stateChanging } : {})}>
       {(c) => (
         <>
-          <Select {...c} {...lockProps(c, disabled, reasonId)} value={shown} onChange={(event) => { if (!disabled) onPatch(event.target.value === '' ? (field.required ? '' : null) : event.target.value); }}>
-            {(!field.required || shown === '') && <option value="">{field.required ? m.choose : m.none}</option>}
-            {!known && shown !== '' && <option value={shown}>{m.lineGone(shown)}</option>}
-            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
+          <Select
+            {...c}
+            {...lockProps(c, disabled, reasonId)}
+            value={shown}
+            options={[
+              ...(!field.required || shown === '' ? [{ value: '', label: field.required ? m.choose : m.none }] : []),
+              ...(!known && shown !== '' ? [{ value: shown, label: m.lineGone(shown) }] : []),
+              ...options,
+            ]}
+            onValueChange={(v) => { if (!disabled) onPatch(v === '' ? (field.required ? '' : null) : v); }}
+          />
           {line?.text !== undefined && (
             <span className="flows-inspector-fixed"><span className="sr">{m.fixedLine}: </span><UntrustedText text={line.text} /></span>
           )}

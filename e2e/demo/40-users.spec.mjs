@@ -77,9 +77,12 @@ test(`${ID} add a person, invite, team, disable`, async ({ kase }) => {
     const move = page.getByRole('dialog', { name: `Team for ${NAME}` });
     await expect(move).toBeVisible();
     const pick = move.getByLabel('Team');
-    await expect.poll(() => pick.locator('option').count()).toBeGreaterThan(1); // "No team" plus at least one team
-    const teamName = (await pick.locator('option').nth(1).textContent()).trim();
-    await pick.selectOption({ index: 1 });
+    await pick.click();
+    const options = page.getByRole('option');
+    await expect.poll(() => options.count()).toBeGreaterThan(1); // "No team" plus at least one team
+    const teamName = (await options.nth(1).textContent()).trim();
+    await options.nth(1).click();
+    await page.locator('[role="listbox"]:visible').waitFor({ state: 'hidden' });
     await team.done();
     logWrite(`assign ${NAME} to team ${teamName}`);
     await move.getByRole('button', { name: `Move ${NAME}` }).click();

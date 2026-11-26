@@ -169,10 +169,7 @@ export function TeamDialog({ open, onClose, user }: Closing & { readonly user: U
       <DialogBody>
         <Field label={m.label}>
           {(control) => (
-            <Select {...control} value={choice ?? ''} onChange={(e) => { setChoice(e.target.value === '' ? null : e.target.value); }}>
-              <option value="">{m.none}</option>
-              {teams.data?.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </Select>
+            <Select {...control} value={choice ?? ''} options={[{ value: '', label: m.none }, ...(teams.data?.items ?? []).map((t) => ({ value: t.id, label: t.name }))]} onValueChange={(v) => { setChoice(v === '' ? null : v); }} />
           )}
         </Field>
         {problem && <ProblemBanner problem={problem} />}

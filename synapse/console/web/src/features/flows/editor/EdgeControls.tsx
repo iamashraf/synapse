@@ -59,17 +59,18 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
           aria-label={m.event}
           {...lockProps({}, disabled, reasonId)}
           value={custom ? CUSTOM : edge.event}
-          onChange={(event) => {
+          options={[
+            ...(offList ? [{ value: edge.event, label: eventLabel(edge.event, catalogue) }] : []),
+            ...fixed.map((e) => ({ value: e, label: eventLabel(e, catalogue), disabled: e !== edge.event && taken.has(e) })),
+            ...(prefixes.length > 0 ? [{ value: CUSTOM, label: m.eventCustom }] : []),
+          ]}
+          onValueChange={(v) => {
             if (disabled) return;
-            if (event.target.value === CUSTOM) { setCustom(true); setDraft(offList ? edge.event : ''); return; }
+            if (v === CUSTOM) { setCustom(true); setDraft(offList ? edge.event : ''); return; }
             setCustom(false); setError(undefined); setDraft(null);
-            onPatch({ event: event.target.value });
+            onPatch({ event: v });
           }}
-        >
-          {offList && <option value={edge.event}>{eventLabel(edge.event, catalogue)}</option>}
-          {fixed.map((e) => <option key={e} value={e} disabled={e !== edge.event && taken.has(e)}>{eventLabel(e, catalogue)}</option>)}
-          {prefixes.length > 0 && <option value={CUSTOM}>{m.eventCustom}</option>}
-        </Select>
+        />
         {eventLabel(edge.event, catalogue) !== edge.event && <span className="flows-key mono" aria-hidden="true">{edge.event}</span>}
         <Button variant="danger" size="sm" icon="trash" aria-label={m.deleteEdge(edge.event, edge.to)} {...(reason === undefined ? {} : { disabledReason: reason, reasonAs: 'tooltip' as const })} onClick={onDelete}>
           {m.delete}
@@ -82,20 +83,29 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
       )}
       <Field label={m.goesTo}>
         {(c) => (
-          <Select {...c} {...lockProps(c, disabled, reasonId)} value={edge.to} onChange={(event) => { if (!disabled) onPatch({ to: event.target.value }); }}>
-            {!steps.includes(edge.to) && <option value={edge.to}>{edge.to}</option>}
-            {steps.map((id) => <option key={id} value={id}>{id}</option>)}
-          </Select>
+          <Select
+            {...c}
+            {...lockProps(c, disabled, reasonId)}
+            value={edge.to}
+            options={[...(steps.includes(edge.to) ? [] : [edge.to]), ...steps].map((id) => ({ value: id, label: id }))}
+            onValueChange={(v) => { if (!disabled) onPatch({ to: v }); }}
+          />
         )}
       </Field>
       <Field label={m.says}>
         {(c) => (
           <>
-            <Select {...c} {...lockProps(c, disabled, reasonId)} value={edge.line ?? ''} onChange={(event) => { if (!disabled) onPatch({ line: event.target.value === '' ? null : event.target.value }); }}>
-              <option value="">{m.saysNothing}</option>
-              {edge.line !== undefined && line === undefined && <option value={edge.line}>{m.lineGone(edge.line)}</option>}
-              {catalogue.lines.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-            </Select>
+            <Select
+              {...c}
+              {...lockProps(c, disabled, reasonId)}
+              value={edge.line ?? ''}
+              options={[
+                { value: '', label: m.saysNothing },
+                ...(edge.line !== undefined && line === undefined ? [{ value: edge.line, label: m.lineGone(edge.line) }] : []),
+                ...catalogue.lines.map((l) => ({ value: l.id, label: l.label })),
+              ]}
+              onValueChange={(v) => { if (!disabled) onPatch({ line: v === '' ? null : v }); }}
+            />
             {line?.text !== undefined && <span className="flows-inspector-fixed"><span className="sr">{m.fixedLine}: </span><UntrustedText text={line.text} /></span>}
           </>
         )}

@@ -1,6 +1,6 @@
 // D8b-ui: the Studio phone-numbers page driven in the UI by the admin+supervisor demo account (plain admin lacks calls.read, so the page shows "Not available").
 // Binds line `balance` to demo_d8a_flow v001 through the Change dialog, then restores main_line v004 the same way. Writes logged in writes.json.
-import { test, expect, ROLES, CONSOLE, signIn } from './lib.mjs';
+import { test, expect, ROLES, CONSOLE, signIn, pickOption } from './lib.mjs';
 import { writeFileSync } from 'node:fs';
 
 ROLES.admin = 'demo-admin-sup';
@@ -18,8 +18,8 @@ test('D8b-ui studio bind lines via UI', async ({ kase }) => {
     const row = page.getByRole('row').filter({ hasText: `${from.flow} v${Number(from.version.slice(1))}` }).filter({ hasText: /balance/i }).first();
     await row.getByRole('button', { name: /Change the version/ }).click();
     const dlg = page.getByRole('dialog');
-    await dlg.getByLabel('Flow').selectOption(to.flow);
-    await dlg.getByLabel('Version').selectOption(to.version);
+    await pickOption(page, dlg.getByLabel('Flow'), to.flow);
+    await pickOption(page, dlg.getByLabel('Version'), to.version);
     await kase.shot(page, `dialog-${confirm}`);
     await dlg.getByRole('button', { name: /^(Switch|Roll back) to/ }).click();
     await expect(dlg).toBeHidden({ timeout: 10000 });

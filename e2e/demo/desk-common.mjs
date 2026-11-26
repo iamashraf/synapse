@@ -1,6 +1,6 @@
 // Helpers shared by the desk demos 37 to 39 (area DK). Presence changes and the chat they start are logged to <case dir>/writes.json; no flow, tool or document is written.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { expect } from './lib.mjs';
+import { expect, pickOptionByLabel } from './lib.mjs';
 import { pause, THINK } from './ui.mjs';
 
 export function logWrite(dir, what) {
@@ -18,7 +18,7 @@ export async function setStatus(desk, dir, name, reason) {
     await statusButton(desk, 'Away').click();
     const dialog = desk.getByRole('dialog');
     await expect(dialog.getByText('Why are you away')).toBeVisible();
-    if (reason) await dialog.getByLabel('Reason').selectOption({ label: reason });
+    if (reason) await pickOptionByLabel(desk, dialog.getByLabel('Reason'), reason);
     await dialog.getByRole('button', { name: 'Go away' }).click();
   } else {
     await statusButton(desk, name).click();

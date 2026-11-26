@@ -1,7 +1,7 @@
 // Shared by the flow demos 04-13: the console API with the CSRF token, the write log, the flows/ backup, seeding of demo_studio_flow, and a few editor clicks.
 // Not part of the shared kit. Seeding writes through the console API only (append-only: every write is a new version) and logs each write to writes.json.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { expect, CONSOLE, FIXTURES } from './lib.mjs';
+import { expect, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { FLOW, STARTER, sameShape } from './flows-graph.mjs';
 
 export { FLOW };
@@ -123,7 +123,7 @@ export async function changeLine(page, label, flow, version, confirm) {
   await page.getByRole('button', { name: `Change the version that ${label} runs` }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  if ((await dialog.getByLabel('Flow').inputValue()) !== flow) await dialog.getByLabel('Flow').selectOption(flow);
-  await dialog.getByLabel('Version').selectOption(version);
+  if ((await dialog.getByLabel('Flow').innerText()).trim() !== flow) await pickOption(page, dialog.getByLabel('Flow'), flow); // the trigger shows the flow name (its option label)
+  await pickOption(page, dialog.getByLabel('Version'), version);
   return { dialog, confirm: dialog.getByRole('button', { name: confirm }) };
 }

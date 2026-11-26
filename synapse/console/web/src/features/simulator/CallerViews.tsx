@@ -66,9 +66,7 @@ export function Ready({ lines, callers, onStart }: { readonly lines: readonly Li
           ) : (
             <Field label={m.pretend} hint={m.pretendHint}>
               {(control) => (
-                <Select {...control} value={who} onChange={(e) => { setCustomer(e.target.value); }}>
-                  {callers.map((c) => <option key={c}>{c}</option>)}
-                </Select>
+                <Select {...control} value={who} options={callers.map((c) => ({ value: c, label: c }))} onValueChange={setCustomer} />
               )}
             </Field>
           ))}

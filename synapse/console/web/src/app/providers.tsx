@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createQueryClient, setUnauthenticatedHandler } from '@/api';
 import { AuthProvider, useCan, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
-import { RouterProvider, ToastProvider } from '@/ui';
+import { PrimitivesProvider, RouterProvider, ToastProvider } from '@/ui';
 import { SessionGate } from './SessionGate';
 import { ThemeProvider } from './theme';
 
@@ -76,16 +76,18 @@ export function AppProviders({ children, queryClient, createSource }: AppProvide
   }, [client]);
   if (!fallback.ready) return null;
   return (
-    <QueryClientProvider client={client}>
-      <RouterProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { signedInNow.current = true; ended.current = false; setSessionEnded(false); }}>
-              <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
-            </SessionGate>
-          </AuthProvider>
-        </ToastProvider>
-      </RouterProvider>
-    </QueryClientProvider>
+    <PrimitivesProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { signedInNow.current = true; ended.current = false; setSessionEnded(false); }}>
+                <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
+              </SessionGate>
+            </AuthProvider>
+          </ToastProvider>
+        </RouterProvider>
+      </QueryClientProvider>
+    </PrimitivesProvider>
   );
 }

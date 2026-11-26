@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -47,7 +48,7 @@ describe('states reference feature', () => {
     expect(await within(live()).findByText('Not available')).toBeTruthy();
     expect(within(live()).getByText(/Your role is agent/)).toBeTruthy();
 
-    await userEvent.selectOptions(screen.getByLabelText('Fixture user'), 'supervisor');
+    await pickOption(userEvent.setup(), screen.getByLabelText('Fixture user'), 'supervisor');
     expect(await within(live()).findByText('a210')).toBeTruthy();
     expect(within(live()).getByRole('table')).toBeTruthy();
   });
@@ -58,7 +59,7 @@ describe('states reference feature', () => {
     expect(screen.queryByRole('button', { name: /Take over/ })).toBeNull();
     expect(screen.getByText('Needs level 2. Caller is level 1.')).toBeTruthy();
 
-    await userEvent.selectOptions(screen.getByLabelText('Fixture user'), 'supervisor');
+    await pickOption(userEvent.setup(), screen.getByLabelText('Fixture user'), 'supervisor');
     expect(await screen.findByRole('button', { name: /Take over/ })).toBeTruthy();
   });
 

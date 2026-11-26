@@ -2,21 +2,19 @@
 .flows-flyout {
   position: absolute; left: var(--s-3); top: calc(var(--s-3) + var(--s-7) + var(--s-2)); bottom: calc(var(--s-3) + var(--s-7) + var(--s-2)); z-index: var(--z-overlay);
   width: var(--flyout-w); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2);
-  background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-pop);
+  background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); box-shadow: var(--shadow-pop);
 }
 .flows-flyout-head { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-2); }
 .flows-flyout-head h3 { margin: 0; font-size: var(--fs-sm); }
-.flows-flyout-search { position: relative; display: flex; align-items: center; }
-.flows-flyout-search .ic { position: absolute; left: var(--s-2); color: var(--text-3); pointer-events: none; }
-.flows-flyout-search .in { padding-left: var(--s-6); }
 .flows-flyout > .hint { margin: 0 var(--s-2); }
 .flows-flyout-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.flows-flyout-group { display: flex; flex-direction: column; gap: var(--s-1); }
-/* Sentence case like the sidebar section labels (.side h4): no all-caps eyebrows (design language 2). */
-.flows-flyout-group h4 { margin: var(--s-2) var(--s-2) var(--s-1); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-3); }
-.flows-flyout-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: var(--target-min); padding: 0 var(--s-2); background: transparent; color: var(--text); font: inherit; text-align: left; border: 0; border-radius: var(--r-2); cursor: pointer; }
-.flows-flyout-item:hover { background: var(--bg-hover); }
-.flows-flyout-item:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(-1 * var(--ring)); }
+.flows-flyout-list .pop-inline { max-height: none; overflow: visible; } /* the flyout list scrolls, not the inner one */
+/* The option's content inside a ui/Autocomplete .item, which owns the highlight, hover and focus ring. */
+.flows-flyout-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; padding: var(--s-1) 0; }
 .flows-flyout-item b { display: block; font-weight: var(--fw-semibold); line-height: var(--lh-sm); }
 .flows-flyout-item small { display: block; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); }
 .flows-flyout-icon { flex: none; display: grid; place-items: center; width: var(--row-h-compact); height: var(--row-h-compact); border-radius: var(--r-2); background: var(--bg, var(--bg-hover)); color: var(--fg, var(--text)); }
+/* Narrow screens: the canvas is short, so the flyout becomes a sheet over the bottom of the viewport; its list scrolls inside. */
+@media (max-width: 48rem) {
+  .flows-flyout { position: fixed; top: auto; left: var(--s-2); right: var(--s-2); bottom: var(--s-2); width: auto; height: var(--flyout-sheet-h); z-index: var(--z-pop); }
+}

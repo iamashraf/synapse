@@ -5,6 +5,7 @@ import { setTransport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 const nodes = () => screen.getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ });
 const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-lost?version=v003') => {
@@ -14,7 +15,7 @@ const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-
 };
 const addSay = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
 };
 const steps = () => userEvent.click(screen.getByRole('button', { name: 'List' }));
 const status = () => screen.getByRole('status', { hidden: true });
@@ -71,8 +72,8 @@ describe('flow editing', () => {
 
   const searchFor = async (text: string) => {
     await userEvent.keyboard('{Control>}k{/Control}');
-    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search' }), text);
-    return within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').map((b) => b.textContent);
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), text);
+    return within(screen.getByRole('listbox', { name: 'Matches' })).getAllByRole('option').map((b) => b.textContent);
   };
 
   const lostCard = '/flows/lost_card_line?version=v005';
@@ -81,20 +82,23 @@ describe('flow editing', () => {
     const byId = await searchFor('freeze');
     expect(byId.length).toBeGreaterThan(0);
     expect(byId.every((l) => /freeze/i.test(l))).toBe(true);
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'hand to a person');
-    expect(within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').every((b) => (b.textContent).startsWith("Step "))).toBe(true);
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'timeout');
-    expect(within(screen.getByRole('list', { name: 'Matches' })).getAllByRole('button').every((b) => (b.textContent).startsWith("Outcome "))).toBe(true);
+    await userEvent.clear(screen.getByRole('combobox', { name: 'Search' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search' }), 'hand to a person');
+    expect(within(screen.getByRole('listbox', { name: 'Matches' })).getAllByRole('option').every((b) => (b.textContent).startsWith("Step "))).toBe(true);
+    await userEvent.clear(screen.getByRole('combobox', { name: 'Search' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search' }), 'timeout');
+    expect(within(screen.getByRole('listbox', { name: 'Matches' })).getAllByRole('option').every((b) => (b.textContent).startsWith("Outcome "))).toBe(true);
   });
 
   it('selects the highlighted match with Enter and closes', async () => {
     await open('admin', lostCard);
     const found = await searchFor('hand to a person');
     expect(found[0]).toMatch(/^Step human/);
+    // Command palette (design language 9.1): the input is a combobox whose active option is announced through aria-activedescendant.
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    await waitFor(() => { expect(document.getElementById(input.getAttribute('aria-activedescendant') ?? '')?.textContent).toBe(found[0]); });
     await userEvent.keyboard('{Enter}');
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull();
     expect((await screen.findByRole('tablist', { name: 'Step panel' })).closest('.flows-dock')?.textContent).toContain('human');
   });
 
@@ -102,9 +106,9 @@ describe('flow editing', () => {
     await open();
     const opener = screen.getByRole('button', { name: 'Search steps and outcomes' });
     await userEvent.click(opener);
-    await userEvent.click(await screen.findByRole('searchbox', { name: 'Search' }));
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Search' }));
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
 
@@ -135,7 +139,7 @@ describe('flow editing', () => {
   it('asks before another step is selected while a step has options that do not pass yet', async () => {
     await open();
     await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Collect' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Add step: Collect' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Add option' }));
     await userEvent.tab();
     fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
@@ -152,7 +156,7 @@ describe('flow editing', () => {
     const unfinished = async () => {
       await open();
       await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Add step: Collect' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Add step: Collect' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Add option' }));
       await userEvent.tab();
     };
@@ -170,7 +174,7 @@ describe('flow editing', () => {
       await userEvent.keyboard('{Control>}y{/Control}');
       expect(asked()).toBeNull();
       await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
       expect(asked()).not.toBeNull();
       await cancel();
       expect(screen.queryByRole('button', { name: 'say-1, Say' })).toBeNull();
@@ -268,6 +272,24 @@ describe('flow editing', () => {
     expect(status().textContent).toBe('Step deleted');
   });
 
+  it('keys pressed in the portaled Step actions menu never reach the canvas or the editor shortcuts', async () => {
+    const user = userEvent.setup();
+    await open();
+    await addSay();
+    const before = nodes().length; // the added step is the selection
+    const dock = screen.getByRole('tablist', { name: 'Step panel' }).closest<HTMLElement>('.flows-dock');
+    if (!dock) throw new Error('no dock');
+    const trigger = within(dock).getByRole('button', { name: 'Step actions' });
+    await user.click(trigger);
+    const menu = await screen.findByRole('menu', { name: 'Step actions' });
+    expect(dock.contains(menu)).toBe(false); // portaled out of the dock
+    await user.keyboard('{Delete}{Backspace}{ArrowDown}n');
+    expect(nodes()).toHaveLength(before);
+    expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull(); // N (add step) is the menu's typeahead here, not the shortcut
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('refuses to delete the start step', async () => {
     await open();
     const start = nodes()[0];
@@ -291,10 +313,10 @@ describe('flow editing', () => {
   it('asks before switching version with unsaved edits', async () => {
     await open();
     await addSay();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Flow version' }), 'v002');
+    await pickOption(userEvent.setup(), screen.getByRole('combobox', { name: 'Flow version' }), 'v002');
     const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Flow version' }).value).toBe('v003');
+    expect(screen.getByRole('combobox', { name: 'Flow version' }).textContent).toMatch(/^v3\b/);
   });
 
   it('shows the new step on the canvas by its id', async () => {
@@ -365,11 +387,11 @@ describe('flow editing', () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     const f = within(flyout());
-    await waitFor(() => { expect(f.getAllByRole('button', { name: /^Add step: / })).toHaveLength(7); });
+    await waitFor(() => { expect(f.getAllByRole('option', { name: /^Add step: / })).toHaveLength(7); });
     expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish']);
-    expect(f.getByRole('button', { name: 'Add step: AI' }).textContent).toContain('An agent talks and uses tools');
+    expect(f.getByRole('option', { name: 'Add step: AI' }).textContent).toContain('An agent talks and uses tools');
     expect(f.getByText('Click a step or press Enter to add it.')).toBeTruthy();
-    expect(document.activeElement).toBe(f.getByRole('searchbox', { name: 'Search steps' }));
+    expect(document.activeElement).toBe(f.getByRole('combobox', { name: 'Search steps' }));
   });
 
   it('filters the flyout by search, adds with Enter and closes, and Escape returns focus to Add step', async () => {
@@ -377,7 +399,7 @@ describe('flow editing', () => {
     const button = screen.getByRole('button', { name: 'Add step' });
     await userEvent.click(button);
     await userEvent.keyboard('conf');
-    await waitFor(() => { expect(within(flyout()).getAllByRole('button', { name: /^Add step: / })).toHaveLength(1); });
+    await waitFor(() => { expect(within(flyout()).getAllByRole('option', { name: /^Add step: / })).toHaveLength(1); });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
     expect(nodes().some((n) => n.getAttribute('aria-label') === 'confirm-1, Confirm')).toBe(true);
@@ -391,8 +413,8 @@ describe('flow editing', () => {
   it('closes the flyout when focus tabs out of it and when something else is clicked', async () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-    await waitFor(() => { expect(within(flyout()).getAllByRole('button', { name: /^Add step: / })).toHaveLength(7); });
-    within(flyout()).getByRole('button', { name: 'Add step: End' }).focus();
+    await waitFor(() => { expect(within(flyout()).getAllByRole('option', { name: /^Add step: / })).toHaveLength(7); });
+    within(flyout()).getByRole('combobox', { name: 'Search steps' }).focus(); // the options are aria-activedescendant targets, not tab stops: the search field is the last tab stop
     await userEvent.tab();
     expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));

@@ -4,7 +4,7 @@
 // Before the take: demo-agent-1 must be signed out of the desk elsewhere. Clips: scripts/demo_narration.sh 37-desk-status.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/37-desk-status.spec.mjs
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/37-desk-status $DEMO_OUT/37-desk-status/agent.webm demos/37-desk-status/37-desk-status-demo.mp4
-import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOptionByLabel } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { setStatus, statusButton } from './desk-common.mjs';
 
@@ -38,7 +38,7 @@ test(`${ID} desk status: Ready, Away with a reason, Offline`, async ({ kase }) =
     await expect(dialog.getByText('Why are you away')).toBeVisible();
     await expect(dialog.getByText('Pick a reason. Your supervisor sees it.')).toBeVisible();
     await n.say('away-dialog');
-    await dialog.getByLabel('Reason').selectOption({ label: 'Break' });
+    await pickOptionByLabel(page, dialog.getByLabel('Reason'), 'Break');
     await dialog.getByRole('button', { name: 'Go away' }).click();
     await expect(statusButton(page, 'Away')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('desk-away-reason')).toHaveText('Away: Break');

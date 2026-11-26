@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FORBIDDEN, cspDrift, fontLicenceProblems, scanEntries } from '../scripts/check-dist.mjs';
+import { FORBIDDEN, INITIAL_GZIP_BASELINE, INITIAL_GZIP_CEILING, budgetProblems, cspDrift, fontLicenceProblems, initialScripts, scanEntries } from '../scripts/check-dist.mjs';
+import { bundledPackageNames, runtimePackages, withDependencies } from '../thirdPartyLicences';
 
 describe('check-dist scan', () => {
   it('passes a clean build', () => {
@@ -42,5 +43,37 @@ describe('check-dist font licence', () => {
   it('fails fonts without the licence, and a build with no fonts', () => {
     expect(fontLicenceProblems(['dist/assets/IBMPlexSans-Regular-abc.woff2'])).toEqual(['font files ship without assets/IBM-Plex-LICENSE.txt']);
     expect(fontLicenceProblems(['dist/index.html'])).toEqual(['no woff2 font files in the build']);
+  });
+});
+
+describe('check-dist bundle budget (ADR 0084)', () => {
+  it('counts the module entry and every modulepreloaded chunk, nothing else', () => {
+    const html = '<script type="module" crossorigin src="/assets/index-Ab1.js"></script><link rel="modulepreload" crossorigin href="/assets/ui-x.js"><link rel="stylesheet" href="/assets/index.css">';
+    expect(initialScripts(html)).toEqual(['assets/index-Ab1.js', 'assets/ui-x.js']);
+    expect(initialScripts('<p>no script</p>')).toEqual([]);
+  });
+  it('fails a load over the ceiling and passes one at it', () => {
+    expect(budgetProblems(INITIAL_GZIP_CEILING)).toEqual([]);
+    expect(budgetProblems(INITIAL_GZIP_CEILING + 1)).toEqual([`initial load is ${INITIAL_GZIP_CEILING + 1} B gzip, over the ${INITIAL_GZIP_CEILING} B ceiling`]);
+  });
+  it('records the pre-Base UI baseline, and the ceiling is a deliberate number above it', () => {
+    expect(INITIAL_GZIP_BASELINE).toBe(107_488);
+    expect(INITIAL_GZIP_CEILING).toBeGreaterThan(INITIAL_GZIP_BASELINE);
+    expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000); // the owner approved about +39 KB for Base UI on the first screen
+    expect(INITIAL_GZIP_CEILING).toBe(152_000);
+  });
+});
+
+describe('third-party licences', () => {
+  it('lists runtime packages only, nested ones by their own name', () => {
+    const lock = { packages: { '': {}, 'node_modules/a': { version: '1', license: 'MIT' }, 'node_modules/b': { dev: true }, 'node_modules/a/node_modules/c': { version: '2' }, 'node_modules/p': { peer: true } } };
+    expect(runtimePackages(lock).map((p) => p.name)).toEqual(['a', 'c']);
+  });
+  it('names the packages a build bundled from its module ids, scoped ones whole', () => {
+    expect([...bundledPackageNames(['/w/node_modules/react/index.js', '/w/node_modules/@base-ui/react/esm/select/x.js', '/w/src/main.tsx', '/w/node_modules/a/node_modules/b/i.js'])]).toEqual(['react', '@base-ui/react', 'b']);
+  });
+  it('adds the lockfile dependencies of a shipped package, transitively, once', () => {
+    const lock = { packages: { 'node_modules/livekit-client': { dependencies: { jose: '6' } }, 'node_modules/jose': { dependencies: { a: '1' } }, 'node_modules/a': { dependencies: { jose: '6' } } } };
+    expect([...withDependencies(['livekit-client'], lock)]).toEqual(['livekit-client', 'jose', 'a']);
   });
 });

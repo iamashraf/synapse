@@ -42,8 +42,3 @@ export function Field({ label, hint, error, children }: FieldProps) {
 export function Input(props: Omit<ComponentProps<'input'>, 'className'>) {
   return <input {...props} className="in" />;
 }
-
-/** Native select, styled. Use it on short lists. */
-export function Select(props: Omit<ComponentProps<'select'>, 'className'>) {
-  return <select {...props} className="in sel" />;
-}

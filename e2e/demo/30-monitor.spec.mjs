@@ -7,7 +7,7 @@
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_WAVS=../results/demo-out/wav-person npx playwright test -c demo/playwright.config.mjs --headed demo/30-monitor.spec.mjs   (clips first: scripts/demo_narration.sh 30-monitor)
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/30-monitor $DEMO_OUT/30-monitor/supervisor.webm demos/30-monitor/30-monitor-demo.mp4
 import { existsSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, FIXTURES, pickOption } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn } from './audio-mixer.mjs';
 import { pause, THINK } from './ui.mjs';
 import { narrator, loadLines } from './narrate.mjs';
@@ -122,7 +122,7 @@ test(`${ID} monitor: listen in and whisper on a live call`, async ({ kase }) => 
       const end = desk.getByRole('button', { name: 'End call' });
       if (await end.isVisible().catch(() => false)) {
         await end.click().catch(() => {});
-        await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved').catch(() => {});
+        await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
         await desk.getByRole('button', { name: 'Save wrap-up' }).click().catch(() => {});
         await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }).catch(() => {}); // the desk is back on the queue
       }

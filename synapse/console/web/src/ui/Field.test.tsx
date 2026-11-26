@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { Field, Input, Select } from './Field';
+import { Field, Input } from './Field';
 
 describe('Field', () => {
   it('labels its control and links the hint', () => {
@@ -25,21 +24,5 @@ describe('Field', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(screen.getByText(/Enter a number/).id);
     expect(screen.queryByText('Seconds.')).toBeNull();
-  });
-
-  it('works with a native select and the keyboard', async () => {
-    render(
-      <Field label="Queue">
-        {(control) => (
-          <Select {...control} defaultValue="cards">
-            <option value="cards">Cards</option>
-            <option value="accounts">Accounts</option>
-          </Select>
-        )}
-      </Field>,
-    );
-    const select = screen.getByLabelText('Queue');
-    await userEvent.selectOptions(select, 'accounts');
-    expect((select as HTMLSelectElement).value).toBe('accounts');
   });
 });

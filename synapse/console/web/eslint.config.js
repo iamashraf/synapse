@@ -6,7 +6,7 @@ const RAW_HTML_MESSAGE =
   'Raw HTML is banned (spec 6.4). Render text through React, and caller or model text through UntrustedText.';
 
 export default tseslint.config(
-  { ignores: ['dist', 'dist-customer', 'node_modules'] },
+  { ignores: ['dist', 'dist-customer', 'dist-csp', 'node_modules'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

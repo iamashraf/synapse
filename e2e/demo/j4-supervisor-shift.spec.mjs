@@ -12,7 +12,7 @@
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/j4-supervisor-shift $DEMO_OUT/j4-supervisor-shift/supervisor.webm demos/j4-supervisor-shift/j4-supervisor-shift-demo.mp4 --call $DEMO_OUT/j4-supervisor-shift/call-audio-sup.webm
 // UNVERIFIED until a live take: the queue, alert and quality chapters (old 31, 33, 34 were never recorded), the mixer on the supervisor's monitor join, and the live Call ended banner.
 import { existsSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -293,7 +293,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
         await clearPointer(s); await stop.click();
         ending = (async () => { // offscreen, under this line: the agent ends the call and saves the wrap-up
           await endBtn.click();
-          await wrapUp.selectOption('resolved');
+          await pickOption(desk, wrapUp, 'resolved');
           await saveWrap.click();
           await expect(deskEmpty).toBeVisible({ timeout: 30000 });
           logWrite(kase.dir, 'the phone call ended on the desk and wrapped up as resolved');
@@ -358,7 +358,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
     // status changes are refused during a call or wrap-up: finish them first, then prove Offline
     await endBtn.click({ timeout: 2000 }).catch(() => {});
     if (await saveWrap.isVisible().catch(() => false)) {
-      await wrapUp.selectOption('resolved').catch(() => {});
+      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
       await saveWrap.click({ timeout: 5000 }).catch(() => {});
       await expect(deskEmpty).toBeVisible({ timeout: 15000 }).catch(() => {});
     }

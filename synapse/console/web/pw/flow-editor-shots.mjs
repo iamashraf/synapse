@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pickFixtureUser, pickOption } from './pick.mjs';
 
 let chromium;
 try {
@@ -30,7 +31,7 @@ const screens = {
   // The screen keeps its version when only the query changes, so v4 is picked from the version select.
   v4: {
     path: '/flows/lost_card_line?version=v004',
-    prepare: async (page) => { await page.getByRole('combobox', { name: 'Flow version' }).selectOption('v004'); await page.waitForTimeout(500); await pickLostCard(page); },
+    prepare: async (page) => { await pickOption(page, page.getByRole('combobox', { name: 'Flow version' }), 'v004'); await page.waitForTimeout(500); await pickLostCard(page); },
     mockup: 'editor',
     zoom: { min: 95 },
   },
@@ -44,9 +45,9 @@ const screens = {
   // The density clicks in the checks are outside clicks and close the flyout, so it opens again just before the shot.
   palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => {
     await page.getByRole('button', { name: 'Add step' }).click();
-    await page.getByRole('button', { name: 'Add step: End' }).waitFor();
+    await page.getByRole('option', { name: 'Add step: End' }).waitFor();
     // all seven palette rows are drawn inside the 720 px viewport with the flyout open
-    const rows = await page.getByRole('button', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
+    const rows = await page.getByRole('option', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
     check(rows.length === 7 && rows.every((r) => r.ok), `palette: ${rows.length} rows, all inside 720 px: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'yes'}`);
   }, mockup: 'palette', zoom: { min: 95 } },
   problems: {
@@ -225,7 +226,7 @@ async function effectiveChecks(page, name, theme) {
 /** The bar's height, how far anything drawn runs past its right edge (tooltip text aside), whether its three groups sit side by side, and whether the name is cut. */
 const barMetrics = (page) => page.getByRole('toolbar', { name: 'Flow' }).evaluate((el) => {
           const box = el.getBoundingClientRect();
-          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-text') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
+          const right = Math.max(...[...el.querySelectorAll('*')].filter((e) => !e.closest('.tip-pop') && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right));
           const [a, b, c] = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => el.querySelector(q).getBoundingClientRect());
           const h1 = el.querySelector('h1');
           const spill = ['.flows-bar-start', '.flows-bar-mid', '.flows-bar-end'].map((q) => {
@@ -265,13 +266,13 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 720 
 await context.clock.setFixedTime(NOW);
 const page = await context.newPage();
 await page.goto(BASE + '/');
-await page.selectOption('select', 'admin'); // fixture user lives in memory: switch, then navigate client-side
+await pickFixtureUser(page, 'admin'); // fixture user lives in memory: switch, then navigate client-side
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
 for (const name of wanted) {
   const screen = screens[name];
-  await page.selectOption('select', screen.user ?? 'admin');
+  await pickFixtureUser(page, screen.user ?? 'admin');
   await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, screen.path);
   await page.waitForTimeout(800);
   await screen.prepare(page);

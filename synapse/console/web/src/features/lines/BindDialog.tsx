@@ -89,20 +89,25 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
     >
       <Field label={m.flow}>
         {(control) => (
-          <Select {...control} value={flow} onChange={(event) => { pickFlow(event.target.value); }}>
-            {flows.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
-            {!flows.some((f) => f.name === line.flow) && <option value={line.flow}>{`${line.flow} (${m.notListed})`}</option>}
-          </Select>
+          <Select
+            {...control}
+            value={flow}
+            options={[...flows.map((f) => ({ value: f.name, label: f.name })), ...(flows.some((f) => f.name === line.flow) ? [] : [{ value: line.flow, label: `${line.flow} (${m.notListed})` }])]}
+            onValueChange={pickFlow}
+          />
         )}
       </Field>
       <Field label={m.version}>
         {(control) => (
-          <Select {...control} value={version} onChange={(event) => { setVersion(event.target.value); setProblem(null); }}>
-            {versions.map((v) => (
-              <option key={v.version} value={v.version}>{m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version)}</option>
-            ))}
-            {flow === line.flow && !known && <option value={line.version}>{m.versionOption(formatVersion(line.version), m.notListed, true)}</option>}
-          </Select>
+          <Select
+            {...control}
+            value={version}
+            options={[
+              ...versions.map((v) => ({ value: v.version, label: m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version) })),
+              ...(flow === line.flow && !known ? [{ value: line.version, label: m.versionOption(formatVersion(line.version), m.notListed, true) }] : []),
+            ]}
+            onValueChange={(v) => { setVersion(v); setProblem(null); }}
+          />
         )}
       </Field>
       <Field label={m.number} {...(numberBad ? { error: m.numberBad } : { hint: m.numberHint })}>

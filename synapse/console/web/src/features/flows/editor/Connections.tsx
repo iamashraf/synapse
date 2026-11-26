@@ -106,8 +106,8 @@ function ConnectForm({ graph, from, events, catalogue, initialTo, onAdd, onCance
   const [event, setEvent] = useState(free[0] ?? (events.prefixes.length > 0 ? CUSTOM : ''));
   const [other, setOther] = useState('');
   const [error, setError] = useState<string>();
-  const first = useRef<HTMLSelectElement>(null);
-  const eventSelect = useRef<HTMLSelectElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const eventSelect = useRef<HTMLButtonElement>(null);
   // From a canvas drag the target is known: the next thing to choose is the event. Otherwise start at the target.
   useEffect(() => { (initialTo === undefined ? first : eventSelect).current?.focus(); }, [initialTo]);
   const custom = event === CUSTOM;
@@ -121,13 +121,16 @@ function ConnectForm({ graph, from, events, catalogue, initialTo, onAdd, onCance
   };
   return (
     <form className="flows-conn-form" aria-label={m.connectTitle} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <Field label={m.target}>{(c) => <Select {...c} ref={first} value={to} onChange={(e) => { setTo(e.target.value); }}>{graph.nodes.map((n) => <option key={n.id} value={n.id}>{n.id}</option>)}</Select>}</Field>
+      <Field label={m.target}>{(c) => <Select {...c} ref={first} value={to} options={graph.nodes.map((n) => ({ value: n.id, label: n.id }))} onValueChange={setTo} />}</Field>
       <Field label={m.event} {...(!custom && error !== undefined ? { error } : {})}>
         {(c) => (
-          <Select {...c} ref={eventSelect} value={event} onChange={(e) => { setEvent(e.target.value); setError(undefined); }}>
-            {free.map((v) => <option key={v} value={v}>{eventLabel(v, catalogue)}</option>)}
-            {events.prefixes.length > 0 && <option value={CUSTOM}>{m.eventCustom}</option>}
-          </Select>
+          <Select
+            {...c}
+            ref={eventSelect}
+            value={event}
+            options={[...free.map((v) => ({ value: v, label: eventLabel(v, catalogue) })), ...(events.prefixes.length > 0 ? [{ value: CUSTOM, label: m.eventCustom }] : [])]}
+            onValueChange={(v) => { setEvent(v); setError(undefined); }}
+          />
         )}
       </Field>
       {!custom && event !== '' && eventLabel(event, catalogue) !== event && <span className="flows-key mono" aria-hidden="true">{event}</span>}

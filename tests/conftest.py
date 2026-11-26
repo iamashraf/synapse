@@ -1,6 +1,10 @@
 import os
+import tempfile
 
 import pytest
+
+# Mem0 reads MEM0_DIR once, at import (synapse/memory/mem0_store.py): a throwaway folder, never ~/.mem0 or the repo
+os.environ.setdefault("MEM0_DIR", tempfile.mkdtemp(prefix="synapse-mem0-tests-"))
 
 
 @pytest.fixture

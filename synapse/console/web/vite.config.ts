@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import { cspMeta } from './csp.ts';
 import { plexLicence } from './fonts/licence.ts';
+import { thirdPartyLicences } from './thirdPartyLicences.ts';
 
 /** Adds the strict CSP meta tag to the built page only (the dev server needs inline scripts). */
 function cspPlugin(): Plugin {
@@ -20,7 +21,7 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), cspPlugin(), plexLicence()],
+  plugins: [react(), cspPlugin(), plexLicence(), thirdPartyLicences()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
   // Only under Vitest may modules read from the repo root: allRealFlows.test.ts reads flows/*.yaml to see whether the generated fixture is stale.
   server: { host: '127.0.0.1', strictPort: false, ...(mode === 'test' ? { fs: { allow: ['.', '../../..'] } } : {}) },

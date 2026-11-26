@@ -1,6 +1,7 @@
 // Fails the build if fixture data reached dist/. Usage: node scripts/check-dist.mjs [dir]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 /* global console, process */
@@ -33,6 +34,23 @@ export function fontLicenceProblems(files) {
   return files.some((f) => f.replaceAll('\\', '/').endsWith('assets/IBM-Plex-LICENSE.txt')) ? [] : ['font files ship without assets/IBM-Plex-LICENSE.txt'];
 }
 
+/**
+ * Bundle budget for the console entry chunk, gzip level 9 (ADR 0084).
+ * Baseline before Base UI: 77,331 B (main fb9c25fa). Raise the ceiling only in a reviewed change that says why.
+ */
+export const ENTRY_GZIP_BASELINE = 77_331;
+export const ENTRY_GZIP_CEILING = 80_000;
+
+/** Pure: the entry script path from the built index.html, e.g. "assets/index-abc.js". */
+export function entryScript(html) {
+  return /<script[^>]*type="module"[^>]*src="\/?([^"]+)"/.exec(html)?.[1];
+}
+
+/** Pure: a problem when the gzipped entry is over the ceiling. */
+export function budgetProblems(bytes, ceiling = ENTRY_GZIP_CEILING) {
+  return bytes > ceiling ? [`entry chunk is ${bytes} B gzip, over the ${ceiling} B ceiling`] : [];
+}
+
 /** Reads every file under dir. */
 export function readDist(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -55,6 +73,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Fonts: ${fontProblems.join('; ')}`);
     process.exit(1);
   }
+  if (!existsSync(join(dir, 'THIRD_PARTY_LICENSES.txt'))) {
+    console.error('dist/THIRD_PARTY_LICENSES.txt is missing (vite plugin thirdPartyLicences)');
+    process.exit(1);
+  }
   const headerFile = join(dir, 'csp-header.txt');
   if (!existsSync(headerFile)) {
     console.error('dist/csp-header.txt is missing (run scripts/write-csp.mjs)');
@@ -69,5 +91,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`CSP header and meta differ:\n${drift.join('\n')}`);
     process.exit(1);
   }
-  console.log('check-dist: no fixture data in the build');
+  const entry = entryScript(readFileSync(join(dir, 'index.html'), 'utf8'));
+  if (entry === undefined) {
+    console.error('index.html has no module entry script');
+    process.exit(1);
+  }
+  const bytes = gzipSync(readFileSync(join(dir, entry)), { level: 9 }).length;
+  const over = budgetProblems(bytes);
+  if (over.length > 0) {
+    console.error(`Bundle budget: ${over.join('; ')}`);
+    process.exit(1);
+  }
+  console.log(`check-dist: no fixture data in the build; entry ${bytes} B gzip (ceiling ${ENTRY_GZIP_CEILING}, baseline ${ENTRY_GZIP_BASELINE})`);
 }

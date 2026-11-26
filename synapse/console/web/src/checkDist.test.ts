@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FORBIDDEN, cspDrift, fontLicenceProblems, scanEntries } from '../scripts/check-dist.mjs';
+import { ENTRY_GZIP_BASELINE, ENTRY_GZIP_CEILING, FORBIDDEN, budgetProblems, cspDrift, entryScript, fontLicenceProblems, scanEntries } from '../scripts/check-dist.mjs';
+import { runtimePackages } from '../thirdPartyLicences';
 
 describe('check-dist scan', () => {
   it('passes a clean build', () => {
@@ -42,5 +43,27 @@ describe('check-dist font licence', () => {
   it('fails fonts without the licence, and a build with no fonts', () => {
     expect(fontLicenceProblems(['dist/assets/IBMPlexSans-Regular-abc.woff2'])).toEqual(['font files ship without assets/IBM-Plex-LICENSE.txt']);
     expect(fontLicenceProblems(['dist/index.html'])).toEqual(['no woff2 font files in the build']);
+  });
+});
+
+describe('check-dist bundle budget (ADR 0084)', () => {
+  it('finds the module entry in the built index.html', () => {
+    expect(entryScript('<script type="module" crossorigin src="/assets/index-Ab1.js"></script>')).toBe('assets/index-Ab1.js');
+    expect(entryScript('<p>no script</p>')).toBeUndefined();
+  });
+  it('fails an entry over the ceiling and passes one at it', () => {
+    expect(budgetProblems(ENTRY_GZIP_CEILING)).toEqual([]);
+    expect(budgetProblems(ENTRY_GZIP_CEILING + 1)).toEqual([`entry chunk is ${ENTRY_GZIP_CEILING + 1} B gzip, over the ${ENTRY_GZIP_CEILING} B ceiling`]);
+  });
+  it('records the pre-Base UI baseline, and the ceiling is a deliberate number above it', () => {
+    expect(ENTRY_GZIP_BASELINE).toBe(77_331);
+    expect(ENTRY_GZIP_CEILING).toBeGreaterThan(ENTRY_GZIP_BASELINE);
+  });
+});
+
+describe('third-party licences', () => {
+  it('lists runtime packages only, nested ones by their own name', () => {
+    const lock = { packages: { '': {}, 'node_modules/a': { version: '1', license: 'MIT' }, 'node_modules/b': { dev: true }, 'node_modules/a/node_modules/c': { version: '2' }, 'node_modules/p': { peer: true } } };
+    expect(runtimePackages(lock).map((p) => p.name)).toEqual(['a', 'c']);
   });
 });

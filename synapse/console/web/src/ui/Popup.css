@@ -1,0 +1,41 @@
+/* One popup surface for every Base UI wrapper (ADR 0084): Select, Menu, Popover, Combobox, Tooltip. Tokens only. */
+.pos { z-index: var(--z-pop); outline: 0; }
+.pop {
+  box-sizing: border-box;
+  min-width: max(var(--pop-min-w), var(--anchor-width, 0px));
+  max-width: min(var(--dialog-w), var(--available-width, 100vw));
+  max-height: min(var(--pop-max-h), var(--available-height, 100vh));
+  overflow-y: auto;
+  padding: var(--s-1);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  outline: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+.pop[data-starting-style], .pop[data-ending-style] { opacity: 0; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--ctl-h);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-1);
+  color: var(--text);
+  cursor: default;
+  user-select: none;
+  outline: 0;
+}
+.item[data-highlighted] { background: var(--bg-hover); }
+.item:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(-1 * var(--ring)); }
+.item[data-disabled] { color: var(--text-3); cursor: not-allowed; }
+.item.danger { color: var(--danger); }
+.item-check { width: var(--icon); height: var(--icon); flex: none; color: var(--accent); }
+.item-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.item-reason { display: flex; gap: var(--s-1); align-items: flex-start; padding: 0 var(--s-2) var(--s-1) calc(var(--s-2) + var(--icon) + var(--s-2)); font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); }
+.pop-sep { height: var(--bw); margin: var(--s-1) 0; background: var(--line); }
+@media (max-width: 48rem) { .item { min-height: var(--target-touch); } }

@@ -14,12 +14,14 @@
     "test:customer": "vitest run --config vitest.customer.config.ts",
     "build": "vite build && node scripts/write-csp.mjs && node scripts/check-dist.mjs",
     "test:shell360": "node pw/shell-360.mjs",
+    "test:csp": "node pw/csp-boot.mjs dist && VITE_FIXTURES=1 vite build --outDir dist-csp --emptyOutDir && node scripts/write-csp.mjs dist-csp && node pw/csp-boot.mjs dist-csp --fixtures",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "wire-check": "vitest run --config vitest.wire.config.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@tanstack/react-query": "5.105.0",
     "@xyflow/react": "12.12.0",
     "livekit-client": "2.23.0",

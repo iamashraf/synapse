@@ -15,6 +15,7 @@ export { navIcon, type IconName } from './icons';
 export { flowStateLabel, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
 export { NumberPad } from './NumberPad';
 export { PageHeader } from './PageHeader';
+export { PrimitivesProvider } from './popupLayer';
 export { StatTile } from './StatTile';
 export { Panel } from './Panel';
 export { PanelErrorBoundary } from './PanelErrorBoundary';

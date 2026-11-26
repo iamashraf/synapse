@@ -127,7 +127,8 @@ describe('tokens.css theme blocks', () => {
       for (const match of strip(source).matchAll(/var\((--[\w-]+)/g)) used.add(match[1] ?? '');
     }
     // These are set by the component that reads them (tone classes, spine colours, fonts, canvas node kind colour, the Grid minimum), not by tokens.css.
-    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk', '--grid-min']);
+    // Base UI's positioner sets the anchor and available sizes on each popup (ui/Popup.css reads them).
+    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk', '--grid-min', '--anchor-width', '--available-width', '--available-height']);
     expect([...used].filter((name) => !defined.has(name) && !local.has(name))).toEqual([]);
   });
 });

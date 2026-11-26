@@ -213,6 +213,8 @@ def test_a_repeated_hop_limit_escalation_from_call_state_is_capped_and_says_the_
     assert handoff(w.c, call, "lost_card").status_code == 403  # the answer never changes
     assert eng.store.open_escalation_of(a) is None
     assert eng.directive_json(a, 0)[-1]["key"] == "escalation_limit"  # the worker's directive poll says it
+    capped = [x for x in w.rows() if x["action"] == "escalation.raise" and x["call_id"] == a]
+    assert capped == [{**capped[0], "customer_id": None, "outcome": "ok", "reason": "escalation limit", "resource": None}]
 
 
 def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_the_legacy_row_names_the_cap(tmp_path, monkeypatch):

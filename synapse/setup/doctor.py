@@ -89,8 +89,6 @@ def tokens_distinct(ctx: Ctx) -> Check:
     for c, loc in _file_classes():
         if c.name != "dob-pepper" and (p := ctx.paths.root / loc).is_file():
             vals[c.name] = p.read_text().strip()
-    if (v := env_values(ctx.paths.env_file).get("TEST_RESET_TOKEN")):
-        vals["test-reset-token"] = v
     same = [f"{a} = {b}" for a, b in combinations(vals, 2) if vals[a] and vals[a] == vals[b]]
     if same:
         return Check("tokens.distinct", "fail", f"equal token values: {_names(same)}", "rotate one of them with `synapse rotate CLASS`")

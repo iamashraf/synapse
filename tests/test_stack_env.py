@@ -17,88 +17,132 @@ def stub_podman(tmp_path, volumes: str) -> str:
     return f"{d}:{os.environ['PATH']}"
 
 
-def run(tmp_path, volumes=""):
-    # the functions only, taken from stack.sh between LF_KEYS and langfuse_port_ok (sourcing the whole script would run a command)
+def run(tmp_path, volumes="", fn="ensure_env"):
+    # the functions only, taken from stack.sh between make_env and langfuse_port_ok (sourcing the whole script would run a command)
     text = STACK.read_text()
-    keys = next(line for line in text.splitlines() if line.startswith("LF_KEYS="))
+    keys = "\n".join(line for line in text.splitlines() if line.startswith(("LF_KEYS=", "SECRET_FILES=")))
     body = text[text.index("make_env() {"):text.index("# Langfuse's page answers")]
-    script = f'ENV_FILE="{tmp_path}/.env"\n{keys}\n{body}\nensure_env\n'
+    script = f'ENV_FILE="{tmp_path}/.env"\nSECRETS_DIR="{tmp_path}/.secrets"\n{keys}\n{body}\n{fn}\n'
     return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": stub_podman(tmp_path, volumes)})
 
 
-def test_a_piece_1_env_gains_every_langfuse_key_and_keeps_its_lines(tmp_path):
+def sec(tmp_path, rel):
+    return tmp_path / ".secrets" / rel
+
+
+def test_a_piece_1_env_gains_the_langfuse_ids_and_every_secret_file_and_keeps_its_lines(tmp_path):
     env = tmp_path / ".env"
     env.write_text("LIVEKIT_API_KEY=APIabc\nLIVEKIT_API_SECRET=" + "s" * 64 + "\n")
     env.chmod(0o644)
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     lines = env.read_text().splitlines()
-    assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]
+    assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]  # the old line stays; its value migrates to the file
     got = dict(line.split("=", 1) for line in lines)
-    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 12
+    assert sorted(k for k in got if k.startswith("LANGFUSE_")) == ["LANGFUSE_MINIO_USER", "LANGFUSE_PUBLIC_KEY"]  # ids only: no credential lands in .env
     assert got["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(got["LANGFUSE_PUBLIC_KEY"]) == 6 + 32
-    assert got["LANGFUSE_SECRET_KEY"].startswith("sk-lf-") and len(got["LANGFUSE_ENCRYPTION_KEY"]) == 64
-    assert stat.S_IMODE(env.stat().st_mode) == 0o600
-    assert not [v for v in got.values() if v and v in r.stdout + r.stderr]  # names only, never a value
-    before = env.read_text()
-    assert run(tmp_path).returncode == 0 and env.read_text() == before  # a second run adds nothing
+    assert sec(tmp_path, "livekit/api_secret").read_text() == "s" * 64
+    assert sec(tmp_path, "livekit/keys").read_text() == "APIabc: " + "s" * 64
+    sk = sec(tmp_path, "langfuse/secret_key").read_text()
+    assert sk.startswith("sk-lf-") and len(sec(tmp_path, "langfuse/encryption_key").read_text()) == 64
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600 and stat.S_IMODE(sec(tmp_path, "langfuse/salt").stat().st_mode) == 0o600
+    assert stat.S_IMODE(sec(tmp_path, "langfuse").stat().st_mode) == 0o700
+    files = [p.read_text() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()]
+    assert len(files) == 13 and not [v for v in files if v in r.stdout + r.stderr]  # names only, never a value
+    before = {p: p.read_bytes() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()}
+    env_before = env.read_text()
+    assert run(tmp_path).returncode == 0 and env.read_text() == env_before  # a second run adds nothing
+    assert {p: p.read_bytes() for p in before} == before  # a second run changes no file
 
 
-def test_an_empty_value_stops_and_names_the_variable_only(tmp_path):
-    assert run(tmp_path).returncode == 0  # creates .env with every key
-    env = tmp_path / ".env"
-    env.write_text(env.read_text().replace(next(line for line in env.read_text().splitlines() if line.startswith("LANGFUSE_REDIS_AUTH=")), "LANGFUSE_REDIS_AUTH="))
+def test_an_empty_secret_file_stops_and_names_the_path_only(tmp_path):
+    assert run(tmp_path).returncode == 0  # creates .env and every file
+    sec(tmp_path, "langfuse/redis_auth").write_text("")
     r = run(tmp_path)
-    assert r.returncode != 0 and "LANGFUSE_REDIS_AUTH is missing or empty" in r.stderr
+    assert r.returncode != 0 and "langfuse/redis_auth is empty" in r.stderr
 
 
 VOLS = "synapse_langfuse_postgres_data\\nsynapse_langfuse_minio_data\\n"
 
 
 def full_env(tmp_path, drop):
+    """A complete setup with one secret file removed (a path under .secrets/) or one .env line removed (NAME=)."""
     assert run(tmp_path).returncode == 0
-    env = tmp_path / ".env"
-    env.write_text("".join(line + "\n" for line in env.read_text().splitlines() if not line.startswith(drop)))
-    return env
+    if drop.endswith("="):
+        env = tmp_path / ".env"
+        env.write_text("".join(line + "\n" for line in env.read_text().splitlines() if not line.startswith(drop)))
+        return env
+    sec(tmp_path, drop).unlink()
+    return sec(tmp_path, drop)
 
 
-def test_a_missing_salt_is_not_regenerated_when_langfuse_volumes_exist(tmp_path):
-    env = full_env(tmp_path, "LANGFUSE_SALT=")
-    before = env.read_text()
+def test_a_missing_salt_file_is_not_regenerated_when_langfuse_volumes_exist(tmp_path):
+    f = full_env(tmp_path, "langfuse/salt")
     r = run(tmp_path, VOLS)
     assert r.returncode == 1 and "LANGFUSE_SALT" in r.stderr and "unreadable" in r.stderr and "original value" in r.stderr
-    assert env.read_text() == before  # nothing written
-    assert run(tmp_path).returncode == 0 and "LANGFUSE_SALT=" in env.read_text()  # no volumes: generated
+    assert not f.exists()  # nothing written
+    assert run(tmp_path).returncode == 0 and len(f.read_text()) == 64  # no volumes: generated
 
 
-def test_an_empty_encryption_key_with_volumes_is_refused_not_told_to_delete(tmp_path):
-    env = full_env(tmp_path, "LANGFUSE_ENCRYPTION_KEY=")
-    env.write_text(env.read_text() + "LANGFUSE_ENCRYPTION_KEY=\n")
+def test_a_missing_encryption_key_file_with_volumes_is_refused(tmp_path):
+    f = full_env(tmp_path, "langfuse/encryption_key")
     r = run(tmp_path, VOLS)
-    assert r.returncode != 0 and "delete the line" not in r.stderr and "unreadable" in r.stderr
-    assert "delete the line" in run(tmp_path).stderr  # no volumes: the old advice is right
+    assert r.returncode != 0 and "unreadable" in r.stderr and not f.exists()
 
 
-def test_the_redis_and_session_values_are_still_generated_with_volumes(tmp_path):
-    env = full_env(tmp_path, "LANGFUSE_REDIS_AUTH=")
-    r = run(tmp_path, VOLS)
-    assert r.returncode == 0 and "LANGFUSE_REDIS_AUTH=" in env.read_text()
-
-
-def test_an_existing_env_with_volumes_and_no_viewer_key_gets_one_appended_and_nothing_else_changes(tmp_path):
-    env = full_env(tmp_path, "LANGFUSE_VIEWER_PASSWORD=")  # mutant: VIEWER not regenerable -> refused; or .env overwritten
+def test_a_missing_langfuse_public_key_line_is_refused_with_volumes(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_PUBLIC_KEY=")
     before = env.read_text()
     r = run(tmp_path, VOLS)
+    assert r.returncode != 0 and "LANGFUSE_PUBLIC_KEY" in r.stderr and "unreadable" in r.stderr
+    assert env.read_text() == before
+
+
+def test_the_redis_and_session_files_are_still_generated_with_volumes(tmp_path):
+    f = full_env(tmp_path, "langfuse/redis_auth")
+    r = run(tmp_path, VOLS)
+    assert r.returncode == 0 and f.read_text()
+
+
+def test_an_existing_setup_with_volumes_and_no_viewer_file_gets_one_and_nothing_else_changes(tmp_path):
+    f = full_env(tmp_path, "langfuse/viewer_password")  # mutant: VIEWER not regenerable -> refused
+    env_before = (tmp_path / ".env").read_text()
+    others = {p: p.read_bytes() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()}
+    r = run(tmp_path, VOLS)
     assert r.returncode == 0, r.stderr
-    after = env.read_text()
-    assert after.startswith(before) and after[len(before):].startswith("LANGFUSE_VIEWER_PASSWORD=") and len(after[len(before):].strip()) > 30
-    assert "LANGFUSE_VIEWER_PASSWORD=" not in r.stdout.replace("LANGFUSE_VIEWER_PASSWORD", "", 1)
+    assert len(f.read_text()) > 30 and f.read_text() not in r.stdout + r.stderr
+    assert (tmp_path / ".env").read_text() == env_before
+    assert {p: p.read_bytes() for p in others} == others
 
 
 def test_a_missing_livekit_key_is_told_to_be_set_by_hand(tmp_path):
-    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=\n")
     r = run(tmp_path)
-    assert r.returncode != 0 and "LIVEKIT_API_SECRET" in r.stderr and "by hand" in r.stderr and "delete the line" not in r.stderr
+    assert r.returncode != 0 and "LIVEKIT_API_KEY" in r.stderr and "by hand" in r.stderr
+
+
+def test_ensure_secret_files_migrates_an_env_line_value_unchanged_and_never_prints_it(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text('LIVEKIT_API_KEY=APIabc\nLANGFUSE_PUBLIC_KEY=pk-lf-dummy\nLANGFUSE_MINIO_USER=dummyuser\nLANGFUSE_SALT="quoted-dummy-salt"\nLANGFUSE_POSTGRES_PASSWORD=plain-dummy-pg\n')
+    r = run(tmp_path)
+    assert r.returncode == 0, r.stderr
+    salt, pg = sec(tmp_path, "langfuse/salt"), sec(tmp_path, "langfuse/postgres_password")
+    assert salt.read_bytes() == b"quoted-dummy-salt" and pg.read_bytes() == b"plain-dummy-pg"  # quotes stripped, no trailing newline
+    assert stat.S_IMODE(salt.stat().st_mode) == 0o600
+    assert "quoted-dummy-salt" not in r.stdout + r.stderr and "plain-dummy-pg" not in r.stdout + r.stderr
+    assert "langfuse/salt: migrated from .env" in r.stdout
+
+
+def test_an_existing_secret_file_is_never_overwritten(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LIVEKIT_API_KEY=APIabc\nTEST_RESET_TOKEN=from-env-line\n")
+    f = sec(tmp_path, "callstate/test_reset_token")
+    f.parent.mkdir(parents=True)
+    f.write_text("kept-dummy")
+    f.chmod(0o644)
+    r = run(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f.read_text() == "kept-dummy" and stat.S_IMODE(f.stat().st_mode) == 0o600  # content kept, mode tightened
 
 
 def test_the_mode_is_tightened_before_a_secret_is_appended():
@@ -196,33 +240,23 @@ def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
     assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d $up_flags --wait")
 
 
-def run_token(tmp_path):
-    text = STACK.read_text()
-    body = text[text.index("ensure_test_token() {"):text.index("# down, reset and logs only read")]
-    return subprocess.run(["sh", "-c", f'ENV_FILE="{tmp_path}/.env"\n{body}\nensure_test_token\n'], capture_output=True, text=True, timeout=30)
-
-
-def test_up_test_generates_the_reset_token_once_and_never_prints_it(tmp_path):
-    env = tmp_path / ".env"
-    env.write_text("LIVEKIT_API_KEY=APIabc")  # no trailing newline
-    env.chmod(0o644)
-    r = run_token(tmp_path)
+def test_up_test_token_file_is_made_once_by_ensure_env_and_never_printed(tmp_path):
+    r = run(tmp_path)  # no .env: ensure_env makes it and every file, so up --test needs no token step of its own
     assert r.returncode == 0, r.stderr
-    lines = env.read_text().splitlines()
-    assert lines[0] == "LIVEKIT_API_KEY=APIabc" and lines[1].startswith("TEST_RESET_TOKEN=") and len(lines[1]) == len("TEST_RESET_TOKEN=") + 48
-    assert stat.S_IMODE(env.stat().st_mode) == 0o600
-    assert lines[1].split("=", 1)[1] not in r.stdout + r.stderr
-    before = env.read_text()
-    assert run_token(tmp_path).returncode == 0 and env.read_text() == before  # present: left alone
-    env.write_text("TEST_RESET_TOKEN=\n")
-    r = run_token(tmp_path)
-    assert r.returncode != 0 and "TEST_RESET_TOKEN is empty" in r.stderr
+    f = sec(tmp_path, "callstate/test_reset_token")
+    tok = f.read_text()
+    assert len(tok) == 48 and stat.S_IMODE(f.stat().st_mode) == 0o600 and "TEST_RESET_TOKEN" not in (tmp_path / ".env").read_text()
+    assert tok not in r.stdout + r.stderr
+    assert run(tmp_path).returncode == 0 and f.read_text() == tok  # present: left alone
+    f.write_text("")
+    r = run(tmp_path)
+    assert r.returncode != 0 and "callstate/test_reset_token is empty" in r.stderr
 
 
 def test_the_posture_flag_comes_from_the_command_line_not_from_env():
     text = STACK.read_text()
-    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and 'export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in text  # plain up sets it empty over any .env value
-    assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("ensure_test_token() {")]
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and '"") export SYNAPSE_TEST_POSTURE= ;;' in text  # plain up sets it empty over any .env value
+    assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("# one .env line's value")]
 
 
 def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_path):
@@ -242,9 +276,8 @@ def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_
     assert run_().returncode == 0 and k.read_bytes() == first and [p.name for p in d.iterdir()] == ["k0001.key"]
 
 
-def test_a_plain_up_empties_the_reset_token_so_the_product_posture_holds_no_test_secret():
+def test_up_no_longer_passes_the_reset_token_through_the_environment():
     text = STACK.read_text()
     case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]
-    # `up --test` keeps the token from .env; a plain `up` exports it empty over the .env value, so compose passes an empty string
-    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case
-    assert '"") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in case
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case and '"") export SYNAPSE_TEST_POSTURE= ;;' in case
+    assert "TEST_RESET_TOKEN" not in case  # the token is a mounted file, read by the service only in the test posture

@@ -18,7 +18,7 @@ CUSTOMER = "customer"  # demo+mtls only: file-mounts the CA, so a CA rotation ne
 
 
 def new_value(cls: SecretClass, key: str | None = None) -> str:
-    if key == "LIVEKIT_API_KEY":  # the key is API + 16 hex; the registry row describes the secret
+    if key == "LIVEKIT_API_KEY":  # the key id is API + 16 hex
         return cls.prefix + secrets.token_hex(8)
     return secrets.token_hex(cls.hex_bytes)
 

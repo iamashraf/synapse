@@ -49,3 +49,5 @@
 .ac-field { position: relative; display: flex; align-items: center; }
 .ac-field .ic { position: absolute; left: var(--s-2); color: var(--text-3); pointer-events: none; }
 .ac-field .in { padding-left: var(--s-6); }
+/* A menu stays narrow: a long blocked reason wraps under its item instead of widening the menu over the panel. */
+.pop-menu { max-width: min(var(--pop-menu-w), var(--available-width, 100vw)); }

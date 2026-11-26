@@ -36,7 +36,7 @@ export function Menu({ label, icon = 'chevron-down', items }: MenuProps) {
       </Tooltip>
       <Base.Portal {...(container ? { container } : {})}>
         <Base.Positioner {...POSITIONER} align="end">
-          <Base.Popup className="pop" aria-label={label}>
+          <Base.Popup className="pop pop-menu" aria-label={label}>
             {items.map((item, i) => (
               <Fragment key={item.label}>
                 <Base.Item

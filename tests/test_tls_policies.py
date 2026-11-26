@@ -35,6 +35,7 @@ CALLSTATE = {
     "PATCH /calls/{call_id}/transcript/{seq}": A,
     "POST /calls/{call_id}/speaking": A,
     "PUT /calls/{call_id}/summary": A,
+    "PUT /calls/{call_id}/recall": A,
     "GET /calls/{call_id}/chat/inbound": A,
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
@@ -93,6 +94,9 @@ MEMORY = {
     "DELETE /calls/{call_id}/memory": A,
     "PUT /calls/{call_id}/checkpoint": A,
     "GET /calls/{call_id}/checkpoint": A,
+    "GET /calls/{call_id}/recall": A,
+    "POST /jobs/claim": A,
+    "POST /jobs/{call_id}/result": A,
     "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }

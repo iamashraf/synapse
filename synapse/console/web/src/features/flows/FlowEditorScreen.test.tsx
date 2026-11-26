@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
@@ -24,6 +24,19 @@ describe('flow page', () => {
     expect(screen.getByText('Published', { selector: '.pill' })).toBeTruthy();
     expect(within(await canvas()).getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ })).toHaveLength(8);
     expect(screen.getByRole('link', { name: 'All call flows' }).getAttribute('href')).toBe('/flows');
+  });
+
+  it('the View tabs keep focus on the tabs through Home, End and the arrows, and switch the view each time', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/flows/card-lost');
+    const tabs = await screen.findByRole('tablist', { name: 'View' });
+    const tab = (name: string) => within(screen.getByRole('tablist', { name: 'View' })).getByRole('tab', { name });
+    act(() => { within(tabs).getByRole('tab', { name: 'Editor' }).focus(); });
+    for (const [key, name] of [['{End}', 'Versions'], ['{Home}', 'Editor'], ['{ArrowRight}', 'Changes'], ['{ArrowLeft}', 'Editor']] as const) {
+      await userEvent.keyboard(key);
+      await waitFor(() => { expect(tab(name).getAttribute('aria-selected')).toBe('true'); });
+      await waitFor(() => { expect(document.activeElement).toBe(tab(name)); });
+    }
   });
 
   it('falls back to the latest version when none is active', async () => {

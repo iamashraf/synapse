@@ -1,8 +1,8 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import {
   Banner, Button, ConfirmDialog, EmptyState, ExternalLink, formatClock, formatDateTime, formatDuration, formatDurationWords, Icon, PageHeader, Panel, Pill,
-  SkeletonRows, Transcript, UntrustedText, useParams, useRouter, useToast, type Tone,
+  RadioGroup, SkeletonRows, Transcript, UntrustedText, useParams, useRouter, useToast, type Tone,
 } from '@/ui';
 import { itemKeys, messages as m, type ItemKey } from './messages';
 import { Problem } from './Problem';
@@ -22,25 +22,7 @@ function ResultPill({ result }: { readonly result: Result | null }) {
 }
 
 function ScoreRadio({ labelId, value, onChange }: { readonly labelId: string; readonly value: Result | null; readonly onChange: (next: Result) => void }) {
-  const options: readonly Result[] = ['yes', 'partly', 'no'];
-  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const at = options.indexOf(value ?? 'yes');
-    const next = options[(at + step + options.length) % options.length] ?? 'yes';
-    onChange(next);
-    event.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')[options.indexOf(next)]?.focus();
-  };
-  return (
-    <div className="seg q-radios" role="radiogroup" aria-labelledby={labelId} onKeyDown={onKey}>
-      {options.map((option) => (
-        <button key={option} type="button" role="radio" aria-checked={value === option} tabIndex={value === option || (value === null && option === 'yes') ? 0 : -1} onClick={() => { onChange(option); }}>
-          {m.results[option]}
-        </button>
-      ))}
-    </div>
-  );
+  return <RadioGroup className="q-radios" labelledBy={labelId} value={value} onChange={onChange} options={(['yes', 'partly', 'no'] as const).map((r) => ({ value: r, label: m.results[r] }))} />;
 }
 
 interface ScorecardProps {

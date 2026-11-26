@@ -29,4 +29,4 @@ sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN left_page; ALTER TABLE pres
 
 ### Known follow-ups
 
-- Takeover (no route yet): a taker with no presence row gets one named by their user id, with no team, so a future take-over route must set the display name and team, and the wall's member list should decide whether to show such rows.
+- Takeover: done ([ADR 0098](decisions/0098-supervisor-take-over.md)). The route sets the taker's name and team; the team view lists such rows to admins only.

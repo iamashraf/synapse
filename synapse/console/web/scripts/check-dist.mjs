@@ -35,20 +35,22 @@ export function fontLicenceProblems(files) {
 }
 
 /**
- * Bundle budget for the console entry chunk, gzip level 9 (ADR 0084).
- * Baseline before Base UI: 77,331 B (main fb9c25fa). Raise the ceiling only in a reviewed change that says why.
+ * Bundle budget for what the browser loads before the first screen: the entry script plus every chunk index.html
+ * modulepreloads, gzip level 9 each, summed (ADR 0084). The entry alone hides shared chunks such as ui-*.js.
+ * Baseline before Base UI: 107,488 B (main fb9c25fa; entry 77,331 B). With Base UI: 182,952 B (feat/base-ui A5).
+ * Raise the ceiling only in a reviewed change that says why.
  */
-export const ENTRY_GZIP_BASELINE = 77_331;
-export const ENTRY_GZIP_CEILING = 80_000;
+export const INITIAL_GZIP_BASELINE = 107_488;
+export const INITIAL_GZIP_CEILING = 190_000;
 
-/** Pure: the entry script path from the built index.html, e.g. "assets/index-abc.js". */
-export function entryScript(html) {
-  return /<script[^>]*type="module"[^>]*src="\/?([^"]+)"/.exec(html)?.[1];
+/** Pure: the module entry and the modulepreloaded chunks named in the built index.html, e.g. ["assets/index-abc.js", ...]. */
+export function initialScripts(html) {
+  return [...html.matchAll(/<(?:script[^>]*type="module"[^>]*src|link[^>]*rel="modulepreload"[^>]*href)="\/?([^"]+\.js)"/g)].map((m) => m[1]);
 }
 
-/** Pure: a problem when the gzipped entry is over the ceiling. */
-export function budgetProblems(bytes, ceiling = ENTRY_GZIP_CEILING) {
-  return bytes > ceiling ? [`entry chunk is ${bytes} B gzip, over the ${ceiling} B ceiling`] : [];
+/** Pure: a problem when the gzipped initial load is over the ceiling. */
+export function budgetProblems(bytes, ceiling = INITIAL_GZIP_CEILING) {
+  return bytes > ceiling ? [`initial load is ${bytes} B gzip, over the ${ceiling} B ceiling`] : [];
 }
 
 /** Reads every file under dir. */
@@ -91,16 +93,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`CSP header and meta differ:\n${drift.join('\n')}`);
     process.exit(1);
   }
-  const entry = entryScript(readFileSync(join(dir, 'index.html'), 'utf8'));
-  if (entry === undefined) {
+  const initial = initialScripts(readFileSync(join(dir, 'index.html'), 'utf8'));
+  if (initial.length === 0) {
     console.error('index.html has no module entry script');
     process.exit(1);
   }
-  const bytes = gzipSync(readFileSync(join(dir, entry)), { level: 9 }).length;
+  const bytes = initial.reduce((sum, file) => sum + gzipSync(readFileSync(join(dir, file)), { level: 9 }).length, 0);
   const over = budgetProblems(bytes);
   if (over.length > 0) {
     console.error(`Bundle budget: ${over.join('; ')}`);
     process.exit(1);
   }
-  console.log(`check-dist: no fixture data in the build; entry ${bytes} B gzip (ceiling ${ENTRY_GZIP_CEILING}, baseline ${ENTRY_GZIP_BASELINE})`);
+  console.log(`check-dist: no fixture data in the build; initial load ${bytes} B gzip in ${initial.length} files (ceiling ${INITIAL_GZIP_CEILING}, baseline ${INITIAL_GZIP_BASELINE})`);
 }

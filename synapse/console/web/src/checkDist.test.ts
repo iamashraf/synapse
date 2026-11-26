@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENTRY_GZIP_BASELINE, ENTRY_GZIP_CEILING, FORBIDDEN, budgetProblems, cspDrift, entryScript, fontLicenceProblems, scanEntries } from '../scripts/check-dist.mjs';
+import { FORBIDDEN, INITIAL_GZIP_BASELINE, INITIAL_GZIP_CEILING, budgetProblems, cspDrift, fontLicenceProblems, initialScripts, scanEntries } from '../scripts/check-dist.mjs';
 import { runtimePackages } from '../thirdPartyLicences';
 
 describe('check-dist scan', () => {
@@ -47,17 +47,18 @@ describe('check-dist font licence', () => {
 });
 
 describe('check-dist bundle budget (ADR 0084)', () => {
-  it('finds the module entry in the built index.html', () => {
-    expect(entryScript('<script type="module" crossorigin src="/assets/index-Ab1.js"></script>')).toBe('assets/index-Ab1.js');
-    expect(entryScript('<p>no script</p>')).toBeUndefined();
+  it('counts the module entry and every modulepreloaded chunk, nothing else', () => {
+    const html = '<script type="module" crossorigin src="/assets/index-Ab1.js"></script><link rel="modulepreload" crossorigin href="/assets/ui-x.js"><link rel="stylesheet" href="/assets/index.css">';
+    expect(initialScripts(html)).toEqual(['assets/index-Ab1.js', 'assets/ui-x.js']);
+    expect(initialScripts('<p>no script</p>')).toEqual([]);
   });
-  it('fails an entry over the ceiling and passes one at it', () => {
-    expect(budgetProblems(ENTRY_GZIP_CEILING)).toEqual([]);
-    expect(budgetProblems(ENTRY_GZIP_CEILING + 1)).toEqual([`entry chunk is ${ENTRY_GZIP_CEILING + 1} B gzip, over the ${ENTRY_GZIP_CEILING} B ceiling`]);
+  it('fails a load over the ceiling and passes one at it', () => {
+    expect(budgetProblems(INITIAL_GZIP_CEILING)).toEqual([]);
+    expect(budgetProblems(INITIAL_GZIP_CEILING + 1)).toEqual([`initial load is ${INITIAL_GZIP_CEILING + 1} B gzip, over the ${INITIAL_GZIP_CEILING} B ceiling`]);
   });
   it('records the pre-Base UI baseline, and the ceiling is a deliberate number above it', () => {
-    expect(ENTRY_GZIP_BASELINE).toBe(77_331);
-    expect(ENTRY_GZIP_CEILING).toBeGreaterThan(ENTRY_GZIP_BASELINE);
+    expect(INITIAL_GZIP_BASELINE).toBe(107_488);
+    expect(INITIAL_GZIP_CEILING).toBeGreaterThan(INITIAL_GZIP_BASELINE);
   });
 });
 

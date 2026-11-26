@@ -349,6 +349,17 @@ def test_a_wrapup_saved_after_the_wrap_up_ran_out_is_kept_and_answers_the_real_p
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")  # once
 
 
+def test_a_wrapup_saved_after_the_header_toggle_left_wrap_up_is_kept(w):
+    eid, eng = _live_and_back(w)
+    eng.hand_back(CALL)
+    assert w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h()).status_code < 300  # the form is still open
+    r = w.c.post("/staff/wrapup", json={"disposition": "callback_needed"}, headers=w.h())
+    assert r.status_code == 200, r.text
+    assert r.json() == {"state": "ready", "disposition": "callback_needed"}
+    assert eng.store.get(eid).outcome == "callback_needed"
+    err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")  # once
+
+
 @pytest.mark.parametrize("channel", ["chat", "voice"])
 def test_hand_back_leaves_the_call_open_with_the_ai_and_the_person_in_wrap_up(w, channel):
     cid = w.c.post("/calls", json={"channel": channel}).json()["call_id"]

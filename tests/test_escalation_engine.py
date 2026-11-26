@@ -1303,6 +1303,48 @@ def test_after_a_take_over_a_late_save_never_reaches_the_previous_call(env, save
     assert env.store.get(first).outcome == "handed_back"
 
 
+@pytest.mark.parametrize("to", [("ready", None), ("not_ready", "break")])
+def test_leaving_wrap_up_by_hand_still_lets_the_form_save(env, to):
+    eid = to_live(env)
+    env.eng.hand_back(CALL)
+    env.sign_in("u1", *to)  # the desk header toggle while the form is open
+    before = env.store.presence("u1")
+    assert env.eng.wrapup_saved("u1", "callback_needed") == to[0]
+    assert env.store.get(eid).outcome == "callback_needed"
+    after = env.store.presence("u1")
+    assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")  # once
+
+
+def test_a_hand_move_that_is_not_out_of_wrap_up_keeps_no_mark(env):
+    expired(env)
+    env.eng.wrapup_saved("u1", "resolved")  # the late save used the mark
+    env.sign_in("u1", "not_ready", "break")  # ready to not_ready: no wrap-up was left
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+
+
+@pytest.mark.parametrize("leave", ["tick", "hand"])
+def test_a_supervisor_take_over_then_a_late_save_never_changes_the_agents_earlier_call(env, leave):
+    first = to_live(env)
+    env.eng.hand_back(CALL)
+    env.eng.wrapup_saved("u1", "resolved")  # A's earlier call, saved in time
+    env.t += 1  # a real clock moves between two calls; the wrap-up rule is ended_at >= since
+    to_live(env, call=CALL2)
+    env.eng.take_over(CALL2, "sup")  # a supervisor with no desk presence becomes the call's person
+    assert env.store.presence("u1").state == "wrap_up"
+    if leave == "tick":
+        beat_to(env, 120)
+    else:
+        env.sign_in("u1")
+    assert env.store.presence("u1").state != "wrap_up"
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(first).outcome == "resolved"
+    assert env.store.presence("u1").wrapup_expired is None
+
+
 def test_a_late_save_keeps_the_transferred_rule(env):
     eid = to_live(env)
     with env.store.tx():

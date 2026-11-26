@@ -434,6 +434,8 @@ class EscalationEngine:
             if err:
                 raise EscalationRefused(err)
             base = cur or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
+            if base.state == "wrap_up":  # the header toggle with the form open: a late save still counts (ADR 0090)
+                base = replace(base, wrapup_expired=(e := self._wrapped(base)) and e.eid)
             self._put_presence(op, replace(
                 base, state=state, reason=reason, since=base.since if (base.state, base.reason) == (state, reason) else now,
                 last_heartbeat=now, last_idle_at=now if state == "ready" and base.state != "ready" else base.last_idle_at,

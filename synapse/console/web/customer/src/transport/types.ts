@@ -12,12 +12,11 @@ export interface LineInfo {
   readonly label: string;
 }
 
-/** `pin`, `customerId` and `cardLast4` go to one route together. `dtmf` is a menu key press. */
+/** `pin`, `customerId` and `cardLast4` go to one route together. */
 export interface KeypadInput {
-  readonly pin?: string;
-  readonly customerId?: string;
-  readonly cardLast4?: string;
-  readonly dtmf?: string;
+  readonly pin: string;
+  readonly customerId: string;
+  readonly cardLast4: string;
 }
 
 export type From = 'assistant' | 'agent' | 'you' | 'system';

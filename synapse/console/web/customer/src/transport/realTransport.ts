@@ -135,8 +135,6 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       await api('/customer/chat/messages', 'POST', { text: value });
     },
     async keypad(input) {
-      if (input.dtmf !== undefined) return; // shortcut: no gateway route for menu key presses yet; the keys are not sent
-      if (input.pin === undefined || input.customerId === undefined || input.cardLast4 === undefined) throw new TransportError('bad_request');
       await api('/customer/keypad', 'POST', { customer_id: input.customerId, pin: input.pin, card_last4: input.cardLast4 });
       if (channel === 'call') emit({ type: 'expect', kind: null }); // a call has no stream to say the PIN arrived: the pad closes on send
     },

@@ -48,20 +48,14 @@ describe('first visit and the call', () => {
     expect(transport.switchChannel).toHaveBeenCalledWith('call');
     expect(transport.start).not.toHaveBeenCalled();
   });
-  it('mute, hang up and the keypad work from the keyboard-reachable controls', async () => {
+  it('mute and hang up work from the keyboard-reachable controls, and there is no phone-menu pad', async () => {
     const { transport, emit, open, user } = setup();
     open('call');
     emit({ type: 'call', state: 'live' });
     await user.click(screen.getByRole('button', { name: 'Mute' }));
     expect(transport.mute).toHaveBeenCalledWith(true);
     expect(await screen.findByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Keypad' }));
-    const pad = screen.getByRole('group', { name: 'Keypad' });
-    await user.click(within(pad).getByRole('button', { name: '5' }));
-    expect(transport.keypad).toHaveBeenCalledWith({ dtmf: '5' });
-    within(pad).getByRole('button', { name: '1' }).focus();
-    await user.keyboard('7');
-    expect(transport.keypad).toHaveBeenLastCalledWith({ dtmf: '7' });
+    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull(); // nothing on the server reads menu keys (ADR 0095)
     await user.click(screen.getByRole('button', { name: 'End call' }));
     expect(transport.hangup).toHaveBeenCalledOnce();
   });

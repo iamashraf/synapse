@@ -2,6 +2,7 @@ import logging
 import os
 
 from synapse.serving import serve
+from synapse.providers.secrets import check_secret_env
 from synapse.studio.service import build_service, tls_policy, with_token
 from synapse.tls import switch
 from synapse.tls.asgi import Listener
@@ -19,6 +20,7 @@ def build_listeners(env=os.environ) -> list[Listener]:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     app = build_service(port=PORT)
     if listeners := build_listeners():
         serve_tls(app, listeners, tls_policy())

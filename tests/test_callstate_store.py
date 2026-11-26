@@ -541,3 +541,30 @@ def test_a_delete_right_after_open_leaves_no_text_in_the_raw_files(tmp_path):
     with s.tx():
         s.conn.execute("UPDATE call_events SET data='{}' WHERE call_id='c2'")
     assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("state.db*"))
+
+
+def test_reset_token_and_livekit_secret_come_from_files(tmp_path, monkeypatch):
+    for name, value in (("TEST_RESET_TOKEN", RESET_TOKEN), ("LIVEKIT_API_SECRET", "f" * 32)):
+        p = tmp_path / name.lower()
+        p.write_text(value)
+        p.chmod(0o600)
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv(f"{name}_FILE", str(p))
+    monkeypatch.setenv("SYNAPSE_TEST_POSTURE", "1")
+    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
+    a = make_app(tmp_path)
+    assert reset(a, token="wrong-" + "x" * 30).status_code != 200
+    assert reset(a).status_code == 200
+
+
+def test_plain_livekit_secret_refused_under_strict(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")  # conftest sets the plain LIVEKIT_API_SECRET
+    with pytest.raises(ValueError, match="LIVEKIT_API_SECRET"):
+        make_app(tmp_path)
+
+
+def test_main_refuses_any_plain_credential_under_strict(monkeypatch):
+    from synapse.callstate.__main__ import main
+    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
+    with pytest.raises(ValueError, match="LIVEKIT_API_SECRET"):
+        main([])

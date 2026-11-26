@@ -2,7 +2,7 @@ import os
 import sys
 from pathlib import Path
 
-from synapse.providers.secrets import SecretFileError, read_secret_file
+from synapse.providers.secrets import SecretFileError, check_secret_env, read_secret_file
 from synapse.serving import serve
 from synapse.tls import switch
 from synapse.tls.asgi import Listener
@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv:  # a typo or --help must not start the server (and seed an empty bank)
         print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset]]", file=sys.stderr)
         return 2
+    check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     own_audit_dir()
     listeners = build_listeners()
     app = make_app()

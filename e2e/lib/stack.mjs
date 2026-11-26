@@ -1,11 +1,13 @@
 // Reads the running stack from outside the services: the audit log, the memory database, logs and host listeners.
-// Never reads .env or any token, except intruderToken (a fixed script reads the env file) and testResetToken (the one line it needs); scripts/stack.sh passes the env file to compose itself.
+// Never reads .env or any token, except intruderToken (a fixed script reads the key id line and the secret file) and testResetToken (its one file);
+// scripts/stack.sh passes the env file and the secret files (.secrets/, decision 0110) to compose itself.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ROOT } from './caller.mjs';
 
 export const STACK = `${ROOT}/results/stack`;
+export const SECRETS = process.env.SECRETS_DIR || `${ROOT}/.secrets`;
 const PORTS = { tcp: [8800, 9980, 9981, 8711, 3000], udp: [9982] };
 
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 60000, maxBuffer: 256 << 20 });
@@ -119,21 +121,22 @@ export function hasPin(text, pin) {
 }
 
 // One JWT for identity intruder-<room>: it may join that room only, for 60 s. It is signed with the stack's API secret, which
-// only this test process reads (from the stack's env file, by a fixed script, never printed): an outsider has no way to get
+// only this test process reads (its file, by a fixed script, never printed; the key id is the env file's line): an outsider has no way to get
 // such a token, so this stands for a second participant that some other path let into the room.
 const INTRUDER = 'import sys, datetime\nfrom livekit import api\n'
   + 'env = dict(l.split("=", 1) for l in open(sys.argv[2]).read().splitlines() if "=" in l)\n'
   + 'g = api.VideoGrants(room_join=True, room=sys.argv[1])\n'
-  + 'print(api.AccessToken(env["LIVEKIT_API_KEY"], env["LIVEKIT_API_SECRET"]).with_identity("intruder-" + sys.argv[1])'
+  + 'secret = open(sys.argv[3]).read().removesuffix("\\n")\n'
+  + 'print(api.AccessToken(env["LIVEKIT_API_KEY"], secret).with_identity("intruder-" + sys.argv[1])'
   + '.with_ttl(datetime.timedelta(seconds=60)).with_grants(g).to_jwt())';
-export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', INTRUDER, room, `${ROOT}/.env`]).trim();
+export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', INTRUDER, room, `${ROOT}/.env`, `${SECRETS}/livekit/api_secret`]).trim();
 
-// The bank-reset route's credential, from the stack's env file (the line TEST_RESET_TOKEN only). It goes into one request header:
-// it is never returned in a message, logged or printed. A missing line means the stack was not started with `up --test`.
-export function testResetToken(file = `${ROOT}/.env`) {
-  const m = (existsSync(file) ? readFileSync(file, 'utf8') : '').match(/^TEST_RESET_TOKEN=(.+)$/m);
-  if (!m) throw new Error('no TEST_RESET_TOKEN in .env: start the stack with scripts/stack.sh up --test');
-  return m[1];
+// The bank-reset route's credential, from its secret file (one trailing newline dropped). It goes into one request header:
+// it is never returned in a message, logged or printed. A missing or empty file: the stack's secrets were never made.
+export function testResetToken(file = `${SECRETS}/callstate/test_reset_token`) {
+  const v = (existsSync(file) ? readFileSync(file, 'utf8') : '').replace(/\n$/, '');
+  if (!v) throw new Error('no test reset token file: run scripts/stack.sh ensure-secrets, then start the stack with scripts/stack.sh up --test');
+  return v;
 }
 
 // Runs inside an agent container (python is there; nothing is installed): every TCP and UDP socket of its network namespace

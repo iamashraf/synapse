@@ -34,6 +34,8 @@ test(`${ID} compare two versions of a flow`, async ({ kase }) => {
     await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible();
     await n.marker();
     await n.say('intro');
+    // "Compare with" lives in the Changes view since the flow editor redesign: switch to it first.
+    await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click();
     const compare = page.getByLabel('Compare with');
     await expect(compare).toBeVisible();
     await n.say('pick');
@@ -43,7 +45,8 @@ test(`${ID} compare two versions of a flow`, async ({ kase }) => {
     await title.scrollIntoViewIfNeeded();
     await n.say('result');
     await n.say('fields');
-    await pickOption(page, compare, '');
+    // There is no "compare with nothing" option (ChangeList lists only older versions): leaving the comparison is the View tabs' Editor.
+    await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Editor' }).click();
     await expect(title).toHaveCount(0);
     await n.say('outro');
   } finally {

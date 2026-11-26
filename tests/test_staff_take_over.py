@@ -167,3 +167,31 @@ def test_the_route_is_wired_to_P4D_and_the_console_identity_only(w):
     assert action in p4d.actions and p4d.identities == {"console"} and CALLSTATE[key] == {"console"}
     assert all(r.identities == {"console"} for r in RULES if action in r.actions and r.effect != "deny")
     assert ACTIONS[action].state_changing and ACTIONS[action].audit_allow
+
+
+def wrapup_rows(w):
+    return [(r["outcome"], r["call_id"], r["resource"]) for r in w.rows() if r.get("action") == "staff.wrapup"]
+
+
+def test_an_in_time_save_after_a_take_over_writes_nothing_and_its_row_names_no_call(w):
+    eng = w.app.state.escalation
+    first = new_call(w, human=True)
+    eng.hand_back(first)
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+    w.t += 1
+    cid = new_call(w, human=True)
+    assert take(w, cid).status_code == 200  # ann goes to wrap-up, owning no row of this call
+    r = w.c.post("/staff/wrapup", json={"disposition": "no_answer"}, headers=w.h())
+    assert r.status_code == 200 and eng.store.last_of_call(first).outcome == "resolved"
+    eid = eng.store.last_of_call(first).eid
+    assert wrapup_rows(w) == [("ok", first, f"esc:{eid}"), ("ok", None, None)]
+
+
+def test_a_late_save_row_names_the_row_it_wrote(w):
+    eng = w.app.state.escalation
+    cid = new_call(w, human=True)
+    eid = eng.store.open_escalation_of(cid).eid
+    eng.hand_back(cid)
+    assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h()).status_code < 300
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+    assert wrapup_rows(w) == [("ok", cid, f"esc:{eid}")]

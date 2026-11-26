@@ -8,7 +8,7 @@ import pytest
 
 from synapse.audit import reasons
 from synapse.escalation import machine
-from synapse.escalation.engine import MOVE_REASON, EscalationEngine, EscalationRefused
+from synapse.escalation.engine import _LATE_SAVE_S, MOVE_REASON, EscalationEngine, EscalationRefused
 from synapse.escalation.model import EscalationEvent, MediaUnavailable, Queue, State
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 
@@ -1246,17 +1246,37 @@ def test_a_save_after_the_wrap_up_ran_out_records_the_disposition_and_leaves_pre
     eid = expired(env)
     env.sign_in("u1", "not_ready", "break")  # the agent moved on by hand: the save must not undo it
     before = env.store.presence("u1")
-    assert env.eng.wrapup_saved("u1", "callback_needed") == "not_ready"
+    assert env.eng.wrapup_saved("u1", "callback_needed") == ("not_ready", eid)
     assert env.store.get(eid).outcome == "callback_needed"
     after = env.store.presence("u1")
     assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
+
+
+@pytest.mark.parametrize("leave", ["tick", "hand"])
+@pytest.mark.parametrize("late", [0, 1])
+def test_a_late_save_is_refused_once_the_bound_has_passed(env, leave, late):
+    """The bound runs from the latest the wrap-up could run out: the call's end plus two wrap-up times (one extension)."""
+    eid = to_live(env)
+    env.eng.hand_back(CALL)
+    if leave == "tick":
+        beat_to(env, 120)
+    else:
+        env.sign_in("u1")  # the header toggle
+    e = env.store.get(eid)
+    env.t = e.ended_at + 2 * e.snapshot.wrapup_s + _LATE_SAVE_S + late
+    if late:
+        with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+            env.eng.wrapup_saved("u1", "resolved")
+        assert env.store.get(eid).outcome == "handed_back"
+    else:
+        assert env.eng.wrapup_saved("u1", "resolved") == ("ready", eid)
 
 
 def test_the_mark_survives_a_restart(env):
     eid = expired(env)
     env.conn.close()
     env.open()
-    assert env.eng.wrapup_saved("u1", "resolved") == "ready" and env.store.get(eid).outcome == "resolved"
+    assert env.eng.wrapup_saved("u1", "resolved") == ("ready", eid) and env.store.get(eid).outcome == "resolved"
 
 
 def test_a_late_save_counts_once(env):
@@ -1309,7 +1329,7 @@ def test_leaving_wrap_up_by_hand_still_lets_the_form_save(env, to):
     env.eng.hand_back(CALL)
     env.sign_in("u1", *to)  # the desk header toggle while the form is open
     before = env.store.presence("u1")
-    assert env.eng.wrapup_saved("u1", "callback_needed") == to[0]
+    assert env.eng.wrapup_saved("u1", "callback_needed") == (to[0], eid)
     assert env.store.get(eid).outcome == "callback_needed"
     after = env.store.presence("u1")
     assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
@@ -1422,11 +1442,11 @@ def test_a_refused_take_over_leaves_no_presence_row(env):
 
 
 def test_a_taker_wrap_up_returns_them_offline_not_ready_for_offers(env):
-    to_live(env)
+    eid = to_live(env)
     env.eng.take_over(CALL, "sup")
     env.t += 1
     env.eng.hand_back(CALL)
-    assert env.eng.wrapup_saved("sup", "resolved") == "offline"
+    assert env.eng.wrapup_saved("sup", "resolved") == ("offline", eid)
     assert env.store.presence("sup").state == "offline"
 
 

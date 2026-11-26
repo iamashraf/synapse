@@ -39,6 +39,9 @@ _REASSURE_S = 45
 _MEDIA_LOST_S = 20
 _MAX_TRANSFERS = 3  # per call: a queue-to-queue ping-pong ends here and the person keeps the customer
 _LEFT_PAGES = 8  # the page ids remembered per user; more than that many closes in one mark is not a real desk
+# a late wrap-up save is refused this long after the wrap-up could have run out (end + two wrap-up times): a form open
+# longer is abandoned, and the mark keeps no time of its own (ADR 0090)
+_LATE_SAVE_S = 30 * 60
 
 
 def _is_shape(k, v) -> bool:
@@ -520,10 +523,10 @@ class EscalationEngine:
         e = self.store.last_final_owned_by(p.user)
         return e if e is not None and e.ended_at is not None and e.ended_at >= p.since else None
 
-    def wrapup_saved(self, user, disposition: str | None = None) -> str:
-        """Saves the disposition and answers the user's presence state. In wrap-up the user goes back to ready (a taker: offline). After the
-        wrap-up ran out (the tick), a late save still records it on that call's row, once, if the user has taken no call
-        since; presence is left as it is (ADR 0090)."""
+    def wrapup_saved(self, user, disposition: str | None = None) -> tuple[str, str | None]:
+        """Saves the disposition and answers the user's presence state and the eid it wrote (None: nothing written). In wrap-up
+        the user goes back to ready (a taker: offline). After the wrap-up ran out (the tick), a late save still records it on
+        that call's row, once, if the user has taken no call since and the bound has not passed; presence is left as it is (ADR 0090)."""
         def check(e):
             if disposition is not None and (e is not None and e.outcome == "transferred") != (disposition == "transferred"):
                 raise EscalationRefused("invalid_disposition")  # only a real transfer says transferred
@@ -532,17 +535,19 @@ class EscalationEngine:
             p = self.store.presence(user)
             if p is not None and p.state != "wrap_up" and p.wrapup_expired and disposition is not None:
                 e = self.store.get(p.wrapup_expired)  # the mark is cleared when another call starts or ends, so it is that call's row
-                if e is not None and self.store.open_owned_by(user) is None:  # connecting sets no presence: checked here
+                if e is not None and self.store.open_owned_by(user) is None and \
+                        self.clock() <= (e.ended_at or 0) + 2 * e.snapshot.wrapup_s + _LATE_SAVE_S:  # connecting sets no presence: checked here
                     check(e)
                     self.store.put(replace(e, outcome=disposition))
                     self.store.put_presence(replace(p, wrapup_expired=None))  # once
-                    return p.state
+                    return p.state, e.eid
             p = self._wrapping(user)
             e = self._wrapped(p)
             check(e)
-            if disposition is not None and e is not None:
+            wrote = disposition is not None and e is not None
+            if wrote:
                 self.store.put(replace(e, outcome=disposition))
-            return self._after_wrap(op, p, e)
+            return self._after_wrap(op, p, e), e.eid if wrote else None
         return self._do(f)
 
     def extend_wrapup(self, user) -> None:

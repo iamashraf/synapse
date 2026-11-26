@@ -663,9 +663,9 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         if body.disposition not in DISPOSITIONS:
             raise Refused("invalid_disposition")
-        last = eng.store.last_final_owned_by(user)
-        rec.eid, rec.call_id, rec.ok = last and last.eid, last and last.call_id, "escalation wrap-up saved"
-        state = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone (ADR 0090)
+        rec.ok = "escalation wrap-up saved"
+        state, eid = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone (ADR 0090)
+        rec.eid, rec.call_id = eid, eid and eng.store.get(eid).call_id  # the row written, or none
         return {"state": state, "disposition": body.disposition}
 
     # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -60,18 +60,18 @@ describe('Select', () => {
     trigger().focus();
     await user.keyboard('{Enter}');
     await screen.findByRole('listbox');
-    expect(highlighted()).toContain('Break');
+    await waitFor(() => { expect(highlighted()).toContain('Break'); });
     await user.keyboard('{ArrowDown}');
-    expect(highlighted()).toContain('Lunch');
+    await waitFor(() => { expect(highlighted()).toContain('Lunch'); });
     await user.keyboard('{ArrowDown}');
-    expect(highlighted()).toContain('Meeting'); // a disabled option stays reachable (it is announced as dimmed) but cannot be picked
+    await waitFor(() => { expect(highlighted()).toContain('Meeting'); }); // a disabled option stays reachable (it is announced as dimmed) but cannot be picked
     await user.keyboard('{Enter}');
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeTruthy();
     await user.keyboard('{Home}');
-    expect(highlighted()).toContain('None');
+    await waitFor(() => { expect(highlighted()).toContain('None'); });
     await user.keyboard('{End}');
-    expect(highlighted()).toContain('Training');
+    await waitFor(() => { expect(highlighted()).toContain('Training'); });
     await user.keyboard('{Enter}');
     expect(onChange).toHaveBeenLastCalledWith('training');
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -87,7 +87,7 @@ describe('Select', () => {
     await user.keyboard('{Enter}');
     await screen.findByRole('listbox');
     await user.keyboard('t');
-    expect(highlighted()).toContain('Training');
+    await waitFor(() => { expect(highlighted()).toContain('Training'); });
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
@@ -126,7 +126,9 @@ describe('Select', () => {
     await user.keyboard('{Enter}');
     await user.keyboard('{ArrowDown}');
     await user.click(t);
-    expect(screen.queryByRole('listbox')).toBeNull();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }); // a Base UI list mounts after the open renders
+    expect(document.querySelector('[role="listbox"]')).toBeNull(); // never mounted, not even hidden
+    expect(t.getAttribute('aria-expanded')).toBe('false');
     expect(onChange).not.toHaveBeenCalled();
   });
 

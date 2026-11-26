@@ -326,16 +326,41 @@ class EscalationEngine:
             return self._move(op, e, machine.HandBack())
         return self._do(f)
 
-    def take_over(self, call_id, user) -> Moved:
-        """`user` (a supervisor, often with no desk presence) becomes the call's person. One with no presence row gets one, so
-        the move sets them on_call and the call's end puts them in wrap-up, like any owner."""
-        def f(op):
+    def take_over(self, call_id, user, *, display_name=None, team=None) -> Moved:
+        """`user` (a supervisor, often with no desk presence) becomes the person on a live call (R14, ADR 0098). A busy taker is
+        refused before the call is looked at. The token is minted before the transaction, as accept's is. The taker's row
+        gets their name, team and a fresh beat; one with no row gets one. A voice taker has the media grace to join the room;
+        a chat taker's beats keep the call. The row is marked, so the taker's wrap-up ends offline, never in offers."""
+        def busy():
+            p = self.store.presence(user)
+            if self.store.open_owned_by(user) is not None or (p is not None and p.state in ("reserved", "on_call", "wrap_up")):
+                raise EscalationRefused("taker_busy")
+
+        with self.lock:
+            busy()
             e = self._open(call_id)
-            if self.store.presence(user) is None:
-                now = self.clock()
-                self.store.put_presence(Presence(user, "offline", None, now, now, None, (), None, user, None, False))
+            if e.state != "live":
+                raise EscalationRefused("not_live")
+        self.hooks.mint_token(call_id, user)  # MediaUnavailable: nothing written
+
+        def f(op):
+            busy()
+            e = self._open(call_id)
+            now, p = self.clock(), self.store.presence(user)
+            base = p or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
+            self.store.put_presence(replace(base, display_name=display_name or base.display_name, team=team or base.team,
+                                            last_heartbeat=now, left_at=None, left_pages=()))  # a refused move rolls this back
+            e = replace(e, attachment={**(e.attachment or {}), "taken_over": True},
+                        media_lost_since=None if e.kind == "chat" else now)
             return self._move(op, e, machine.TakeOver(user))
-        return self._do(f)
+        try:
+            return self._do(f)
+        except Exception:
+            try:
+                self.hooks.revoke_token(call_id, user)
+            except Exception as exc:
+                log.error("escalation hook failed: %s", type(exc).__name__)
+            raise
 
     def transfer(self, user, eid, qid) -> Moved:
         """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues
@@ -369,7 +394,8 @@ class EscalationEngine:
             new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
                              trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
                              owner=None, accepted_at=None, connect_deadline=None, live_at=None, ended_at=None, outcome=None,
-                             declined_by=(user,), attachment={**(e.attachment or {}), "transferred_from": old.name if old else e.qid,
+                             declined_by=(user,), attachment={**{k: v for k, v in (e.attachment or {}).items() if k != "taken_over"},
+                                         "transferred_from": old.name if old else e.qid,
                                          "transfer_of": e.eid},  # the link a retry is matched on
                              snapshot=snap, max_wait_at=None, last_directive_at=None, media_lost_since=None)
             m = self._commit(op, new, machine.Transfer(user, qid), machine.open_transfer(machine.StepCtx(now, True, open_now, snap)), now)
@@ -494,7 +520,7 @@ class EscalationEngine:
         return e if e is not None and e.ended_at is not None and e.ended_at >= p.since else None
 
     def wrapup_saved(self, user, disposition: str | None = None) -> str:
-        """Saves the disposition and answers the user's presence state. In wrap-up the user goes back to ready. After the
+        """Saves the disposition and answers the user's presence state. In wrap-up the user goes back to ready (a taker: offline). After the
         wrap-up ran out (the tick), a late save still records it on that call's row, once, if the user has taken no call
         since; presence is left as it is (ADR 0090)."""
         def check(e):
@@ -515,8 +541,7 @@ class EscalationEngine:
             check(e)
             if disposition is not None and e is not None:
                 self.store.put(replace(e, outcome=disposition))
-            self._ready(op, p)
-            return "ready"
+            return self._after_wrap(op, p, e)
         return self._do(f)
 
     def extend_wrapup(self, user) -> None:
@@ -527,6 +552,14 @@ class EscalationEngine:
             self.store.put_presence(replace(p, wrapup_until=p.wrapup_until + (p.wrapup_until - p.since),
                                             wrapup_extended=True))
         self._do(f)
+
+    def _after_wrap(self, op, p: Presence, e: Escalation | None) -> str:
+        """Where a wrap-up ends: ready, or offline for a take-over's taker, who never asked for offers (ADR 0098)."""
+        if e is not None and (e.attachment or {}).get("taken_over"):
+            self._put_presence(op, replace(p, state="offline", reason=None, since=self.clock(), wrapup_until=None, wrapup_extended=False))
+            return "offline"
+        self._ready(op, p)
+        return "ready"
 
     def _ready(self, op, p: Presence) -> None:
         now = self.clock()
@@ -578,7 +611,7 @@ class EscalationEngine:
         silent()  # a missed offer above leaves a silent agent not_ready: settle it now so a second tick has nothing to do
         for p in self.store.all_presence():
             if p.state == "wrap_up" and p.wrapup_until is not None and p.wrapup_until <= now:
-                self._ready(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid))  # the form may still be open
+                self._after_wrap(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid), e)  # the form may still be open
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         fb = self.store.setting("skill_fallback_s")
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored

@@ -806,7 +806,7 @@ def test_a_take_over_by_someone_with_no_presence_row_puts_them_on_call_and_into_
     env.eng.hand_back(CALL)
     assert env.store.presence("sup").state == "wrap_up"
     env.eng.wrapup_saved("sup", "resolved")
-    assert env.store.presence("sup").state == "ready"
+    assert env.store.presence("sup").state == "offline"  # a taker goes back offline, never into offers (ADR 0098)
 
 
 def test_facts_name_the_open_row(env):
@@ -1358,3 +1358,125 @@ def test_a_late_save_keeps_the_transferred_rule(env):
         env.eng.wrapup_saved("u1", "resolved")
     env.eng.wrapup_saved("u1", "transferred")
     assert env.store.get(eid).outcome == "transferred"
+
+
+# CC-05 the supervisor take-over route (ADR 0098)
+def test_a_take_over_names_the_taker_and_their_team_and_refreshes_a_stale_row(env):
+    to_live(env)
+    env.sign_in("sup", "offline")
+    env.t += 3600  # an old row: no beat for an hour
+    env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+    p = env.store.presence("sup")
+    assert (p.state, p.display_name, p.team, p.last_heartbeat, p.left_at) == ("on_call", "Sue", "Cards", env.t, None)
+
+
+def test_a_take_over_mints_the_takers_token_before_the_move_and_revokes_it_when_the_move_fails(env):
+    to_live(env)
+    env.eng.take_over(CALL, "sup")
+    assert ("mint", CALL, "sup") in env.hooks.log
+    env.hooks.log.clear()
+    with pytest.raises(EscalationRefused):
+        env.eng.take_over(CALL, "sup")  # now the owner: refused, nothing minted
+    assert env.hooks.log == []
+
+
+def test_a_take_over_with_no_media_changes_nothing(tmp_path):
+    env = Env(tmp_path / "e.db", hooks=Hooks(fail_mint=True))
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()
+    env.hooks.fail_mint = False
+    env.eng.accept("u1", env.row().eid)
+    env.eng.track_seen(CALL)
+    env.hooks.fail_mint = True
+    with pytest.raises(MediaUnavailable):
+        env.eng.take_over(CALL, "sup")
+    assert env.row().owner == "u1" and env.store.presence("sup") is None
+
+
+@pytest.mark.parametrize("state", ["reserved", "on_call", "wrap_up"])
+def test_a_busy_taker_is_refused_before_the_call_is_looked_at(env, state):
+    to_live(env)
+    to_live(env, "u2", CALL2)
+    if state == "wrap_up":
+        env.eng.hand_back(CALL2)
+    elif state == "reserved":
+        env.eng.hand_back(CALL2)
+        env.eng.wrapup_saved("u2", "resolved")
+        env.trigger(CALL3)
+        env.eng.tick()
+    assert env.store.presence("u2").state == state
+    for call in (CALL, "f" * 32):  # a live call and no call at all: the same refusal
+        with pytest.raises(EscalationRefused, match="taker_busy"):
+            env.eng.take_over(call, "u2")
+    assert env.row().owner == "u1"
+
+
+def test_a_refused_take_over_leaves_no_presence_row(env):
+    for call in ("f" * 32, CALL):  # no escalation; then a queued one (not live)
+        with pytest.raises(EscalationRefused):
+            env.eng.take_over(call, "sup")
+        env.sign_in("u1", "not_ready", "break")
+        env.trigger()
+    assert env.store.presence("sup") is None
+
+
+def test_a_taker_wrap_up_returns_them_offline_not_ready_for_offers(env):
+    to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 1
+    env.eng.hand_back(CALL)
+    assert env.eng.wrapup_saved("sup", "resolved") == "offline"
+    assert env.store.presence("sup").state == "offline"
+
+
+def test_a_taker_wrap_up_that_runs_out_also_returns_them_offline(env):
+    to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 1
+    env.eng.call_ended(CALL)
+    beat_to(env, 200, "sup")
+    assert env.store.presence("sup").state == "offline"
+
+
+def test_a_transfer_after_a_take_over_does_not_carry_the_mark_to_the_next_person(env):
+    live_with_spec(env)
+    env.eng.take_over(CALL, "sup")
+    assert env.row().attachment.get("taken_over") is True
+    env.eng.transfer("sup", env.row().eid, "spec")
+    assert env.row().qid == "spec" and "taken_over" not in env.row().attachment
+
+
+def test_a_chat_taker_who_beats_keeps_the_call_past_the_ttl(env):
+    eid = chat_live(env)
+    env.eng.leaving("u1")  # the agent's page went away: the chat grace started
+    env.eng.take_over(CALL, "sup")
+    beat_to(env, 120, "sup")
+    assert (env.store.get(eid).state, env.store.get(eid).owner) == ("live", "sup")
+
+
+def test_a_chat_taker_who_never_beats_loses_the_call_to_the_ai(env):
+    eid = chat_live(env)
+    env.eng.take_over(CALL, "sup")
+    for _ in range(12):
+        env.t += 10
+        env.eng.tick()
+    assert (env.store.get(eid).state, env.store.get(eid).outcome) == ("returned", "media_lost")
+
+
+def test_a_voice_taker_who_never_joins_the_room_hands_the_call_back_to_the_ai(env):
+    eid = to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 25
+    env.eng.tick()
+    assert (env.store.get(eid).state, env.store.get(eid).outcome) == ("returned", "media_lost")
+
+
+def test_a_voice_taker_who_joins_keeps_the_call(env):
+    eid = to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 5
+    env.eng.media_ok(CALL)  # the room saw agent-human-sup
+    env.t += 60
+    env.eng.tick()
+    assert env.store.get(eid).state == "live"

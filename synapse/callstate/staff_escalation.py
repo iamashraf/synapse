@@ -691,7 +691,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                                          admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
         rec.eid = m.eid
         if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI (ADR 0097)
-            rec.ok = "escalation limit"
+            rec.ok = request.scope.setdefault("state", {})["act_reason"] = "escalation limit"  # the chain row too, still ok
         if m.mode == "waiting":
             enter_escalate_step(ctx, call_id)
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}

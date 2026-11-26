@@ -1159,8 +1159,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                 call_id=call_id, customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:  # an act that answered but did not finish sets act_failed to say why
-            failed = request.scope.get("state", {}).get("act_failed")
-            decider.outcome(request, subject, action, ok=not failed, reason=failed or "", call_id=call_id, customer=customer,
+            state = request.scope.get("state", {})  # act_reason: a finished act's registered reason (a capped escalate)
+            failed = state.get("act_failed")
+            decider.outcome(request, subject, action, ok=not failed, reason=failed or state.get("act_reason", ""), call_id=call_id, customer=customer,
                             resource_ref=resource_ref)
 
     def worker_gate(action, lapse=False, attrs=None):

@@ -217,8 +217,8 @@ def test_a_repeated_hop_limit_escalation_from_call_state_is_capped_and_says_the_
     assert capped == [{**capped[0], "customer_id": None, "outcome": "ok", "reason": "escalation limit", "resource": None}]
 
 
-def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_the_legacy_row_names_the_cap(tmp_path, monkeypatch):
-    """The chain's outcome row of a gated worker route carries no reason on success (every escalation.raise alike)."""
+def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_both_rows_name_the_cap(tmp_path, monkeypatch):
+    """The request answered 200, so the chain's outcome is ok; its reason says no row was opened."""
     from tests.test_callstate_policy import chain_rows, make_chain
     chain = make_chain(tmp_path)
     token_file(tmp_path, monkeypatch)
@@ -230,6 +230,6 @@ def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_the_legacy_row_nam
     cancel(w, a, ha)
     assert esc(w, a, ha).json()["eid"] is None
     rows = chain_rows(chain, action="escalation.raise", call_id=a)
-    assert [(r["kind"], r["decision"], r["reason"]) for r in rows][-2:] == [("attempt", "allow", "allowed"), ("outcome", "ok", "")]
+    assert [(r["kind"], r["decision"], r["reason"]) for r in rows][-2:] == [("attempt", "allow", "allowed"), ("outcome", "ok", "escalation limit")]
     assert [x["reason"] for x in w.rows() if x["action"] == "escalation.raise" and x["call_id"] == a][-1] == "escalation limit"
     assert PEER not in str(rows)

@@ -44,4 +44,6 @@ class Ctx:
     # delivery: (call id, seq) -> True once. Both None without ESCALATION_HUMANS.
     directive_state: Callable[[str, int], str | None] | None = None
     take_directive: Callable[[str, int], bool] | None = None
+    # call id -> "queued" | "person_joined" | "person_left" | None: what the customer's chat says about a person. None without ESCALATION_HUMANS.
+    person_state: Callable[[str], str | None] | None = None
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

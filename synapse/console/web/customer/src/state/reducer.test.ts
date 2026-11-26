@@ -53,6 +53,23 @@ describe('chat phases', () => {
       expect(s.expect).toBe(kind);
     }
   });
+  it('a queue with no position, a person joining and leaving, a transfer and a timed-out queue', () => {
+    let s = run(started(), { type: 'queue' });
+    expect(s.queue).toEqual({});
+    s = reduce(s, { type: 'agent', state: 'joined', name: 'A colleague' });
+    expect([s.queue, s.agent]).toEqual([null, 'A colleague']);
+    s = reduce(s, { type: 'queue' }); // a transfer: nobody is with the customer while the next queue waits
+    expect([s.queue, s.agent]).toEqual([{}, null]);
+    s = reduce(s, { type: 'agent', state: 'joined', name: 'A colleague' });
+    s = reduce(s, { type: 'agent', state: 'left' });
+    expect([s.queue, s.agent]).toEqual([null, null]);
+    expect(s.items.at(-1)).toMatchObject({ from: 'system', text: 'The person has left. The assistant is helping you again.' });
+    const n = s.items.length;
+    s = reduce(s, { type: 'agent', state: 'left' }); // a reconnect sends the state again: no second line
+    expect(s.items).toHaveLength(n);
+    s = reduce(reduce(s, { type: 'queue' }), { type: 'agent', state: 'left' }); // the wait timed out: the banner goes, no line
+    expect([s.queue, s.items.length]).toEqual([null, n]);
+  });
   it('typing, queue, agent joined, warn and error each set and clear', () => {
     let s = run(started(), { type: 'typing', on: true });
     expect(s.typing).toBe(true);

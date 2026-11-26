@@ -201,6 +201,18 @@ describe('chat', () => {
     expect(within(screen.getByRole('log')).getByText('Sam has joined the chat')).toBeInTheDocument();
     expect(screen.getByText('Sam, a person', { selector: '.pill' })).toBeInTheDocument();
   });
+  it('a queue with no position shows fixed words, and a person leaving says the assistant is back', () => {
+    const { emit, open } = setup();
+    open('chat');
+    emit({ type: 'queue' });
+    expect(screen.getByText('A person will join this chat soon.')).toBeInTheDocument();
+    expect(screen.queryByText(/in the queue/)).toBeNull();
+    emit({ type: 'agent', state: 'joined', name: 'A colleague' });
+    expect(within(screen.getByRole('log')).getByText('A colleague has joined the chat')).toBeInTheDocument();
+    emit({ type: 'agent', state: 'left' });
+    expect(within(screen.getByRole('log')).getByText('The person has left. The assistant is helping you again.')).toBeInTheDocument();
+    expect(screen.getByText('Automated assistant', { selector: '.pill' })).toBeInTheDocument();
+  });
 });
 
 describe('private fields', () => {

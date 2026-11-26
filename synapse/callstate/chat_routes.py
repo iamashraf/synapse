@@ -20,12 +20,6 @@ _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
 
 
-def person_state(call: dict) -> str | None:
-    """SEAM: "person_joined" or "person_left" from the call's escalation state, None while there is none. The store has no
-    escalation state yet; wire it here when it lands (tests replace this function)."""
-    return None
-
-
 def _public_grounding(g: dict) -> dict:
     """What the customer may see of a reply's evidence: status and the cited sources' document title, heading and date. No passage_id, no gate_score."""
     return {"status": g.get("status"), "sources": [{k: x[k] for k in ("document", "heading_path", "effective_date") if k in x} for x in g.get("sources") or []]}
@@ -53,7 +47,8 @@ async def stream(ctx: Ctx, call_id: str, after: int):
         voice = await asyncio.to_thread(ctx.voice_status, cid) if ctx.voice_status and cid else None
         ask = call.get("chat_expect")  # the secret the worker is waiting for: the page opens its form from this
         ask = ask["kind"] if ask and ctx.clock() < ask["until"] else None
-        now = ("ended" if call["state"] == "ended" else person_state(call)
+        person = await asyncio.to_thread(ctx.person_state, call_id) if ctx.person_state and call["state"] != "ended" else None
+        now = ("ended" if call["state"] == "ended" else person
                or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier, voice, ask)
         if now != state:
             was, state = state and state[4], now

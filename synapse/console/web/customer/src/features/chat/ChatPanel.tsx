@@ -16,7 +16,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
   const [endq, setEndq] = useState(false);
   const [dlFailed, setDlFailed] = useState(false);
   const agentName = state.agent ?? '';
-  const position = state.queue?.position ?? 1;
+  const position = state.queue?.position;
   const human = state.agent !== null && state.mode === 'chat';
   const queued = state.queue !== null && state.mode === 'chat';
   const ended = state.chatEnded;
@@ -81,7 +81,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
       {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
       {queued ? (
         <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
-          {t('q_pos', position)}
+          {position === undefined ? t('q_wait') : t('q_pos', position)}
         </Alert>
       ) : null}
       {state.warn ? (

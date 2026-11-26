@@ -2681,7 +2681,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
-              take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False)
+              take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
+              person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

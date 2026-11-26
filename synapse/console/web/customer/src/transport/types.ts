@@ -36,7 +36,7 @@ export type TransportEvent =
   | { readonly type: 'switched'; readonly to: Channel }
   | { readonly type: 'mic'; readonly status: 'prompt' | 'denied' }
   | { readonly type: 'call'; readonly state: 'connecting' | 'live' | 'reconnecting' }
-  | { readonly type: 'queue'; readonly position: number; readonly etaMinutes?: number }
+  | { readonly type: 'queue'; readonly position?: number; readonly etaMinutes?: number } // call-state sends no position today
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
   | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding }

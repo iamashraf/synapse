@@ -1,11 +1,13 @@
 import asyncio
 import json
+from dataclasses import replace
 
 import pytest
 from fastapi import HTTPException
 
 from synapse.callstate import chat_routes
 from test_callstate_store import client, make_app
+from test_staff_escalation import World
 
 
 def new_call(app, channel="chat"):
@@ -106,12 +108,12 @@ def test_masking_card_number_never_leaves(tmp_path):
     assert "4111" not in text and call["keypad_token"] not in text
 
 
-def test_live_push_state_changes_voice_leg_person_seam_and_ended(tmp_path, monkeypatch):
+def test_live_push_state_changes_voice_leg_person_state_and_ended(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
-    monkeypatch.setattr(chat_routes, "person_state", lambda call: call.get("fake_person"))  # SEAM: no escalation source in the store yet
     app = make_app(tmp_path)
     call = new_call(app)
-    cid, ctx = call["call_id"], app.state.ctx
+    cid = call["call_id"]
+    ctx = replace(app.state.ctx, person_state=lambda c: app.state.calls[c].get("fake_person"))
 
     async def body():
         gen = chat_routes.stream(ctx, cid, 0)
@@ -276,3 +278,67 @@ def test_the_first_line_of_a_fresh_call_has_seq_zero_and_is_streamed(tmp_path):
     end(app, call)
     assert [d["seq"] for _, d in messages(stream(app, call).text)] == [0, 1]
     assert [d["seq"] for _, d in messages(stream(app, call, after=0).text)] == [1]
+
+
+def _chat_escalation(w):
+    cid = w.c.post("/calls", json={"channel": "chat"}).json()["call_id"]
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person", kind="chat")
+    return cid, eng
+
+
+def test_a_real_escalation_streams_queued_then_person_joined_then_person_left(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    w = World(tmp_path, monkeypatch)
+    w.ready("ann")
+    cid, eng = _chat_escalation(w)
+    seen = []
+
+    async def body():
+        gen = chat_routes.stream(w.app.state.ctx, cid, 0)
+        async def state():
+            f = await next_frame(gen)
+            seen.append(f["data"])
+            return json.loads(f["data"])
+        assert await state() == {"state": "queued", "channel": "chat", "verification": "unverified"}
+        eng.tick()  # offered to ann: still queued for the customer, so no frame
+        eid = eng.store.open_escalation_of(cid).eid
+        assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+        assert await state() == {"state": "person_joined", "channel": "chat", "verification": "unverified"}  # no name: never the staff user
+        assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
+        assert await state() == {"state": "person_left", "channel": "chat", "verification": "unverified"}
+        client(w.app).post(f"/calls/{cid}/end", headers={"X-Keypad-Token": w.app.state.calls[cid]["keypad_token"]})
+        assert (await state())["state"] == "ended"
+
+    run(body())
+    assert not any(n in d for d in seen for n in ('"ann"', '"Ann"'))  # neither the user id nor the display name
+
+
+def test_a_queue_that_times_out_without_a_person_goes_back_to_ai_not_person_left(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.ready("ann")
+    w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h())  # signed in, so the call queues; never offered
+    cid, eng = _chat_escalation(w)
+    assert eng.person_state(cid) == "queued"
+    w.t += 10_000
+    eng.tick()  # max wait: returned, nobody was live
+    assert eng.store.open_escalation_of(cid) is None and eng.person_state(cid) is None
+
+
+def test_a_transfer_shows_queued_again_and_an_unknown_call_has_no_person_state(tmp_path, monkeypatch):
+    from synapse.escalation.model import Queue
+    w = World(tmp_path, monkeypatch)
+    w.ready("ann")
+    cid, eng = _chat_escalation(w)
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert eng.person_state(cid) == "person_joined"
+    with eng.store.tx():
+        eng.store.put_queues([*eng.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
+                             eng.store.queue_map())
+    w.ready("bob")
+    w.t += 1
+    eng.transfer("ann", eid, "spec")
+    assert eng.person_state(cid) == "queued"
+    assert eng.person_state("f" * 32) is None

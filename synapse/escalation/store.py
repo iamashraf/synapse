@@ -189,6 +189,12 @@ class EscalationStore:
         return r[0] if r else None
 
     @_guard
+    def last_of_call(self, call_id: str) -> Escalation | None:
+        """The call's newest escalation, in any state."""
+        r = self.conn.execute("SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1", (call_id,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
     def last_final_owned_by(self, user: str) -> Escalation | None:
         r = self.conn.execute("SELECT * FROM escalations WHERE owner=? AND state IN ('returned','closed') "
                               "ORDER BY ended_at DESC LIMIT 1", (user,)).fetchone()

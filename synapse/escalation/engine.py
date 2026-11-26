@@ -582,6 +582,19 @@ class EscalationEngine:
             e = self.store.open_escalation_of(call_id)
         return mode_of(e.state) if e else "active"
 
+    def person_state(self, call_id) -> str | None:
+        """What the customer's chat says about a person: "queued" while waiting for one (offered and connecting too),
+        "person_joined" while live, "person_left" once a live row went back to the AI, None otherwise. Never a name."""
+        with self.lock:
+            e = self.store.open_escalation_of(call_id) or self.store.last_of_call(call_id)
+        if e is None:
+            return None
+        if e.state in ("queued", "offered", "connecting"):
+            return "queued"
+        if e.state == "live":
+            return "person_joined"
+        return "person_left" if e.state == "returned" and e.live_at is not None else None
+
     def directives(self, call_id, after):
         with self.lock:
             return self.store.directives_after(call_id, after)

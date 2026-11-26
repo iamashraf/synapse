@@ -151,6 +151,14 @@ describe('real caller: chat', () => {
     await vi.waitFor(() => { expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']); });
   });
 
+  it('a queued state after a person (a transfer) is the person leaving; queued before any person is no line', async () => {
+    const st = (state: string) => `event: state\ndata: {"state":"${state}","channel":"chat"}\n\n`;
+    const { t, events } = setup((url) => created(url) ?? sseResponse([st('queued'), st('person_joined'), st('queued'), st('person_joined'), st('person_left'), st('ended')]));
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.map((e) => e.type)).toEqual(['personJoined', 'personLeft', 'personJoined', 'personLeft', 'ended']);
+  });
+
   it('retries a 408 or 429 on the stream, and still ends as closed on 403, 404 and 409', async () => {
     for (const [status, ends] of [[408, false], [429, false], [403, true], [404, true], [409, true]] as const) {
       let streams = 0;

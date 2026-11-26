@@ -151,7 +151,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
       <>
         <Status><Pill tone="warning" icon="clock">{t('hold_status')}</Pill></Status>
         <Display label={label} seconds={state.seconds} />
-        <Alert icon="clock" role="status" title={t('hold_pos', state.queue?.position ?? 1)}>
+        <Alert icon="clock" role="status" title={state.queue?.position === undefined ? t('hold_wait') : t('hold_pos', state.queue.position)}>
           {state.queue?.etaMinutes === undefined ? null : <>{t('hold_eta', state.queue.etaMinutes)}<br /></>}
           {t('hold_note')}
         </Alert>

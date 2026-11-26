@@ -299,3 +299,27 @@ def test_secrets_check_prints_names_modes_and_states_and_fails_on_a_difference(t
     assert r.returncode == 1 and "MISSING" in r.stdout
     values = [p.read_text() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()]
     assert not [v for v in values if v in r.stdout + r.stderr]
+
+
+def test_existing_secret_folders_are_tightened_and_a_planted_tmp_symlink_is_never_followed(tmp_path):
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    d = tmp_path / ".secrets" / "langfuse"
+    d.mkdir(parents=True)
+    d.chmod(0o755)
+    (tmp_path / ".secrets").chmod(0o755)
+    victim = tmp_path / "victim"
+    victim.write_text("untouched")
+    (d / "salt.tmp").symlink_to(victim)  # an old fixed-name tmp path: a write through it would land in the victim
+    r = run(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert victim.read_text() == "untouched" and sec(tmp_path, "langfuse/salt").is_file()
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700 and stat.S_IMODE((tmp_path / ".secrets").stat().st_mode) == 0o700
+    assert not list(d.glob(".tmp.*"))  # no temp file left behind
+
+
+def test_secrets_check_fails_on_a_wide_folder(tmp_path):
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    assert run(tmp_path).returncode == 0
+    (tmp_path / ".secrets" / "langfuse").chmod(0o755)
+    r = run(tmp_path, fn=f'ROOT="{STACK.parents[1]}"; secrets_check')
+    assert r.returncode == 1 and re.search(r"^langfuse +folder mode 755", r.stdout, re.M)

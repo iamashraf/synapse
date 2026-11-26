@@ -232,14 +232,21 @@ env_line_value() {
 # Every credential file of SECRET_FILES. Present: kept as is (mode set to 600). Absent: the .env line's value when there is one
 # (the migration: same value, so the stores and volumes keep working), else a new value, except a data-tied Langfuse value beside
 # existing Langfuse data (lf_refuse). Written without a trailing newline under umask 077, never overwritten, never printed.
+# write_secret FILE VALUE: a fresh mktemp file (mode 600, O_EXCL, so no stale tmp or symlink is reused) renamed over FILE.
+write_secret() {
+  t="$(umask 077; mktemp "$(dirname "$1")/.tmp.XXXXXX")" || { echo "could not create a temporary file beside $1" >&2; exit 1; }
+  printf '%s' "$2" > "$t" && mv "$t" "$1" || { rm -f "$t"; echo "could not write $1" >&2; exit 1; }
+}
+
 ensure_secret_files() {
   for pair in $SECRET_FILES; do
     k="${pair%%=*}"; f="$SECRETS_DIR/${pair#*=}"
+    mkdir -p -m 700 "$SECRETS_DIR" "$(dirname "$f")"
+    chmod 700 "$SECRETS_DIR" "$(dirname "$f")"  # mkdir -m leaves an existing folder as it was
     if [ -f "$f" ]; then
       [ -s "$f" ] || { echo "$f is empty; delete it and run scripts/stack.sh ensure-secrets (a data-tied value needs the original put back)" >&2; exit 1; }
       chmod 600 "$f"; continue
     fi
-    mkdir -p -m 700 "$SECRETS_DIR" "$(dirname "$f")"
     v="$(env_line_value "$k")"; how="migrated from .env"
     if [ -z "$v" ]; then
       case "$k" in LANGFUSE_*) lf_regenerable "$k" || ! lf_volumes_exist || lf_refuse "$k" ;; esac
@@ -247,15 +254,15 @@ ensure_secret_files() {
       [ -n "$v" ] || { echo "could not generate $k (openssl failed); nothing written" >&2; exit 1; }
       how="generated"
     fi
-    (umask 077; printf '%s' "$v" > "$f.tmp") && mv "$f.tmp" "$f"
+    write_secret "$f" "$v"
     echo "${pair#*=}: $how (mode 600)"
   done
   # LiveKit's --key-file: "<key id>: <secret>", rewritten only when the two parts changed (a rotation)
   key="$(env_line_value LIVEKIT_API_KEY)"
   [ -n "$key" ] || { echo "LIVEKIT_API_KEY is missing or empty in .env; livekit/keys not derived" >&2; exit 1; }
   f="$SECRETS_DIR/livekit/keys"
-  (umask 077; printf '%s: %s' "$key" "$(cat "$SECRETS_DIR/livekit/api_secret")" > "$f.tmp")
-  if cmp -s "$f.tmp" "$f"; then rm -f "$f.tmp"; else mv "$f.tmp" "$f"; echo "livekit/keys: derived (mode 600)"; fi
+  v="$(printf '%s: %s' "$key" "$(cat "$SECRETS_DIR/livekit/api_secret")")"
+  if [ ! -f "$f" ] || [ "$(cat "$f")" != "$v" ]; then write_secret "$f" "$v"; echo "livekit/keys: derived (mode 600)"; fi
 }
 
 # secrets-check: names, modes and states only, never a value. Exit 1 when a file is missing or wider than 600, or compose carries an inline credential.
@@ -268,9 +275,14 @@ secrets_check() {
     [ "$mode" = 600 ] || rc=1
     line=none
     if grep -q "^$k=" "$ENV_FILE" 2>/dev/null; then
-      if [ "$(env_line_value "$k")" = "$(cat "$f")" ]; then line="same as .env (remove the line at rollout step 12)"; else line="DIFFERS from .env"; rc=1; fi
+      if [ "$(env_line_value "$k")" = "$(cat "$f")" ]; then line="same as .env (remove the line at rollout step 13)"; else line="DIFFERS from .env"; rc=1; fi
     fi
     printf '%-30s mode %s  %s\n' "${pair#*=}" "$mode" "$line"
+  done
+  for d in "$SECRETS_DIR" $(for pair in $SECRET_FILES; do dirname "$SECRETS_DIR/${pair#*=}"; done | sort -u); do
+    [ -d "$d" ] || continue
+    m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
+    [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
   done
   "$ROOT/.venv/bin/python" "$ROOT/scripts/check_compose_secrets.py" || rc=1
   return "$rc"

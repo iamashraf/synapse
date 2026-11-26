@@ -76,6 +76,11 @@ if (!fixtures) {
   // Remembered usernames make the field a combobox that loads lazily (ui/LazyAutocomplete): it must keep focus and arrive styled.
   await page.evaluate(() => { localStorage.setItem('synapse.recent-usernames', JSON.stringify(['ari', 'bea'])); });
   await page.reload();
+  // Untouched: the field autofocuses; the lazy swap must keep focus and must not mark it touched (no blur, no error).
+  await page.getByRole('combobox', { name: 'Username' }).waitFor({ timeout: 5000 });
+  await page.waitForTimeout(300);
+  const untouched = await page.evaluate(() => { const a = document.activeElement; return { role: a?.getAttribute('role'), invalid: a?.getAttribute('aria-invalid'), errors: document.querySelectorAll('form .err').length }; });
+  if (untouched.role !== 'combobox' || untouched.invalid !== null || untouched.errors !== 0) problems.push(`sign-in: the untouched field lost focus or shows an error after the lazy swap (${JSON.stringify(untouched)})`);
   const field = page.getByLabel('Username');
   await field.focus();
   await page.keyboard.type('a'); // may land in the plain fallback input before the chunk arrives

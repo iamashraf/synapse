@@ -67,12 +67,11 @@ def test_every_call_it_cannot_take_gets_one_answer(w):
     unknown = take(w, "f" * 32)
     junk = take(w, "not-an-id")
     ai_only = take(w, new_call(w))  # a call with no escalation
+    live = new_call(w, human=True)  # before the queued one: the router must not offer ann the queued call instead
     queued = new_call(w)
-    assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h("bob")).status_code == 200
-    w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")
+    w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")  # ann is on a call: it waits
     assert w.app.state.escalation.store.open_escalation_of(queued).state == "queued"
     not_live = take(w, queued)
-    live = new_call(w, human=True)
     assert take(w, live, user="tom").status_code == 200
     err(take(w, live, user="tom"), 409, "take_over_busy")  # tom owns it now: busy, its own line
     same(take(w, live, user="tom"), take(w, "f" * 32, user="tom"), take(w, "x", user="tom"))  # busy says nothing about the call

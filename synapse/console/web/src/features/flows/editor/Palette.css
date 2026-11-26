@@ -14,3 +14,7 @@
 .flows-flyout-item b { display: block; font-weight: var(--fw-semibold); line-height: var(--lh-sm); }
 .flows-flyout-item small { display: block; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); }
 .flows-flyout-icon { flex: none; display: grid; place-items: center; width: var(--row-h-compact); height: var(--row-h-compact); border-radius: var(--r-2); background: var(--bg, var(--bg-hover)); color: var(--fg, var(--text)); }
+/* Narrow screens: the canvas is short, so the flyout becomes a sheet over the bottom of the viewport; its list scrolls inside. */
+@media (max-width: 48rem) {
+  .flows-flyout { position: fixed; top: auto; left: var(--s-2); right: var(--s-2); bottom: var(--s-2); width: auto; height: var(--flyout-sheet-h); z-index: var(--z-pop); }
+}

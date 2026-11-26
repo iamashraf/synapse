@@ -12,11 +12,13 @@ type IconButtonProps = Omit<ComponentProps<'button'>, 'className' | 'children' |
   readonly variant?: 'quiet' | 'default';
   /** For toggles such as mute and hold. */
   readonly pressed?: boolean;
+  /** Where its tooltip opens (the top bar opens it along the bar, not over the page). */
+  readonly tipSide?: 'top' | 'bottom' | 'right' | 'left';
 };
 
-export function IconButton({ icon, label, variant = 'quiet', pressed, ...rest }: IconButtonProps) {
+export function IconButton({ icon, label, variant = 'quiet', pressed, tipSide = 'bottom', ...rest }: IconButtonProps) {
   return (
-    <Tooltip text={label}>
+    <Tooltip text={label} side={tipSide}>
       <button
         {...rest}
         type="button"

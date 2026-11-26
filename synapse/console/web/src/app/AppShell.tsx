@@ -187,5 +187,5 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
 
 /** The notifications slot: a bell. Offers and consults will fill it in (spec 4.1). */
 export function NotificationsBell() {
-  return <IconButton icon="bell" label="Notifications" />;
+  return <IconButton icon="bell" label="Notifications" tipSide="left" />;
 }

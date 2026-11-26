@@ -204,3 +204,15 @@ def test_canary_gone_after_sweep(env):
     clock.t += timedelta(days=91)
     c.app.state.sweep()
     assert [p for p in scan(data, CANARY) if p.startswith("mem0/")] == []  # the transcript keeps its own retention
+
+
+def test_an_exact_restatement_resets_expiry(env):
+    """Claim hides an expired fact, so the extractor adds it again: the duplicate rule keeps one copy and its clock restarts."""
+    c, clock, _, data = env
+    add_fact(c, "Prefers email")
+    clock.t += timedelta(days=91)  # expired, not yet swept
+    save(c, "a", "caller: email please")
+    job = claim(c).json()
+    assert job["facts"] == []
+    assert result(c, job, [{"op": "add", "text": "prefers email"}]).json() == {"applied": 0, "dropped": 1}
+    assert c.app.state.sweep() == 0 and [f["text"] for f in facts(c)] == ["Prefers email"]

@@ -3,6 +3,7 @@ into call-state's record, and the front door's next turn quoting it as data."""
 import asyncio
 
 from fake_llm import say
+import session_harness
 from session_harness import lost_card_harness
 
 from synapse.workers.base import CallDeps, start_recall
@@ -80,3 +81,26 @@ def test_the_front_doors_next_turn_quotes_the_recall(tmp_path):
     sent = [i.text_content or "" for i in h.llm.requests[-1].items if i.type == "message"]
     hit = [t for t in sent if NOTE in t]
     assert hit and "Prefers email" in hit[0] and '<untrusted source="call_record">' in hit[0]
+
+
+def test_the_tier_change_loads_recall_through_the_real_route_and_the_next_turn_quotes_it(tmp_path, monkeypatch):
+    async def pack(self, q=""):
+        return {"episodes": [], "facts": [{"text": "Prefers email"}]}
+    monkeypatch.setattr(session_harness.FakeMemory, "recall_pack", pack)
+    h = lost_card_harness(tmp_path, verified=False, responses=[say("one", "a"), say("two", "b"), say("three", "c")])
+    h.run("one")
+    assert h.app.state.calls[h.call_id]["record"].recall == []  # unverified: no fetch
+    h.verify()
+    h.run("two")  # the record now shows the recall tier: the fetch starts in the background
+    assert h.app.state.calls[h.call_id]["record"].recall == ["Fact: Prefers email"]
+    h.run("three")
+    sent = [i.text_content or "" for i in h.llm.requests[-1].items if i.type == "message"]
+    assert any(NOTE in t and "Prefers email" in t for t in sent)
+
+
+def test_the_agent_main_starts_the_extractor():
+    import inspect
+
+    from synapse.workers import agent
+    src = inspect.getsource(agent.main)
+    assert "extract.start()" in src and src.index("extract.start()") < src.index("cli.run_app(server)")

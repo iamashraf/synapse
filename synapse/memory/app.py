@@ -496,6 +496,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 if same and same[0] != op.id:  # the customer already has this fact
                     if op.op == "update":  # the updated fact now says what another one does: one copy stays
                         drop_facts([op.id])
+                    if owned(same[0]):  # restated by a call that may change it: its 90 days start again (ADR 0102)
+                        db.execute("UPDATE fact_map SET ts=?, expires_at=? WHERE mem0_id=?", (ts, expires, same[0]))
+                        db.commit()
                     audit({"action": "memory.dup", "call_id": call_id})
                     dropped += 1
                     continue

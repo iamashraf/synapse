@@ -11,6 +11,7 @@ Three private seams, each pinned by tests/test_mem0_store.py to mem0ai 2.2.1 and
    every write (nothing reads it).
 3. SQLite secure_delete is set on Mem0's history connection and on Qdrant local's storage.sqlite connection, so a
    delete or an overwrite zeroes the old bytes; VACUUM of both files stays as the fallback after erasure and the sweep."""
+import logging
 import os
 import sqlite3
 import threading
@@ -27,6 +28,11 @@ from mem0 import Memory  # noqa: E402
 from mem0.embeddings.base import EmbeddingBase  # noqa: E402
 from mem0.llms.base import LLMBase  # noqa: E402
 from qdrant_client.local.qdrant_local import QdrantLocal  # noqa: E402
+
+# Mem0 logs fact text at INFO ("Updating memory with data=...") and error text that can quote it; service logs are never
+# erased, so neither library logs anything below CRITICAL here. Our own log lines carry types and counts only.
+for _name in ("mem0", "qdrant_client"):
+    logging.getLogger(_name).setLevel(logging.CRITICAL)
 
 PINNED = {"mem0ai": "2.2.1", "qdrant-client": "1.20.0"}
 COLLECTION = "facts"

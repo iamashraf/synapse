@@ -289,3 +289,35 @@ def test_concurrent_ops_serialise(store):
     for t in threads:
         t.join()
     assert errors == [] and peak[0] == 1 and len(store.ids()) == 60
+
+
+def test_no_fact_text_or_customer_id_in_any_log(store, caplog):
+    caplog.set_level("DEBUG")
+    fid = store.add("C1001", f"Has a dog called {CANARY}", "e", "strong_verified")
+    store.update(fid, f"The dog {CANARY} is old", "f", "strong_verified")
+    store.search("C1001", CANARY, top_k=3, threshold=0.0)
+    store.near("C1001", CANARY, 0.0)
+    store.delete(fid)
+    store.delete_all("C1001")
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert CANARY not in text and "C1001" not in text
+
+
+def test_only_mem0_store_imports_mem0():
+    import ast
+    bad = []
+    for p in sorted((ROOT / "synapse").rglob("*.py")):
+        for n in ast.walk(ast.parse(p.read_text())):
+            names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if isinstance(n, ast.ImportFrom) else []
+            if any(x == "mem0" or x.startswith("mem0.") for x in names) and p.name != "mem0_store.py":
+                bad.append(str(p.relative_to(ROOT)))
+    assert bad == []
+
+
+def test_the_agent_and_the_memory_app_import_without_mem0(tmp_path):
+    """The agent imports the extractor (and so memory.app): mem0 at import would write ~/.mem0 on a read-only root."""
+    code = "import sys, synapse.memory.extract, synapse.memory.app; assert 'mem0' not in sys.modules, 'mem0 imported'"
+    env = {k: v for k, v in os.environ.items() if k != "MEM0_DIR"}
+    env.update(HOME=str(tmp_path), PYTHONPATH=str(ROOT))
+    subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, check=True, timeout=120)
+    assert list(tmp_path.rglob("*")) == []

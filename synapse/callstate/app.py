@@ -38,6 +38,8 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.staff_auth import read_token
+from synapse.providers.config import ConfigError
+from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
 from synapse.guard import cue_state
 from synapse.guard.floor import Profile as GuardProfile
@@ -103,7 +105,7 @@ FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{
                "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
 
-REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
+REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "peer_cap": "too many live calls", "concurrent_cap": "all lines are busy"}
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
         "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (401, VERIFY_FAILED)}  # a locked id reads as a wrong PIN: no account oracle
@@ -738,6 +740,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
+    per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer (ADR 0097)
+    escalations_per_hour = env_setting("ESCALATIONS_PER_PEER_HOUR", "3", int, 1)  # new escalations per peer per hour
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
     connector_cap = env_setting("CONNECTOR_MAX_CALLS", "5", int, 1)  # connector tool calls one call may make
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
@@ -774,7 +778,27 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             read_delay = math.nan
         if not test_posture or not 0 < read_delay <= 10:
             raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
-    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl,
+                                             max_per_peer=per_peer, escalations_per_hour=escalations_per_hour)
+    # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
+    # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart (ADR 0097)
+    peer_want = None
+    if peer_file := os.environ.get("CUSTOMER_PEER_TOKEN_FILE", ""):
+        try:
+            peer_want = read_secret_file(peer_file, entry="CUSTOMER_PEER_TOKEN_FILE").reveal().encode()
+        except ConfigError as e:
+            log.warning("peer keys ignored: CUSTOMER_PEER_TOKEN_FILE %s", getattr(e, "why", "cannot be read"))
+        if peer_want is not None and len(peer_want) < 32:
+            peer_want = None
+            log.warning("peer keys ignored: CUSTOMER_PEER_TOKEN_FILE is shorter than 32 characters")
+    peer_salt = secrets.token_bytes(32)  # per process: a peer key means nothing outside this process and is never stored
+
+    def peer_key(request):
+        """The keyed hash of the gateway's client, or None (header absent, token wrong or unset): then today's key alone."""
+        tok, peer = request.headers.get("x-synapse-peer-token", ""), request.headers.get("x-synapse-peer", "")
+        if peer_want is None or not 1 <= len(peer) <= 64 or len(tok) > 256 or not hmac.compare_digest(tok.encode(), peer_want):
+            return None
+        return hmac.new(peer_salt, peer.encode(), hashlib.sha256).hexdigest()
 
     lister = lister or LiveKitRoomLister(lk_key, lk_secret)
 
@@ -873,6 +897,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
+    app.state.limiter = limiter  # exposed for tests
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
@@ -1282,7 +1307,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 cid = secrets.token_hex(16)
             reap()
             # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-            refusal = limiter.admit(client, clock(), cid)
+            refusal = limiter.admit(client, clock(), cid, peer=peer_key(request))
         subject = subject_of(request, None)
         res = Resource("call", attrs={"origin_ok": origin_ok, "admit_refusal": refusal.reason if refusal else None})
         d = None
@@ -2695,7 +2720,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
-              person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None)
+              person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

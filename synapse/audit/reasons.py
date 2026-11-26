@@ -41,7 +41,7 @@ _TEMPLATES = [
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",
     # edge limits
-    "origin", "rate_limit", "client_cap", "concurrent_cap",
+    "origin", "rate_limit", "client_cap", "peer_cap", "concurrent_cap", "escalation limit",
     # chat message refusals (call.chat_send)
     "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended",
     # library and chain

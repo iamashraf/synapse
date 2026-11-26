@@ -635,8 +635,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         call = ctx.worker_call(call_id, authorization)
         m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
                                          attachment=body.attachment.model_dump() if body.attachment else person_note(call, body.reason),
-                                         kind="chat" if call.get("channel") == "chat" else "voice"))
+                                         kind="chat" if call.get("channel") == "chat" else "voice",
+                                         admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
         rec.eid = m.eid
+        if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI (ADR 0097)
+            rec.ok = "escalation limit"
         if m.mode == "waiting":
             enter_escalate_step(ctx, call_id)
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}

@@ -32,6 +32,7 @@ MOVE_REASON = {"queued": "escalation queued", "offered": "escalation offered", "
                "closed": "escalation closed"}
 
 _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
+_CAP_EXEMPT = ("regulated_topic",)  # fraud, bereavement, vulnerability: refusing one is the costly failure, so never capped (ADR 0097)
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20
@@ -62,7 +63,7 @@ class EscalationRefused(Exception):
 
 @dataclass(frozen=True)
 class Moved:
-    eid: str
+    eid: str | None  # None: a capped trigger opened no row
     state: str
     row: str
     priority: str
@@ -280,21 +281,27 @@ class EscalationEngine:
         return e
 
     # escalation calls
-    def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None, kind: str = "voice") -> Opened:
+    def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None, kind: str = "voice",
+                admit: Callable[[], bool] | None = None) -> Opened:
+        """`admit`, when given, is asked (and counts) only for a trigger that would open a new row at normal priority and
+        is not exempt; False opens none and says the fixed `escalation_limit` line instead (ADR 0097)."""
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
         if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
             attachment = _masked(attachment)
             if len(json.dumps(attachment)) > _MAX_ATTACHMENT:  # masking can lengthen text ("[number withheld]")
                 raise EscalationRefused("attachment_too_large")
-        return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment, kind))
+        return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment, kind, admit))
 
-    def _trigger(self, op, call_id, agent_name, trigger, reason, attachment, kind="voice") -> Moved:
+    def _trigger(self, op, call_id, agent_name, trigger, reason, attachment, kind="voice", admit=None) -> Moved:
         now = self.clock()
         ev = machine.Trigger(trigger, reason, "high" if trigger in _HIGH else "normal")
         cur = self.store.open_escalation_of(call_id)
         if cur:
             return self._move(op, cur, ev)
+        if admit is not None and ev.priority != "high" and trigger not in _CAP_EXEMPT and not admit():
+            self.store.add_directive(call_id, None, "escalation_limit", now)  # no row: the call stays with the AI
+            return Moved(None, "refused", "cap", ev.priority, ("escalation_limit",), "active")
         q = self.store.queue_for(agent_name)
         fb = self.store.setting("skill_fallback_s")
         open_now = is_open(parse_hours(q.hours), q.tz, now)

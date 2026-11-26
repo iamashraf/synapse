@@ -47,3 +47,5 @@ class Ctx:
     # call id -> "queued" | "person_joined" | "person_left" | None: what the customer's chat says about a person. None without ESCALATION_HUMANS.
     person_state: Callable[[str], str | None] | None = None
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock
+    # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap (ADR 0097)
+    escalation_gate: Callable[[str], bool] | None = None

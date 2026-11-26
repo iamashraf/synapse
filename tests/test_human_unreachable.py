@@ -76,7 +76,7 @@ def test_flag_off_no_route_says_goodbye_and_ends_by_the_bye_edge():
     assert said == [GOODBYE] and engine.delivered == [("max_turns", True)]
 
 
-@pytest.mark.parametrize("key", ["nobody", "outside_hours"])
+@pytest.mark.parametrize("key", ["nobody", "outside_hours", "escalation_limit"])
 def test_nobody_free_or_outside_hours_says_goodbye_not_keep_helping(key):
     ctx, said, engine = setup(answer={"state": "closed", "mode": "active", "directives": [{"seq": 1, "key": key}]})
     run(ctx)

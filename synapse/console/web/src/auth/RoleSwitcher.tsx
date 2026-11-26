@@ -24,24 +24,19 @@ export function RoleSwitcher() {
   if (!fixtureMode) return null;
 
   return (
-    <label className="row sm">
-      <span>Fixture user</span>
+    <div className="row sm">
+      <span aria-hidden="true">Fixture user</span>
       <Select
+        aria-label="Fixture user"
         value={current}
-        onChange={(event) => {
-          const next = event.target.value;
+        options={fixtureUserKeys.map((key) => ({ value: key, label: key }))}
+        onValueChange={(next) => {
           if (!isUserKey(next)) return;
           setFixtureUser(next);
           // A different user means different permissions and data: drop everything cached.
           void queryClient.resetQueries();
         }}
-      >
-        {fixtureUserKeys.map((key) => (
-          <option key={key} value={key}>
-            {key}
-          </option>
-        ))}
-      </Select>
-    </label>
+      />
+    </div>
   );
 }

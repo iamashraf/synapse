@@ -5,6 +5,7 @@ import { setTransport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 const nodes = () => screen.getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ });
 const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-lost?version=v003') => {
@@ -291,10 +292,10 @@ describe('flow editing', () => {
   it('asks before switching version with unsaved edits', async () => {
     await open();
     await addSay();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Flow version' }), 'v002');
+    await pickOption(userEvent.setup(), screen.getByRole('combobox', { name: 'Flow version' }), 'v002');
     const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Flow version' }).value).toBe('v003');
+    expect(screen.getByRole('combobox', { name: 'Flow version' }).textContent).toMatch(/^v3\b/);
   });
 
   it('shows the new step on the canvas by its id', async () => {

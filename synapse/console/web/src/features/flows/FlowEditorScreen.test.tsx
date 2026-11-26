@@ -5,6 +5,7 @@ import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 const canvas = () => screen.findByRole('group', { name: 'Flow canvas' });
 const rowOf = (version: string) => {
@@ -19,7 +20,7 @@ describe('flow page', () => {
     setFixtureUser('supervisor');
     renderApp('/flows/card-lost');
     await screen.findByRole('heading', { level: 1, name: 'card-lost' });
-    expect(((await versionSelect()) as HTMLSelectElement).value).toBe('v002');
+    expect((await versionSelect()).textContent).toMatch(/^v2\b/);
     expect(screen.getByText('Published', { selector: '.pill' })).toBeTruthy();
     expect(within(await canvas()).getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ })).toHaveLength(8);
     expect(screen.getByRole('link', { name: 'All call flows' }).getAttribute('href')).toBe('/flows');
@@ -28,18 +29,18 @@ describe('flow page', () => {
   it('falls back to the latest version when none is active', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/dispute-intake');
-    expect(((await versionSelect()) as HTMLSelectElement).value).toBe('v002');
+    expect((await versionSelect()).textContent).toMatch(/^v2\b/);
     expect(screen.getByText('Draft', { selector: '.pill' })).toBeTruthy();
   });
 
   it('follows ?version= and changes it from the select', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/card-lost?version=v003');
-    const select = (await versionSelect()) as HTMLSelectElement;
-    expect(select.value).toBe('v003');
+    const select = await versionSelect();
+    expect(select.textContent).toMatch(/^v3\b/);
     await canvas();
-    await userEvent.selectOptions(select, 'v001');
-    expect(select.value).toBe('v001');
+    await pickOption(userEvent.setup(), select, 'v001');
+    expect(select.textContent).toMatch(/^v1\b/);
     expect(window.location.search).toBe('?version=v001');
     expect(screen.getByText('Retired', { selector: '.pill' })).toBeTruthy();
   });
@@ -136,7 +137,7 @@ describe('Changes view', () => {
   it('shows the diff on the canvas and the list in the dock', async () => {
     const dock = await openChanges();
     expect(await within(dock).findByRole('heading', { name: 'Changes from v4 to v5' })).toBeTruthy();
-    expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v004');
+    expect(within(dock).getByRole('combobox', { name: 'Compare with' }).textContent).toBe('v4');
     expect(await within(dock).findByText(/1 step added, 1 changed, 6 connections added, description changed/)).toBeTruthy();
     expect(within(dock).getByText('The description changed.')).toBeTruthy();
     const added = within(dock).getByRole('button', { name: /^Added order_confirm Confirm/ });
@@ -167,7 +168,7 @@ describe('Changes view', () => {
     renderApp('/flows/card-lost?version=v003&view=changes&from=v001');
     const dock = await screen.findByRole('region', { name: 'Changes' });
     expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
-    await userEvent.selectOptions(within(dock).getByRole('combobox', { name: 'Compare with' }), 'v002');
+    await pickOption(userEvent.setup(), within(dock).getByRole('combobox', { name: 'Compare with' }), 'v002');
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v003&view=changes&from=v002');
   });
@@ -214,8 +215,10 @@ describe('Changes view: which versions', () => {
     const dock = await dockFor(url);
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
     const select = within(dock).getByRole('combobox', { name: 'Compare with' });
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['v2', 'v1']);
-    await userEvent.selectOptions(select, 'v001');
+    await userEvent.click(select);
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['v2', 'v1']);
+    await userEvent.keyboard('{Escape}');
+    await pickOption(userEvent.setup(), select, 'v001');
     expect(await within(dock).findByRole('heading', { name: 'Changes from v1 to v3' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v001&view=changes&from=v001&to=v003');
     cleanup();

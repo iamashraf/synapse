@@ -142,12 +142,9 @@ export default function FlowEditorScreen() {
       <Select
         value={version}
         aria-label={messages.editor.versionLabel}
-        onChange={(event) => { open(event.target.value); }}
-      >
-        {newestFirst(flow.versions).map((v) => (
-          <option key={v.version} value={v.version}>{formatVersion(v.version)}{v.version === flow.active ? ` (${flowStateLabel('active')})` : ''}</option>
-        ))}
-      </Select>
+        options={newestFirst(flow.versions).map((v) => ({ value: v.version, label: `${formatVersion(v.version)}${v.version === flow.active ? ` (${flowStateLabel('active')})` : ''}` }))}
+        onValueChange={open}
+      />
       <Pill tone={stateTone[info.state]}>{flowStateLabel(info.state)}</Pill>
       <Tooltip text={messages.editor.sha(info.sha256)}>
         <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>

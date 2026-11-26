@@ -8,7 +8,7 @@
 // Output in $DEMO_OUT/demo-03/: caller.webm, staff.webm, call-audio.* (caller side) and call-audio-staff.* , screenshots.
 // UNVERIFIED until a live dry run: the whole voice handoff to a browser desk (see the README).
 import { existsSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { pause, THINK, caption } from './ui.mjs';
 
@@ -103,7 +103,7 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
       await caption(desk, 'The staff member ends the call and records how it went', { bottom: 120 });
       await desk.getByRole('button', { name: 'End call' }).click();
       await expect(desk.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 30000 });
-      await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved');
+      await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved');
       await kase.shot(desk, '08-wrap-up');
       await desk.getByRole('button', { name: 'Save wrap-up' }).click();
       await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }); // the desk is back on the queue

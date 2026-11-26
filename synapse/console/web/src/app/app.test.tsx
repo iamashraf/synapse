@@ -6,6 +6,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 import { findRoute } from './RouteOutlet';
 import { routes } from './routes';
 
@@ -217,7 +218,7 @@ describe('fixture user switcher', () => {
   it('exists in fixture mode and changes the navigation', async () => {
     renderApp('/desk');
     const switcher = await screen.findByLabelText('Fixture user');
-    await userEvent.selectOptions(switcher, 'supervisor');
+    await pickOption(userEvent.setup(), switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
     expect(navLinks()).not.toContain('Desk');

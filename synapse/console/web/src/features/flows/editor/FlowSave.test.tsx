@@ -143,7 +143,9 @@ describe('validate and save draft', () => {
     await request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph: fixtureGraph('card-lost'), base: { version: 'v003', sha256: 'x' } } });
     // the list refetches: v003 is no longer the newest
     await act(async () => { await queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.flows).queryKey }); });
+    await userEvent.click(screen.getByRole('combobox', { name: 'Flow version' }));
     await waitFor(() => { expect(screen.getByRole('option', { name: /^v4/ })).toBeTruthy(); });
+    await userEvent.keyboard('{Escape}');
     expect(saveButton().getAttribute('aria-disabled')).toBeNull();
     await userEvent.click(saveButton());
     expect(await screen.findByText(/Ari Admin saved v4 at \d{1,2}:\d{2}( [AP]M)?\. Your edits are not saved/)).toBeTruthy();

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pickFixtureUser, pickOption } from './pick.mjs';
 
 let chromium;
 try {
@@ -30,7 +31,7 @@ const screens = {
   // The screen keeps its version when only the query changes, so v4 is picked from the version select.
   v4: {
     path: '/flows/lost_card_line?version=v004',
-    prepare: async (page) => { await page.getByRole('combobox', { name: 'Flow version' }).selectOption('v004'); await page.waitForTimeout(500); await pickLostCard(page); },
+    prepare: async (page) => { await pickOption(page, page.getByRole('combobox', { name: 'Flow version' }), 'v004'); await page.waitForTimeout(500); await pickLostCard(page); },
     mockup: 'editor',
     zoom: { min: 95 },
   },
@@ -265,13 +266,13 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 720 
 await context.clock.setFixedTime(NOW);
 const page = await context.newPage();
 await page.goto(BASE + '/');
-await page.selectOption('select', 'admin'); // fixture user lives in memory: switch, then navigate client-side
+await pickFixtureUser(page, 'admin'); // fixture user lives in memory: switch, then navigate client-side
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
 for (const name of wanted) {
   const screen = screens[name];
-  await page.selectOption('select', screen.user ?? 'admin');
+  await pickFixtureUser(page, screen.user ?? 'admin');
   await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, screen.path);
   await page.waitForTimeout(800);
   await screen.prepare(page);

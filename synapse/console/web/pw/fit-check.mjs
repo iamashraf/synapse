@@ -2,6 +2,7 @@
 // No clipped text or overflow on the wall and call detail at 1024/1280/1440 and 200% zoom (512x450).
 // Run: npm run dev:shots (fixtures, pinned "now", port 5174), then node pw/fit-check.mjs
 import { createRequire } from 'node:module';
+import { pickFixtureUser } from './pick.mjs';
 import { findOverflow } from '../../../../e2e/lib/no-overflow.mjs';
 
 let chromium;
@@ -25,7 +26,7 @@ for (const [width, height] of sizes) {
   await ctx.clock.setFixedTime(NOW);
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
-  await page.selectOption('select', 'supervisor'); // fixture user lives in memory: switch, then navigate client-side
+  await pickFixtureUser(page, 'supervisor'); // fixture user lives in memory: switch, then navigate client-side
   for (const p of paths) {
     await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, p);
     await page.waitForTimeout(800);

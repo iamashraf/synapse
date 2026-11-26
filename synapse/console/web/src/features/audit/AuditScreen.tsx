@@ -72,7 +72,7 @@ export default function AuditScreen() {
           <Field label={m.filters.actor}>{(c) => <Input {...c} value={draft.actor} maxLength={40} onChange={set('actor')} />}</Field>
           <Field label={m.filters.action}>{(c) => <Input {...c} value={draft.action} maxLength={80} onChange={set('action')} />}</Field>
           <Field label={m.filters.resource}>{(c) => <Input {...c} value={draft.resource} maxLength={80} onChange={set('resource')} />}</Field>
-          <Field label={m.filters.outcome}>{(c) => <Select {...c} value={draft.outcome} onChange={set('outcome')}><option value="">{m.any}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}</Select>}</Field>
+          <Field label={m.filters.outcome}>{(c) => <Select {...c} value={draft.outcome} options={[{ value: '', label: m.any }, ...OUTCOMES.map((o) => ({ value: o, label: o }))]} onValueChange={(v) => { setDraft({ ...draft, outcome: v }); }} />}</Field>
           <div className="audit-buttons"><Button type="submit" variant="primary">{m.apply}</Button><Button onClick={() => { apply(NO_FILTER); }}>{m.clear}</Button></div>
         </form>
         {body}

@@ -2,6 +2,7 @@
 // The page never scrolls sideways at 360 px: scrollWidth <= clientWidth on the shell, for each fixture role and a few routes.
 // Run: npm run dev:shots (fixtures, pinned "now", port 5174), then BASE=http://127.0.0.1:5174 node pw/shell-360.mjs
 import { createRequire } from 'node:module';
+import { pickFixtureUser } from './pick.mjs';
 
 let chromium;
 try {
@@ -23,7 +24,7 @@ for (const role of ['agent', 'supervisor', 'admin', 'superuser']) {
   await ctx.clock.setFixedTime(NOW);
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
-  await page.selectOption('select', role); // fixture user lives in memory: switch, then navigate client-side
+  await pickFixtureUser(page, role); // fixture user lives in memory: switch, then navigate client-side
   for (const p of paths) {
     await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, p);
     await page.waitForTimeout(800);

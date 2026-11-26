@@ -152,7 +152,7 @@ describe('publish, reject and compare', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     const dock = await screen.findByRole('region', { name: 'Changes' });
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
-    expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v002');
+    expect(within(dock).getByRole('combobox', { name: 'Compare with' }).textContent).toBe('v2');
     expect(await within(dock).findByText(/Hi, this is the cards line/)).toBeTruthy();
   });
 });

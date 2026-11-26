@@ -14,7 +14,7 @@
 // UNVERIFIED until a live take: the stranger reaching the Customer ID field (model-driven: transfer refused, then verify_caller), the composer
 // coming back after the third miss, the Users and audit selectors as demo-admin-sup and superuser, and the three-seat mux.
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, pickOption } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
@@ -319,7 +319,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await expect(erased).toContainText(`C**${ERASE.slice(-2)}`); // the product's own mask
       await nu.point('l-erase', erased, { hold: 2500, pad: 2 });
       const filters = u.getByRole('search', { name: 'Filter the audit log' });
-      await nu.show('l-filter', filters, async () => { await filters.getByLabel('Outcome').selectOption('refused'); await filters.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 1200, hold: 1200 });
+      await nu.show('l-filter', filters, async () => { await pickOption(u, filters.getByLabel('Outcome'), 'refused'); await filters.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 1200, hold: 1200 });
       const host = rowsWith('connectors.add', 'refused').first();
       await expect(host, 'the refused host request is recorded').toBeVisible({ timeout: 15000 });
       await nu.point('l-refused', host, { hold: 2500, pad: 2 });

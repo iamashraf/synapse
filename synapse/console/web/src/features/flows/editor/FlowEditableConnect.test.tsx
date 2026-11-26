@@ -29,7 +29,7 @@ describe('a connection dragged on the canvas', () => {
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole('heading', { name: 'greet' })).toBeTruthy();
     const form = within(panel).getByRole('form', { name: 'Connect this step' });
-    expect(within(form).getByRole<HTMLSelectElement>('combobox', { name: 'Target step' }).value).toBe('finish');
+    expect(within(form).getByRole('combobox', { name: 'Target step' }).textContent).toBe('finish');
     expect(document.activeElement).toBe(within(form).getByRole('combobox', { name: 'Event' }));
     expect(screen.queryByText('Unsaved changes')).toBeNull();
     expect(document.querySelectorAll('.flows-canvas-edge').length).toBe(edges);

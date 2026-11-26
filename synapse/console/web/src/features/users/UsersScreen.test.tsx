@@ -9,6 +9,7 @@ import { renderApp } from '@/test/helpers';
 import { addUsersFixtureSuperuser, resetUsersFixtures, setUsersFixtureViewer, withUsersFixtures } from './fixtureApi';
 import { messages, problemFor } from './messages';
 import './queries';
+import { pickOption } from '@/test/pick';
 
 const FAKE_CODE = 'ABCD-2345-EFGH-JK67';
 const base: Transport = withUsersFixtures(fixtureTransport);
@@ -308,9 +309,12 @@ describe('actions', () => {
     await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Assign a team to demo-agent-6' }));
     const dialog = await dialogEl();
     const select = await within(dialog).findByRole('combobox', { name: 'Team' });
-    await waitFor(() => { expect(within(select).queryByRole('option', { name: 'North' })).toBeTruthy(); });
-    expect(within(select).queryByRole('option', { name: 'South' })).toBeNull();
-    await userEvent.selectOptions(select, '');
+    await userEvent.click(select);
+    const list = await screen.findByRole('listbox');
+    await waitFor(() => { expect(within(list).queryByRole('option', { name: 'North' })).toBeTruthy(); });
+    expect(within(list).queryByRole('option', { name: 'South' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await pickOption(userEvent.setup(), select, '');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-6' }));
     await waitFor(() => { expect(within(screen.getByRole('table')).queryByText('demo-agent-6')).toBeNull(); });  // unassigned, so out of this supervisor's scope
   });
@@ -319,7 +323,7 @@ describe('actions', () => {
     renderApp('/users');
     await userEvent.click(within(await rowOf('demo-agent-3')).getByRole('button', { name: 'Assign a team to demo-agent-3' }));
     const dialog = await dialogEl();
-    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'Team' }), 'South');
+    await pickOption(userEvent.setup(), await within(dialog).findByRole('combobox', { name: 'Team' }), '2');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-3' }));
     expect(await screen.findByText('demo-agent-3 is in South.')).toBeTruthy();
     await waitFor(() => { expect(within(rowNow('demo-agent-3')).getByText('South')).toBeTruthy(); });

@@ -5,6 +5,7 @@ import { setTransport, type TransportRequest } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 const row = (n: number) => ({ ts: `2026-11-15T10:00:${String(n).padStart(2, '0')}.000000Z`, actor: '7', action: 'tools.canary_set', resource: `tool:t${String(n)}`, outcome: 'success', reason: 'ok', call_id: null });
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
@@ -62,7 +63,7 @@ describe('audit page', () => {
     open();
     await screen.findByRole('table', { name: 'Audit log' });
     await userEvent.type(screen.getByLabelText('Action'), 'tools.canary_set');
-    await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refused');
+    await pickOption(userEvent.setup(), screen.getByLabelText('Outcome'), 'refused');
     await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
     await waitFor(() => { expect(seen.some((u) => u.includes('action=tools.canary_set') && u.includes('outcome=refused') && u.includes('offset=0'))).toBe(true); });
     expect(seen.every((u) => u.includes('limit=25'))).toBe(true);

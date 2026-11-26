@@ -7,7 +7,7 @@
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/38-desk-chat.spec.mjs
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/38-desk-chat $DEMO_OUT/38-desk-chat/agent.webm demos/38-desk-chat/38-desk-chat-demo.mp4
 // DEMO_FIXTURES=1 dry run: the fixture console offers a chat by itself, so the caller page is skipped.
-import { test, expect, signIn, useRole, CONSOLE, CALLER, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, useRole, CONSOLE, CALLER, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { caption } from './ui.mjs';
 import { setStatus, statusButton, callerAsksForPerson, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
@@ -58,7 +58,7 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
 
     await desk.getByRole('button', { name: 'End call', exact: true }).click();
     await expect(desk.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 30000 });
-    await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved');
+    await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved');
     await n.say('end');
     await desk.getByRole('button', { name: 'Save wrap-up' }).click();
     if (!FIXTURES) await expect(desk.getByText('No one is waiting for you')).toBeVisible({ timeout: 30000 }); // the fixture console keeps a second (voice) offer
@@ -70,7 +70,7 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
     // status changes are refused during a call or wrap-up: finish them first
     await desk.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
     if (await desk.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
-      await desk.getByRole('combobox', { name: 'How did it end' }).selectOption('resolved').catch(() => {});
+      await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
       await desk.getByRole('button', { name: 'Save wrap-up' }).click({ timeout: 5000 }).catch(() => {});
     }
     await statusButton(desk, 'Offline').click({ timeout: 5000 }).catch(() => {}); // leave the staff user not Ready for the next take

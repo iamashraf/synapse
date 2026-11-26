@@ -9,6 +9,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import type { Transport, TransportRequest } from '@/api';
 import { renderApp } from '@/test/helpers';
 import { deskTestIds } from './testIds';
+import { pickOption } from '@/test/pick';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const MINE = '/api/agent/escalations/mine';
@@ -55,7 +56,7 @@ describe('desk presence and offers', () => {
     const user = await goReady();
     await screen.findAllByTestId(deskTestIds.offer);
     await user.click(screen.getByRole('button', { name: 'Away' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'meal');
+    await pickOption(user, screen.getByRole('combobox', { name: 'Reason' }), 'meal');
     await user.click(screen.getByRole('button', { name: 'Go away' }));
     await screen.findByText('You are away');
     expect(screen.getByTestId(deskTestIds.awayReason).textContent).toBe('Away: Meal');
@@ -70,7 +71,7 @@ describe('desk presence and offers', () => {
     setTransport(transport);
     const user = await goReady();
     await user.click(screen.getByRole('button', { name: 'Away' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'training');
+    await pickOption(user, screen.getByRole('combobox', { name: 'Reason' }), 'training');
     await user.click(screen.getByRole('button', { name: 'Go away' }));
     await screen.findByText('You are away');
     expect(sent).toEqual({ state: 'not_ready', reason: 'training' });
@@ -443,7 +444,7 @@ describe('desk accept, reply and wrap-up', () => {
   it('saves the wrap-up and returns to Ready with the offers', async () => {
     const user = await acceptChat();
     await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
+    await pickOption(user, screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
     await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
     await screen.findByText('Offers');
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');

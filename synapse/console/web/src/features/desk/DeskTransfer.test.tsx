@@ -74,20 +74,20 @@ describe('transfer on the desk', () => {
 
   it('the normal wrap-up offers three outcomes and no Transferred', async () => {
     const { user } = await takeChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     const select = await screen.findByRole('combobox', { name: 'How did it end' });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Resolved', 'Callback needed', 'No answer']);
   });
 
-  it('puts focus on Save wrap-up after a transfer and after End call', async () => {
+  it('puts focus on Save wrap-up after a transfer and after a hand-back', async () => {
     const { user } = await takeChat();
     await transferTo(user, 'Cards');
     await screen.findByText('Transferred to Cards.');
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
   });
-  it('after End call focus lands on Save wrap-up too', async () => {
+  it('after a hand-back focus lands on Save wrap-up too', async () => {
     const { user } = await takeChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('combobox', { name: 'How did it end' });
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
   });

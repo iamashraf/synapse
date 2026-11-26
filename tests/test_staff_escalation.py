@@ -349,6 +349,25 @@ def test_a_wrapup_saved_after_the_wrap_up_ran_out_is_kept_and_answers_the_real_p
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")  # once
 
 
+@pytest.mark.parametrize("channel", ["chat", "voice"])
+def test_hand_back_leaves_the_call_open_with_the_ai_and_the_person_in_wrap_up(w, channel):
+    cid = w.c.post("/calls", json={"channel": channel}).json()["call_id"]
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person", kind=channel)
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    if channel == "voice":
+        eng.track_seen(cid)
+    r = w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h())
+    assert r.status_code == 200 and r.json() == {"eid": eid, "state": "returned"}
+    e = eng.store.get(eid)
+    assert (e.state, e.outcome, eng.mode(cid)) == ("returned", "handed_back", "active")  # the AI has the call again
+    assert w.app.state.ctx.fresh(cid)["state"] != "ended"  # handed back, not hung up
+    assert eng.store.presence("ann").state == "wrap_up"
+
+
 def test_wrapup_when_not_wrapping_up_is_409(w):
     w.ready()
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")

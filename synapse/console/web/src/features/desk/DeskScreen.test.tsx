@@ -410,7 +410,7 @@ describe('desk accept, reply and wrap-up', () => {
     await waitFor(() => { expect((box as HTMLTextAreaElement).value).toBe(''); });
     expect(await screen.findByText('On its way to the caller.')).toBeTruthy();
     expect(screen.queryByText('Sent.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('button', { name: 'Save wrap-up' });
     const banner = (await screen.findByText('Your last reply did not reach the caller.')).closest('.alert');
     expect(banner?.getAttribute('role')).toBe('alert');
@@ -458,19 +458,19 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('ends the call from the desk, lands in wrap-up, and saves', async () => {
+  it('hands the call back to the AI from the desk, lands in wrap-up, and saves', async () => {
     const user = await acceptChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('button', { name: 'Save wrap-up' });
     await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
     await screen.findByText('Offers');
   });
 
-  it('stays on the call and says so when ending is refused', async () => {
+  it('stays on the call and says so when the hand-back is refused', async () => {
     serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
     const user = await acceptChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('The call was not ended.');
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call was not handed back.');
     expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
   });
 

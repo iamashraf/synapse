@@ -90,7 +90,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
   const panel = s.getByRole('region', { name: 'Monitor this call' });
   const status = panel.locator('span[role="status"]'); // the panel's own status line (a loading skeleton elsewhere is a status too)
   const stop = panel.getByRole('button', { name: 'Stop monitoring' });
-  const endBtn = desk.getByRole('button', { name: 'End call', exact: true });
+  const endBtn = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
   const saveWrap = desk.getByRole('button', { name: 'Save wrap-up' });
   const deskEmpty = desk.getByText('No one is waiting for you');

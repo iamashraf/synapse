@@ -1230,3 +1230,89 @@ def test_wrap_up_saved_with_no_disposition_keeps_the_transferred_outcome(env):
     env.eng.transfer("ann", eid, "spec")
     env.eng.wrapup_saved("ann")
     assert env.store.presence("ann").state == "ready" and env.store.get(eid).outcome == "transferred"
+
+
+# a save after the wrap-up ran out (ADR 0090)
+def expired(env, user="u1", call=CALL):
+    """A live call handed back, then the wrap-up left to run out: the agent is ready again, the form still open."""
+    eid = to_live(env, user, call)
+    env.eng.hand_back(call)
+    beat_to(env, 120, user)
+    assert env.store.presence(user).state == "ready"
+    return eid
+
+
+def test_a_save_after_the_wrap_up_ran_out_records_the_disposition_and_leaves_presence_alone(env):
+    eid = expired(env)
+    env.sign_in("u1", "not_ready", "break")  # the agent moved on by hand: the save must not undo it
+    before = env.store.presence("u1")
+    assert env.eng.wrapup_saved("u1", "callback_needed") == "not_ready"
+    assert env.store.get(eid).outcome == "callback_needed"
+    after = env.store.presence("u1")
+    assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
+
+
+def test_the_mark_survives_a_restart(env):
+    eid = expired(env)
+    env.conn.close()
+    env.open()
+    assert env.eng.wrapup_saved("u1", "resolved") == "ready" and env.store.get(eid).outcome == "resolved"
+
+
+def test_a_late_save_counts_once(env):
+    eid = expired(env)
+    env.eng.wrapup_saved("u1", "resolved")
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(eid).outcome == "resolved"
+
+
+def test_a_late_save_is_refused_once_another_call_is_accepted(env):
+    eid = expired(env)
+    env.trigger(CALL2)
+    env.eng.tick()
+    env.eng.accept("u1", env.store.open_escalation_of(CALL2).eid)  # connecting: accept sets no presence
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "resolved")
+    assert env.store.get(eid).outcome == "handed_back"
+
+
+def test_a_late_save_never_reaches_a_call_before_the_one_that_was_wrapped_up(env):
+    first = expired(env)
+    second = to_live(env, call=CALL2)
+    env.t += 1
+    env.eng.hand_back(CALL2)
+    env.eng.wrapup_saved("u1", "resolved")  # the second wrap-up, saved in time
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert (env.store.get(first).outcome, env.store.get(second).outcome) == ("handed_back", "resolved")
+
+
+@pytest.mark.parametrize("saved_in_time", [False, True])
+def test_after_a_take_over_a_late_save_never_reaches_the_previous_call(env, saved_in_time):
+    first = expired(env)
+    to_live(env, call=CALL2)
+    env.sign_in("u2")
+    env.eng.take_over(CALL2, "u2")  # u1 goes to wrap-up but owns no row of this call
+    if saved_in_time:
+        env.eng.wrapup_saved("u1", "resolved")
+    else:
+        beat_to(env, 120)
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(first).outcome == "handed_back"
+
+
+def test_a_late_save_keeps_the_transferred_rule(env):
+    eid = to_live(env)
+    with env.store.tx():
+        env.store.put_queues([*env.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
+                             env.store.queue_map())
+    env.sign_in("u2")
+    env.eng.transfer("u1", eid, "spec")
+    beat_to(env, 120)
+    assert env.store.presence("u1").state != "wrap_up"
+    with pytest.raises(EscalationRefused, match="invalid_disposition"):
+        env.eng.wrapup_saved("u1", "resolved")
+    env.eng.wrapup_saved("u1", "transferred")
+    assert env.store.get(eid).outcome == "transferred"

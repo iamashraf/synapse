@@ -144,7 +144,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   if (restore.isPending) {
     body = <SkeletonRows label={m.restore.loading} rows={2} />;
   } else if (taken && wrapping) {
-    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={() => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence('ready'); }} />;
+    body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={(state) => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence(presenceOf(state)); }} />;
   } else if (taken) {
     body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
   } else if (presence === 'offline') {

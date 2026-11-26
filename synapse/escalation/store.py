@@ -36,7 +36,7 @@ def _esc(r) -> Escalation:
 
 
 def _presence(r) -> Presence:
-    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else ())
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else (), r[13])
 
 
 class EscalationStore:
@@ -60,11 +60,13 @@ class EscalationStore:
         attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
-        wrapup_extended INT, left_at REAL, left_page TEXT)""")
+        wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
             if "left_at" not in cols:  # a database from before the leaving mark
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
+            if "wrapup_expired" not in cols:  # a database from before the late wrap-up save
+                self.conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
             have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
@@ -254,7 +256,7 @@ class EscalationStore:
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
         v[12] = ",".join(p.left_pages) or None  # the column keeps its first name; one id (the first version) reads as a set of one
-        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
 
     # directives
     @_guard

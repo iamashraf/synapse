@@ -613,8 +613,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             raise Refused("invalid_disposition")
         last = eng.store.last_final_owned_by(user)
         rec.eid, rec.call_id, rec.ok = last and last.eid, last and last.call_id, "escalation wrap-up saved"
-        refusing(lambda: eng.wrapup_saved(user, body.disposition))
-        return {"state": "ready", "disposition": body.disposition}
+        state = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone (ADR 0090)
+        return {"state": state, "disposition": body.disposition}
 
     # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
     # row (a raised Refused is a refusal there too); `logged` writes the legacy one.

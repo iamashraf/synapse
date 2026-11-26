@@ -114,7 +114,8 @@ def _set_presence(eng, op, e, fx, now, said):
     eng._put_presence(op, replace(
         p, state=fx.state, reason=fx.reason, since=now,
         last_idle_at=now if fx.state == "ready" else p.last_idle_at,
-        wrapup_until=now + e.snapshot.wrapup_s if wrap else None, wrapup_extended=False))
+        wrapup_until=now + e.snapshot.wrapup_s if wrap else None, wrapup_extended=False,
+        wrapup_expired=None if fx.state in ("wrap_up", "on_call") else p.wrapup_expired))  # another call: a late save is for it, never the old one
     return e  # fx.forced_note: no column holds it yet (see report)
 
 
@@ -477,20 +478,37 @@ class EscalationEngine:
             raise EscalationRefused("not_in_wrap_up")
         return p
 
-    def wrapup_saved(self, user, disposition: str | None = None) -> None:
+    def _wrapped(self, p: Presence) -> Escalation | None:
+        """Only the row whose end began this wrap-up: after a takeover the user owns no final row of this call, and their
+        previous call's disposition must stay as saved."""
+        e = self.store.last_final_owned_by(p.user)
+        return e if e is not None and e.ended_at is not None and e.ended_at >= p.since else None
+
+    def wrapup_saved(self, user, disposition: str | None = None) -> str:
+        """Saves the disposition and answers the user's presence state. In wrap-up the user goes back to ready. After the
+        wrap-up ran out (the tick), a late save still records it on that call's row, once, if the user has taken no call
+        since; presence is left as it is (ADR 0090)."""
+        def check(e):
+            if disposition is not None and (e is not None and e.outcome == "transferred") != (disposition == "transferred"):
+                raise EscalationRefused("invalid_disposition")  # only a real transfer says transferred
+
         def f(op):
-            p = self._wrapping(user)
-            e = self.store.last_final_owned_by(user)
-            # only the row whose end began this wrap-up: after a takeover the user owns no final row of this call, and
-            # their previous call's disposition must stay as saved
-            e = e if e is not None and e.ended_at is not None and e.ended_at >= p.since else None
-            if disposition is not None:
-                if (e is not None and e.outcome == "transferred") != (disposition == "transferred"):  # only a real transfer says transferred
-                    raise EscalationRefused("invalid_disposition")
-                if e is not None:
+            p = self.store.presence(user)
+            if p is not None and p.state != "wrap_up" and p.wrapup_expired and disposition is not None:
+                e = self.store.get(p.wrapup_expired)  # the mark is cleared when another call starts or ends, so it is that call's row
+                if e is not None and self.store.open_owned_by(user) is None:  # connecting sets no presence: checked here
+                    check(e)
                     self.store.put(replace(e, outcome=disposition))
+                    self.store.put_presence(replace(p, wrapup_expired=None))  # once
+                    return p.state
+            p = self._wrapping(user)
+            e = self._wrapped(p)
+            check(e)
+            if disposition is not None and e is not None:
+                self.store.put(replace(e, outcome=disposition))
             self._ready(op, p)
-        self._do(f)
+            return "ready"
+        return self._do(f)
 
     def extend_wrapup(self, user) -> None:
         def f(op):
@@ -551,7 +569,7 @@ class EscalationEngine:
         silent()  # a missed offer above leaves a silent agent not_ready: settle it now so a second tick has nothing to do
         for p in self.store.all_presence():
             if p.state == "wrap_up" and p.wrapup_until is not None and p.wrapup_until <= now:
-                self._ready(op, p)
+                self._ready(op, replace(p, wrapup_expired=(e := self._wrapped(p)) and e.eid))  # the form may still be open
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         fb = self.store.setting("skill_fallback_s")
         mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored

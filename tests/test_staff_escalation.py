@@ -335,6 +335,20 @@ def test_a_worker_cannot_send_the_transfer_trigger(w):
     assert w.app.state.escalation.store.open_escalation_of(cid) is None
 
 
+def test_a_wrapup_saved_after_the_wrap_up_ran_out_is_kept_and_answers_the_real_presence(w):
+    eid, eng = _live_and_back(w)
+    eng.hand_back(CALL)
+    w.t += 121
+    w.c.post("/staff/heartbeat", headers=w.h())
+    eng.tick()  # the wrap-up ran out: ready again, the form still open
+    w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h())
+    r = w.c.post("/staff/wrapup", json={"disposition": "callback_needed"}, headers=w.h())
+    assert r.status_code == 200, r.text
+    assert r.json() == {"state": "not_ready", "disposition": "callback_needed"}
+    assert eng.store.get(eid).outcome == "callback_needed" and eng.store.presence("ann").state == "not_ready"
+    err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")  # once
+
+
 def test_wrapup_when_not_wrapping_up_is_409(w):
     w.ready()
     err(w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()), 409, "not_in_wrap_up")

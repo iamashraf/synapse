@@ -449,6 +449,15 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('a save after the wrap-up ran out shows the presence the server answers, not Ready', async () => {
+    serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'not_ready', disposition: 'resolved' }) : undefined));
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('You are away');
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('ends the call from the desk, lands in wrap-up, and saves', async () => {
     const user = await acceptChat();
     await user.click(screen.getByRole('button', { name: 'End call' }));

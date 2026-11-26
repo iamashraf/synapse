@@ -510,6 +510,8 @@ def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_print
     assert f.read_text().strip() == text
     assert (tmp_path / ".secrets/demo/voiceprint").stat().st_mode & 0o777 == 0o700  # the folder compose mounts, empty = nobody enrolled
     assert (tmp_path / ".secrets/demo/voiceprint-key").stat().st_mode & 0o777 == 0o700  # the key folder, mounted on its own read-only; empty starts fine
+    peer = tmp_path / ".secrets/demo/customer_peer_token"
+    assert len(peer.read_text().strip()) == 48 and peer.stat().st_mode & 0o777 == 0o600 and peer.read_text() != f.read_text()
     assert "ensure_demo_pepper" in stack_fn("up") and "ensure_demo_pepper" in stack_fn("recreate")
 
 
@@ -542,7 +544,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT,
-                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT])  # nothing else: no console db, no audit volume
+                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT, PEER_TOKEN_MOUNT])  # nothing else: no console db, no audit volume
     assert [v for v in cs["volumes"] if not str(v).endswith(":ro")] == [DEMO_VOICEPRINT_MOUNT]  # the voiceprint store is the one writable mount
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
@@ -577,12 +579,23 @@ def test_customer_service_is_demo_only_loopback_8901_and_hardened():
     assert d["depends_on"] == {"callstate": {"condition": "service_healthy"}} and "healthcheck" in d
 
 
-def test_customer_service_has_no_secret_key_or_provider_file():
+PEER_TOKEN_MOUNT = "../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro"
+
+
+def test_customer_service_has_only_the_peer_token_and_no_provider_file():
     d = demo_customer()
     assert not d.get("secrets") and not d.get("env_file")  # no staff token, no key file
-    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR",
-                                     "CUSTOMER_INSECURE_LOOPBACK_COOKIES", "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE"}  # mutant: a key env
-    assert not [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v]  # mutant: providers.toml mounted
+    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR", "CUSTOMER_INSECURE_LOOPBACK_COOKIES",
+                                     "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE", "CUSTOMER_PEER_TOKEN_FILE"}  # mutant: a key env
+    assert [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v] == [PEER_TOKEN_MOUNT]  # mutant: providers.toml mounted
+
+
+def test_the_peer_token_is_one_read_only_file_on_callstate_and_customer_only():
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert [n for n, d in demo.items() if "customer_peer_token" in str(d)] == ["callstate", "customer"]
+    for n in ("callstate", "customer"):
+        assert demo[n]["environment"]["CUSTOMER_PEER_TOKEN_FILE"] == "/run/demo/customer_peer_token" and PEER_TOKEN_MOUNT in demo[n]["volumes"]
+    assert "customer_peer_token" not in (ROOT / "deploy" / "compose.yaml").read_text()
 
 
 def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():

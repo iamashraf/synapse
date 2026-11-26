@@ -71,7 +71,7 @@ from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKE
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
-from synapse.guard import mask_display, redact_keypad
+from synapse.guard import chat_secret, mask_display
 from synapse.flow.graphview import graph_view
 from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
@@ -2600,10 +2600,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
-                # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
                 ask = call.get("chat_expect") if chat_verify else None
                 ask = ask["kind"] if ask and now < ask["until"] else None
-                guarded = reason is None and not ask and "[number withheld]" in redact_keypad(body.text, bare=False)
+                guarded = reason is None and not ask and chat_secret(body.text)  # only a plausible secret; the store still masks every 4+ digit run
                 if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                 if not reason:  # a guarded message counts toward the limits, as an accepted one does

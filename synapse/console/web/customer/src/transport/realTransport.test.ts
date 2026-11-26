@@ -240,6 +240,7 @@ describe('frames', () => {
     expect(frame('state', { state: 'person_joined', channel: 'chat' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]);
     expect(frame('state', { state: 'person_left', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'ai', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]); // a queue that timed out clears
+    expect(frame('state', { state: 'voice_leg', channel: 'chat+voice' })).toEqual([{ type: 'agent', state: 'left' }]); // the same with a voice leg
   });
   it('ignores junk and unknown tiers', () => {
     expect(mapFrame('message', 'not json')).toEqual([]);

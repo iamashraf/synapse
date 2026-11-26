@@ -552,15 +552,15 @@ test('resetBank posts the token as a header and says how to start the stack on a
   expect(e403.message + e404.message).not.toContain(secret);
 });
 
-test('testResetToken reads only its own line and never puts the value in an error', () => {
-  const dir = mkdtempSync(`${tmpdir()}/env-`), file = `${dir}/.env`;
+test('testResetToken reads its own file, drops one newline and never puts a value in an error', () => {
+  const dir = mkdtempSync(`${tmpdir()}/sec-`), file = `${dir}/test_reset_token`;
   try {
-    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=fake-reset-token-abc\n');
+    writeFileSync(file, 'fake-reset-token-abc\n');
     expect(testResetToken(file)).toBe('fake-reset-token-abc');
-    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=\n');
+    writeFileSync(file, '\n');
     const err = (() => { try { testResetToken(file); } catch (e) { return e; } })();
     expect(err.message).toContain('up --test');
-    expect(err.message).not.toContain('other-fake-secret');
+    expect(err.message).not.toContain('fake-reset-token-abc');
     expect(() => testResetToken(`${dir}/absent`)).toThrow(/up --test/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

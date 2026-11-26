@@ -62,3 +62,20 @@ def test_a_backup_script_must_leave_secrets_out():
     # the planned nightly backup (CC-11) is not built yet: whichever script it becomes must exclude .secrets (or encrypt it)
     for p in (ROOT / "scripts").glob("*backup*"):
         assert ".secrets" in p.read_text(), f"{p.name} must exclude .secrets or encrypt it (decision 0110)"
+
+
+def test_an_env_file_on_a_service_with_credentials_is_refused(tmp_path):
+    # mutation: env_file ../.env on callstate would hand it every .env line as an environment value
+    d = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())
+    d["services"]["callstate"]["env_file"] = ["../.env"]
+    f = tmp_path / "compose.yaml"
+    f.write_text(yaml.safe_dump(d))
+    assert ("compose.yaml", "callstate", "env_file", "env_file on a service with credentials") in inline_secrets([f])
+
+
+def test_a_url_with_an_empty_user_and_a_password_is_found(tmp_path):
+    f = tmp_path / "compose.yaml"
+    f.write_text(yaml.safe_dump({"services": {"s": {"environment": {"REDIS_URL": "redis://:pw@langfuse-redis:6379"},
+                                                    "command": ["x", "redis://:pw@h:6379"]}}}))
+    got = {(name, where) for _, _, name, where in inline_secrets([f])}
+    assert got == {("REDIS_URL", "url with a password"), ("-", "command carries a password")}

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from synapse.providers.secrets import ALLOWED_NAMES, SECRET_NAME, plain_secret_names  # noqa: E402
 
 VAR = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)")
-URL_PASSWORD = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+URL_PASSWORD = re.compile(r"://[^/\s:@]*:[^/\s@]+@")  # the user may be empty: redis://:pw@host
 # the on-demand mTLS proof project (a scratch stack, never the real one) runs with fixed fixture credentials
 FIXTURES = {("compose.mtls-proof.yaml", "callstate", "LIVEKIT_API_SECRET")}
 
@@ -35,6 +35,8 @@ def inline_secrets(files) -> list[tuple[str, str, str, str]]:
         f = Path(f)
         for svc, d in (yaml.safe_load(f.read_text()).get("services") or {}).items():
             env = _env(d)
+            if d.get("env_file") and (d.get("secrets") or any(k.endswith("_FILE") and v.startswith("/run/secrets/") for k, v in env.items())):
+                out.append((f.name, svc, "env_file", "env_file on a service with credentials"))
             for k in plain_secret_names(env):
                 out.append((f.name, svc, k, "environment"))
             for k, v in env.items():

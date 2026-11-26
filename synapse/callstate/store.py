@@ -82,7 +82,8 @@ class Store:
         os.chmod(p, 0o600)
         self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
         self.conn = sqlite3.connect(p, isolation_level=None, check_same_thread=False)
-        for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
+        # secure_delete from the open: a forget's summary blank and the escalation directive purge share this connection
+        for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000", "secure_delete=ON"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
         self.conn.execute("BEGIN IMMEDIATE")  # the column check and the ALTERs under one write lock: a second starter waits and then sees them

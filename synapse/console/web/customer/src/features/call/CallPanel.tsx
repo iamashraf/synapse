@@ -190,7 +190,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
       </>
     );
   }
-  const whoPill = who === 'human' ? <Pill tone="human" icon="headset">{t('who_human', state.agent ?? '')}</Pill> : who === 'ai' ? <Pill tone="ai" icon="bot">{t('who_ai')}</Pill> : null;
+  const whoPill = who === 'human' ? <Pill tone="human" icon="headset">{t('who_person')}</Pill> : who === 'ai' ? <Pill tone="ai" icon="bot">{t('who_ai')}</Pill> : null;
   return (
     <section className={`panel ${who} ${down ? 'off' : ''}`.replace(/\s+/g, ' ').trim()} id="call" aria-labelledby="h-call">
       <header>

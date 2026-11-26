@@ -15,7 +15,6 @@ import { Steps } from './Steps';
 export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; actions: Actions; down: boolean; phoneSlot?: ReactNode }) {
   const [endq, setEndq] = useState(false);
   const [dlFailed, setDlFailed] = useState(false);
-  const agentName = state.agent ?? '';
   const position = state.queue?.position;
   const human = state.agent !== null && state.mode === 'chat';
   const queued = state.queue !== null && state.mode === 'chat';
@@ -27,7 +26,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
     return () => { clearTimeout(id); setLapsed(false); };
   }, [ended]);
   const onCall = isActive(state) && state.mode === 'call';
-  const who = human ? <Pill tone="human" icon="headset">{t('who_human', agentName)}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
+  const who = human ? <Pill tone="human" icon="headset">{t('who_person')}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
   const download = async () => {
     const blob = await actions.download();
     setDlFailed(!blob);

@@ -10,7 +10,7 @@ export const MSG = {
   v_voice: 'Partly verified', v_voice_why: 'Your voice matches. For changes to your account we also need your date of birth.',
   v_strong: 'We have confirmed it is you', v_strong_why: 'You can now ask about your accounts and cards.',
   v_label: 'Verification status',
-  who_ai: 'Automated assistant', who_human: '{0}, a person', who_person: 'A person', who_you: 'You',
+  who_ai: 'Automated assistant', who_person: 'A person', who_you: 'You',
   call_h: 'Call us', chat_h: 'Chat with us',
   line_legend: 'What is your call about?',
   dial_label: 'Dial a number (optional)', dial_help: 'Leave blank to use the line above. Use international format, for example +15550100123.',

@@ -199,7 +199,7 @@ describe('chat', () => {
     expect(screen.getByText('You are number 2 in the queue.')).toBeInTheDocument();
     emit({ type: 'agent', state: 'joined', name: 'Sam' });
     expect(within(screen.getByRole('log')).getByText('Sam has joined the chat')).toBeInTheDocument();
-    expect(screen.getByText('Sam, a person', { selector: '.pill' })).toBeInTheDocument();
+    expect(screen.getByText('A person', { selector: '.pill' })).toBeInTheDocument();
   });
   it('a queue with no position shows fixed words, and a person leaving says the assistant is back', () => {
     const { emit, open } = setup();

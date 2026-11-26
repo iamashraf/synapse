@@ -8,39 +8,54 @@ This runbook moves the live stack's credentials from environment values to files
 - Use the overlays the stack runs with. Today that is `O="STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1"`.
 - Recreate with `env $O scripts/stack.sh recreate <service>`. It runs `compose up -d --no-deps --force-recreate` on that service only.
 - Verify each step three ways: the service is healthy (`scripts/stack.sh status`), its feature works, and `scripts/check_inspect_clean.sh` prints `PASS <container>`. The script prints names and PASS/FAIL only.
-- No `scripts/stack.sh up` (or `down`) until step 12 is done: `up` recreates services on the new wiring all at once. The certificate renewer only runs `podman restart`, which keeps each container's old wiring.
-- Steps 6 to 11 recreate shared Langfuse services and pause sibling project's traces. Get the owner's GO and warn sibling project first.
+- No `scripts/stack.sh up` (or `down`) until step 13 is done: `up` recreates services on the new wiring all at once. The certificate renewer only runs `podman restart`, which keeps each container's old wiring.
+- Steps 8 to 12 recreate shared Langfuse services and pause sibling project's traces. Get the owner's GO and warn sibling project first.
 
 ## Rollback for any step
 
-The old compose still works until step 12, because `.env` keeps its lines. To roll back one service:
+The old compose still works until step 13, because `.env` keeps its lines. Restore from the first parent of the commit that merged feat/secrets into main, not from a fixed commit: that parent carries every other change made before the merge (feat/memory's job token wiring, for one).
 
 ```sh
-git restore --source b9fd78c7 --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml   # the pre-0110 files, nothing staged
+PRE="$(git rev-parse <merge-commit-of-feat/secrets>^1)"
+git restore --source "$PRE" --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml   # the pre-0110 files, nothing staged
 env $O scripts/stack.sh recreate <service>
-git restore --source HEAD --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml       # back to 0110; that service stays on the old wiring
+git restore --source HEAD --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml     # back to 0110; that service stays on the old wiring
 ```
 
-The new image reads a plain value with a warning, so an app service rolled back this way starts. The image's source id does not cover the compose files, so `recreate` does not call the image stale. Do not roll back past step 12.
+The new image reads a plain value with a warning, so an app service rolled back this way starts. The image's source id does not cover the compose files, so `recreate` does not call the image stale. Do not roll back past step 13.
 
 ## Steps
 
 | # | What | Command | Feature check |
 |---|---|---|---|
-| 1 | Copy each `.env` value into its file (no container changes) | `scripts/stack.sh ensure-secrets`, then `scripts/stack.sh secrets-check` | no MISSING, no DIFFERS (exit 0); `livekit/keys` has no `.env` line |
+| 1 | Copy each `.env` value into its file (no container changes) | `scripts/stack.sh ensure-secrets`, then `scripts/stack.sh secrets-check` | exit 0: no MISSING, no DIFFERS, every folder 700; `livekit/keys` has no `.env` line |
 | 2 | New image; console and knowledge get the start-up check | `scripts/build_images.sh app`, then `env $O scripts/stack.sh recreate console knowledge` | console login, an answers page |
-| 3 | callstate: livekit secret, tracing key, test token | `env $O scripts/stack.sh recreate callstate` | a call starts; a trace lands in Langfuse |
-| 4 | memory: tracing key | `env $O scripts/stack.sh recreate memory` | a recall in a call; a memory span in Langfuse |
-| 5 | agent (both replicas) | `env $O scripts/stack.sh recreate agent` | an e2e call connects and speaks |
-| 6 | livekit `--key-file` (livekit-tls follows) | `env $O scripts/stack.sh recreate livekit` | an e2e call connects |
-| 7 | langfuse-redis: config file, not argv | `env $O scripts/stack.sh recreate langfuse-redis` | healthy; web and worker still healthy |
-| 8 | langfuse-clickhouse `CLICKHOUSE_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-clickhouse` | healthy (the probe runs an authenticated query) |
-| 9 | langfuse-minio: password from its file | `env $O scripts/stack.sh recreate langfuse-minio` | healthy; a new trace with a large payload lands |
-| 10 | langfuse-postgres `POSTGRES_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-postgres` | healthy; logs show no initdb (`podman logs synapse-langfuse-postgres-1 2>&1 \| grep -c initdb` is 0); old traces still listed |
-| 11 | langfuse-worker, then langfuse-web (wrapper) | `env $O scripts/stack.sh recreate langfuse-worker`, then `... recreate langfuse-web` | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
-| 12 | Remove the secret lines from `.env` | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
+| 3 | studio (only when the `studio-assistant` profile runs) | `env $O scripts/stack.sh recreate studio` | its health check; a console studio page loads |
+| 4 | callstate: livekit secret, tracing key | `env $O scripts/stack.sh recreate callstate` | a call starts; a trace lands in Langfuse |
+| 5 | memory: tracing key | `env $O scripts/stack.sh recreate memory` | a recall in a call; a memory span in Langfuse |
+| 6 | agent (both replicas) | `env $O scripts/stack.sh recreate agent` | an e2e call connects and speaks |
+| 7 | livekit `--key-file` (livekit-tls follows) | `env $O scripts/stack.sh recreate livekit` | an e2e call connects |
+| 8 | langfuse-redis: config file, not argv | `env $O scripts/stack.sh recreate langfuse-redis` | healthy; web and worker still healthy |
+| 9 | langfuse-clickhouse `CLICKHOUSE_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-clickhouse` | healthy (the probe runs an authenticated query) |
+| 10 | langfuse-minio: password from its file | `env $O scripts/stack.sh recreate langfuse-minio` | healthy; a new trace with a large payload lands |
+| 11 | langfuse-postgres `POSTGRES_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-postgres` | healthy; logs show no initdb (`podman logs synapse-langfuse-postgres-1 2>&1 \| grep -c initdb` is 0); old traces still listed |
+| 12 | langfuse-worker, then langfuse-web (wrapper), after the gate below | `env $O scripts/stack.sh recreate langfuse-worker`, then `... recreate langfuse-web` | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
+| 13 | Remove the secret lines from `.env` | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
 
-Step 12 keeps a backup in `.secrets/`. It removes only the moved names. The ids stay.
+The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
+
+### Gate before step 12
+
+The wrapper relies on each image's entrypoint building `DATABASE_URL` from the `DATABASE_*` parts and appending `DATABASE_ARGS` (the mTLS `sslaccept=strict`). Checked on 2026-11-26 for the pinned digests. Re-check whenever a digest changes; both commands must print the assembly line, the `DATABASE_ARGS` line and `exec "$@"`:
+
+```sh
+podman run --rm --pull=never --network=none --entrypoint cat docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe web/entrypoint.sh | grep -nE 'DATABASE_URL=|DATABASE_ARGS|exec "\$@"'
+podman run --rm --pull=never --network=none --entrypoint cat docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03 worker/entrypoint.sh | grep -nE 'DATABASE_URL=|DATABASE_ARGS|exec "\$@"'
+```
+
+### Step 13
+
+It keeps a backup in `.secrets/` and removes only the moved names. The ids stay.
 
 ```sh
 (umask 077; cp .env .secrets/env.backup-$(date +%Y%m%d))
@@ -49,18 +64,26 @@ chmod 600 .env.new && mv .env.new .env
 scripts/stack.sh secrets-check && scripts/check_inspect_clean.sh
 ```
 
-Rollback for step 12: `cp .secrets/env.backup-<date> .env`.
+Rollback for step 13: `cp .secrets/env.backup-<date> .env`.
+
+## Merging with feat/memory
+
+A dry merge (`git merge-tree`) of feat/secrets and feat/memory conflicts in four files: `deploy/compose.yaml`, `scripts/stack.sh`, `tests/test_mtls_compose.py` (the compose digest pin) and `docs/decisions/README.md`. Keep both sides in each. After the merge:
+
+- Swap feat/memory's `MEMORY_JOB_TOKEN` reads (`synapse/memory/app.py`, `synapse/memory/extract.py`) to `secret_from_env("MEMORY_JOB_TOKEN", required=False)`.
+- Move its compose source `../.secrets/memory/job_token` to `${SECRETS_DIR:-../.secrets}/memory/job_token`, and add `MEMORY_JOB_TOKEN=memory/job_token` to `SECRET_FILES` in `scripts/stack.sh` (`tests/test_compose_no_inline_secrets.py` then checks the pair).
+- Re-pin the compose digest in `tests/test_mtls_compose.py`.
 
 ## Rotate after the move
 
-Moving is not rotating. Every value below was readable through `podman inspect` before the move, so it stays exposed until rotated. Rotate only after step 12.
+Moving is not rotating. Every value below was readable through `podman inspect` before the move, so it stays exposed until rotated. Rotate only after step 13.
 
 | When | Secret | How |
 |---|---|---|
 | Any time (roll-safe) | LiveKit secret (and key id) | `scripts/synapse rotate livekit --yes` (`livekit-key-id` for the id) |
-| Any time | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; Langfuse logins sign in again |
-| Any time | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates redis, web and worker |
 | Any time | `TEST_RESET_TOKEN` | `scripts/synapse rotate test-reset-token --yes` |
+| Sibling project window | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; it recreates the shared langfuse-web, and Langfuse logins sign in again |
+| Sibling project window | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates the shared redis, web and worker |
 | Sibling project window | Langfuse project key pair | the procedure below |
 | Sibling project window | `LANGFUSE_ADMIN_PASSWORD` | change it in the Langfuse UI, then write the new value to `.secrets/langfuse/admin_password` |
 | Sibling project window | postgres and ClickHouse passwords | the store procedure below |
@@ -85,13 +108,14 @@ The Langfuse stores are shared with sibling project. Never reset or recreate the
 
 1. Agree a window with sibling project.
 2. Postgres: `ALTER ROLE postgres PASSWORD '<new>'` inside `synapse-langfuse-postgres-1`. Send the statement on stdin, never as an argument.
-3. Write the new value to `.secrets/langfuse/postgres_password` (mode 600, `printf '%s'`).
+3. Write the new value to `.secrets/langfuse/postgres_password` (mode 600, `printf '%s'`). Use URL-safe characters only: the image's entrypoint splices it into `DATABASE_URL` without encoding.
 4. Recreate `langfuse-worker`, then `langfuse-web`. Verify login and an old trace.
 5. ClickHouse: its entrypoint rewrites `users.d` from the file at each start (inferred from the compose comment, not tested). Write the file, recreate `langfuse-clickhouse`, then the worker and web.
 6. MinIO root: needs owner review first.
 
 ## Not covered by inspect, accepted
 
-- **Wrappers.** The Langfuse wrapper (`deploy/secret-env.sh`) and the MinIO start export the value into that process's environment. So `/proc/<pid>/environ` and `podman exec <c> env` show it, from inside the container or the socket. The same holds for the agent's LiveKit SDK copy and the Langfuse migration's `prisma --url`.
+- **Wrappers.** The Langfuse wrapper (`deploy/secret-env.sh`) and the MinIO start export the value into that process's environment. So `/proc/<pid>/environ` and `podman exec <c> env` show it, from inside the container or through the socket. The same holds for the agent's LiveKit SDK copy (the SDK writes `LIVEKIT_API_SECRET` into the worker's own environment; job processes never read it through the reader).
+- **Process arguments.** Langfuse web's start runs `prisma db execute --url "$DIRECT_URL"`, which carries the database password. While it runs, `podman top <container> args` shows it from the host, through the socket.
 - **The podman socket.** sibling project's `synapse-watcher-podman-proxy-1` mounts the rootless podman socket read-write. Whoever reaches the socket can `podman exec` into any container. Ask sibling project which calls its proxy forwards.
 - **The host files.** `.secrets/` holds every credential in the clear. A backup must leave it out or encrypt it.

@@ -24,8 +24,9 @@ from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
 from synapse.workers import lines, pace
-from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
-from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn,
+                                    load_recall, recall_query)
+from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
 from synapse.workers.human import make_request_human_tool
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
@@ -80,10 +81,20 @@ class CallDeps:
     expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
     expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
+    recall_task: Any = None  # the call's one recall fetch (ADR 0100), started when the record first shows the recall tier
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
         self.lines = lines.for_channel(self.channel)
+
+
+def start_recall(deps: CallDeps, record: dict) -> None:
+    """Once per call, the first time the record shows the recall tier: fetch memory of earlier calls in the background
+    (no turn waits on it). The next turn's record carries it. Not after a forget, not when the record has it already."""
+    if (deps.recall_task is not None or deps.memory is None or deps.forgotten or record.get("recall")
+            or not specialists.tier_ok(record.get("tier", "unverified"), "memory.recall")):
+        return
+    deps.recall_task = asyncio.create_task(load_recall(deps.memory, deps.client, recall_query(record)))
 
 
 EXPECT_KINDS = ("pin", "")  # the only values synapse.expect ever carries: a fixed enum, never text or digits
@@ -323,10 +334,12 @@ class SynapseAgent(Agent):
         deps = None
         try:
             deps = self.session.userdata
-            tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+            record = await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT)
+            tier = record["tier"]
         except Exception as e:  # anything: this hook never stops the turn. The type only, never the text
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return
+        start_recall(deps, record)
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
         if tier != told:  # the note in the conversation says what changed, right before the caller's question
@@ -340,8 +353,9 @@ class SynapseAgent(Agent):
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
         facts = await self._facts(tier)
+        recall = recall_note(record) if record.get("recall") else ""  # the front door reads it here; later agents in their note
         # caller data goes after CALLER_SECTION: with caching on only the text before it enters the provider cache
-        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (lines.verification_note(tier), facts)))
+        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (lines.verification_note(tier), facts, recall)))
         if self.instructions != text:
             await self.update_instructions(text)  # the agent's context and `instructions`, for later requests
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)

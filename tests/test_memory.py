@@ -517,3 +517,97 @@ def test_a_missing_or_malformed_bearer_is_a_call_refused_not_bad_token(env, head
     c, _ = env
     r = c.get("/calls/a/memory", headers=headers)
     assert (r.status_code, r.json()) == (403, {"detail": "call refused"})
+
+
+CANARY = "zanzibarquokka"  # no digits: masking must not be what removes it
+
+
+def _scan(root, needle=CANARY.encode()):
+    return [str(p) for p in root.rglob("*") if p.is_file() and needle in p.read_bytes()]
+
+
+@pytest.mark.parametrize("route", ["call", "customer"])
+def test_a_forget_leaves_no_text_in_the_raw_files(tmp_path, staff, route):
+    data = tmp_path / "data"
+    c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
+    save(c, "e", f"caller: my dog is called {CANARY}. " * 200)  # longer than a page: overflow pages too
+    save(c, "e", f"The caller's dog {CANARY} was mentioned.", kind="summary")
+    c.put("/calls/a/checkpoint", json={"text": f"caller: {CANARY} checkpoint"}, headers=auth("a"))
+    save(c, "b", "another customer's call stays")
+    assert _scan(data)  # present before: a clean scan after means something
+    r = c.delete("/calls/a/memory", headers=auth("a")) if route == "call" else c.delete("/customers/C1001/memory", headers=staff)
+    assert r.json() == {"deleted": 3}
+    assert _scan(data) == [], "forgotten text left in the raw store files"
+    assert recall(c, "b", "stays").json()["entries"][0]["text"] == "another customer's call stays"
+
+
+def _old_store(path):
+    """A memory.db as builds before secure delete left it: a forget's text still on freed pages and in FTS5 segments."""
+    import sqlite3
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA secure_delete=OFF")
+    db.execute("CREATE VIRTUAL TABLE mem USING fts5(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
+    db.execute("CREATE TABLE checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
+    db.execute("CREATE TABLE forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")
+    ts = T0.isoformat(timespec="seconds")
+    rows = [(f"caller: my dog is called {CANARY}. " * 200, "C1001", "transcript", ts), (f"dog {CANARY}", "C1001", "summary", ts),
+            ("caller: another customer's call stays", "C1002", "transcript", ts)]
+    db.executemany("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)", rows)
+    db.execute("INSERT INTO checkpoints VALUES('a','C1001',?,?)", (ts, f"caller: {CANARY} checkpoint"))
+    db.commit()
+    db.execute("DELETE FROM mem WHERE customer_id='C1001'")
+    db.execute("DELETE FROM checkpoints WHERE customer_id='C1001'")
+    db.commit()
+    db.close()
+
+
+def test_the_first_start_clears_text_an_older_build_left(tmp_path, caplog):
+    data = tmp_path / "data"
+    data.mkdir()
+    _old_store(data / "m.db")
+    assert _scan(data)  # the defect: zero rows, text still in the file
+    caplog.set_level("INFO", "synapse.memory")
+    c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
+    assert _scan(data) == [], "text an older build deleted is still in the raw store files"
+    assert recall(c, "b", "stays").json()["entries"][0]["text"] == "caller: another customer's call stays"
+    logged = [r.getMessage() for r in caplog.records if r.name == "synapse.memory"]
+    assert len(logged) == 1 and "cleared" in logged[0] and CANARY not in logged[0]
+    caplog.clear()
+    create_app(FakeCallState(), str(data / "m.db"), now=Clock())  # a restart: the marker stops a second run
+    assert [r for r in caplog.records if r.name == "synapse.memory"] == []
+
+
+def test_a_locked_store_starts_and_retries_the_clear_next_time(tmp_path, caplog, monkeypatch):
+    import sqlite3
+    data = tmp_path / "data"
+    data.mkdir()
+    _old_store(data / "m.db")
+    monkeypatch.setattr("synapse.memory.app.LOCK_WAIT", 0.1)
+    other = sqlite3.connect(data / "m.db")
+    other.execute("BEGIN")
+    other.execute("SELECT count(*) FROM checkpoints").fetchone()  # a reader in another process holds a shared lock
+    caplog.set_level("INFO", "synapse.memory")
+    c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
+    other.rollback()
+    other.close()
+    assert recall(c, "b", "stays").status_code == 200  # the service still serves
+    assert any("not done" in r.getMessage() for r in caplog.records)
+    create_app(FakeCallState(), str(data / "m.db"), now=Clock())
+    assert _scan(data) == []
+
+
+def test_a_clear_past_its_deadline_rolls_back_and_the_service_starts(tmp_path, caplog, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    _old_store(data / "m.db")
+    import sqlite3
+    with sqlite3.connect(data / "m.db") as db:  # enough rows that the statements reach the progress check
+        db.executemany("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,'C1002','summary','2026-01-01T00:00:00+00:00')",
+                       [(f"summary number {i} of many",) for i in range(500)])
+    monkeypatch.setattr("synapse.memory.app.CLEAR_DEADLINE", -1.0)
+    caplog.set_level("INFO", "synapse.memory")
+    c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
+    assert any("SQLITE_INTERRUPT" in r.getMessage() for r in caplog.records)
+    with sqlite3.connect(data / "m.db") as db:  # the FTS5 option has its own commit: new forgets are clean already
+        assert db.execute("SELECT v FROM mem_config WHERE k='secure-delete'").fetchone() == (1,)
+    assert recall(c, "b", "stays").json()["entries"][0]["text"] == "caller: another customer's call stays"

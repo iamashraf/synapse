@@ -24,7 +24,6 @@ interface Context {
   readonly body: unknown;
   readonly permissions: readonly string[];
   readonly empty: boolean;
-  readonly reloadPending: boolean;
   readonly scenario: string | undefined;
 }
 
@@ -173,7 +172,7 @@ const routes: readonly Route[] = [
     const saved = fixtureSaveDraft(params['name'] ?? '', graph, layout ?? null);
     return { status: 201, body: { ...saved, state: 'candidate' } };
   }, 'flows.draft'),
-  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params, empty, reloadPending }) => {
+  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params, empty }) => {
     const name = params['name'] ?? '';
     const version = params['version'] ?? '';
     const found = fixtureFlowVersion(name, version);
@@ -182,7 +181,7 @@ const routes: readonly Route[] = [
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
     const checks = empty ? [] : ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
     fixturePublish(name, version);
-    return { status: 200, body: { state: 'active', ...(reloadPending ? { reload: 'pending' } : {}), gate: { ok: true, checks } } };
+    return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
   }, 'flows.publish'),
   route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) => {
     const name = params['name'] ?? '';
@@ -342,7 +341,7 @@ function handle(request: TransportRequest): Reply {
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
-    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', reloadPending: request.scenario === 'reload_pending', scenario: request.scenario });
+    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', scenario: request.scenario });
   }
   return failure(404, 'not_found', 'There is no such route.');
 }

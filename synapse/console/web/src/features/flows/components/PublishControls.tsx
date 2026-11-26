@@ -90,7 +90,7 @@ export function PublishControls({ flow, summary, info, dirty }: Props) {
           <Button variant="danger-solid" loading={reject.isPending} onClick={() => { if (reason.trim() === '') setMissing(true); else reject.mutate(); }}>{messages.reject.confirm(version)}</Button>
         </DialogFooter>
       </Dialog>
-      <Dialog open={result !== null} onClose={() => { setResult(null); }} title={result?.reload === 'pending' ? m.reloadPendingTitle : m.resultTitle(version)}>
+      <Dialog open={result !== null} onClose={() => { setResult(null); }} title={m.resultTitle(version)}>
         <DialogBody>
           {(result?.gate?.checks.length ?? 0) === 0 && <p>{m.noChecks}</p>}
           {result?.gate !== undefined && result.gate.checks.length > 0 && <ul aria-label={m.checksLabel}>

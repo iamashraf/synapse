@@ -45,9 +45,9 @@ const screens = {
   // The density clicks in the checks are outside clicks and close the flyout, so it opens again just before the shot.
   palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => {
     await page.getByRole('button', { name: 'Add step' }).click();
-    await page.getByRole('button', { name: 'Add step: End' }).waitFor();
+    await page.getByRole('option', { name: 'Add step: End' }).waitFor();
     // all seven palette rows are drawn inside the 720 px viewport with the flyout open
-    const rows = await page.getByRole('button', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
+    const rows = await page.getByRole('option', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
     check(rows.length === 7 && rows.every((r) => r.ok), `palette: ${rows.length} rows, all inside 720 px: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'yes'}`);
   }, mockup: 'palette', zoom: { min: 95 } },
   problems: {

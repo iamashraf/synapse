@@ -54,11 +54,6 @@ export const parseMe = (value: unknown, path?: string) => {
   return { ...user, roles: (roles?.length ? roles : [user.role]) as readonly (typeof ROLES)[number][], home: safeHome, ...rest };
 };
 
-export const parseMyStats = object({
-  callsToday: num,
-  averageHandleSeconds: num,
-});
-
 export const parsePresenceAck = object({
   presence: literal('ready', 'not_ready', 'on_call', 'offline'),
 });
@@ -130,19 +125,6 @@ export const parseCallDetail = object({
 /** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */
 export const parseHealth = object({ ok: bool, devBanner: field('dev_banner', bool) });
 
-export const parseQueueList = object({
-  queues: arrayOf(object({ id: str, name: str, waiting: num })),
-});
-
-export const parseTeam = object({
-  members: arrayOf(
-    object({
-      id: str,
-      name: str,
-      presence: literal('ready', 'not_ready', 'on_call', 'offline'),
-    }),
-  ),
-});
 
 /** POST /api/login: 204 (no body) signs in; a later 200 {second_factor: "totp"} asks for a second step. */
 export const parseLoginResult: Parser<{ readonly kind: 'signed_in' } | { readonly kind: 'second_factor'; readonly factor: 'totp' }> = (value, path = '$') => {

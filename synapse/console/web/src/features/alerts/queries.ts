@@ -41,7 +41,6 @@ export function useAlerts() {
   return useQuery({
     queryKey: ['alerts'],
     queryFn: ({ signal }) =>
-      // NOT WIRED YET: gateway route missing. A 404 renders the "not connected" state.
       request(alertsEndpoint, { signal }),
     refetchInterval: ALERTS_POLL_MS,
     retry: false,

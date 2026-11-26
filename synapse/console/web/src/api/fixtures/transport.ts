@@ -9,8 +9,8 @@ import { assistantFixture } from './assistant';
 import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
-  fixtureStats, fixtureTeam, currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
+  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
 import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
 
@@ -98,17 +98,12 @@ let myPresence: PresenceAck['presence'] = 'ready';
 const routes: readonly Route[] = [
   route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
   route('GET', '/api/health', () => ({ status: 200, body: { ok: true, dev_banner: true } })),
-  route('GET', '/api/me/stats', () => ({ status: 200, body: fixtureStats })),
   route('PUT', '/api/me/presence', ({ body }) => {
     const wanted = (body as { presence?: unknown } | undefined)?.presence;
     if (wanted !== 'ready' && wanted !== 'not_ready') return failure(422, 'invalid_presence', 'Presence must be ready or not ready.');
     myPresence = wanted;
     return { status: 200, body: { presence: myPresence } };
   }, 'calls.read'),
-  route('GET', '/api/queue', ({ empty }) => ({
-    status: 200,
-    body: empty ? { queues: [] } : fixtureQueues,
-  })),
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
@@ -291,7 +286,6 @@ const routes: readonly Route[] = [
       ? (fixtureWrapped(), { status: 200, body: { state: 'ready', disposition } })
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),
-  route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

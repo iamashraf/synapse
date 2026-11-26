@@ -50,7 +50,6 @@ export function useQueueOverview() {
   return useQuery({
     queryKey: ['queueOverview'],
     queryFn: ({ signal }) =>
-      // NOT WIRED YET: gateway route missing (GET /api/queue/overview). A 404 shows the "not connected" state.
       request(queueOverviewEndpoint, { signal }),
     refetchInterval: POLL_MS,
     retry: false, // the poll is the retry

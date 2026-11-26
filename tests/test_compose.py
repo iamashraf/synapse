@@ -190,7 +190,11 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
 def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
-    assert "TEST_RESET_TOKEN" not in e and e["TEST_RESET_TOKEN_FILE"] == "/run/secrets/test_reset_token"  # read only in the test posture
+    assert "TEST_RESET_TOKEN" not in e and "TEST_RESET_TOKEN_FILE" not in e and "test_reset_token" not in svc("callstate")["secrets"]
+    test = yaml.safe_load((ROOT / "deploy" / "compose.test.yaml").read_text())["services"]  # the test posture's overlay mounts it
+    assert test == {"callstate": {"environment": {"TEST_RESET_TOKEN_FILE": "/run/secrets/test_reset_token"}, "secrets": ["test_reset_token"]}}
+    stack = (ROOT / "scripts" / "stack.sh").read_text()
+    assert '[ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && set -- -f "$ROOT/deploy/compose.test.yaml" "$@"' in stack
     assert e["TEST_READ_DELAY"] == "${TEST_READ_DELAY:-}"  # empty: no delay
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
 

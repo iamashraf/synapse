@@ -186,13 +186,13 @@ services:
       AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       TEST_READ_DELAY: ${TEST_READ_DELAY:-}  # seconds a bank read answers late; only with SYNAPSE_TEST_POSTURE=1 (measuring the filler), else refused
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
-      TEST_RESET_TOKEN_FILE: /run/secrets/test_reset_token  # that route's credential; read only when SYNAPSE_TEST_POSTURE=1
+      # that route's credential, TEST_RESET_TOKEN_FILE, is mounted by compose.test.yaml in the test posture only
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
       FLOWS_ROOT: /flows  # the declared call flows, read once and checked; call-state is the only service that sees them
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
-    secrets: [staff_token, livekit_api_secret, langfuse_secret_key, test_reset_token]
+    secrets: [staff_token, livekit_api_secret, langfuse_secret_key]
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
@@ -603,7 +603,7 @@ secrets:
     file: ${SECRETS_DIR:-../.secrets}/livekit/api_secret
   livekit_keys:  # "<key id>: <secret>", derived from the two by ensure-secrets
     file: ${SECRETS_DIR:-../.secrets}/livekit/keys
-  test_reset_token:
+  test_reset_token:  # mounted by compose.test.yaml (test posture only)
     file: ${SECRETS_DIR:-../.secrets}/callstate/test_reset_token
   langfuse_secret_key:
     file: ${SECRETS_DIR:-../.secrets}/langfuse/secret_key

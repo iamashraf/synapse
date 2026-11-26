@@ -40,7 +40,7 @@ def test_every_compose_file_secret_under_secrets_dir_is_made_by_ensure_secrets()
     secrets = yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["secrets"]
     under = {v["file"].split("}/", 1)[1] for v in secrets.values() if v["file"].startswith("${SECRETS_DIR")}
     assert under and under == _stack_files()
-    used = {s for d in yaml.safe_load((ROOT / "deploy/compose.yaml").read_text())["services"].values() for s in d.get("secrets", [])}
+    used = {s for f in COMPOSE for d in (yaml.safe_load(f.read_text()).get("services") or {}).values() for s in d.get("secrets", [])}
     assert set(secrets) == used  # no declared secret is unused, none used undeclared
 
 

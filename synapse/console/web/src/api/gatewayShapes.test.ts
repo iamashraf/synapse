@@ -3,6 +3,7 @@
  * The parsers must accept them; the first version of the flow parser failed on `graph.schema: 1`.
  */
 import { describe, expect, it } from 'vitest';
+import { parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals } from './assistantSchemas';
 import { parseCatalogue, parseFlowList, parseFlowVersion, parseLineList } from './schemas';
 
 const raw = import.meta.glob<string>('/src/api/gatewayShapes/*.json', { query: '?raw', import: 'default', eager: true });
@@ -14,7 +15,7 @@ const body = (name: string): unknown => {
 
 describe('gateway captures', () => {
   it('has every captured body (a stub glob would pass the tests below vacuously)', () => {
-    expect(Object.keys(raw)).toHaveLength(5);
+    expect(Object.keys(raw)).toHaveLength(6);
   });
 
   it('parses the flow list', () => {
@@ -37,5 +38,15 @@ describe('gateway captures', () => {
   it('parses the catalogue', () => {
     const catalogue = parseCatalogue(body('catalogue'));
     expect(catalogue.stepTypes.length).toBeGreaterThan(0);
+  });
+
+  it('parses every builder chat body the real gateway returned (tests/test_console_studio.py keeps the capture current)', () => {
+    const chat = body('assistant-chat') as Readonly<Record<'session' | 'ack' | 'messages' | 'proposals' | 'accept', unknown>>;
+    expect(parseChatSession(chat.session).id).toBe('s0000000000000001');
+    expect(parseMessageAck(chat.ack).messageId).toBe(1);
+    expect(parseChatMessages(chat.messages).items.map((x) => x.role)).toEqual(['admin', 'assistant']);
+    const [proposal] = parseProposals(chat.proposals).items;
+    expect(proposal?.diff.changes[0]).toMatchObject({ id: 'c0', path: 'blocked_topics', op: 'add' });
+    expect(parseAcceptResult(chat.accept).rev).toBe(1);
   });
 });

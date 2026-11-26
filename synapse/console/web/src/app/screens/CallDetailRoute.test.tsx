@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { setTransport, type TransportRequest } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -35,5 +36,23 @@ describe('call detail route', () => {
     expect(screen.queryByTestId('call-actions')).toBeNull();
     expect(seen.some((r) => r.url.includes('/actions'))).toBe(false);
     expect(seen.some((r) => r.url.includes('/refusals'))).toBe(false);
+  });
+
+  it('a supervisor takes over a live call from the wall and lands on the desk with it (fixture)', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/wall/a210');
+    await userEvent.click(await screen.findByRole('button', { name: /^Take over/ }, { timeout: 4000 }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Take over/ }));
+    await waitFor(() => { expect(window.location.pathname).toBe('/desk/call/a210'); }, { timeout: 4000 });
+    expect(await screen.findByRole('button', { name: /^Hand back to AI/ }, { timeout: 4000 })).toBeTruthy(); // the desk restored the taken call
+  });
+
+  it('an ended call refuses the take-over with the one fixed line (fixture)', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/wall/g8c4');
+    const button = await screen.findByRole('button', { name: /^Take over/ }, { timeout: 4000 });
+    await userEvent.click(button);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

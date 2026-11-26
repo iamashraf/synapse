@@ -232,6 +232,13 @@
     "home": "/overview",
     "nav": [
       {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
         "group": "Monitor",
         "icon": "activity",
         "id": "calls",
@@ -652,6 +659,13 @@
   "supervisor": {
     "home": "/wall",
     "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
       {
         "group": "Monitor",
         "icon": "activity",

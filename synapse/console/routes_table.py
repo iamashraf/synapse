@@ -126,7 +126,7 @@ ROUTES = (  # (method, path, action)
 # Contract v1.4 keeps the wall's id `calls` (path /wall). The desk entries are the agent's: calls.read is held by supervisors too, so they are role-gated.
 NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
-    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent",)),
+    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),  # a supervisor works a call they take over here (ADR 0098)
     ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent",)),
     ("calls", "Live wall", "Monitor", "activity", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),

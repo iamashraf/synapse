@@ -4,6 +4,7 @@ import { CallRefusalsPanel } from '@/features/actions/CallRefusalsPanel';
 import { CallCostPanel } from '@/features/cost/CallCostPanel';
 import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetailScreen';
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
+import { TakeOverPanel } from '@/features/monitor/TakeOverPanel';
 import { FlowReadOnly } from '@/features/flows/canvas';
 
 // Features may not import each other, so the app fills the wall's flow and cost slots.
@@ -20,7 +21,8 @@ export function ActionsSlot({ callId, live }: { readonly callId: string; readonl
 const actionsPanel = (callId: string, live: boolean) => <ActionsSlot callId={callId} live={live} />;
 
 export function MonitorSlot({ callId, ended }: { readonly callId: string; readonly ended: boolean }) {
-  return useCan()('calls.monitor') ? <MonitorPanel callId={callId} ended={ended} /> : null;
+  const can = useCan();
+  return <>{can('calls.monitor') && <MonitorPanel callId={callId} ended={ended} />}{can('calls.take_over') && <TakeOverPanel callId={callId} ended={ended} />}</>;
 }
 const monitorPanel = (callId: string, ended: boolean) => <MonitorSlot callId={callId} ended={ended} />;
 

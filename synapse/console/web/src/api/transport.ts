@@ -6,7 +6,8 @@ import type { Method } from './endpoints';
  */
 export type Scenario = 'slow' | 'hang' | 'empty' | 'error' | 'forbidden' | 'unavailable' | 'flows_busy' | 'expired' | 'lost_race' | 'session_expired' | 'down'
   | 'refusals_unavailable' | 'refusals_off'
-  | 'transfer_conflict' | 'transfer_bad_target' | 'transfer_target_unavailable' | 'transfer_limit' | 'transfer_rate_limited' | 'transfer_unknown';
+  | 'transfer_conflict' | 'transfer_bad_target' | 'transfer_target_unavailable' | 'transfer_limit' | 'transfer_rate_limited' | 'transfer_unknown'
+  | 'take_over_refused' | 'take_over_busy';
 
 export interface TransportRequest {
   readonly method: Method;

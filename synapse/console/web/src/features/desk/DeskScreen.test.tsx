@@ -372,7 +372,7 @@ describe('desk load states', () => {
     await screen.findByText('The agent desk is not available');
   });
   it('keeps the desk closed to a role without desk.handle', async () => {
-    setFixtureUser('supervisor');
+    setFixtureUser('admin');
     renderApp('/desk');
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull(); });
     expect(screen.queryByText(/status did not change/)).toBeNull();

@@ -20,7 +20,7 @@ export function can(me: Pick<Me, 'permissions'> | undefined, action: Permission,
 
 // The contract's role table (v1.2). Each role holds its own list; admin holds all of them.
 const READ = ['calls.read'] as const;
-const SUPERVISE = [...READ, 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock'] as const;
+const SUPERVISE = [...READ, 'calls.watch', 'calls.monitor', 'calls.take_over', 'desk.handle', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'answer.review', 'cost.read', 'audit.read', 'customers.unlock'] as const;
 // Contract v1.6b: admins hold no calls.* permission. They see flows, lines and users, not calls.
 const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat'] as const;
 // Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.

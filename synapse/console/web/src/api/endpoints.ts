@@ -105,6 +105,7 @@ export const endpoints = {
   ),
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
+  takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
   agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
   agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
@@ -165,11 +166,12 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/agent/aside'),
 ];
 
-/** Supervisor listen-in and whisper (gateway agent_api.py, permission calls.monitor). Only features/monitor may call them. */
+/** Supervisor listen-in, whisper (permission calls.monitor) and take-over (calls.take_over), gateway agent_api.py. Only features/monitor may call them. */
 export const monitorRoutes: readonly Route[] = [
   contractRoute('POST', '/api/calls/{id}/monitor'),
   contractRoute('DELETE', '/api/calls/{id}/monitor'),
   contractRoute('POST', '/api/calls/{id}/monitor/renew'),
+  contractRoute('POST', '/api/calls/{id}/take-over'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

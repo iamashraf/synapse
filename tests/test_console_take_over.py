@@ -62,8 +62,13 @@ def test_other_roles_are_forbidden_and_call_state_is_never_asked(s, who):
 
 
 @pytest.mark.parametrize("cid", ["x", "C" * 32, "c" * 31])
-def test_a_bad_call_id_never_reaches_call_state(s, cid):
-    assert post(s.env.sup, cid=cid).status_code == 404 and s.seen == []
+def test_a_bad_call_id_never_reaches_call_state_and_gets_the_unknown_call_answer(s, cid):
+    """ADR 0098: malformed and unknown ids get one answer, call-state's own 409 for an unknown call."""
+    from synapse.callstate.staff_escalation import ERRORS
+    r = post(s.env.sup, cid=cid)
+    assert (r.status_code, r.json()["error"]["code"], r.json()["error"]["message"]) == (*ERRORS["take_over_refused"][:1], "take_over_refused",
+                                                                                      ERRORS["take_over_refused"][1])
+    assert s.seen == [] and rows(s.env) == []
 
 
 @pytest.mark.parametrize("code,status", [("take_over_refused", 409), ("take_over_busy", 409), ("take_over_rate_limited", 429),

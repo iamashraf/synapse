@@ -51,6 +51,8 @@ MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"
           405: (503, "unavailable"), 409: (409, "conflict"), 413: (413, "too_long"), 422: (422, "refused"), 429: (429, "rate")}
 # the PIN pad alone: (status, call-state detail) -> answer. Call-state answers a wrong PIN, an unknown id and a locked account alike; they keep the session
 KEYPAD = {(401, "verification failed"): (422, "wrong_pin")}
+# starting a session: call-state's per-peer live-call cap (ADR 0097) has its own line; every other 429 stays "rate"
+START = {(429, "too many live calls"): (429, "too_many_calls")}
 SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
 
 
@@ -59,14 +61,15 @@ class Fail(Exception):
         self.status, self.code, self.headers = status, code, headers or {}
 
 
-def _fail_from(r: httpx.Response, keypad: bool = False) -> Fail:
+def _fail_from(r: httpx.Response, details: dict | None = None) -> Fail:
+    """details: (status, call-state detail) -> answer, for the routes whose refusals the page words apart (KEYPAD, START)."""
     status, code = MAPPED.get(r.status_code, (503, "unavailable"))
-    if keypad:
+    if details:
         try:
             detail = r.json().get("detail")
         except (ValueError, AttributeError):
             detail = None
-        status, code = KEYPAD.get((r.status_code, detail), (status, code))
+        status, code = details.get((r.status_code, detail), (status, code))
     retry = r.headers.get("retry-after", "")
     return Fail(status, code, {"Retry-After": retry} if status == 429 and retry.isdigit() else None)
 
@@ -85,8 +88,9 @@ def _static(web_dir: Path, path: str) -> Path | None:
 
 def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None = None, clock=time.time,
                insecure_loopback_cookies: bool = False, demo_phone: bool = False,
-               feedback_file: Path | None = None) -> FastAPI:
-    """upstream: a client whose base URL is call-state. origin: this page's exact origin (what call-state allows and every POST must carry)."""
+               feedback_file: Path | None = None, peer_token: str | None = None) -> FastAPI:
+    """upstream: a client whose base URL is call-state. origin: this page's exact origin (what call-state allows and every POST must carry).
+    peer_token: the secret shared with call-state; with it, POST /calls names the browser's address so call-state can cap per peer."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     sessions, cookie = Sessions(clock), COOKIE_LOOPBACK if insecure_loopback_cookies else COOKIE
     app.state.sessions = sessions  # for tests
@@ -181,12 +185,12 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             await up("POST", f"/calls/{old.call_id}/end", old)  # a second call from one browser ends the first
         try:
             r = await upstream.post("/calls", json={("to_number" if number else "line"): number or line, "channel": "voice" if channel == "call" else "chat"},
-                                    headers={"Origin": origin})
+                                    headers={"Origin": origin, **({"X-Synapse-Peer": peer, "X-Synapse-Peer-Token": peer_token} if peer_token else {})})
             data = r.json() if r.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             raise Fail(503, "unavailable") from None
         if r.status_code != 200:
-            raise _fail_from(r)
+            raise _fail_from(r, details=START)
         if not isinstance(data, dict) or not isinstance(data.get("call_id"), str) or not isinstance(data.get("keypad_token"), str):
             raise Fail(503, "unavailable")
         sid, s = sessions.create(call_id=data["call_id"], keypad=data["keypad_token"], channel=channel, line=line)
@@ -290,7 +294,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None,
                          token=(s.keypad or s.fb_keypad) if kind == "text" else None)
             if r.status_code != 200:
-                raise _fail_from(r, keypad=p == "/customer/keypad")
+                raise _fail_from(r, KEYPAD if p == "/customer/keypad" else None)
             if kind == "text":
                 return Response(r.text, media_type="text/plain; charset=utf-8",
                                 headers={"Content-Disposition": 'attachment; filename="synapse-bank-chat.txt"'})

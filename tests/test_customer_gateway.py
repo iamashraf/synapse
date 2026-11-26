@@ -532,3 +532,30 @@ def test_a_stream_the_client_never_starts_releases_its_slot(env):
             pass
     asyncio.run(go())
     assert next(iter(env.app.state.sessions.by_id.values())).streams == 0
+
+
+PEER_TOKEN = "t" * 40
+
+
+def test_with_the_peer_token_the_call_names_the_browsers_address_and_never_logs_it(tmp_path, caplog):
+    """ADR 0097. M: the peer header sent without the token (call-state ignores it), or the token in a log line."""
+    env = Env(tmp_path, peer_token=PEER_TOKEN)
+    with caplog.at_level(logging.DEBUG):
+        assert env.start().status_code == 200
+    _, path, h, _ = env.seen[-1]
+    assert path == "/calls" and h["x-synapse-peer"] == "testclient" and h["x-synapse-peer-token"] == PEER_TOKEN
+    assert PEER_TOKEN not in caplog.text
+
+
+def test_without_a_peer_token_no_peer_header_is_sent(env):
+    env.start()
+    _, _, h, _ = env.seen[-1]
+    assert "x-synapse-peer" not in h and "x-synapse-peer-token" not in h
+
+
+@pytest.mark.parametrize("detail,code", [("too many live calls", "too_many_calls"), ("too many calls", "rate"), ("all lines are busy", "rate")])
+def test_the_per_peer_live_cap_has_its_own_code_and_every_other_429_stays_rate(env, detail, code):
+    """ADR 0097. M: the cap worded as "sending messages too fast", or every 429 turned into too_many_calls."""
+    env.status["/calls"], env.detail["/calls"] = 429, detail
+    r = env.start()
+    assert (r.status_code, r.json()) == (429, {"error": code}) and KEYPAD not in r.text

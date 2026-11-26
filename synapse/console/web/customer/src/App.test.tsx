@@ -118,6 +118,14 @@ describe('dial a number', () => {
     await user.type(field(), '+15550100123');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
   });
+  it.each([undefined, '+15550100123'])('a call refused at the per-connection cap says so, never "too fast" (number %s)', async (num) => {
+    const { transport, user } = setup();
+    transport.start.mockRejectedValueOnce(new TransportError('too_many_calls'));
+    await screen.findAllByRole('radio');
+    if (num) await user.type(field(), num);
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many calls are open from your connection. End one, then try again.');
+  });
   it('an unknown number gets the generic line message and never echoes the number', async () => {
     const { transport, user } = setup();
     transport.start.mockRejectedValueOnce(new TransportError('unavailable'));

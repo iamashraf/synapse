@@ -74,6 +74,7 @@ export const MSG = {
   err_h: 'We could not reach chat', err_p: 'Your message was not sent. Your earlier messages are kept.',
   e_rate: 'You are sending messages too fast. Wait a moment and try again.',
   e_too_long: 'That message is too long. Please shorten it.',
+  e_too_many_calls: 'Too many calls are open from your connection. End one, then try again.',
   e_refused: 'We could not send that message. Check it for private details such as card numbers and try again.',
   e_wrong_pin_h: 'That PIN did not match',
   e_wrong_pin: 'That PIN or card number did not match. Try again, or ask to speak to a person.',

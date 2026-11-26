@@ -69,7 +69,7 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
             await transport.start('call', s.line, toNumber);
           } catch (error) {
             // The gateway cannot tell an unknown number from an outage, so both read as "line not available", never the down page.
-            const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate') ? error.code : 'bad_request';
+            const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate' || error.code === 'too_many_calls') ? error.code : 'bad_request';
             dispatch({ type: 'failed', code });
           }
         }

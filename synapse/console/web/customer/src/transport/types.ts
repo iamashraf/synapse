@@ -5,7 +5,7 @@ export type SecretKind = 'id' | 'dob' | 'code';
 /** What the assistant is waiting for. `pin` is entered on the keypad, never in the composer. */
 export type Expect = SecretKind | 'pin' | null;
 /** The gateway's `{"error": code}` values. */
-export type ErrorCode = 'expired' | 'unavailable' | 'rate' | 'too_long' | 'refused' | 'conflict' | 'forbidden' | 'bad_request' | 'wrong_pin';
+export type ErrorCode = 'expired' | 'unavailable' | 'rate' | 'too_long' | 'refused' | 'conflict' | 'forbidden' | 'bad_request' | 'wrong_pin' | 'too_many_calls';
 
 export interface LineInfo {
   readonly key: string;

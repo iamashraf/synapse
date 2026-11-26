@@ -170,6 +170,7 @@ describe('gateway codes', () => {
     [400, undefined, 'bad_request'],
     [503, undefined, 'unavailable'],
     [429, 'rate', 'rate'],
+    [429, 'too_many_calls', 'too_many_calls'],
     [500, 'something_else', 'unavailable'],
   ])('status %i with error %s maps to %s', async (status, error, code) => {
     const { transport } = make({ 'POST /customer/chat/messages': () => json(status, error === undefined ? {} : { error }) });

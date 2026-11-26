@@ -2552,6 +2552,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    token_w = Window(5, 60.0)  # rejoins: per call id, apart from every other caller route
+
+    @app.post("/calls/{call_id}/token")
+    def caller_token(call_id: str, _gate=caller_gate("call.token_refresh")):
+        """A fresh room token for the caller of a live voice call: the identity and grants POST /calls gave. Nothing on the
+        call changes and the limiter is not touched, so a rejoin is never a second live call (ADR 0096)."""
+        reap()  # a call whose unjoined token life has passed ends here, not after one more token
+        with lock:
+            call = calls.get(call_id)
+            if call is None or call["state"] == "ended" or call.get("channel", "voice") == "chat":
+                raise HTTPException(404)  # unknown, ended or chat only: one answer; a chat call's voice token comes from voice-leg
+            budget(token_w, call_id)
+            return {"token": caller_jwt(call), "livekit": livekit_info()}
+
     if chat_verify:
         @app.post("/calls/{call_id}/chat/expect")
         def chat_expect(call_id: str, body: ChatExpectBody, _gate=worker_gate("call.chat_expect")):

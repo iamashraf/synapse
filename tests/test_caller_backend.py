@@ -255,3 +255,17 @@ def test_an_ended_call_without_an_end_time_does_not_keep_a_working_token(env):
     env.c.post("/customer/end", json={}, headers=H)
     env.call(cid)["ended_at"] = None
     assert direct(env, "GET", f"/calls/{cid}/transcript/export", tok).status_code == 403
+
+
+def test_a_voice_caller_rejoins_with_a_fresh_token_until_the_call_ends(env):
+    """CM: the gateway hands back the create token, or call-state mints for an ended call (ADR 0096)."""
+    import base64
+    cid = env.start("call")
+    sub = lambda t: json.loads(base64.urlsafe_b64decode(t.split(".")[1] + "=="))["sub"]
+    first = env.c.post("/customer/call/token", json={}, headers=H)
+    assert first.status_code == 200, first.text
+    assert sub(first.json()["token"]) == f"caller-{cid}"
+    assert env.c.post("/customer/call/token", json={}, headers=H).status_code == 200
+    direct(env, "POST", f"/calls/{cid}/end", env.call(cid)["keypad_token"])
+    r = env.c.post("/customer/call/token", json={}, headers=H)
+    assert (r.status_code, r.json()) == (409, {"error": "conflict"})

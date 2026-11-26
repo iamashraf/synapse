@@ -50,6 +50,7 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/chat/inbound": AGENTS,
     "POST /calls/{call_id}/chat/inbound/ack": AGENTS,
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/token": {"browser"},
     "POST /calls/{call_id}/voice/forget": {"browser"},
     "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},

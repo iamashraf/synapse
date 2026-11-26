@@ -30,7 +30,7 @@ class Clock:
 
 class Env:
     def __init__(self, tmp_path, web=None, **kw):
-        self.seen, self.status, self.clock, self.detail = [], {}, Clock(), {}
+        self.seen, self.status, self.clock, self.detail, self.minted = [], {}, Clock(), {}, 0
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
@@ -43,6 +43,9 @@ class Env:
                 if json.loads(req.content)["channel"] == "voice":
                     d |= {"token": "ROOM-JWT", "livekit": {"ws_url": "ws://call.localhost:9980"}}
                 return httpx.Response(200, json=d)
+            if req.url.path.endswith("/token"):
+                self.minted += 1
+                return httpx.Response(200, json={"token": f"FRESH-JWT-{self.minted}", "livekit": {"ws_url": "ws://call.localhost:9980"}})
             if req.url.path.endswith("/voice-leg"):
                 return httpx.Response(200, json={"call_id": CALL, "token": "LEG-JWT", "livekit": {"ws_url": "ws://x"}})
             if req.url.path.endswith("/chat/stream"):
@@ -262,11 +265,30 @@ def test_session_route_401_stays_410_expired(env):
 def test_call_token_for_a_call_and_a_chat_to_call_switch(env):
     """M15: a chat session never takes a voice token without voice-leg; M16: a second /calls on switch."""
     env.start("call")
-    assert env.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "ROOM-JWT", "livekit_url": "ws://call.localhost:9980"}
+    assert env.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "FRESH-JWT-1", "livekit_url": "ws://call.localhost:9980"}
     e2 = Env(env.fb.parent)
     e2.start("chat")
     assert e2.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "LEG-JWT", "livekit_url": "ws://x"}
     assert [p for _, p, _, _ in e2.seen] == ["/calls", f"/calls/{CALL}/voice-leg"]
+
+
+def test_each_call_token_is_minted_upstream_with_the_keypad_token_and_never_the_create_token(env):
+    """A rejoin after the create token's life (600 s) needs a new one: nothing is cached (ADR 0096)."""
+    env.start("call")
+    got = [env.c.post("/customer/call/token", json={}, headers=H).json()["token"] for _ in range(2)]
+    assert got == ["FRESH-JWT-1", "FRESH-JWT-2"]
+    asks = [x for x in env.seen if x[1] == f"/calls/{CALL}/token"]
+    assert len(asks) == 2 and all(x[0] == "POST" and x[2]["x-keypad-token"] == KEYPAD for x in asks)
+
+
+@pytest.mark.parametrize("status, want", [(404, (409, "conflict")), (403, (410, "expired")), (429, (429, "rate"))])
+def test_a_refused_call_token_is_a_fixed_code(env, status, want):
+    env.start("call")
+    env.status[f"/calls/{CALL}/token"] = status
+    r = env.c.post("/customer/call/token", json={}, headers=H)
+    assert (r.status_code, r.json()) == (want[0], {"error": want[1]}) and "UPSTREAM" not in r.text and KEYPAD not in r.text
+    if status == 429:
+        assert r.headers["retry-after"] == "7"
 
 
 def test_events_pass_through_resume_and_stream_cap(env):

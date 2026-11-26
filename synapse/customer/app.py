@@ -189,8 +189,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             raise _fail_from(r)
         if not isinstance(data, dict) or not isinstance(data.get("call_id"), str) or not isinstance(data.get("keypad_token"), str):
             raise Fail(503, "unavailable")
-        sid, s = sessions.create(call_id=data["call_id"], keypad=data["keypad_token"], channel=channel, line=line,
-                                 token=data.get("token"), livekit_url=(data.get("livekit") or {}).get("ws_url"))
+        sid, s = sessions.create(call_id=data["call_id"], keypad=data["keypad_token"], channel=channel, line=line)
         resp = JSONResponse({"ref": hashlib.sha256(s.call_id.encode()).hexdigest()[:8], "channel": channel, "line": line})
         resp.set_cookie(cookie, sid, httponly=True, samesite="strict", path="/", secure=not insecure_loopback_cookies,
                         max_age=1800)
@@ -199,18 +198,18 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     @app.post("/customer/call/token")
     async def call_token(request: Request):
         _, s = session_of(request)
-        if s.channel == "chat":  # chat to call: the same call record, a voice leg
-            r = await up("POST", f"/calls/{s.call_id}/voice-leg", s)
-            if r.status_code != 200:
-                raise _fail_from(r)
-            try:
-                d = r.json()
-                return {"token": d["token"], "livekit_url": (d.get("livekit") or {}).get("ws_url")}
-            except (ValueError, KeyError, AttributeError):
-                raise Fail(503, "unavailable") from None
-        if not s.token:
+        # chat to call: the same call record, a voice leg. A call: a fresh token on every join, so a rejoin after the
+        # create token's life still works; nothing is cached here (ADR 0096)
+        r = await up("POST", f"/calls/{s.call_id}/voice-leg" if s.channel == "chat" else f"/calls/{s.call_id}/token", s)
+        if r.status_code == 404:  # call-state answers an unknown, ended or chat-only call alike: no voice token for this call
             raise Fail(409, "conflict")
-        return {"token": s.token, "livekit_url": s.livekit_url}  # shortcut: the create token (600 s); no refresh route upstream yet
+        if r.status_code != 200:
+            raise _fail_from(r)
+        try:
+            d = r.json()
+            return {"token": d["token"], "livekit_url": (d.get("livekit") or {}).get("ws_url")}
+        except (ValueError, KeyError, AttributeError, TypeError):
+            raise Fail(503, "unavailable") from None
 
     @app.get("/customer/events")
     async def events(request: Request):

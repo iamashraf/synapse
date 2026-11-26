@@ -33,6 +33,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const leaks = scanEntries(readDist('dist'), { markers: CUSTOMER_MARKERS });
     if (leaks.length > 0) fail('Customer code found in the staff console build:', leaks);
   }
+  if (!existsSync(join(dir, 'THIRD_PARTY_LICENSES.txt'))) fail('dist-customer/THIRD_PARTY_LICENSES.txt is missing (vite plugin thirdPartyLicences)', []);
   const headerFile = join(dir, 'csp-header.txt');
   if (!existsSync(headerFile)) fail('dist-customer/csp-header.txt is missing (run scripts/write-csp-customer.mjs)', []);
   const meta = /<meta[^>]*http-equiv="Content-Security-Policy"[^>]*content="([^"]*)"/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))?.[1];

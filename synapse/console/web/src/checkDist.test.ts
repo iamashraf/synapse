@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FORBIDDEN, INITIAL_GZIP_BASELINE, INITIAL_GZIP_CEILING, budgetProblems, cspDrift, fontLicenceProblems, initialScripts, scanEntries } from '../scripts/check-dist.mjs';
-import { runtimePackages } from '../thirdPartyLicences';
+import { bundledPackageNames, runtimePackages, withDependencies } from '../thirdPartyLicences';
 
 describe('check-dist scan', () => {
   it('passes a clean build', () => {
@@ -68,5 +68,12 @@ describe('third-party licences', () => {
   it('lists runtime packages only, nested ones by their own name', () => {
     const lock = { packages: { '': {}, 'node_modules/a': { version: '1', license: 'MIT' }, 'node_modules/b': { dev: true }, 'node_modules/a/node_modules/c': { version: '2' }, 'node_modules/p': { peer: true } } };
     expect(runtimePackages(lock).map((p) => p.name)).toEqual(['a', 'c']);
+  });
+  it('names the packages a build bundled from its module ids, scoped ones whole', () => {
+    expect([...bundledPackageNames(['/w/node_modules/react/index.js', '/w/node_modules/@base-ui/react/esm/select/x.js', '/w/src/main.tsx', '/w/node_modules/a/node_modules/b/i.js'])]).toEqual(['react', '@base-ui/react', 'b']);
+  });
+  it('adds the lockfile dependencies of a shipped package, transitively, once', () => {
+    const lock = { packages: { 'node_modules/livekit-client': { dependencies: { jose: '6' } }, 'node_modules/jose': { dependencies: { a: '1' } }, 'node_modules/a': { dependencies: { jose: '6' } } } };
+    expect([...withDependencies(['livekit-client'], lock)]).toEqual(['livekit-client', 'jose', 'a']);
   });
 });

@@ -694,6 +694,18 @@ ensure_knowledge_write_token() {
   chmod 600 "$f"
 }
 
+# The memory job token (memory's /jobs routes, the agent's post-call extractor, ADR 0100): same rules as the knowledge tokens.
+ensure_memory_job_token() {
+  f="$ROOT/.secrets/memory/job_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/memory"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the memory job token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
 # down and reset remove containers (reset also data): they run only when the caller says so on purpose
 confirm_destroy() {
@@ -709,7 +721,7 @@ studio() {
 
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
 ensure_secrets() {
-  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
+  ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_memory_job_token; ensure_flows_lock
   STACK_DEMO=1 ensure_demo_pepper
   STACK_DEMO=1 ensure_tools_audit_key
   echo "ensure-secrets ok"
@@ -753,7 +765,7 @@ recreate() {
   placeholders_for_missing
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
-  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
+  ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_memory_job_token  # compose mounts these files
   export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
   set -- $list
   if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
@@ -771,13 +783,13 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down "$@" ;;
-  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_memory_job_token; down "$@" ;;
+  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_memory_job_token; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   recreate) recreate "$@" ;;
-  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_memory_job_token; logs "$@" ;;
   *) usage ;;
 esac

@@ -605,6 +605,9 @@ def main() -> None:
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()
     threading.Thread(target=fixed_audio.warm_retrying, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
+    # post-call facts (ADR 0100): one thread here, never in a call's process; off without the job token file or the role
+    from synapse.memory import extract
+    extract.start()
     cli.run_app(server)
 
 

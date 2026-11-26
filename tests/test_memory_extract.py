@@ -1,0 +1,160 @@
+"""The post-call fact extractor (spike spec 2026-11-26): claim, one model call over masked text, validated ops, result.
+It runs against the real memory app in process; the model is a fake that stands in for the memory.extract role."""
+import json
+
+from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from synapse.memory import extract
+from tests.test_memory import auth, save
+from tests.test_memory_layers import CANARY, JOB, claim, env, fact_map, texts  # noqa: F401  (env is the fixture)
+
+
+class Http:
+    """extract.run_once's client: posts to the in-process app with the job token."""
+
+    def __init__(self, c):
+        self.c = c
+
+    def post(self, path, payload=None):
+        r = self.c.post(path, json=payload, headers=JOB)
+        r.raise_for_status()
+        return r.json()
+
+
+def model_says(reply, seen=None):
+    def call(messages):
+        if seen is not None:
+            seen.append(messages)
+        return reply
+    return call
+
+
+def test_one_job_one_model_call_facts_land(env):  # noqa: F811
+    c, *_ = env
+    save(c, "e", f"caller: I prefer email, and my dog is {CANARY}. My card is 4111 1111 1111 1111")
+    seen = []
+    reply = json.dumps({"ops": [{"op": "add", "text": "Prefers email"}]})
+    assert extract.run_once(Http(c), model_says(reply, seen)) is True
+    assert extract.run_once(Http(c), model_says(reply)) is False  # queue empty
+    prompt = seen[0][0]["content"]
+    assert "4111" not in prompt and '<untrusted source="caller_speech">' in prompt
+    assert texts(c) == ["Prefers email"]
+
+
+def test_existing_facts_are_offered_for_update(env):  # noqa: F811
+    c, _, _, data = env
+    save(c, "e", "caller: phone me")
+    extract.run_once(Http(c), model_says(json.dumps({"ops": [{"op": "add", "text": "Prefers phone"}]})))
+    (fid,) = fact_map(data)
+    save(c, "a", "caller: email is better now")
+    seen = []
+    extract.run_once(Http(c), model_says(json.dumps({"ops": [{"op": "update", "id": fid, "text": "Prefers email"}]}), seen))
+    assert fid in seen[0][0]["content"] and '<untrusted source="memory">' in seen[0][0]["content"]
+    assert texts(c) == ["Prefers email"]
+
+
+def test_garbage_or_failing_model_leaves_the_job_for_a_retry(env):  # noqa: F811
+    c, clock, *_ = env
+    from datetime import timedelta
+    save(c, "e", "caller: hi")
+    for bad in ("not json", json.dumps({"ops": [{"op": "drop_table"}]}), json.dumps({"ops": "x"})):
+        assert extract.parse_ops(bad) == []
+    def boom(messages):
+        raise TimeoutError
+    assert extract.run_once(Http(c), boom) is True  # claimed, not finished
+    assert claim(c).json() == {}  # still leased
+    clock.t += timedelta(minutes=11)
+    assert extract.run_once(Http(c), model_says(json.dumps({"ops": []}))) is True
+    clock.t += timedelta(minutes=11)
+    assert claim(c).json() == {}  # done: a no-op result still closes the job
+
+
+def test_a_poison_job_is_dropped_after_three_tries(env):  # noqa: F811
+    c, clock, *_ = env
+    from datetime import timedelta
+    save(c, "e", "caller: hi")
+    for _ in range(3):
+        assert claim(c).json()["call_id"] == "e"
+        clock.t += timedelta(minutes=11)
+    assert claim(c).json() == {}
+
+
+def test_the_span_carries_no_caller_or_fact_text(env):  # noqa: F811
+    c, *_ = env
+    exp = InMemorySpanExporter()
+    tp = TracerProvider()
+    tp.add_span_processor(SimpleSpanProcessor(exp))
+    save(c, "e", f"caller: my dog is {CANARY}")
+    extract.run_once(Http(c), model_says(json.dumps({"ops": [{"op": "add", "text": f"Dog is {CANARY}"}]})), tracer=tp.get_tracer("t"))
+    spans = exp.get_finished_spans()
+    assert spans and CANARY not in json.dumps([dict(s.attributes) for s in spans] + [s.name for s in spans])
+
+
+class FlakyHttp:
+    """Fails `fails` times, then answers an empty queue; records each claim."""
+
+    def __init__(self, fails, stop, after=3):
+        self.fails, self.stop, self.after, self.calls = fails, stop, after, 0
+
+    def post(self, path, payload=None):
+        self.calls += 1
+        if self.calls >= self.after:
+            self.stop.set()
+        if self.fails:
+            self.fails -= 1
+            raise ConnectionError
+        return {}
+
+
+def test_loop_backs_off_on_failure_idles_on_empty_and_stops(monkeypatch):
+    import threading
+    stop = threading.Event()
+    waits = []
+    monkeypatch.setattr(stop, "wait", lambda t: waits.append(t))
+    extract.loop(FlakyHttp(2, stop, after=4), model_says("{}"), stop, idle=1.0, backoff_max=3.0)
+    assert waits == [2.0, 3.0, 1.0, 1.0]  # doubled, capped, then idle once the service answers
+
+
+def test_loop_never_raises_and_stops_at_once():
+    import threading
+    stop = threading.Event()
+    stop.set()
+    http = FlakyHttp(0, stop)
+    extract.loop(http, model_says("{}"), stop)
+    assert http.calls == 0
+
+
+def test_loop_runs_jobs_back_to_back(env):  # noqa: F811
+    import threading
+    c, *_ = env
+    for call in ("e", "a"):
+        save(c, call, "caller: email me")
+    stop, waits, done = threading.Event(), [], []
+
+    def model(messages):
+        done.append(1)
+        return json.dumps({"ops": [{"op": "add", "text": f"Prefers email {len(done)}"}]})
+    stop.wait = lambda t: (waits.append(t), stop.set())  # type: ignore[method-assign]
+    extract.loop(Http(c), model, stop, idle=5.0)
+    assert len(done) == 2 and waits == [5.0]  # two jobs with no wait between, then idle on the empty queue
+
+
+def test_start_needs_the_token_file_and_the_role(tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("MEMORY_JOB_TOKEN_FILE", raising=False)
+    assert extract.start(model=model_says("{}")) is None
+    (tmp_path / "jt").write_text("j" * 40)
+    monkeypatch.setenv("MEMORY_JOB_TOKEN_FILE", str(tmp_path / "jt"))
+
+    def refused():
+        raise ValueError("role not gated")
+    monkeypatch.setattr(extract, "registry_model", refused)
+    caplog.set_level("WARNING")
+    assert extract.start() is None
+    assert any("memory.extract refused (ValueError)" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr(extract, "loop", lambda *a, **k: None)
+    t = extract.start(model=model_says("{}"))
+    t.join(5)
+    assert t.daemon and t.name == "memory-extract"

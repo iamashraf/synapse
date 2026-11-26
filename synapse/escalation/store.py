@@ -62,6 +62,7 @@ class EscalationStore:
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")  # the chat stream's person_state, every 0.5 s
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
             if "left_at" not in cols:  # a database from before the leaving mark
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")

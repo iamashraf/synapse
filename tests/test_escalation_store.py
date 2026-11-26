@@ -248,3 +248,16 @@ def test_a_person_turn_whose_author_no_longer_holds_the_row_is_stale(state, owne
     a = _person(s, author=author)
     assert s.directive_state("c1", a) == "stale"
     assert s.take_person_directive("c1", a) is True and s.directive_state("c1", a) == "taken"
+
+
+def test_a_call_s_escalations_are_read_by_the_call_id_index_on_an_old_database_too(tmp_path):
+    """The customer chat stream reads person_state every half second under the lock: open_escalation_of and last_of_call."""
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("CREATE TABLE escalations(eid TEXT PRIMARY KEY, call_id TEXT, state TEXT, queued_at REAL)")  # from before the index
+    c.close()
+    s = EscalationStore(conn_at(p))
+    for sql in ("SELECT * FROM escalations WHERE call_id = ? AND state IN ('queued','offered','connecting','live')",
+                "SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1"):
+        plan = " ".join(str(r[3]) for r in s.conn.execute("EXPLAIN QUERY PLAN " + sql, ("c1",)))
+        assert "USING INDEX esc_call_id" in plan and "TEMP B-TREE" not in plan, plan

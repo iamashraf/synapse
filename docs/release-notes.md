@@ -10,7 +10,7 @@ Changes an operator must know before upgrading or rolling back. Each entry says 
 |---|---|---|
 | Supervisor role ([0098](decisions/0098-supervisor-take-over.md)) | Supervisors gain `calls.take_over` and `desk.handle`. They see Desk in the nav and can take over a live call. A supervisor who sets Ready gets offers like an agent. | Tell supervisors. |
 | Late wrap-up save ([0090](decisions/0090-late-wrap-up-save.md)) | A wrap-up saved after it ran out records the disposition once. Call-state adds the `presence.wrapup_expired` column at start. | None. See Rollback. |
-| Customer chat person state ([0091](decisions/0091-customer-chat-person-state.md)) | The customer chat says a person is coming, has joined or has left. It names no agent and no queue position. | None. |
+| Customer chat person state ([0091](decisions/0091-customer-chat-person-state.md)) | The customer chat says a person is coming, has joined or has left. It names no agent and no queue position. Call-state adds the index `esc_call_id` at start. | None. |
 | Chat refusals ([0092](decisions/0092-chat-refuses-plausible-secrets-only.md)) | A chat line is refused (422 `pin_or_card`) only for a plausible secret. Ordinary numbers pass and stay masked. | None. |
 | Team tiles ([0093](decisions/0093-team-tile-windows.md)) | The tiles show last hour and today (UTC). Call-state adds the index `esc_queued_at` at start. | None. |
 | `calls.watch` audit rows ([0094](decisions/0094-watch-audit-once-per-session.md)) | A live call page writes one row per console session and call, not one per 30 s poll. | Update reports that count these rows. |
@@ -28,7 +28,7 @@ With call-state stopped, drop the column from `STATE_DB` (the flow-fixes rollbac
 sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN wrapup_expired;'
 ```
 
-The `esc_queued_at` index can stay.
+The `esc_queued_at` and `esc_call_id` indexes can stay.
 
 ## Flow fixes (branch `fix/flow-fixes`)
 

@@ -27,6 +27,8 @@ services:
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:
     restart: "no"
+    cpus: 0.25
+    mem_limit: 128m  # a one-shot JSON write
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -86,7 +88,7 @@ services:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table
   agent:
     mem_limit: 2g  # idle prewarm ~450MB + worker 230MB + an active job passed 1g (cgroup OOM -9); per replica
-    memswap_limit: 3g
+    memswap_limit: 2g  # = mem_limit: no swap on the voice path (it would add latency); no OOM recorded at 2g
     environment:
       <<: *usage-env
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
@@ -108,6 +110,7 @@ services:
   tts:
     cpus: 2  # Kokoro synthesis is CPU-bound; a second core cuts per-utterance latency (compose.yaml: 1)
     mem_limit: 8g  # OOMKilled repeatedly at 4g (long lines + concurrency; 2.5 GB seen live); VM has 36 GiB (compose.yaml: 2g)
+    memswap_limit: 8g  # = mem_limit: the default would allow 8g of swap on the voice path
   langfuse-clickhouse:
     mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
   # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).

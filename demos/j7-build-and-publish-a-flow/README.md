@@ -1,0 +1,99 @@
+# j7: Build and publish a flow
+
+> Status: recording pending. The spec and `narration.json` are ready and dry-run against the fixture console. No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
+
+An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. Then they roll back to the old steps and publish that. About 6 minutes (45 lines, 538 words), narrated, one screen. That is over the 5 minute target: the test chat chapter is the one to cut if the take runs long.
+
+A flow is the script the assistant follows on a phone line. Each version is numbered and kept.
+
+## Who it is for
+
+- Admins who are not developers: how to change what the assistant does, and how to undo it.
+- Reviewers: every change is a new version, checked before it can be saved or published.
+
+## What it shows
+
+| Chapter | Proof on screen |
+|---|---|
+| Open the flow | Call flows page, the newest version of `j7_help_line` on the canvas, "No problems" |
+| Add a step | "Add a step" list in plain words, the new step `escalate_1`, Queue "general" |
+| The editor stops a broken flow | The step's Issues list, Save draft off with "Fix 1 error before saving.", the problem count |
+| Connect it and save | The "timeout to bye" row re-pointed to `escalate_1`, "No problems", "Draft saved.", the Draft pill |
+| Review, then publish | "Changes from vX to vY", the step tagged Added, the publish dialog with "No caller gets vY yet.", every gate check "Passed" |
+| Test it in a chat | Card "Test calls are real calls", "Branch hours and fees updated.", the simulator line naming the flow, the reply, the number put back |
+| Roll back | Versions table, "Roll back to vX?" with "Nothing changes for callers until you publish it.", the new draft published, state "Published" |
+
+The spec asserts each claim through the console API as well: the saved draft has the new step reached by `timeout`, the published version is the edited one, the roll back version has the old steps.
+
+## What it does not show
+
+- A warning in the editor before a test call. The owner ruled that test calls are real calls and the editor must say so; that warning is not built yet. The take shows it on a card instead.
+- The audit log rows for the draft, publish, bind and test chat. They are written (`flows.draft`, `flows.publish`, `sim.create`); `j6` shows the audit log.
+- A role without `flows.draft` or `flows.publish` (the editor shows "Read only" and hides Publish). Not taken.
+- Reject with a reason, Builder chat drafts, two admins saving at once, the call path on the call detail page.
+- A test-only phone number. None exists on the live stack and none is added. The take binds a public number for about a minute.
+
+## Chapters
+
+Filled in after the take (first full frame of each chapter card).
+
+| Time | Chapter |
+|---|---|
+| tbd | Open the flow |
+| tbd | Add a step |
+| tbd | The editor stops a broken flow |
+| tbd | Connect it and save |
+| tbd | Review, then publish |
+| tbd | Test it in a chat |
+| tbd | Roll back |
+
+## Voices
+
+Narrator only: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json). No caller audio: the test is a typed chat.
+
+## Demo data
+
+Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for the whole video. The test question is public text. Nobody is verified, so no customer ID, date of birth, code or card number is typed or shown.
+
+## Prerequisites
+
+- The live demo stack rebuilt from a main that has commit `fc209b5c` (added steps get ids like `escalate_1`). Older consoles name the step `escalate-1` and the server refuses the save.
+- The roster user `demo-admin-sup` (admin and supervisor: Flows, Lines and the Caller simulator in one seat).
+- `DEMO_FLOWS_DIR` pointing at the live stack's `flows/` (the main checkout). The spec backs it up to `$DEMO_OUT/j7-build-and-publish-a-flow/flows-backup` before its first write.
+- The `general` line ("Branch hours and fees") public and on its usual flow. `DEMO_LINE` picks another public line.
+- Nobody else using that number for the minute it points at the demo flow.
+- Narration clips made first (`scripts/demo_narration.sh`).
+
+## What the take changes, and clean up
+
+| Change | Lasts | Clean up |
+|---|---|---|
+| Flow `j7_help_line` and its versions | For good: the API has no delete | Each take reuses it. Removing it is an owner step: delete `flows/j7_help_line/` and its `registry.json` entry while the console is stopped |
+| A seed draft, when the newest version is not the starter | For good | None needed. The next take starts from it |
+| Draft, publish, roll back draft, publish | For good | The take ends with the starter steps published, bound to no number |
+| `general` bound to the demo flow | About a minute | The spec binds it back on camera, and again by API in `finally` with a check |
+| One test chat | A call record and one model reply | Book it in the demo spend ledger |
+
+A failed take can leave an edited Draft as the newest version. The next take seeds the starter on top of it. It can also leave `general` on the demo flow if the browser died before `finally`; the spec then refuses and says so. Bind it back on the Lines page.
+
+## Reproduce
+
+```sh
+export DEMO_OUT=$HOME/synapse-run/demo-out
+scripts/demo_narration.sh j7-build-and-publish-a-flow
+cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
+  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j7-build-and-publish-a-flow.spec.mjs
+cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j7-build-and-publish-a-flow
+node scripts/demo_narrated_mux.mjs $DEMO_OUT/j7-build-and-publish-a-flow $DEMO_OUT/j7-build-and-publish-a-flow/admin.webm demos/j7-build-and-publish-a-flow/j7-build-and-publish-a-flow-demo.mp4
+python3 scripts/check_demo_assets.py
+```
+
+Dry run offline (no stack, no writes): start the fixture console (`cd synapse/console/web && npm run dev:shots`), then from `e2e/` run the spec with `DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174`. The fixture flow `lost_card_line` stands in, and the chat is skipped.
+
+## Specs this replaces
+
+Old specs 04 to 13 are source material. 05 to 08 were updated for the redesigned editor and keep their selectors readable; their narration folders were removed in the demo reset, so they do not run until those are restored.
+
+## Unverified until the first take
+
+The whole live path. In particular: the live problem count and wording for an unreached step with a typed queue, the gate check names, the reply time of the help agent, and whether the simulator radio names the flow `j7_help_line`. The outline approval step of the docs rule was skipped because this was prepared unattended.

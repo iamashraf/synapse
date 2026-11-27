@@ -13,7 +13,7 @@ Each demo is one narrated story on a live local stack, from the customer's first
 | `j4` | [A supervisor's shift](j4-supervisor-shift/README.md) | Supervisor, operations | 5 min | Spec and narration ready; recording pending |
 | `j5` | [Answers from approved documents](j5-answers-from-documents/README.md) | Risk, admin | 3.5 min | Spec and narration ready; recording pending |
 | `j6` | [What the AI may do, and the record](j6-ai-limits-and-record/README.md) | Compliance, risk, security | 4.5 min | Spec and narration ready; recording pending |
-| `j7` | Build and publish a flow | Admin | 5 min | On hold for the flow editor redesign |
+| `j7` | [Build and publish a flow](j7-build-and-publish-a-flow/README.md) | Admin | 6 min | Spec and narration ready, fixture dry run only; recording pending (needs the redeployed console) |
 | `j8` | Run it and trace one call | Developer | 3 min | Deferred |
 
 ## Watch

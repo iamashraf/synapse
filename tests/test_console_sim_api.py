@@ -5,7 +5,7 @@ import logging
 import httpx
 import pytest
 
-from console_fixtures import ORIGIN, Env
+from console_fixtures import ORIGIN, PW, Env
 from synapse.console.sim_api import SimConfig
 
 CID = "ab" * 16
@@ -53,7 +53,9 @@ def sim(tmp_path):
                     customers=frozenset({"C0001"}))
     env = Env(tmp_path, sim=cfg)
     env.fake, env.cfg = fake, cfg
-    for c in (env.admin, env.sup, env.agent):  # every user owns CID unless a test says otherwise
+    env.app.state.ctx.users.add_user("abe", PW, "admin")
+    env.admin2 = env.session("abe")  # a second test-call holder: only roles that may draft flows place test calls
+    for c in (env.admin, env.admin2, env.sup, env.agent):  # every user owns CID unless a test says otherwise
         cfg.live[c.id] = {CID: cfg.clock()}
     return env
 
@@ -66,8 +68,8 @@ def create(c, channel="chat"):
     return post(c, "/api/sim/calls", {"line": "main", "channel": channel}, token=None)
 
 
-@pytest.mark.parametrize("who", ["admin", "sup", "agent"])
-def test_every_staff_role_can_create_and_the_body_is_forwarded_with_test_and_origin(sim, who):
+@pytest.mark.parametrize("who", ["admin", "admin2"])
+def test_a_flow_drafter_can_create_and_the_body_is_forwarded_with_test_and_origin(sim, who):
     r = create(getattr(sim, who))
     assert r.status_code == 200
     j = r.json()
@@ -90,11 +92,12 @@ def test_no_session_is_401_and_nothing_goes_upstream(sim, tmp_path):
     assert sim.fake.seen == []
 
 
-def test_a_role_without_sim_run_is_403(sim, monkeypatch):
-    from synapse.console import routes_table
-    monkeypatch.setitem(routes_table.ROLE_PERMISSIONS, "agent", tuple(a for a in routes_table.ROLE_PERMISSIONS["agent"] if a != "sim.run"))
-    r = create(sim.agent)
+@pytest.mark.parametrize("who", ["sup", "agent"])
+def test_a_role_that_may_not_draft_flows_is_refused_a_test_call(sim, who):
+    # owner ruling 2026-11-23: test calls are real calls, so only roles that may draft flows may place one
+    r = create(getattr(sim, who))
     assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden" and sim.fake.seen == []
+    assert post(getattr(sim, who), f"/api/sim/calls/{CID}/messages", {"text": "hi"}).status_code == 403 and sim.fake.seen == []
 
 
 def test_missing_csrf_or_foreign_origin_is_403_and_nothing_goes_upstream(sim):
@@ -119,7 +122,7 @@ def test_messages_forward_the_keypad_token_and_origin_and_scrub_the_answer(sim):
     ("verify/code", {"code": "123456"}, "/caller/chat/verify/code"),
     ("end", None, "/end"), ("voice-leg", None, "/voice-leg")])
 def test_each_route_maps_to_one_fixed_upstream_path(sim, path, body, up):
-    assert post(sim.agent, f"/api/sim/calls/{CID}/{path}", body).status_code == 200
+    assert post(sim.admin2, f"/api/sim/calls/{CID}/{path}", body).status_code == 200
     assert sim.fake.seen[-1].url.path == f"/calls/{CID}{up}"
 
 
@@ -198,11 +201,11 @@ class _Long(httpx.AsyncByteStream):
 
 
 def test_a_sim_create_writes_an_audit_row_and_voice_leg_too(sim):
-    create(sim.sup)
+    create(sim.admin2)
     row = sim.audit.rows[-1]
-    assert (row["action"], row["outcome"], row["call_id"], row["actor"]) == ("sim.create", "allowed", CID, sim.sup.id)
+    assert (row["action"], row["outcome"], row["call_id"], row["actor"]) == ("sim.create", "allowed", CID, sim.admin2.id)
     assert KEYPAD not in json.dumps(sim.audit.rows)
-    post(sim.sup, f"/api/sim/calls/{CID}/voice-leg")
+    post(sim.admin2, f"/api/sim/calls/{CID}/voice-leg")
     assert sim.audit.rows[-1]["action"] == "sim.create" and sim.audit.rows[-1]["resource"] == "voice-leg"
 
 
@@ -220,7 +223,7 @@ def test_create_rate_cap_and_live_cap(sim):
     assert r.status_code == 429 and r.headers["retry-after"] == "60" and sim.audit.rows[-1]["reason"] == "rate_limit"
     post(sim.admin, f"/api/sim/calls/{1:032x}/end")  # ending one frees a slot
     assert create(sim.admin).status_code == 200
-    assert create(sim.sup).status_code == 200  # another user has their own count
+    assert create(sim.admin2).status_code == 200  # another user has their own count
 
 
 def test_per_minute_create_cap(sim):
@@ -302,6 +305,6 @@ def test_a_call_id_the_user_did_not_open_is_refused_on_every_route(sim):
         c = sim.admin
         r = (c.get if m == "get" else lambda u, **k: c.post(u, json=body, **k))(f"/api/sim/calls/{other}/{path}", headers={**c.h, "X-Keypad-Token": KEYPAD})
         assert r.status_code == 410 and r.json()["error"]["code"] == "expired", path
-    sim.cfg.live[sim.sup.id] = {}  # another user's own call is equally refused
-    assert post(sim.sup, f"/api/sim/calls/{CID}/messages", {"text": "hi"}).status_code == 410
+    sim.cfg.live[sim.admin2.id] = {}  # another user's own call is equally refused
+    assert post(sim.admin2, f"/api/sim/calls/{CID}/messages", {"text": "hi"}).status_code == 410
     assert sim.fake.seen == []

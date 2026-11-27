@@ -81,7 +81,6 @@
       }
     ],
     "permissions": [
-      "sim.run",
       "flows.read",
       "lines.read",
       "users.read",
@@ -102,7 +101,8 @@
       "retrieval.write",
       "document.read",
       "document.approve",
-      "document.withdraw"
+      "document.withdraw",
+      "sim.run"
     ]
   },
   "admin+agent": {
@@ -204,7 +204,6 @@
       "calls.read",
       "desk.handle",
       "desk.transfer",
-      "sim.run",
       "flows.read",
       "lines.read",
       "users.read",
@@ -225,7 +224,8 @@
       "retrieval.write",
       "document.read",
       "document.approve",
-      "document.withdraw"
+      "document.withdraw",
+      "sim.run"
     ]
   },
   "admin+supervisor": {
@@ -382,7 +382,6 @@
     "permissions": [
       "calls.read",
       "desk.handle",
-      "sim.run",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
@@ -413,7 +412,8 @@
       "retrieval.write",
       "document.read",
       "document.approve",
-      "document.withdraw"
+      "document.withdraw",
+      "sim.run"
     ]
   },
   "agent": {
@@ -437,8 +437,7 @@
     "permissions": [
       "calls.read",
       "desk.handle",
-      "desk.transfer",
-      "sim.run"
+      "desk.transfer"
     ]
   },
   "agent+supervisor": {
@@ -529,13 +528,6 @@
         "path": "/lines"
       },
       {
-        "group": "Set up",
-        "icon": "speaker",
-        "id": "simulator",
-        "label": "Caller simulator",
-        "path": "/simulator"
-      },
-      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -554,7 +546,6 @@
       "calls.read",
       "desk.handle",
       "desk.transfer",
-      "sim.run",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
@@ -642,7 +633,6 @@
       }
     ],
     "permissions": [
-      "sim.run",
       "flows.read",
       "lines.read",
       "users.read",
@@ -653,6 +643,7 @@
       "flows.publish",
       "lines.bind",
       "users.manage",
+      "sim.run",
       "erasure.run"
     ]
   },
@@ -737,13 +728,6 @@
         "path": "/lines"
       },
       {
-        "group": "Set up",
-        "icon": "speaker",
-        "id": "simulator",
-        "label": "Caller simulator",
-        "path": "/simulator"
-      },
-      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -761,7 +745,6 @@
     "permissions": [
       "calls.read",
       "desk.handle",
-      "sim.run",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",

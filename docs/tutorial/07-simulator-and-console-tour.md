@@ -11,11 +11,11 @@ Open http://localhost:8900/simulator after signing in. It places a chat or voice
 | Role | Opens on | Pages |
 |---|---|---|
 | agent | Desk | Desk, My calls |
-| supervisor | Live wall | Live wall, Audit log, LLM cost, Team, Queue and agents, Alerts, Quality, Answers, Flows, Lines, Caller simulator, Users |
+| supervisor | Live wall | Live wall, Audit log, LLM cost, Team, Queue and agents, Alerts, Quality, Answers, Flows, Lines, Users |
 | admin | Overview | Overview, Specialist agents, Flows, Lines, Policies, Tools, Settings, Documents, Caller simulator, Builder chat, Users |
 | superuser | Overview | Audit log, Overview, Specialist agents, Flows, Lines, Settings, Caller simulator, Privacy, Users |
 
-A user with two roles sees both sets. The source of truth is `synapse/console/web/src/api/nav-by-roles.json`.
+A user with two roles sees both sets. The Caller simulator places real test calls, so only roles that may draft flows (admin, superuser) see it. The source of truth is `synapse/console/web/src/api/nav-by-roles.json`.
 
 ## Live wall and listen-in
 

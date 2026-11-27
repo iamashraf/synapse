@@ -232,6 +232,25 @@ def test_restore_without_a_newer_erasure_source_is_refused(tmp_path, live):
     assert not (tmp_path / "staging").exists()
 
 
+def test_a_newer_backup_without_memory_files_is_no_erasure_source(tmp_path, live):
+    # S2: a failed or partial run leaves a manifest and nothing else; it proves nothing about forgets made since
+    _, _, mem, st = live
+    b = take(tmp_path / "backups", "20261101-000000", mem, st)
+    (tmp_path / "backups" / "20261102-000000").mkdir()
+    (tmp_path / "backups" / "20261102-000000" / "manifest.json").write_text('{"status":"failed"}')
+    with pytest.raises(SystemExit, match="no erasure source newer"):
+        backup_store.restore(b, tmp_path / "staging")
+
+
+def test_a_ledger_that_does_not_exist_is_refused(tmp_path, live):
+    # S3: a mistyped --ledger path must not quietly pass the newer-source gate
+    _, _, mem, st = live
+    b = take(tmp_path / "backups", "20261101-000000", mem, st)
+    with pytest.raises(SystemExit, match="does not exist"):
+        backup_store.restore(b, tmp_path / "staging", ledgers=[tmp_path / "typo" / "audit.jsonl"])
+    assert not (tmp_path / "staging").exists() and not (tmp_path / "staging.partial").exists()
+
+
 def test_restore_refuses_a_ledger_line_it_cannot_read(tmp_path, live):
     # a line it skipped could be the one erasure that matters: fail closed, name the line, never its content
     _, _, mem, st = live

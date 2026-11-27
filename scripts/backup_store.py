@@ -192,7 +192,13 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     backup, staging = Path(backup), Path(staging)
     if not (backup / "manifest.json").is_file():
         refuse(f"{backup} is not a finished backup (no manifest.json)")
-    newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file())
+    ledgers = [Path(f) for f in ledgers]
+    for f in ledgers:
+        if not f.is_file():
+            refuse(f"--ledger {f} does not exist")
+    # a newer backup counts only for what it holds: a failed run with a manifest alone proves nothing
+    newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file()
+                   and any((p / "memory" / name).is_file() for name in ("audit.jsonl", MEMORY_DB)))
     if not newer and not ledgers and not no_newer_source:
         refuse("no erasure source newer than this backup (a newer backup or --ledger with the live memory audit.jsonl). "
                "A forget made since the backup would come back; --no-newer-source accepts that")
@@ -202,7 +208,7 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     if staging.exists():
         refuse(f"{staging} is left from a failed restore; delete it first")
     lines, forgets = [], {}
-    for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *map(Path, ledgers)]:
+    for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *ledgers]:
         if f.is_file():
             got, fg = read_ledger(f)
             lines += got

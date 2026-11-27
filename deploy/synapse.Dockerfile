@@ -1,6 +1,8 @@
 # The console and customer bundles are built here from the lockfile (npm ci verifies each package's integrity hash), never copied from a prebuilt,
 # git-ignored dist, so the image cannot ship a stale bundle. Node matches web/.nvmrc and package.json engines.
 FROM docker.io/library/node:22.22.0-trixie-slim@sha256:465a8c8f0f4103861bcbcf3e512608394b7155eccb1955425f4ea3f672ddc53e AS web
+# static, so left-over intermediate stages can be found by label later (an ARG value would go stale in the build cache)
+LABEL com.synapse.stage=web
 WORKDIR /web
 COPY synapse/console/web/package.json synapse/console/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund

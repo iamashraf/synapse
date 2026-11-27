@@ -466,7 +466,7 @@ describe('desk accept, reply and wrap-up', () => {
     await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
     await user.click(screen.getByRole('button', { name: 'Offline' }));
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true'); });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
+    await pickOption(user, screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
     await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
     await screen.findByText('You are offline');
   });

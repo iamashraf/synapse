@@ -6,7 +6,7 @@
 // Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/06-flow-confirm/. See demos/06-flow-confirm/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, saveDraft, saveButton, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, saveButton, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '06-flow-confirm';
@@ -32,14 +32,14 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     const card = sid('card');
     const showConfirm = await n.say('confirm', { wait: false });
     await selectStep(page, 'freeze_confirm');
-    await expect(inspector(page).getByLabel('Action', { exact: true })).toHaveValue('request_freeze');
+    await expect(field(page, 'Action')).toHaveValue('request_freeze');
     await stepTab(page, 'Connections');
     await expect(connection(page, 'yes', 'freeze')).toBeVisible();
     await showConfirm.done();
     const showAction = await n.say('action', { wait: false });
     await selectStep(page, 'freeze');
     await stepTab(page, 'Parameters');
-    await expect(inspector(page).getByLabel('Action', { exact: true })).toHaveValue('freeze_card');
+    await expect(field(page, 'Action')).toHaveValue('freeze_card');
     await stepTab(page, 'Connections');
     await expect(connection(page, 'ok', card)).toBeVisible();
     await showAction.done();
@@ -70,7 +70,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     const editing = await n.say('edit', { wait: false });
     const group = connection(page, 'unclear', card);
     await group.scrollIntoViewIfNeeded();
-    const says = group.getByLabel('Says', { exact: true }); // was "Line" in the Edge settings panel
+    const says = group.getByRole('combobox', { name: 'Says', exact: true }); // was "Line" in the Edge settings panel
     await pickOption(page, says, LINE);
     await expect(says).toContainText(LINE_LABEL);
     await editing.done();

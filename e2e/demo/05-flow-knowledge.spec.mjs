@@ -5,7 +5,7 @@
 // Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/05-flow-knowledge/. See demos/05-flow-knowledge/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '05-flow-knowledge';
@@ -31,10 +31,10 @@ test(`${ID} edit an AI step and save a draft`, async ({ kase }) => {
     await selecting.done();
     const panel = inspector(page);
     const choosing = await n.say('line', { wait: false });
-    await pickOption(page, panel.getByLabel('Opening line', { exact: true }), 'GREETING');
+    await pickOption(page, field(page, 'Opening line'), 'GREETING');
     await expect(panel.getByText(/Hello, you.re through to /)).toBeVisible();
     await choosing.done();
-    const limit = panel.getByLabel('Turn limit', { exact: true });
+    const limit = field(page, 'Turn limit');
     await limit.scrollIntoViewIfNeeded();
     const typing = await n.say('limit', { wait: false });
     await limit.fill('50');

@@ -25,6 +25,34 @@ A flow is the script the assistant follows on a phone line. Each version is numb
 
 The spec asserts each claim through the console API as well: the saved draft has the new step reached by `timeout`, the published version is the edited one, the roll back version has the old steps.
 
+## Editor functions each chapter covers
+
+Every beat is narrated (`n.show` or `n.point`); bare lines are only the cold open, the title, the real-call card and the close.
+
+| Chapter | Editor functions used on camera |
+|---|---|
+| Open the flow | Call flows list, Show versions, Open a version, the canvas (step cards, outcome chips) |
+| Add a step | Add step, the "Add a step" list (step kinds in plain words), the dock's Parameters tab, a typed field (Queue) |
+| The editor stops a broken flow | The step's Issues list, Save draft blocked with its reason (hover tooltip), the problem count in the bar |
+| Connect it and save | Select a step on the canvas, the Connections tab, an outcome row's "Goes to", the live check ("No problems"), Save draft, the Draft state pill |
+| Review, then publish | View switch to Changes, the Added mark on the canvas, Publish from Review actions, the publish dialog (what is in it, which phone numbers), gate check results |
+| Test it in a chat | Lines: Change the version a number runs; Caller simulator chat (outside the editor) |
+| Roll back | View switch to Versions, the versions table, Roll back and its dialog, Publish from the bar |
+
+Editor functions this demo does not use, and where they are exercised instead:
+
+| Function | Where |
+|---|---|
+| Undo and redo | Specs 06 and 08 (source material, not recorded) |
+| Problems list jump ("Go to step") | Spec 08 |
+| Add connection form, Says (line per outcome), delete an outcome | Specs 06 and 07 |
+| Opening line, Turn limit, Tools checklist | Spec 05 |
+| Compare with an older version | Spec 09 |
+| Reject with a reason | Spec 11 (not updated: it only uses the bar button and dialog, whose names are unchanged) |
+| Search (Ctrl K), List view, Tidy, Return paths, zoom and fit, minimap | None |
+| Hover toolbar (Duplicate, Delete step, Make start step), Step actions menu | None |
+| Collect options editor, read-only state, the "newer version saved" conflict strip, the leave-without-saving dialog | None |
+
 ## What it does not show
 
 - A warning in the editor before a test call. The owner ruled that test calls are real calls and the editor must say so; that warning is not built yet. The take shows it on a card instead.

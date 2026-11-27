@@ -5,7 +5,7 @@
 // Output: $DEMO_OUT/07-flow-escalate/. See demos/07-flow-escalate/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '07-flow-escalate';
@@ -29,7 +29,7 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
     const help = sid('help');
     const showing = await n.say('human', { wait: false });
     await selectStep(page, 'human');
-    const queue = inspector(page).getByLabel('Queue', { exact: true });
+    const queue = field(page, 'Queue');
     await (FIXTURES ? expect(queue).toContainText('general') : expect(queue).toHaveValue('general')); // live: a text box (queue is a free name); fixture: a Select
     await showing.done();
     await selectStep(page, help);

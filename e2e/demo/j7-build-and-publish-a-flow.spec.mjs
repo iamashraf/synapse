@@ -11,7 +11,7 @@ import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { demoTag, clearPointer, typeSlow } from './ui.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, saveButton, getLine, restoreLine, changeLine, nav } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, field, saveButton, getLine, restoreLine, changeLine, nav } from './flows-lib.mjs';
 import { J7_FLOW, J7_STARTER, J7_ADDED, j7EndState, sameShape } from './flows-graph.mjs';
 
 const ID = 'j7-build-and-publish-a-flow';
@@ -78,7 +78,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       const person = page.getByRole('option', { name: 'Add step: Hand to a person' });
       await n.show('pick-person', person, async () => { await clearPointer(page); await person.click(); }, { actAt: 1200 });
       await expect(inspector(page).getByRole('heading', { name: J7_ADDED, level: 3 })).toBeVisible(); // the server's id rule: escalate_1, never escalate-1
-      const queue = inspector(page).getByLabel('Queue', { exact: true });
+      const queue = field(page, 'Queue');
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
         else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
@@ -105,7 +105,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       const row = connection(page, 'timeout', 'bye');
       await expect(row).toBeVisible();
       await n.point('timeout-row', row, { hold: 1500 });
-      const goesTo = row.getByLabel('Goes to', { exact: true });
+      const goesTo = row.getByRole('combobox', { name: 'Goes to', exact: true });
       await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED), { actAt: 2000 });
       await expect(connection(page, 'timeout', J7_ADDED)).toBeVisible();
       const none = page.getByText('No problems', { exact: true });

@@ -37,7 +37,9 @@ otel_gate() {
 }
 
 compose() {
-  unset COMPOSE_PROFILES  # a caller's profile list would start the held otel services past the gate; profiles are chosen here
+  # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
+  # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
+  export COMPOSE_PROFILES=
   # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
   [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"
   case " $* " in *" otel-collector "* | *" jaeger "* | *" --profile otel "*) otel_gate ;; esac

@@ -286,6 +286,12 @@ secrets_check() {
     m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
     [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
   done
+  f="$SECRETS_DIR/demo/customer_peer_token"  # a demo direct bind, not moved to /run/secrets yet (ADR 0110); absent outside the demo
+  if [ -f "$f" ]; then
+    mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+    [ "$mode" = 600 ] || rc=1
+    printf '%-30s mode %s  (demo direct bind)\n' "demo/customer_peer_token" "$mode"
+  fi
   "$ROOT/.venv/bin/python" "$ROOT/scripts/check_compose_secrets.py" || rc=1
   return "$rc"
 }

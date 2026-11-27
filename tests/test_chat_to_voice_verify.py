@@ -222,6 +222,24 @@ async def test_a_tier_earned_while_the_switch_lands_skips_the_voice_steps(r):
 
 
 @voice_rig
+async def test_the_voice_leg_withdraws_a_code_sent_in_the_chat(r):
+    import test_voice_callstate
+    r.mp.setattr(test_voice_callstate.NoDispatch, "set_room_metadata", lambda self, room, meta: None, raising=False)
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    await r.type(DOB_TEXT)
+    await r.asked(V.ASK_CODE)
+    code = r.code()
+    assert code
+    leg = await r.http.post(f"/calls/{r.cid}/voice-leg", headers={"X-Keypad-Token": r.call["keypad_token"]})
+    assert leg.status_code == 200
+    assert r.app.state.otp_outbox.get(r.cid) is None  # the demo phone stops showing it
+    live = r.app.state.bank.execute("SELECT COUNT(*) FROM otp WHERE call_id=? AND used=0", (r.cid,)).fetchone()[0]
+    assert live == 0  # no route can consume it any more, whoever holds it
+
+
+@voice_rig
 async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
     await r.start()
     await r.type("my id is C1001")

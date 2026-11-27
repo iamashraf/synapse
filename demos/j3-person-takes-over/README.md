@@ -24,7 +24,7 @@ The spec asserts each claim the narration makes: the queue alert text, the joine
 
 ## What it does not show
 
-- C7 My calls. `/desk/calls` renders the same desk screen as `/desk` (`app/routes.ts`); there is no list of handled calls to show. See "Defects found".
+- C7 My calls: not built. The route `/desk/calls` mounts the desk screen (`app/routes.ts`); there is no handled-calls list.
 - A missed offer (the ring running out sets Away "missed offer"), and a verified caller on the offer: both lines used have no bank tools, so every offer reads "not verified".
 - The customer's side of the second chat and of the phone call. The mux plays each seat once, in marker order, so the customer seat comes first and the desk second. The first chat (chapter 1) is a separate contact from the chats in chapters 3 and 4.
 - Where the transferred call goes next. `demo-agent-2` takes it offscreen, hands it back and goes Offline.
@@ -86,7 +86,7 @@ A failed take can leave a chat or the call open; `finally` ends them and puts bo
 
 ## Defects found
 
-- C7 "My calls" in demo.md says "The agent's handled calls". The route `/desk/calls` mounts `DeskScreen`, the same screen as `/desk`, so there is nothing distinct to film. Either the row in demo.md is wrong, or the list is not built.
+- C7 My calls is not built: `/desk/calls` mounts `DeskScreen`, the same screen as `/desk`, and the nav still shows "My calls" to an agent. demo.md now says so; a backlog ticket records it.
 
 ## Docs rule
 

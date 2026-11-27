@@ -114,7 +114,7 @@ Entry is the customer page.
 | C4 Voice on the desk | The agent talks to the caller | Accept a voice offer, Join audio | `/desk/call/:cid` | [j3](#recordings) | Agent, mic or WAVs | spec 03 |
 | C5 Transfer | Move a live call to another queue. Unverified live | Transfer, pick Specialists | `/desk/call/:cid` | [j3](#recordings) | Two agents | `features/desk/TransferDialog.tsx`, ADR 0080 |
 | C6 Wrap-up | Record the outcome, return to Ready | Pick Resolved, Save | `/desk/wrapup/:cid` | [j3](#recordings) | Agent | `features/desk/WrapUp.tsx` |
-| C7 My calls | The agent's handled calls | Open My calls | `/desk/calls` | [j3](#recordings) | Agent | `app/routes.ts` |
+| C7 My calls | Not built: the route mounts the desk screen; there is no handled-calls list | None | `/desk/calls` | None | Agent | `app/routes.ts` |
 
 Supervisor take-over is on the call page ("Take over this call", `calls.take_over`, ADR 0098) and lands on the supervisor's own desk; see [j4](#recordings). The escalation caps (ADR 0097) have no console screen.
 
@@ -199,7 +199,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 |---|---|---|---|---|
 | j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Not recorded yet | A1 to A3, B1, B2, D1 to D3, F2 |
 | j2 | Lost card by phone | `demos/j2-lost-card-call/` | Not recorded yet | A3 to A7, A10, D2 |
-| j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (fixture dry run, both seats); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: `/desk/calls` is the desk itself (see the j3 README) |
+| j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (fixture dry run, both seats); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: the route mounts the desk screen; no handled-calls list (not built) |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Spec, narration and README ready (fixture dry run); not recorded | D1, D2, D4 to D9, D11, team metrics (service level, speed of answer), supervisor take-over and hand-back, separation of duties on a score. Not the escalation caps or `memory.extract` (no console screen) |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Not recorded yet | A11, B4, D3, F1 to F9 |

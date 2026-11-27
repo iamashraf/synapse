@@ -59,7 +59,8 @@ describe('each role sees exactly its nav items', () => {
   // Hard-coded rows, so the test does not only compare nav-by-roles.json with itself.
   it.each([
     ['agent', 'Desk', 'Live wall'],
-    ['supervisor', 'Team', 'Settings'],
+    ['supervisor', 'Team', 'Caller simulator'],
+    ['supervisor', 'Settings', 'Privacy'], // Settings holds Call routing (routing.mode)
     ['admin', 'Settings', 'Live wall'],
     ['superuser', 'Privacy', 'Desk'],
   ] as const)('spot check: %s sees %s and not %s', async (user, has, hasNot) => {

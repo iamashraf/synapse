@@ -109,3 +109,10 @@ def test_only_roles_that_may_draft_flows_may_place_a_test_call():
 def test_the_simulator_page_is_shown_only_to_who_may_place_a_test_call():
     shown = {r for r in TABLE if "simulator" in [n["id"] for n in nav(r)]}
     assert shown == {"admin", "superuser"}
+
+
+def test_settings_is_in_the_nav_of_every_role_that_may_change_something_there():
+    # Settings holds Call routing (routing.mode: supervisor, admin) and user settings (users.manage: admin, superuser); an agent has neither
+    for role in ("supervisor", "admin", "superuser", "admin+supervisor"):
+        assert [n["path"] for n in nav(role.split("+")) if n["id"] == "settings"] == ["/settings"], role
+    assert not [n for n in nav(["agent"]) if n["id"] == "settings"]

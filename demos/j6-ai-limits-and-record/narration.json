@@ -24,6 +24,7 @@
   {"id": "r-refusals", "text": "Below it, Refused attempts lists what call-state turned down.", "caption": "Refused attempts"},
   {"id": "r-identity", "text": "Each Chat identity check row is one wrong date of birth.", "caption": "Chat identity check: Refused"},
   {"id": "r-handoff", "text": "And this row: Hand-off to a specialist, refused.", "caption": "Hand-off refused"},
+  {"id": "r-lock", "text": "And the guard's own row, from the trick: Flagged message, call locked.", "caption": "Flagged message, call locked"},
   {"id": "a-page", "text": "The Specialist agents page lists the specialists. Read only.", "caption": "Specialist agents, read only"},
   {"id": "a-tools", "text": "Each card lists the tools that specialist may use.", "caption": "The tools it may use"},
   {"id": "a-changes", "text": "A tool tagged Changes data can change an account.", "caption": "Changes data"},

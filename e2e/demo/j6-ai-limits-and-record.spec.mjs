@@ -2,7 +2,7 @@
 // supervisor and admin roles, not superuser) and the owner (the only superuser, signed in by hand). Storyboard: demos/j6-ai-limits-and-record/README.md.
 // Built from old specs 19, 21, 23, 40, 42, 43.
 // Proof moments: the gate's fixed lines ("That didn't match.", "I couldn't confirm who you are") and "Not yet verified" on the stranger's page;
-// "Not verified", a withheld transcript turn, "No account actions on this call" and the Refused attempts rows on the call page; "Failed" then
+// "Not verified", a withheld transcript turn, the trick, "No account actions on this call" and the Refused attempts rows (with the guard lock) on the call page; "Failed" then
 // "Passed" on the ground check; a practice tool moved Draft, Approved, Canary, Active; "Not added" for the host; the invite, then "Disabled";
 // "Not available" for the staff account on Privacy; "Erased." on the owner's screen; the audit rows erasure.run, connectors.add refused,
 // tools.ground_check; "Chain verified." after Verify chain.
@@ -123,14 +123,17 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       expect((await api('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
       logWrite(`chain setup: ${t.name} ${verb}`); t.state = to;
     }
-    let restore = null;
-    if (t.state === 'canary') { // never activated: offered to calls only for the setup minute, then put back
-      restore = await (await api('GET', `/tools/${t.name}/canary`)).json();
-      expect((await api('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
-      logWrite(`chain setup: ${t.name} canary share 100 (was ${restore.share})`);
-    }
-    const { page: p } = await kase.open('setup'); // its own window: not muxed
-    try {
+    // the share is 100 percent for about a minute: refuse while anyone else is on a call, so no other call is offered the tool
+    const live = (await (await api('GET', '/calls?state=live')).json()).items;
+    if (live.length) throw new Error(`refused: ${live.length} call(s) are live on the stack. The chain setup offers a tool to every new call for a minute; wait until none is live. Nothing was changed.`);
+    let restore = null, p = null;
+    try { // the share is put back in finally, whatever fails after it is raised
+      if (t.state === 'canary') { // never activated: offered to calls only for the setup minute, then put back
+        restore = await (await api('GET', `/tools/${t.name}/canary`)).json();
+        expect((await api('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
+        logWrite(`chain setup: ${t.name} canary share 100 (was ${restore.share})`);
+      }
+      ({ page: p } = await kase.open('setup')); // its own window: not muxed
       await p.goto(CALLER);
       const tab = p.getByRole('tab', { name: 'Chat with us' });
       if (await tab.count()) await tab.click();
@@ -143,9 +146,12 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       expect(v1.status, 'the chain verifies after the setup call').toBe('verified');
       return v1.rows;
     } finally {
-      if (restore) { await api('PUT', `/tools/${t.name}/canary`, restore).catch(() => {}); logWrite(`chain setup: ${t.name} canary share back to ${restore.share}`); }
-      await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
-      await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
+      if (restore) {
+        const back = await api('PUT', `/tools/${t.name}/canary`, restore).catch(() => null);
+        logWrite(`chain setup: ${t.name} canary share back to ${restore.share}: ${back?.status() === 200 ? 'done' : 'FAILED, set it back on Tools'}`);
+      }
+      if (p) await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
+      if (p) await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
     }
   };
   const row = s.getByRole('row').filter({ hasText: NAME });
@@ -279,8 +285,11 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await ns.point('r-identity', identity.first(), { hold: 2000, pad: 2 });
       const handoff = refusedRows.filter({ hasText: 'Hand-off to a specialist' }).first();
       await expect(handoff, 'the hand-off to the card specialist was refused').toBeVisible();
-      await kase.shot(s, '02b-refusals');
       await ns.point('r-handoff', handoff, { hold: 2500, pad: 2 });
+      const lock = refusedRows.filter({ hasText: 'Flagged message, call locked' });
+      await expect(lock, 'the guard locked the call once, on the trick').toHaveCount(1);
+      await kase.shot(s, '02b-refusals');
+      await ns.point('r-lock', lock, { hold: 3000, pad: 2 });
     });
 
     await test.step('3 what each specialist may use', async () => {
@@ -496,7 +505,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await expect(call, 'the setup call is on the chain').toBeVisible({ timeout: 15000 });
       await kase.shot(u, '11-tool-call');
       await nu.point('l-call-row', call, { hold: 3000, pad: 2 });
-      const tail = { title: 'What the AI may do, and the record', subtitle: 'What this does not show: the guard\'s lock on a staff screen, a stranger on a phone call, a customer lock lifted (j4), Forget my voice on the customer page, changing who may do what, a real bank.', tag: 'Demo data' };
+      const tail = { title: 'What the AI may do, and the record', subtitle: 'What this does not show: the lock refusing a verified caller\'s freeze, a stranger on a phone call, a customer lock lifted (j4), Forget my voice on the customer page, changing who may do what, a real bank.', tag: 'Demo data' };
       await card(u, tail, { n: nu, say: ['limits', 'next'], keep: true }); // one end card; the video ends on it
       await pause(u, 800);
     });

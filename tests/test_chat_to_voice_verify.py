@@ -370,6 +370,7 @@ async def test_a_caller_who_never_joins_gets_the_keypad_within_the_bound_and_no_
     assert r.voice_steps == [] and r.tier() == "unverified"
 
 
+
 @pytest.mark.parametrize("chat_seconds", [0.2, 0.8])  # 0.8 > JOIN_WAIT: the bound starts at the first "caller not joined", not at the check's start
 def test_the_join_bound_starts_when_the_caller_is_first_missing(tmp_path, monkeypatch, caplog, chat_seconds):
     @voice_rig
@@ -425,6 +426,23 @@ def test_the_wait_polls_at_most_about_once_a_second(monkeypatch):
     took = time.monotonic() - t0
     assert 2.5 < took < 5 and steps == []
     assert client.reads <= 3 + 5  # a 0.25 s start doubling to 1 s: one call-state audit row per read, about one a second (no hot spin)
+
+
+@pytest.mark.parametrize("status,detail", [(500, "boom"), (409, "reverify-other"), (403, "refused")])
+def test_any_other_refusal_ends_the_wait_at_once(monkeypatch, status, detail):
+    client = NotJoined(status, detail)
+    d, steps, _ = waiting_deps(monkeypatch, client, wait=3.0)
+    t0 = time.monotonic()
+    asyncio.run(verify_mod.run_verification(d, "strong"))
+    assert time.monotonic() - t0 < 1 and client.reads <= 2  # the first read, and the final one
+
+
+def test_a_voice_call_never_waits_for_a_join(monkeypatch):
+    client = NotJoined()
+    d, _, _ = waiting_deps(monkeypatch, client, channel="voice", wait=3.0)
+    t0 = time.monotonic()
+    asyncio.run(verify_mod.run_verification(d, "strong"))
+    assert time.monotonic() - t0 < 1  # a voice call's caller is joined before any step: a 409 there is not a wait
 
 
 def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):

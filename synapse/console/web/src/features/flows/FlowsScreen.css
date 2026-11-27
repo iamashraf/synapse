@@ -6,6 +6,8 @@
   background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer;
 }
 .flows-toggle:hover, .flows-sha:hover { text-decoration: underline; }
+/* A flow name is an id (no spaces): the cell's wrap-anywhere would break it mid-word, so it stays on one line and the column takes its width. */
+.flows-toggle { white-space: nowrap; }
 /* The shared UntrustedText wraps anywhere; in these tables the by/date cells stay on one line and the description clamps to 2. */
 .flows-nowrap .untrusted { white-space: nowrap; }
 .flows-clamp {

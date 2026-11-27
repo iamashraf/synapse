@@ -50,7 +50,7 @@ function LinesPanel({ scenario }: { readonly scenario?: Scenario }) {
         ),
         sortValue: (line) => line.label,
       },
-      { id: 'runs', header: messages.columns.runs, cell: (line) => <span className="mono">{messages.runs(line.flow, formatVersion(line.version))}</span> },
+      { id: 'runs', header: messages.columns.runs, cell: (line) => <span className="mono lines-runs">{messages.runs(line.flow, formatVersion(line.version))}</span> },
       { id: 'takes', header: messages.columns.takes, cell: (line) => <Pill tone={line.testOnly ? 'warning' : 'verified'}>{line.testOnly ? messages.takes.test : messages.takes.callers}</Pill> },
       { id: 'changed', header: messages.columns.changed, cell: (line) => (line.boundAt === null ? messages.notRecorded : formatDateTime(line.boundAt)) },
       { id: 'by', header: messages.columns.by, cell: (line) => (line.by === null ? '' : <span className="lines-nowrap"><UntrustedText text={line.by} /></span>) },

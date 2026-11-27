@@ -1,1 +1,3 @@
 .lines-nowrap .untrusted { white-space: nowrap; }
+/* "lost_card_line v6": the cell's wrap-anywhere would break the flow id mid-word; normal wrapping breaks only at the space. */
+.lines-runs { overflow-wrap: normal; }

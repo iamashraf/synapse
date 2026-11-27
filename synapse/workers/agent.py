@@ -143,6 +143,9 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
         return
     deps.channel = "chat+voice"
     deps.lines = lines.for_channel(deps.channel)
+    gate, deps.chat_gate = deps.chat_gate, None  # chat+voice keeps the voice steps (chat_verify_gate): verify_caller runs them from here
+    if gate is not None:
+        gate.stop()  # a typed check still waiting ends now (the page hides its field on a call); the voice steps take over
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
 

@@ -123,6 +123,10 @@ class ChatVerifyGate:
         if say:
             self._post("agent", ASK[kind])
 
+    def stop(self) -> None:
+        """The chat moved to a call: a check still waiting ends with no line and no tier change; run() then closes the ask."""
+        self._end()
+
     def _end(self, line: str | None = None) -> None:
         if line:
             self._post("agent", line)

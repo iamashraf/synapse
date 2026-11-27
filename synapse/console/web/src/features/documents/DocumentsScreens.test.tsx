@@ -354,3 +354,12 @@ it('the topic list is the server tag set', async () => {
   const spec = (await import('@/api/openapi.json')).default as { components: { schemas: { UploadIn: { properties: { tags: { items: { enum: string[] } } } } } } };
   expect([...TAGS]).toEqual(spec.components.schemas.UploadIn.properties.tags.items.enum);
 });
+
+it('when the document list fails, the approve dialog says the Replaces picker is unavailable', async () => {
+  fixtureControl.scenario = 'listError';
+  mountDetail('wire-fees');
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/could not load the documents this one could replace/i)).toBeTruthy();
+  expect(within(dialog).queryByRole('combobox', { name: 'Replaces (optional)' })).toBeNull();
+});

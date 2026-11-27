@@ -6,7 +6,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare';
+type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError';
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
 
 interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved' | 'withdrawn'; builtin: boolean; approved_by: string; sections: number; preview: string; withdrawn_by: string | null; withdrawn_at: string | null; tags: string[]; superseded_by: string | null }
@@ -42,7 +42,10 @@ const find = (id: string | undefined): Doc => {
 export const allDocumentsWire = (): unknown => [{ documents: seed().map(summary) }, ...seed()];
 
 export const documentsLayer = routeLayer([
-  { method: 'GET', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => ({ documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary) })) },
+  { method: 'GET', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
+    if (fixtureControl.scenario === 'listError') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-3c81aa');   // the list only; the detail still loads
+    return { documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary) };
+  }) },
   { method: 'GET', path: /^\/api\/documents\/([^/]+)$/, make: (r, m) => serve(r.signal, () => find(m[1])) },
   { method: 'POST', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
     const body = JSON.parse(r.body ?? '{}') as { filename?: string; audience?: 'public' | 'verified'; content_b64?: string; tags?: string[] };

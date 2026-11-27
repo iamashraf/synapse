@@ -63,6 +63,8 @@ export const messages = {
     replaces: 'Replaces (optional)',
     replacesHint: 'Pick the approved document this one is a new edition of. That document is withdrawn when you approve.',
     replacesNone: 'Nothing, this is a new document',
+    replacesFailed: 'Could not load the documents this one could replace.',
+    replacesFailedBody: 'Approving now adds it as a new document and withdraws nothing. To approve it as a new edition, close this and try again.',
     editionConsequence: (audience: string, old: string) => `It becomes searchable now for ${audience}, and ${old} is withdrawn for good: the agent stops finding it. Both are recorded in the audit log under your name.`,
     editionDone: (old: string) => `Approved. ${old} is withdrawn and the knowledge agent now finds this edition.`,
     typeName: 'Type the document name',

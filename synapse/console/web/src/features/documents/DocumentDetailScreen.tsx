@@ -30,7 +30,7 @@ const NONE = '';
 /** The approved uploads this draft may replace; the bank's own documents are read only. Shown only to someone who may withdraw. */
 function useReplaceable(enabled: boolean) {
   const list = useDocumentList();
-  return enabled ? (list.data ?? []).filter((r) => r.status === 'approved' && !r.builtin) : [];
+  return { rows: enabled ? (list.data ?? []).filter((r) => r.status === 'approved' && !r.builtin) : [], failed: enabled && list.isError };
 }
 
 function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void }) {
@@ -107,10 +107,11 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         }}
         onCancel={close}
       >
-        {replaceable.length > 0 && (
+        {replaceable.failed && <Banner tone="warning" title={m.detail.replacesFailed}>{m.detail.replacesFailedBody}</Banner>}
+        {replaceable.rows.length > 0 && (
           <Field label={m.detail.replaces} hint={m.detail.replacesHint}>
             {(f) => <Select {...f} value={replaces} onValueChange={setReplaces}
-              options={[{ value: NONE, label: m.detail.replacesNone }, ...replaceable.map((r) => ({ value: r.id, label: r.id }))]} />}
+              options={[{ value: NONE, label: m.detail.replacesNone }, ...replaceable.rows.map((r) => ({ value: r.id, label: r.id }))]} />}
           </Field>
         )}
       </ConfirmDialog>

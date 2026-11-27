@@ -385,3 +385,43 @@ def test_the_join_bound_starts_when_the_caller_is_first_missing(tmp_path, monkey
         await asyncio.wait_for(r.task, 5)
         assert r.voice_steps == [{"strong": True, "voice": True}]
     body(tmp_path, monkeypatch, caplog)
+
+
+# --- the wait itself, against a stand-in call-state: bounded polling, only the one refusal, only on chat+voice, and the end of the call ------------
+
+class NotJoined:
+    """get_record answers call-state's 409 "caller not joined" (or `status`/`detail`) every time and counts the reads."""
+
+    def __init__(self, status=409, detail="caller not joined"):
+        self.reads, self.status, self.detail = 0, status, detail
+
+    async def get_record(self):
+        import httpx
+        self.reads += 1
+        req = httpx.Request("GET", "http://callstate/calls/c1/record")
+        raise httpx.HTTPStatusError("refused", request=req, response=httpx.Response(self.status, json={"detail": self.detail}, request=req))
+
+
+def waiting_deps(monkeypatch, client, channel="chat+voice", wait=3.0):
+    monkeypatch.setattr(verify_mod, "JOIN_WAIT", wait)
+    steps, published = [], []
+
+    async def fake_steps(deps, *, strong, voice=True):
+        steps.append(voice)
+    monkeypatch.setattr(verify_mod, "build_verification", fake_steps)
+    d = CallDeps("c1", client, None, channel=channel)
+
+    async def publish(kind):
+        published.append(kind)
+    d.publish_expect = publish
+    return d, steps, published
+
+
+def test_the_wait_polls_at_most_about_once_a_second(monkeypatch):
+    client = NotJoined()
+    d, steps, _ = waiting_deps(monkeypatch, client, wait=3.0)
+    t0 = time.monotonic()
+    assert asyncio.run(verify_mod.run_verification(d, "strong")) == verify_mod._NOT_VERIFIED_VOICE
+    took = time.monotonic() - t0
+    assert 2.5 < took < 5 and steps == []
+    assert client.reads <= 3 + 5  # a 0.25 s start doubling to 1 s: one call-state audit row per read, about one a second (no hot spin)

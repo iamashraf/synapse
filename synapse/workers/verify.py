@@ -386,7 +386,7 @@ def build_verification(deps: "CallDeps", *, strong: bool, voice: bool = True) ->
 
 
 JOIN_WAIT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a chat+voice call waits for the voice leg's caller: the same bound as a dispatched call (agent.py)
-JOIN_POLL = 0.25
+JOIN_POLL, JOIN_POLL_MAX = 0.25, 1.0  # first pause, then doubling to 1 s: each read writes one call-state audit row
 
 
 def _not_joined(e: Exception) -> bool:
@@ -407,6 +407,7 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
 
     async def tier() -> str | None:
         nonlocal joined_by
+        pause = JOIN_POLL
         while True:
             try:
                 return (await deps.client.get_record())["tier"]
@@ -416,7 +417,8 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
                 if deps.channel == "chat+voice" and _not_joined(e):
                     joined_by = joined_by if joined_by is not None else loop.time() + JOIN_WAIT
                     if loop.time() < joined_by:
-                        await asyncio.sleep(JOIN_POLL)
+                        await asyncio.sleep(min(pause, joined_by - loop.time()))
+                        pause = min(pause * 2, JOIN_POLL_MAX)
                         continue
                 log.warning("could not read the call record: %s", type(e).__name__)
                 return None

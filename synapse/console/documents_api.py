@@ -1,6 +1,7 @@
 """Documents for the retrieval index: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
 POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve), POST /api/documents/{id}/withdraw (document.withdraw).
-Admin only.
+Admin only. An approve that names `supersedes` (a new edition, ADR 0112) also withdraws that document, so it needs document.withdraw
+and a withdraw slot too, and writes document.withdraw rows for it. An upload may carry tags from the closed set (ADR 0111).
 
 An upload waits as a draft in the knowledge service, which does not retrieve it. Approve makes it retrievable; reject deletes it.
 Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
+from .authz import authorize
 from .calls_api import Stamp, _trace
 from .errors import ApiError
 from .masking import Masked, safe
@@ -39,6 +41,10 @@ UNKNOWN = "The result is not known: the service did not answer in time. Check th
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
 # knowledge's 503 `rollback failed`: the withdraw happened but the index could not be rebuilt
 ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
+EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "The new edition is approved and the old one withdrawn, but the service needs attention.")
+# the knowledge service's closed tag set (synapse/knowledge/passages.py DOMAIN_TAGS; a test keeps them equal)
+TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
+Tag = Literal[TAGS]
 # what the knowledge service may refuse with -> (the person's message, the registered audit reason)
 REFUSALS = {
     "invalid name": ("The file name must be lowercase letters, digits and dashes, start with a letter, and end in .pdf, .docx, .md or .txt.", "invalid name"),
@@ -66,12 +72,17 @@ class UploadIn(BaseModel):
     filename: str = Field(pattern=f"^(?:{NAME.pattern})$", max_length=60)
     content_b64: str = Field(min_length=4, max_length=MAX_UPLOAD * 4 // 3 + 8)
     audience: Literal["public", "verified"]
+    tags: list[Tag] = Field([], max_length=len(TAGS))
 
 
 class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirm: StrictBool
     confirm_id: str
+
+
+class ApproveIn(ConfirmIn):
+    supersedes: str | None = Field(None, pattern=f"^(?:{DOC_ID.pattern})$")   # the approved upload this draft replaces
 
 
 class Item(BaseModel):
@@ -83,6 +94,7 @@ class Item(BaseModel):
     sha256: safe(r"[0-9a-f]{64}")
     status: Literal["draft", "approved", "withdrawn"]
     builtin: bool
+    tags: list[Tag] = Field([], max_length=len(TAGS))   # an older knowledge service sends none
 
 
 class Detail(Item):
@@ -91,6 +103,7 @@ class Detail(Item):
     preview: Masked
     withdrawn_by: safe(APPROVER.pattern) | None = None
     withdrawn_at: Stamp = None
+    superseded_by: safe(DOC_ID.pattern) | None = None   # a withdrawn document: the edition that replaced it
 
 
 class Uploaded(Detail):
@@ -186,7 +199,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
         audit(ctx, who.user.id, "document.upload", res, "attempt", "ok")
         try:
-            resp = await call(request, "POST", "/documents", json=body.model_dump())
+            resp = await call(request, "POST", "/documents", json=body.model_dump(exclude_defaults=True))
         except ApiError as e:
             audit(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
             raise
@@ -203,27 +216,53 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         return out
 
     @r.post("/documents/{doc_id}/approve")
-    async def approve(doc_id: str, body: ConfirmIn, request: Request, who: Subject = Depends(require("document.approve"))):
+    async def approve(doc_id: str, body: ApproveIn, request: Request, who: Subject = Depends(require("document.approve"))):
         check_id(doc_id)
         if body.confirm is not True or body.confirm_id != doc_id:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
-        ctx, res = request.app.state.ctx, f"document:{doc_id}"
+        old = body.supersedes
+        if old == doc_id:
+            raise ApiError(422, "invalid_request", "A document cannot replace itself.")
+        ctx, res, old_res = request.app.state.ctx, f"document:{doc_id}", f"document:{old}"
+        if old is not None and not authorize(who.user, "document.withdraw", {"owner_id": who.user.id}).allowed:   # an edition withdraws the old one
+            audit(ctx, who.user.id, "document.withdraw", old_res, "denied", "denied")
+            raise ApiError(403, "forbidden", "You are not allowed to do this.")
+        if old is not None and withdraws.full(who.sid):   # as withdraw: checked before either limit is spent
+            audit(ctx, who.user.id, "document.withdraw", old_res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
             audit(ctx, who.user.id, "document.approve", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
+
+        def result(outcome: str, reason: str, sha: str = "") -> None:
+            audit(ctx, who.user.id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
+            if old is not None:
+                audit(ctx, who.user.id, "document.withdraw", old_res, outcome, "superseded" if outcome == "success" else reason)
+
         audit(ctx, who.user.id, "document.approve", res, "attempt", "ok")
+        if old is not None:
+            withdraws.allow(who.sid)
+            audit(ctx, who.user.id, "document.withdraw", old_res, "attempt", "ok")
         try:
-            resp = await call(request, "POST", f"/documents/{doc_id}/approve", json={"approved_by": approver_name(who.user)})
+            resp = await call(request, "POST", f"/documents/{doc_id}/approve", ok=(200, 404, 422, 503),
+                              json={"approved_by": approver_name(who.user)} | ({"supersedes": old} if old else {}))
+            if resp.status_code == 503:
+                try:
+                    rollback_failed = old is not None and resp.json() == {"detail": "rollback failed"}
+                except ValueError:
+                    rollback_failed = False
+                log.warning(json.dumps({"event": "documents_upstream_failed", "status": 503, "rollback_failed": rollback_failed}))
+                raise ApiError(503, *(EDITION_ROLLBACK_FAILED if rollback_failed else DOWN))
             if resp.status_code == 200:
                 out = done(Detail, resp)
         except ApiError as e:
-            audit(ctx, who.user.id, "document.approve", res, "failure", fail_reason(e))
+            result("failure", {EDITION_ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code) or fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
-            audit(ctx, who.user.id, "document.approve", res, "failure", reason)
+            result("failure", reason)
             raise err
-        audit(ctx, who.user.id, "document.approve", f"{res}:{out['sha256'][:16]}", "success", "approved")
+        result("success", "", out["sha256"][:16])
         return out
 
     @r.post("/documents/{doc_id}/withdraw")

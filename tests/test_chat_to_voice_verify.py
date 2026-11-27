@@ -213,6 +213,15 @@ async def test_a_typed_secret_that_lands_after_the_switch_reaches_no_gate(r):
 
 
 @voice_rig
+async def test_a_tier_earned_while_the_switch_lands_skips_the_voice_steps(r):
+    await r.start()
+    r.app.state.calls[r.cid]["record"].tier = "strong_verified"  # the page's own form verified the call while the chat check waited
+    switch_to_voice(Session(), r.deps, SWITCH)
+    assert await asyncio.wait_for(r.task, 5) == "verified: strong_verified"
+    assert r.voice_steps == []  # the tier is read again after the gate stops: no voice question for a verified caller
+
+
+@voice_rig
 async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
     await r.start()
     await r.type("my id is C1001")

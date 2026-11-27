@@ -2,6 +2,20 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## OpenTelemetry for operators (branch `feat/otel`, issue #3)
+
+Every service sends allow-listed spans, metrics and logs to a new `otel-collector` (ADR 0130). Langfuse is unchanged. Runbook: `docs/runbooks/observability.md`.
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Two new services | `otel-collector` (0.25 CPU, 256m) and `jaeger` (0.25 CPU, 384m), offline network only | None: `scripts/setup.sh` pulls by digest; both images are already on the VM |
+| Published ports | 127.0.0.1:8889 (Prometheus scrape), 127.0.0.1:16687 (Jaeger UI) | Point the operators' Prometheus at 8889 |
+| Log folder | `results/stack/otel`, made by `stack.sh up` | None |
+| Langfuse request spans | A 5xx or exception now has status ERROR (no description) | None |
+| Off switch | Remove `OTEL_EXPORTER_OTLP_ENDPOINT` from `x-otel` | Recreate the services |
+
 ## Memory v1: episodes and facts, Mem0 behind our gate (branch `feat/memory`)
 
 After each call the memory service keeps an episode (intent, done, pending, outcome, summary) and the agent worker proposes facts about the verified customer. Mem0 stores and searches the facts; the memory service decides what lands (ADR 0100). Runbook: `docs/runbooks/memory.md`.

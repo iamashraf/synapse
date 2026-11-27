@@ -76,6 +76,15 @@ def test_span_name_is_masked_and_a_link_keeps_its_context_only(t):
     assert link.context.trace_id == other.trace_id and not link.attributes
 
 
+def test_prefix_and_tool_keys_take_numbers_or_short_codes_only(t):
+    with t.tracer.start_as_current_span("x") as span:
+        span.set_attributes({"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card",
+                             "synapse.turn.text": "my name is Alice Smith", "gen_ai.usage.note": "C1234 said hi",
+                             "gen_ai.tool.name.x": "Alice", "synapse.turn.list": ["a", "b"]})
+    (s,) = exported(t)
+    assert dict(s.attributes) == {"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card"}
+
+
 def test_allowed_text_is_still_masked(t):
     with t.tracer.start_as_current_span("x") as span:
         span.set_attribute("synapse.refusal_reason", "pin 4821")

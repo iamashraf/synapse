@@ -1,6 +1,6 @@
 # j3: A person takes over
 
-> Status: not recorded yet. The spec and `narration.json` are ready. The desk seat passed a dry run against the fixture console; no live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
+> Status: not recorded yet. The spec and `narration.json` are ready. Both seats passed a dry run against the console and customer fixtures (4.3 min at slowMo 50); no live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
 A customer asks for a person in chat and sees the handover from their side: the queue place, a colleague joining, the reply, the hand-back. Then the staff member's desk: Away with a reason, Ready, one offer turned down, a chat taken and handed back to the assistant, and a phone call taken and transferred to another queue. The shift ends Offline from inside the last wrap-up. About 5 minutes (53 lines, 574 words), narrated, two screens in turn: the customer's, then the desk's.
 

@@ -1,6 +1,6 @@
 # j4: A supervisor's shift
 
-> Status: not recorded yet. The spec and `narration.json` are ready and dry-run against the fixture console; no live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
+> Status: not recorded yet. The spec and `narration.json` are ready; a dry run against the fixture console passes end to end (4.4 min at slowMo 50). No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
 A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 755 words), narrated, one person on two screens in turn: the console, then Settings.
 

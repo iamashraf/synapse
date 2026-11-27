@@ -39,12 +39,20 @@ const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = d
 // Edits text nodes in place: React keeps references to them. The two Customer ID fields are blurred (their value is not a text node)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const SHORT_RE = '\\bCall( ref)? (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
-const CID_RE = '\\bC\\d{4}\\b';
+const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b'; // not the page's own example, "Like C1234"
 const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m, r) => 'Call' + (r || '') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
 const run = () => {
   if (!document.body) return;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
+  // React renders "Call {id}" as two text nodes: an element of text nodes only is masked as a whole, the result kept in its first node
+  for (const el of document.body.querySelectorAll('*')) {
+    const kids = [...el.childNodes];
+    if (el.matches('.mono') && kids.length === 1 && kids[0].nodeType === 3 && /^(?=.*[a-f])[0-9a-f]{4,7}$/.test(kids[0].nodeValue)) { kids[0].nodeValue = '••••'; continue; } // a short id alone in a mono span (the fixture's call ids)
+    if (kids.length < 2 || kids.some((c) => c.nodeType !== 3)) continue;
+    const all = kids.map((c) => c.nodeValue).join(''), m = mask(all);
+    if (m !== all) { kids[0].nodeValue = m; for (const c of kids.slice(1)) c.nodeValue = ''; }
+  }
 };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });
 document.addEventListener('DOMContentLoaded', () => { const sh = new CSSStyleSheet(); sh.replaceSync('input[maxlength="5"] { filter: blur(6px) }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });`;

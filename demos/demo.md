@@ -199,7 +199,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 |---|---|---|---|---|
 | j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Not recorded yet | A1 to A3, B1, B2, D1 to D3, F2 |
 | j2 | Lost card by phone | `demos/j2-lost-card-call/` | Not recorded yet | A3 to A7, A10, D2 |
-| j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (desk seat fixture dry run); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: `/desk/calls` is the desk itself (see the j3 README) |
+| j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (fixture dry run, both seats); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: `/desk/calls` is the desk itself (see the j3 README) |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Spec, narration and README ready (fixture dry run); not recorded | D1, D2, D4 to D9, D11, team metrics (service level, speed of answer), supervisor take-over and hand-back, separation of duties on a score. Not the escalation caps or `memory.extract` (no console screen) |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Not recorded yet | A11, B4, D3, F1 to F9 |

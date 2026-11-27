@@ -86,6 +86,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
   const desk = staff?.page;
   const chat = FIXTURES ? null : (await kase.open('customer')).page; // offscreen: the chat that waits, then is taken over
   const caller = FIXTURES ? null : (await kase.open('caller', { initScript: MIXER_INIT })).page; // offscreen: the phone call
+  for (const pg of [desk, chat, caller]) pg?.setDefaultTimeout(30000);
   const n = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts }); // throws here, before any contact starts, if the clips are missing
   const api = (path) => getJson(context, CONSOLE, path);
   const post = async (path, data) => { const r = await context.request.post(`${CONSOLE}${path}`, { data, headers: { origin: new URL(CONSOLE).origin, 'x-csrf-token': csrf } }); return r.json(); };
@@ -133,7 +134,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     if (await deskBtn('Save wrap-up').isVisible({ timeout: 3000 }).catch(() => false)) {
       await pickOption(desk, deskWrap(), 'resolved');
       await deskBtn('Save wrap-up').click();
-      await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 30000 });
+      // after a take-over the previous person's late save can answer 409 (not_in_wrap_up, ADR 0098 point 7): the header toggle below still sets presence
+      if (!(await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 15000 }).then(() => true, () => false))) logWrite(kase.dir, 'the agent wrap-up save was refused; status set by the header toggle');
     }
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
   };
@@ -429,13 +431,11 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
 
     await test.step('score a call', async () => {
       await chapterCard(s, n, { num: ++ch, title: 'Score a call', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
-      const rowOf = async (id) => {
-        let i = -1;
-        if (!FIXTURES) await expect.poll(async () => { i = reviewIndex((await api('/api/reviews?state=unreviewed')).reviews, id); return i; }, { message: `call ${id.slice(-4)} is in the unreviewed list`, timeout: 60000, intervals: [1000] }).toBeGreaterThan(-1);
-        return s.getByRole('table', { name: 'Calls to review' }).locator('tbody tr').nth(Math.max(0, i));
-      };
-      // the list is fixed when its page loads: both calls must be listed before the page opens
-      const own = FIXTURES ? null : await rowOf(chatId); await rowOf(callId);
+      // the list is fixed when its page loads: both calls must be listed before the page opens, and each row is found by its place in that order
+      let listed = [];
+      if (!FIXTURES) await expect.poll(async () => { listed = (await api('/api/reviews?state=unreviewed')).reviews; return [chatId, callId].every((id) => reviewIndex(listed, id) > -1); }, { message: 'both calls are in the unreviewed list', timeout: 60000, intervals: [1000] }).toBe(true);
+      const rowOf = (id) => s.getByRole('table', { name: 'Calls to review' }).locator('tbody tr').nth(FIXTURES ? 0 : reviewIndex(listed, id));
+      const own = FIXTURES ? null : rowOf(chatId);
       await go('quality-open', nav('Quality'));
       await expect(s.getByRole('heading', { name: 'Quality' })).toBeVisible();
       await expect(s.getByRole('group', { name: 'Show calls' }).getByRole('button', { name: 'Unreviewed' })).toHaveAttribute('aria-pressed', 'true');
@@ -454,7 +454,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await go('quality-back', nav('Quality'));
         await expect(s.getByRole('table', { name: 'Calls to review' })).toBeVisible();
       }
-      const first = await rowOf(callId);
+      const first = rowOf(callId); // same order: the list was reloaded with the same two calls unreviewed
       await expect(first).toContainText('Unreviewed');
       await n.show('quality-row', first, async () => { await clearPointer(s); await first.click(); }, { actAt: 2000, hold: 800, pad: 2 });
       if (!FIXTURES) await expect(s, 'the row opened is the call just listened to').toHaveURL(new RegExp(`/quality/${callId}$`));
@@ -565,7 +565,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     });
   } finally {
     writeCueLog(kase.dir, log);
-    if (!FIXTURES) {
+    if (!FIXTURES) try {
       if (!saved && !s.isClosed()) await saveCallAudio(s, kase.dir, 'call-audio-sup').catch(() => {}); // a failed take still keeps its audio
       await saveCallAudio(caller, kase.dir, 'call-audio-caller').catch(() => {}); // for review only
       if (!s.isClosed()) await stop.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {}); // the lease would end it within 90 s anyway
@@ -582,12 +582,14 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       // the agent desk: finish a call or wrap-up, then prove Offline
       await deskBtn('Hand back to AI').click({ timeout: 2000 }).catch(() => {});
       await deskSettle('Offline');
-      // routing back as it was, asserted (a failed take must not leave the stack on another mode)
-      const ctx = settingsSeat?.context ?? context;
+    } finally {
+      // routing back as it was, asserted, in its own `finally` and a fresh context (a failed take must not leave the stack on another mode)
       if (routing) {
-        const now = await getJson(ctx, CONSOLE, '/api/routing/mode').catch(() => null);
-        if (now && now.mode !== routing.mode) await putJson(ctx, CONSOLE, '/api/routing/mode', csrf, { mode: routing.mode, version: now.version });
-        expect((await getJson(ctx, CONSOLE, '/api/routing/mode')).mode, 'routing restored').toBe(routing.mode);
+        const r = await kase.open('restore');
+        const token = await signIn(r.context, 'supervisor');
+        const now = await getJson(r.context, CONSOLE, '/api/routing/mode');
+        if (now.mode !== routing.mode) await putJson(r.context, CONSOLE, '/api/routing/mode', token, { mode: routing.mode, version: now.version });
+        expect((await getJson(r.context, CONSOLE, '/api/routing/mode')).mode, 'routing restored').toBe(routing.mode);
       }
     }
   }

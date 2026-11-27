@@ -25,7 +25,7 @@
   {"id": "alert-open", "text": "The supervisor presses Open call.", "caption": "Open call"},
   {"id": "alert-page", "text": "This is that chat's own page. Its state is Live.", "caption": "The chat's page: Live"},
 
-  {"id": "takeover-wait", "text": "The agent is back now, and takes the waiting chat.", "caption": "An agent takes the chat"},
+  {"id": "takeover-wait", "text": "One moment while the chat reaches a person.", "caption": "The chat reaches a person"},
   {"id": "takeover-panel", "text": "Below Monitor this call sits Take over this call. The supervisor becomes the person on the chat.", "caption": "Take over this call"},
   {"id": "takeover-press", "text": "The supervisor presses Take over.", "caption": "Take over"},
   {"id": "takeover-confirm", "text": "The dialog says the agent goes to wrap-up and the supervisor takes the call on the desk.", "caption": "The agent goes to wrap-up"},
@@ -64,13 +64,13 @@
   {"id": "save", "text": "Then Save score.", "caption": "Save score"},
   {"id": "saved", "text": "The page says who scored it, and when. A score cannot be deleted.", "caption": "Scored by the supervisor"},
 
-  {"id": "locks-open", "text": "A customer got their date of birth wrong too often. The supervisor opens Customer locks.", "caption": "Customer locks"},
+  {"id": "locks-open", "text": "Next, a customer who is locked out. The supervisor opens Customer locks.", "caption": "Customer locks"},
   {"id": "locks-check", "text": "In Customer ID, they type the customer's ID, then press Check. It is blurred here.", "caption": "Check a customer"},
   {"id": "locks-row", "text": "Date of birth reads Locked. The customer cannot verify that way until it is lifted.", "caption": "Date of birth: Locked"},
   {"id": "locks-unlock", "text": "The supervisor presses Unlock on that row.", "caption": "Unlock"},
   {"id": "locks-again", "text": "The dialog asks for the customer ID again, so a slip cannot unlock the wrong customer.", "caption": "Type the ID again"},
   {"id": "locks-confirm", "text": "The IDs match, so Unlock is on. The supervisor confirms.", "caption": "Confirm"},
-  {"id": "locks-done", "text": "The page says Unlocked. The supervisor never handled this customer's calls, so it was allowed.", "caption": "Unlocked."},
+  {"id": "locks-done", "text": "The page says Unlocked. The customer can try their date of birth again.", "caption": "Unlocked."},
 
   {"id": "routing-open", "text": "Last, Settings. It has no link in the supervisor's menu yet, so it opens by its address.", "caption": "Settings"},
   {"id": "routing-panel", "text": "Call routing decides which ready person gets the next call.", "caption": "Call routing"},

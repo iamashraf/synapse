@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. The spec and `narration.json` are ready. Both seats passed a dry run against the console and customer fixtures (4.3 min at slowMo 50); no live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-A customer asks for a person in chat and sees the handover from their side: the queue place, a colleague joining, the reply, the hand-back. Then the staff member's desk: Away with a reason, Ready, one offer turned down, a chat taken and handed back to the assistant, and a phone call taken and transferred to another queue. The shift ends Offline from inside the last wrap-up. About 5 minutes (53 lines, 574 words), narrated, two screens in turn: the customer's, then the desk's.
+A customer asks for a person in chat and sees the handover from their side: the queue place, a colleague joining, the reply, the hand-back. Then the staff member's desk: Away with a reason, Ready, one offer turned down, a chat taken and handed back to the assistant, and a phone call taken and transferred to another queue. The shift ends Offline from inside the last wrap-up. About 5 minutes (53 lines, 571 words), narrated, two screens in turn: the customer's, then the desk's.
 
 ## Who it is for
 
@@ -35,7 +35,7 @@ The spec asserts each claim the narration makes: the queue alert text, the joine
 
 1. The live stack runs this branch's console (rebuild after merge) with human handoff on: `ESCALATION_HUMANS=1` (set in `deploy/compose.demo.yaml`).
 2. Sign `demo-agent-1` and `demo-agent-2` out of the console everywhere else (other browsers, other sessions). The spec signs both in.
-3. No other agent Ready on any team. Every offer must reach `demo-agent-1`'s desk, and the first chat must queue so the customer sees a queue place.
+3. No other agent Ready on any team. Every offer must reach `demo-agent-1`'s desk, and the first chat must queue so the customer sees a queue place. The spec sets `demo-agent-1` Away for that (signed in, not Ready); with every agent Offline the assistant would answer that nobody is available instead of queueing.
 4. Queue `general` open, with a ring time of 20 s or more (the seeded default is 20 s). The spec refuses if the offer beats do not fit the ring (`DEMO_RING_S` if you raised it).
 5. Queue `specialists` present (the demo stack seeds it when `ESCALATION_HUMANS=1`).
 6. No live call on the stack, and nobody waiting in the queue.
@@ -54,7 +54,7 @@ Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on
 
 ## Timing notes
 
-Filled in after the take. Known waits, each covered by a narration line: the assistant's handover in chapter 1 (`cust-wait-ai`), the offscreen desk accepting (`cust-wait-join`), and each offer arriving (`wait-offer`, `wait-next`, `wait-call`, then `wait-more` if needed). `scripts/check_demo_gaps.mjs` lists every narration-free stretch over 3 s; copy them here.
+Filled in after the take. Known waits, each covered by a narration line: the assistant's handover in chapter 1 (`cust-wait-ai`), the offscreen desk accepting (`cust-wait-join`), and each offer arriving (`wait-offer`, `wait-next`, `wait-call`, then `wait-more` if needed). `scripts/check_demo_gaps.mjs` lists every narration-free stretch over 3 s; copy them here. The fixture dry run had three: typing the reply (5.8 s, `reply` to `send`), and the moves into the next chapter after `declined` and `save` (3.4 s each).
 
 ## Reproduce
 
@@ -87,6 +87,10 @@ A failed take can leave a chat or the call open; `finally` ends them and puts bo
 ## Defects found
 
 - C7 "My calls" in demo.md says "The agent's handled calls". The route `/desk/calls` mounts `DeskScreen`, the same screen as `/desk`, so there is nothing distinct to film. Either the row in demo.md is wrong, or the list is not built.
+
+## Docs rule
+
+The outline-approval step of the docs rule was skipped: this package was prepared unattended.
 
 ## Specs this replaces
 

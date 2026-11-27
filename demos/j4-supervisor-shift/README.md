@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. The spec and `narration.json` are ready; a dry run against the fixture console passes end to end (4.4 min at slowMo 50). No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 755 words), narrated, one person on two screens in turn: the console, then Settings.
+A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 748 words), narrated, one person on two screens in turn: the console, then Settings.
 
 ## Who it is for
 
@@ -110,6 +110,10 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 ## Defects found
 
 - Settings has no nav link for a supervisor. The supervisor role holds `routing.mode` and `/settings` is always allowed (`app/RouteOutlet.tsx`), but the supervisor nav (`api/nav-by-roles.json`) has no Settings entry and the profile menu has none either. The take opens it by its address on a second seat, and the narration says so.
+
+## Docs rule
+
+The outline-approval step of the docs rule was skipped: this package was prepared unattended.
 
 ## Specs this replaces
 

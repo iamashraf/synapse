@@ -58,6 +58,7 @@ test(`${ID} a person takes over: the customer's side, then the desk: Away, Ready
   const cust = await kase.open('customer'); // seat 1
   const c = cust.page;
   c.setDefaultTimeout(30000);
+  for (const pg of [pre?.page, partner?.page, declined, chat, caller]) pg?.setDefaultTimeout(30000);
   const nc = narrator(kase, lines, { page: c, seat: 'customer', ...opts });
   const captionPx = async (p) => { const px = await p.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize); expect(px, 'captions are 22 px').toBe('22px'); };
   const runCustomer = !FIXTURES || CUSTOMER_FIXTURE;
@@ -136,12 +137,13 @@ test(`${ID} a person takes over: the customer's side, then the desk: Away, Ready
   };
 
   try {
-    // off camera: both offscreen desks signed in and Offline (the customer's chat must queue: nobody Ready)
+    // off camera: both offscreen desks signed in; demo-agent-1 Away, so the customer's chat queues with nobody Ready
     if (!FIXTURES) {
       await signIn(pre.context, 'agent');
       preDesk = pre.page;
       await preDesk.goto(`${CONSOLE}/desk`);
       await offlineAtStart(preDesk);
+      await setStatus(preDesk, kase.dir, 'Away', 'Break'); // signed in but not Ready: the chat queues. With every agent Offline it would be refused ("nobody", escalation machine R1)
       await signIn(partner.context, PARTNER);
       await partner.page.goto(`${CONSOLE}/desk`);
       await offlineAtStart(partner.page);
@@ -364,18 +366,21 @@ test(`${ID} a person takes over: the customer's side, then the desk: Away, Ready
       const option = dialog.getByRole('radio', { name: new RegExp(`^${target}\\b`) });
       await expect(option, `${target} can be picked`).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
       const confirm = dialog.getByRole('button', { name: 'Transfer', exact: true });
-      await n.show('transfer-pick', option, async () => { await option.check(); await pause(desk, 900); await clearPointer(desk); await confirm.click(); }, { actAt: 1800, hold: 600 });
+      let handover = Promise.resolve();
+      await n.show('transfer-pick', option, async () => {
+        await option.check(); await pause(desk, 900); await clearPointer(desk); await confirm.click();
+        if (!FIXTURES) handover = (async () => { // offscreen, at once (the ring runs): demo-agent-2 takes the transferred call, hands it back and goes Offline
+          await takeOffer(partner.page, 'Voice call');
+          logWrite(kase.dir, `${PARTNER} took the transferred call`);
+          await closeDesk(partner.page);
+          await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 5000 }).catch(() => {});
+        })();
+        handover.catch(() => {}); // awaited below
+      }, { actAt: 1800, hold: 600 });
       const moved = desk.getByTestId('desk-wrapup-transferred');
       await expect(moved).toHaveText(`Transferred to ${target}.`, { timeout: 30000 });
       logWrite(kase.dir, `the phone call transferred to ${target}`);
       await n.point('transferred', moved, { hold: 2000 });
-      const handover = FIXTURES ? Promise.resolve() : (async () => { // offscreen: demo-agent-2 takes the transferred call, hands it back and goes Offline
-        await takeOffer(partner.page, 'Voice call');
-        logWrite(kase.dir, `${PARTNER} took the transferred call`);
-        await closeDesk(partner.page);
-        await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 5000 }).catch(() => {});
-      })();
-      handover.catch(() => {}); // awaited below
       const off = statusButton(desk, 'Offline');
       await n.show('wrap-offline', off, async () => { await clearPointer(desk); await off.click(); }, { actAt: 2600, hold: 1500 });
       if (!FIXTURES) await expect(off).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 }); // the fixture's restore reads wrap_up as Ready again
@@ -410,7 +415,7 @@ test(`${ID} a person takes over: the customer's side, then the desk: Away, Ready
       await endCallerChat(chat);
       await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
       // DOM clicks on the narrated desk: the kept end card covers the page. Then prove Offline: a refused toggle fails the take instead of leaving an agent Ready
-      if (desk?.url().includes('/desk')) {
+      try { if (desk?.url().includes('/desk')) {
         await handBack().evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
         if (await saveBtn().isVisible().catch(() => false)) {
           await pickOption(desk, wrapUp(), 'resolved').catch(() => {});
@@ -419,9 +424,10 @@ test(`${ID} a person takes over: the customer's side, then the desk: Away, Ready
         }
         await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
         await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+      } } finally { // each desk on its own: one failure must not leave another Ready
+        await closeDesk(preDesk).catch((e) => console.log(`desk-pre cleanup: ${e.message}`));
+        await closeDesk(partner.page);
       }
-      await closeDesk(preDesk);
-      await closeDesk(partner.page);
     }
   }
 });

@@ -30,9 +30,14 @@ function fake(overrides: Partial<CallerTransport> = {}) {
 }
 
 const user = () => userEvent.setup();
+/** Every way to place a call asks first: a test call is a real call (owner ruling 2026-11-23). */
+const confirmReal = async (u: ReturnType<typeof user>) => {
+  await u.click(await within(await screen.findByRole('dialog', { name: 'Place a real test call?' })).findByRole('button', { name: 'Place the test call' }));
+};
 const start = async (u: ReturnType<typeof user>, name: RegExp | string) => {
   await screen.findByRole('heading', { level: 2, name: 'Set up your test' });
   await u.click(await screen.findByRole('button', { name }));
+  await confirmReal(u);
 };
 const chatChooser = (u: ReturnType<typeof user>) => u.click(screen.getByRole('radio', { name: /Chat with us/ }));
 
@@ -43,7 +48,7 @@ describe('caller page: ready', () => {
   it('shows the banner verbatim and the chooser, line, customer, steps and one primary button', async () => {
     renderApp('/simulator');
     expect(await screen.findByRole('heading', { level: 1, name: 'Call or chat with the bank' })).toBeTruthy();
-    expect(screen.getByText('Caller simulator: test traffic only. Not a customer product.')).toBeTruthy();
+    expect(screen.getByText('Caller simulator: test calls are real calls. Use demo customers only.')).toBeTruthy();
     await screen.findByText('Main line');
     expect(screen.getByRole('radio', { name: /Call us/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Chat with us/ })).toBeTruthy();
@@ -67,6 +72,7 @@ describe('caller page: ready', () => {
     expect(document.body.textContent).not.toMatch(/customer_id|C100\d/);
     await pickOption(u, pick, 'Daniel Osei');
     await u.click(screen.getByRole('button', { name: 'Call this line' }));
+    await confirmReal(u);
     await waitFor(() => { expect(created).toEqual(['Daniel Osei']); });
   });
 
@@ -79,6 +85,7 @@ describe('caller page: ready', () => {
     expect(screen.queryByRole('combobox', { name: 'Pretend to be' })).toBeNull();
     await chatChooser(u);
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await confirmReal(u);
     await waitFor(() => { expect(f.calls).toContain('create'); });
   });
 
@@ -96,6 +103,36 @@ describe('caller page: ready', () => {
     expect(await screen.findByText('Not available')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Call this line' })).toBeNull();
   });
+});
+
+describe('caller page: a test call is a real call', () => {
+  it('asks before placing a call, says plainly that it is real, and Cancel places nothing', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Place a real test call?' });
+    expect(dialog.textContent).toMatch(/This is a real call on .*Main line, not a rehearsal\./);
+    expect(dialog.textContent).toMatch(/Every tool in its flow really runs/);
+    expect(dialog.textContent).toMatch(/recorded in the audit log/);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(f.calls).toHaveLength(0);
+    expect(screen.getByRole('heading', { level: 2, name: 'Set up your test' })).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    const again = await screen.findByRole('dialog', { name: 'Place a real test call?' });
+    within(again).getByRole('button', { name: 'Cancel' }).focus(); // a native modal: the browser moves focus in (jsdom does not), as in ui/Dialog.test.tsx
+    await u.keyboard('{Escape}'); // and Escape cancels
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(f.calls).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await confirmReal(u);
+    await screen.findByRole('heading', { level: 2, name: /You are chatting on/ });
+    expect(f.calls).toHaveLength(1);
+   }, 15000);
 });
 
 describe('caller page: ready lines', () => {
@@ -189,6 +226,7 @@ describe('caller page: call', () => {
     await u.click(screen.getByRole('button', { name: /Hang up/ }));
     await screen.findByRole('heading', { level: 2, name: 'The call has ended' });
     await u.click(screen.getByRole('button', { name: 'Call again' }));
+    await confirmReal(u);
     await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
     await act(async () => { release(); await Promise.resolve(); });
     expect(screen.getByRole('status', { name: 'Microphone status' }).textContent).toBe('Microphone on');
@@ -346,6 +384,7 @@ f.emit({ type: 'message', message: { id: 'x', from: 'system', text: 'Your card i
     expect(screen.getByText(/Nothing was started/)).toBeTruthy();
     expect(screen.getByText(/e-77/)).toBeTruthy();
     await u.click(screen.getByRole('button', { name: 'Try again' }));
+    await confirmReal(u);
     expect(await screen.findByRole('heading', { level: 2, name: /You are connected to/ })).toBeTruthy();
   });
 
@@ -390,6 +429,7 @@ describe('caller page: chat', () => {
     await screen.findByText('Main line');
     await chatChooser(u);
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await confirmReal(u);
     await screen.findByRole('heading', { level: 2, name: /You are chatting on/ });
     return u;
   };
@@ -667,6 +707,7 @@ describe('caller page: chat', () => {
     await screen.findByText('Main line');
     await chatChooser(u);
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await confirmReal(u);
     expect(await screen.findByRole('heading', { level: 2, name: 'The chat ran into a problem' })).toBeTruthy();
     expect(screen.getByText(/The chat service is not answering/)).toBeTruthy();
   });
@@ -679,6 +720,7 @@ describe('fixture transport (default in fixture mode)', () => {
     await screen.findByText('Main line');
     await chatChooser(u);
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await confirmReal(u);
     const log = await screen.findByRole('log', { name: 'Your chat' });
     expect(await within(log).findByText(/you are through to Synapse Bank/)).toBeTruthy();
     await u.type(screen.getByLabelText('Your message to the bank'), 'I want a person{Enter}');
@@ -695,6 +737,7 @@ describe('caller page: pretend-to-be card in the verify form', () => {
     renderApp('/simulator');
     await screen.findByText('Main line');
     await u.click(await screen.findByRole('button', { name: 'Call this line' }));
+    await confirmReal(u);
     const card = await screen.findByRole('region', { name: 'Pretend to be' });
     expect(within(card).getByText('1111')).toBeTruthy();
     expect(asked[0]).toBeTruthy();
@@ -711,6 +754,7 @@ describe('caller page: pretend-to-be card in the verify form', () => {
     renderApp('/simulator');
     await screen.findByText('Main line');
     await u.click(await screen.findByRole('button', { name: 'Call this line' }));
+    await confirmReal(u);
     expect(await screen.findByText('Test customer details are not available in this demo.')).toBeTruthy();
     expect(screen.getByLabelText(/^PIN/)).toBeTruthy();
     expect(screen.getByLabelText(/^Last 4 digits/)).toBeTruthy();

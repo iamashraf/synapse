@@ -97,10 +97,13 @@ class DocStore:
         with self._lock:
             for p in self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else []:
                 doc_id = p.name.removesuffix(SIDECAR)
-                if (self.withdrawn / f"{doc_id}.md").is_file():
-                    continue
                 new = self._withdrawal(doc_id)["superseded_by"]
-                if new and re.fullmatch(STEM, doc_id) and (self.approved / f"{new}.md").is_file() and (self.approved / f"{doc_id}.md").is_file():
+                edition_live = bool(new) and (self.approved / f"{new}.md").is_file()
+                if (self.withdrawn / f"{doc_id}.md").is_file():
+                    if edition_live:   # a crash after both moves, before the draft's unlink: the edition must not also read as a draft
+                        (self.drafts / f"{new}.md").unlink(missing_ok=True)
+                    continue
+                if edition_live and re.fullmatch(STEM, doc_id) and (self.approved / f"{doc_id}.md").is_file():
                     os.replace(self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md")
                     (self.drafts / f"{new}.md").unlink(missing_ok=True)   # the edition's draft, left by the crash
                     _sync_dirs(self.withdrawn, self.approved)

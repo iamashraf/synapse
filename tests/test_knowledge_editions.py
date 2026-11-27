@@ -206,6 +206,11 @@ def test_a_crash_after_both_moves_loads_the_new_edition_only(tmp_path, monkeypat
     client, ids = _restart(tmp_path, monkeypatch)
     assert client.get("/healthz").json()["passages"] == 2
     assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))
+    # the edition's draft, left because the crash came before its unlink, is gone: the edition is listed once, as approved
+    assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    assert client.get("/documents/giraffe-fees-v2", headers=auth).json()["status"] == "approved"
+    assert [d["status"] for d in client.get("/documents", headers=auth).json()["documents"] if d["id"] == "giraffe-fees-v2"] == ["approved"]
 
 
 def test_recovery_ignores_a_sidecar_whose_edition_link_is_not_a_name(tmp_path):

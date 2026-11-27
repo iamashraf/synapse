@@ -195,3 +195,60 @@ def test_a_late_save_row_names_the_row_it_wrote(w):
     assert w.c.put("/staff/presence", json={"state": "not_ready", "reason": "break"}, headers=w.h()).status_code < 300
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
     assert wrapup_rows(w) == [("ok", cid, f"esc:{eid}")]
+
+
+# --- the taker's own monitor (fix round 2, item 4)
+
+
+def monitoring(w, cid, mode="whisper", user="sue"):
+    from tests.test_staff_listen import mon
+    r = mon(w, cid, mode, user=user)
+    assert r.status_code == 200, r.text
+    return jwt.decode(r.json()["listen"], options={"verify_signature": False})["sub"]
+
+
+def renew(w, cid, user="sue"):
+    from tests.test_staff_listen import sup
+    return w.c.post(f"/staff/calls/{cid}/monitor/renew", headers=sup(w, user))
+
+
+def test_a_taker_who_was_whispering_leaves_both_rooms_as_a_monitor_and_frees_the_slot(w):
+    cid = new_call(w, human=True)
+    ident = monitoring(w, cid)
+    assert take(w, cid).status_code == 200
+    assert {(f"call-{cid}", ident), (f"call-{cid}-aside", ident)} <= set(w.lk.removed)
+    from tests.test_staff_listen import mon
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]  # sue's slot is free: two others fit
+
+
+def test_the_takers_late_stop_and_renew_are_answered_ok_and_bring_nothing_back(w):
+    cid = new_call(w, human=True)
+    monitoring(w, cid)
+    assert take(w, cid).status_code == 200
+    removed = len(w.lk.removed)
+    assert renew(w, cid).status_code == 200  # the page's lease tick after the move: no error shown
+    from tests.test_staff_listen import mon
+    assert mon(w, cid, None, method="delete").status_code == 200  # its own stop on leaving the page
+    assert len(w.lk.removed) == removed  # nothing more to remove: the stop found no monitor
+    w.t += 1
+    w.app.state.escalation.sweep_monitors()
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]  # the renew resurrected no slot
+
+
+def test_a_failed_monitor_removal_still_hands_over_and_the_sweep_removes_it_later(w):
+    cid = new_call(w, human=True)
+    ident = monitoring(w, cid, mode="listen")
+    w.lk.fail = True
+    assert take(w, cid).status_code == 200
+    w.lk.fail = False
+    w.t += 1
+    w.app.state.escalation.sweep_monitors()
+    assert (f"call-{cid}", ident) in w.lk.removed
+
+
+def test_a_refused_take_over_leaves_the_monitor_as_it_was(w):
+    cid = new_call(w, human=True)
+    ident = monitoring(w, cid, mode="listen")
+    assert take(w, cid, role="agent").status_code == 403
+    assert take(w, "f" * 32).status_code == 409  # another call: this monitor is untouched
+    assert renew(w, cid).status_code == 200 and all(i != ident for _, i in w.lk.removed)

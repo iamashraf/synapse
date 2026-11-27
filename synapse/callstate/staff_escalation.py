@@ -597,6 +597,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 dispatcher.remove_participant(f"call-{call_id}", f"{AGENT_PREFIX}{pre.owner}")
             except Exception as exc:
                 log.warning("take-over room removal failed: %s", type(exc).__name__)
+        monitors.taken_over(call_id, user)  # the taker's own monitor-* identity leaves too; never raises, a failed removal is owed
         out = {"eid": m.eid, "state": m.state, "token": None if pre.kind == "chat" else token, "room": f"call-{call_id}",
                "identity": f"{AGENT_PREFIX}{user}", "kind": pre.kind, "ws_url": os.environ.get("LIVEKIT_WS_URL")}
         if pre.kind == "chat":

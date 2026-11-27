@@ -51,6 +51,7 @@ class Monitors:
         self.pending: list[dict] = []  # removals still owed: {call, ident, mode, retry, fails}
         self.watch: dict[str, dict] = {}  # call id -> {until, next, ok}: rooms looked at for strays
         self.hits: dict[str, deque] = {}
+        self.taken: dict[tuple[str, str], float] = {}  # (call id, staff) -> until: a monitor ended by its own take-over; that page's late renew is ok
         self.seq = int(clock() * 1000)
         self.booted = False  # the first sweep watches the calls that may hold a monitor from before this process started
 
@@ -135,6 +136,8 @@ class Monitors:
         over = self._ended(call_id)  # outside the lock: it reads the call
         with self.lock:
             e = self.open.get(call_id, {}).get(staff)
+            if e is None and self.taken.get((call_id, staff), 0) > self.clock():
+                return True  # the supervisor now holds the call: answered ok, and nothing is extended or made again
             if e is None or e["stopping"] or e["expires"] <= self.clock():
                 raise Denied("not_monitorable")
             if over:  # the sweep removes it; it is never extended
@@ -163,6 +166,24 @@ class Monitors:
             raise Denied("unavailable")
         with self.lock:
             self._forget(call_id, staff, e)
+        return True
+
+    def taken_over(self, call_id, staff) -> bool:
+        """The supervisor took this call over: their monitor identity leaves now, so a barge or whisper publisher is not left in
+        the room next to their desk identity. The slot frees at once and the watch stays (a rejoin is a stray). A removal that
+        fails is owed to the sweep. Their page's later stop finds nothing and a late renew is answered ok for a lease."""
+        with self.lock:
+            now = self.clock()
+            for k in [k for k, until in self.taken.items() if until <= now]:
+                del self.taken[k]
+            e = self.open.get(call_id, {}).get(staff)
+            if e is None:
+                return False
+            self._forget(call_id, staff, e)
+            self.taken[(call_id, staff)] = now + LEASE
+        if not self._try(call_id, self._ident(staff, e), e["mode"]):
+            with self.lock:
+                self._owe(call_id, staff, e, self.clock())
         return True
 
     def _forget(self, call_id, staff, e):

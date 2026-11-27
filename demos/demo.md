@@ -197,8 +197,8 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 
 | Id | Demo | Planned folder | Status | Features |
 |---|---|---|---|---|
-| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Not recorded yet | A1 to A3, B1, B2, D1 to D3, F2 |
-| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Not recorded yet | A3 to A7, A10, D2 |
+| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Spec, narration and README ready (supervisor chapter dry-run on fixtures, about 4 min); not recorded | A1 to A3, B1, B2, D1 to D3 (Refused attempts empty here), F2 |
+| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Spec, narration and README ready (live only, no dry run, about 6.5 min); not recorded | A3 (freeze), A4 to A7, A10, D2, D3 (a refused voice match). A7 runs on the line Chat to call: a lost-card chat cannot move to a voice check today (see the j2 README) |
 | j3 | A person takes over | `demos/j3-person-takes-over/` | Not recorded yet | A8, B3, C1 to C7 |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
@@ -208,7 +208,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2), C5 (j3), D9 and D11 (j4), E2 and E6 (j5). j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing C5 (j3), D9 and D11 (j4), E2 and E6 (j5). j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

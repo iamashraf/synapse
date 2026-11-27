@@ -276,7 +276,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       const ver = fact('Verification'), flow = fact('Flow');
       if (!FIXTURES) await expect(ver.dd, 'the call page shows the verification tier').toContainText('strong_verified');
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
-      if (!FIXTURES) await expect(flow.dd, 'the flow and its version').toContainText(/lost_card_line@v\d+/);
+      if (!FIXTURES) await expect(flow.dd, 'the flow and its version').toContainText(/(main_line|lost_card_line)@v\d+/); // the chat runs on the page's default line (Main line), whose flow routes to the lost-card specialist
       await ns.point('sup-flow', together(flow.dt, flow.dd), { hold: 2000, pad: 2 });
 
       const actions = s.getByTestId('call-actions');

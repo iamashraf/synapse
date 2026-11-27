@@ -120,13 +120,14 @@ def test_recreate_exports_the_up_posture_blanks_and_passes_overlay_env(tmp_path)
     assert "compose.demo.yaml" in log.read_text()
 
 
-def test_recreate_adds_langfuse_tls_only_with_stack_mtls(tmp_path):
+def test_recreate_of_langfuse_web_refuses_under_stack_mtls_and_the_sidecar_alone_passes(tmp_path):
     root, env, log = make_root(tmp_path)
     assert run(root, env, "recreate", "langfuse-web").returncode == 0
     assert "langfuse-tls" not in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "langfuse-web", STACK_MTLS="1").returncode == 0
-    assert "--force-recreate langfuse-web langfuse-tls" in log.read_text()
+    r = run(root, env, "recreate", "langfuse-web", STACK_MTLS="1")
+    assert r.returncode == 2 and "langfuse-tls shares langfuse-web's network namespace" in r.stderr
+    assert "up -d" not in log.read_text()
     log.unlink()
     assert run(root, env, "recreate", "langfuse-tls", STACK_MTLS="1").returncode == 0
     assert "--force-recreate langfuse-tls" in log.read_text()
@@ -199,13 +200,63 @@ def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo
     assert run(root, env, "recreate", "customer").returncode == 2  # not defined without the demo overlay
 
 
-def test_recreate_adds_livekit_tls_with_livekit_only_under_stack_mtls(tmp_path):
+def test_recreate_of_livekit_passes_without_stack_mtls_and_refuses_with_it(tmp_path):
     root, env, log = make_root(tmp_path)
     assert run(root, env, "recreate", "livekit").returncode == 0
     assert "livekit-tls" not in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "livekit", STACK_MTLS="1").returncode == 0
-    assert "--force-recreate livekit livekit-tls" in log.read_text()
+    r = run(root, env, "recreate", "livekit", STACK_MTLS="1")
+    assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr and "Nothing done" in r.stderr
+    assert "up -d" not in log.read_text()
+    r = run(root, env, "recreate", "livekit", "livekit-tls", STACK_MTLS="1")  # the combined up that failed live is refused too
+    assert r.returncode == 2 and "up -d" not in log.read_text()
+
+
+def podman_like(tmp_path, names):
+    """A fake podman that lists `names` for `ps -a` and fails a compose recreate the way podman does when a netns sharer exists."""
+    log = tmp_path / "podman.log"
+    (tmp_path / "bin" / "podman").write_text(
+        '#!/bin/sh\n[ "$1 $2" = "volume ls" ] && exit 0\n'
+        '[ "$1 $2" = "image inspect" ] && { echo src1; exit 0; }\n'
+        f'echo "$*" >> "{log}"\n'
+        f'[ "$1 $2" = "ps -a" ] && {{ printf "%s\\n" {" ".join(names)}; exit 0; }}\n'
+        'echo "Error: container has dependent containers which must be removed before it" >&2; exit 125\n')
+    return log
+
+
+def test_recreate_refuses_a_netns_parent_before_stopping_anything_even_without_the_overlay(tmp_path):
+    """The live fault: livekit-tls exists (an earlier mTLS up) but the shell forgot STACK_MTLS. Podman would fail mid-recreate."""
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-livekit-1", "synapse-livekit-tls-1", "synapse-langfuse-web-1", "synapse-langfuse-tls-1"])
+    for svc, side in (("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls")):
+        r = run(root, env, "recreate", "callstate", svc)
+        assert r.returncode == 2 and f"{side} shares {svc}'s network namespace" in r.stderr, r.stderr
+    calls = log.read_text().splitlines()
+    assert calls and all(c == "ps -a --format {{.Names}}" for c in calls), calls  # no compose call: nothing stopped or removed
+    assert not (root / ".secrets").exists()  # refused before ensure_secret_files rewrites livekit/keys
+
+
+def test_recreate_warns_about_an_orphan_container_and_removes_nothing(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-livekit-1", "3f2a9c1b7d4e_synapse-livekit-1", "abc123_synapse-agent-2"])
+    r = run(root, env, "recreate", "livekit")
+    assert "warning: orphan container 3f2a9c1b7d4e_synapse-livekit-1" in r.stderr and "abc123" not in r.stderr
+    r = run(root, env, "recreate", "agent")
+    assert "warning: orphan container abc123_synapse-agent-2" in r.stderr
+    assert not re.search(r"\b(stop|rm|kill)\b", log.read_text())
+
+
+def test_the_netns_parser_matches_every_compose_file():
+    import yaml
+    want = set()
+    for f in sorted((REPO / "deploy").glob("compose*.yaml")):
+        for name, svc in (yaml.safe_load(f.read_text()).get("services") or {}).items():
+            if str((svc or {}).get("network_mode", "")).startswith("service:"):
+                want.add((svc["network_mode"].removeprefix("service:"), name))
+    assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls")}
+    got = subprocess.run(["sh", "-c", f'ROOT="{REPO}"; eval "$(sed -n "/^netns_sharers()/,/^}}/p" "{STACK}")"; netns_sharers'],
+                         capture_output=True, text=True, check=True).stdout
+    assert {tuple(ln.split()) for ln in got.splitlines()} == want
 
 
 def test_recreate_refuses_a_stale_app_image_for_the_app_services(tmp_path):

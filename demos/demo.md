@@ -100,7 +100,7 @@ Entry is the customer page.
 | B1 Specialist handoff | An interrupted handoff changes nothing | Read a lost-card call's Path card | `/wall/:cid` | [j1](#recordings) | Supervisor | `workers/handoff.py`, ADR 0008 |
 | B2 Declared flow | Call-state, not the model, moves the call along the flow | Read steps and version on the Path card | `/wall/:cid` | [j1](#recordings), [j7](#recordings) | Supervisor | ADR NNNN-declared-call-flow |
 | B3 Call summary | A masked running summary, checked by call-state, for the next agent. Unverified live | Read Summary on a desk offer | `/desk` | [j3](#recordings) | Agent | `features/desk/OfferCard.tsx`, ADR 0083 |
-| B4 Guards | Checks fail closed; code speaks a fixed refusal | Ask for something off-limits | Customer page | [j6](#recordings) | None | `guard/`, ADR 0021 |
+| B4 Guards | Checks fail closed; code speaks a fixed refusal | Ask for something off-limits | Customer page | None (not in j6, see its README) | None | `guard/`, ADR 0021 |
 | B5 Two flow engines | `direct` or `langgraph` behind one interface | Set `FLOW_ENGINE`, run `scripts/parity_live.sh` | Terminal | None | Operator | ADR NNNN-flow-engines |
 | B6 Provider registry | Models per role; fallback only if listed | Read `deploy/providers.toml` | Terminal | None | Operator | ADR 0055 |
 
@@ -204,7 +204,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j3 | A person takes over | `demos/j3-person-takes-over/` | Not recorded yet | A8, B3, C1 to C7 |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Spec, narration and README ready (fixture dry run, about 6 min); not recorded | E1 to E8 |
-| j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Spec, narration and README ready (fixture dry run, about 7.5 min); not recorded. Erase and Verify chain need the owner at the machine | B4, D3, F1 to F9, the F10 gate on Privacy. Not A11 or D9 (see the j6 README) |
+| j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Spec, narration and README ready (fixture dry run, about 7.5 min); not recorded. Erase and Verify chain need the owner at the machine | D3, F1 to F9, the F10 gate on Privacy. Not A11, B4 or D9 (see the j6 README) |
 | j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run, about 5.5 min); not recorded | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
 | j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Not recorded yet | D10, H1, H2 |
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |

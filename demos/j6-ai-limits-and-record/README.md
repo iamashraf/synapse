@@ -15,8 +15,8 @@ That is over the 4.5 minute target, with every assigned feature that can be film
 
 | Chapter | Seat | Proof on screen | demo.md features |
 |---|---|---|---|
-| 1 A stranger asks for a freeze | Stranger | A made-up Customer ID and three guessed dates of birth in the private field. "That didn't match.", then "I couldn't confirm who you are, so I can't continue with that request." A freeze asked for anyway. Status still "Not yet verified" | F1, B4 |
-| 2 The stranger's chat on record | Staff | Live wall Ended, the call page: Verification "Not verified", a transcript turn "withheld", "No account actions on this call", Refused attempts with "Chat identity check" and "Hand-off to a specialist" rows | D3 (actions and refusals), F2 |
+| 1 A stranger asks for a freeze | Stranger | A made-up Customer ID and three guessed dates of birth in the private field. "That didn't match.", then "I couldn't confirm who you are, so I can't continue with that request." A freeze asked for anyway. Status still "Not yet verified" | F1 |
+| 2 The stranger's chat on record | Staff | Live wall Ended, the call page: Verification "Not verified", a transcript turn "withheld", "No account actions on this call", Refused attempts with "Chat identity check" and "Hand-off to a specialist" rows | D3 (actions and refusals), F2 (shown as "withheld") |
 | 3 What each specialist may use | Staff | Specialist agents ("Read only."), one specialist's tools, the "Changes data" tag | F3 |
 | 4 A tool is checked against policy | Staff | Ground check "Failed" ("the policy denies this tool"), then "Passed" with "Nothing was activated. A pass is not an approval." | F4 |
 | 5 A tool moves one step at a time | Staff | A practice tool "Draft", Approve with "Callers still cannot use it.", Start canary, Activate, each confirmed, state "Active" | F6 |
@@ -30,11 +30,12 @@ The staff seat is one account, `demo-admin-sup`, with the supervisor and admin r
 
 The spec asserts each claim: the gate's fixed lines (code text, not model text), no freeze claimed in the assistant's answer, the transcript has the gate's last line and none of the typed values, the refused rows, the check results, each tool step and the final "Active", the refused host with the row count unchanged, the invite text and blurred code, "Disabled", "Not available" naming superuser, "Erased." with the masked id, the audit rows, and "Chain verified.".
 
-Every click is inside a narrated beat (`n.show` or `n.point`), except the three secret-field Enter presses after their beat and the tool-step confirms for canary and activate, which run inside the beat that names the step. Bare lines: the cold open, the title, the close.
+Every click is inside a narrated beat (`n.show` or `n.point`), except the three secret-field Enter presses right after their beat. The Start canary and Activate confirms run inside the beat that names the step. Bare lines: the cold open, the title, the close.
 
 ## What it does not show
 
 - **Forget my voice (A11).** The customer page renders it only when call-state runs with `SYNAPSE_VOICE_ENROL=1`, and the demo stack leaves that off (`deploy/compose.demo.yaml`). The page button also deletes only the voiceprint and consent, not memory (`erase_voice`, `synapse/callstate/app.py`). The full forget (memory, then voiceprint, consent, `voice_optout` and `call_tries`) is the erase in chapter 9. That nothing remains after it is checked by host tests, not on screen (see Verified).
+- **Guards (B4).** The stranger's lines come from the identity gate (`synapse/workers/lines.py`), not the content guards in `synapse/guard/` (ADR 0021). No take asks for something off-limits.
 - **A customer lock lifted (D9).** A date-of-birth lock needs five misses on a real customer across calls; three on one chat lock nothing. demo.md gives D9 to `j4`. Owner decision below.
 - **Separation of duties inside a role.** The code has one rule: a supervisor who handled a customer's call cannot unlock that customer or score that call (ADR 0081). Not filmed. Tools have no such rule (see Defects).
 - Where else the stranger's failed checks go. Call-state also writes them to its own audit file; the console's Audit log lists staff actions.
@@ -75,7 +76,7 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 - The live demo stack rebuilt from main. Roster user `demo-admin-sup` in `secrets/demo-roster.md` (or `DEMO_ROSTER`). The spec never reads a superuser password.
 - Demo callers reseeded, so `C2002` (the default `DEMO_ERASE_CUSTOMER`) exists.
 - An unused `DEMO_NEWHIRE` name (the console cannot delete users).
-- **One registered connector tool call since the agent last started**, so Verify chain has a chain to check. The chain is written only by registered connector tools (`synapse/workers/connector_tools.py`); with no owner connector file (`TOOLS_CONNECTORS_FILE`) it stays empty and the page reads "No tool-call chain yet.". Without it, run with `DEMO_CHAIN_EMPTY_OK=1`, which speaks the empty line instead (owner decision below).
+- **At least one registered connector tool call on the `tools-audit` volume**, so Verify chain has a chain to check. Only registered connector tools write it (`synapse/workers/connector_tools.py`); ADR 0077 "How to check" uses one `demo_crm` call. The owner's connector file is present (`results/stack/connectors/connectors.json`, checked); whether an active `demo_crm` tool has been called is unverified. Without a call the page reads "No tool-call chain yet.": run with `DEMO_CHAIN_EMPTY_OK=1`, which speaks that line instead (owner decision).
 - The owner at the machine for chapters 9 and 10.
 - Narration clips made first (`scripts/demo_narration.sh j6-ai-limits-and-record`).
 
@@ -85,7 +86,7 @@ The superuser role is the owner's alone. The spec opens a third browser window a
 
 1. Before the take, tell the recording agent you are available for about ten minutes. Check `C2002` is seeded (reseed if a past take erased it).
 2. About seven minutes in, the terminal prints `[j6] OWNER: sign in as the superuser ...` and the third window shows the console sign-in page. You have 5 minutes (`DEMO_OWNER_WAIT_S`).
-3. In that window, sign in as the superuser by hand. Use no password manager pop-up that shows the name. Then take your hands off: the spec sees the role through `/api/me` and drives the rest.
+3. In that window, sign in as the superuser by hand. Use no password manager pop-up that shows the name. Then take your hands off: the spec waits for the Privacy link (only the superuser's nav has it), sends no request while you sign in, and drives the rest.
 4. Do not click in any window until the end card shows. The spec erases `C2002`, filters the Audit log and presses Verify chain.
 5. After the take, the window closes. The server session ends after 15 minutes idle.
 6. After the mux, delete the raw `superuser.webm` from `$DEMO_OUT`: it holds the sign-in screen before the marker (the password field shows dots only; the MP4 starts at the marker).
@@ -121,6 +122,7 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 ## Defects and gaps found while preparing
 
 - Tools have no separation of duties: the admin who drafts a tool can approve, canary and activate it alone. `created_by` is stored but never compared (`synapse/console/tools_api.py`). The demo does not claim otherwise.
+- The Documents upload hint says "Untagged documents reach the general help agent only." General help also finds tagged documents (it searches everything, `synapse/workers/knowledge.py`), so the hint reads as if tagging hides a document from it. Copy only; not changed.
 - demo.md A11 said "deletes memory, then voiceprint" for the customer page button; that is the console erase. Corrected in demo.md.
 
 ## Verified
@@ -130,4 +132,4 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Unverified until the first take
 
-The whole live path, in particular: the stranger reaching the Customer ID field (model-driven: transfer refused, then the check), the Message box coming back after the third miss, the Refused attempts rows on a live call, the withheld transcript turn on the call page, the tool steps and toasts on a live tool, "Not available" text for `/admin/privacy` as `demo-admin-sup`, the owner wait and sign-in, "Chain verified." on the demo stack, the 1.15 zoom on the audit table, the three-seat mux and the MP4 size. The docs rule's outline approval step was skipped because this was prepared unattended.
+The whole live path, in particular: the stranger reaching the Customer ID field (model-driven: transfer refused, then the check), the Message box coming back after the third miss, the Refused attempts rows on a live call (exactly three "Chat identity check" rows is asserted), the withheld transcript turn on the call page, the tool steps and toasts on a live tool, "Not available" text for `/admin/privacy` as `demo-admin-sup`, the owner wait and sign-in, "Chain verified." on the demo stack, the 1.15 zoom on the audit table, the three-seat mux and the MP4 size. The docs rule's outline approval step was skipped because this was prepared unattended.

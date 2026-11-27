@@ -212,7 +212,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await ns.point('r-refusals', s.getByRole('heading', { name: 'Refused attempts' }), { hold: 1500 });
       const refusedRows = s.getByTestId('call-refusals-row');
       const identity = refusedRows.filter({ hasText: 'Chat identity check' });
-      await expect(identity.first(), 'each wrong date of birth is a refused identity check').toBeVisible({ timeout: 30000 });
+      await expect(identity, 'each wrong date of birth is one refused identity check').toHaveCount(GUESSES.length, { timeout: 30000 });
       await ns.point('r-identity', identity.first(), { hold: 2000, pad: 2 });
       const handoff = refusedRows.filter({ hasText: 'Hand-off to a specialist' }).first();
       await expect(handoff, 'the hand-off to the card specialist was refused').toBeVisible();
@@ -264,14 +264,16 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await ns.point('t-row', toolRow, { hold: 1800, pad: 2 });
       const step = async (label, to, beats) => { const [id, dialogLine] = beats.say; // say: the beat ids (the narration test reads `say:` lists)
         const btn = toolRow.getByRole('button', { name: `${label} ${tool.title}` });
-        await ns.show(id, btn, async () => { await clearPointer(s); await btn.click(); }, { actAt: 1800, hold: 800 });
         const dialog = s.getByRole('dialog', { name: `${label} ${tool.title}?` }).or(s.getByRole('alertdialog', { name: `${label} ${tool.title}?` }));
-        await expect(dialog).toBeVisible();
-        if (dialogLine) await ns.point(dialogLine, dialog.getByText(/Callers still cannot use it\./), { hold: 2500 });
-        logWrite(`tool ${tool.name}: ${label}`);
         const yes = dialog.getByRole('button', { name: `${label} ${tool.title}` });
-        if (dialogLine) await ns.show('t-confirm', yes, async () => { await clearPointer(s); await yes.click(); }, { actAt: 900, hold: 600 });
-        else await yes.click(); // same pattern, inside the beat that named the step
+        logWrite(`tool ${tool.name}: ${label}`);
+        if (dialogLine) {
+          await ns.show(id, btn, async () => { await clearPointer(s); await btn.click(); await expect(dialog).toBeVisible(); }, { actAt: 1800, hold: 800 });
+          await ns.point(dialogLine, dialog.getByText(/Callers still cannot use it\./), { hold: 2500 });
+          await ns.show('t-confirm', yes, async () => { await clearPointer(s); await yes.click(); }, { actAt: 900, hold: 600 });
+        } else { // same pattern as Approve: the step and its confirm inside the one beat that names it
+          await ns.show(id, btn, async () => { await clearPointer(s); await btn.click(); await expect(dialog).toBeVisible(); await pause(s, 900); await yes.click(); }, { actAt: 1800, hold: 800 });
+        }
         await expect(s.getByText(`${tool.title} is now`, { exact: false }).first()).toBeVisible({ timeout: 20000 });
         await expect(toolRow.getByText(to, { exact: true })).toBeVisible({ timeout: 20000 });
       };
@@ -352,13 +354,9 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
     else {
       await u.bringToFront();
       console.log(`[j6] OWNER: sign in as the superuser in the browser window now showing the console sign-in page. Waiting up to ${OWNER_WAIT_MS / 1000} s.`);
-      await expect.poll(async () => {
-        const r = await sup.context.request.get(`${CONSOLE}/api/me`);
-        return r.ok() && (await r.json()).user.roles.includes('superuser');
-      }, { message: 'the owner signs in as the superuser in the owner window', timeout: OWNER_WAIT_MS, intervals: [2000] }).toBe(true);
-      await u.goto(`${CONSOLE}/`);
     }
-    await expect(u.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Privacy' })).toBeVisible({ timeout: 30000 });
+    // only the superuser's nav has Privacy: its link is the proof of the role. No requests are sent while the owner signs in
+    await expect(u.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Privacy' }), 'the owner signs in as the superuser in the owner window').toBeVisible({ timeout: FIXTURES ? 30000 : OWNER_WAIT_MS });
     await mark(u);
     await u.bringToFront();
     await nu.marker();

@@ -91,9 +91,10 @@ function commit(state: EditorState, next: Partial<Snapshot> & { readonly selecti
 
 const refuse = (state: EditorState, notice: string): EditorState => ({ ...state, notice });
 
+/** `say_1`: the server takes step ids of [a-z][a-z0-9_]{0,23} only (synapse/flow/model.py STEP_ID), so no hyphen. */
 function smallestId(graph: FlowGraph, type: string): string {
   const used = new Set(graph.nodes.map((node) => node.id));
-  for (let n = 1; ; n += 1) if (!used.has(`${type}-${String(n)}`)) return `${type}-${String(n)}`;
+  for (let n = 1; ; n += 1) if (!used.has(`${type}_${String(n)}`)) return `${type}_${String(n)}`;
 }
 
 /** Required fields only, empty or at their minimum. Nothing the catalogue does not list. */

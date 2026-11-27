@@ -8,8 +8,16 @@ const frag = (...parts: ReactNode[]) => createElement(Fragment, null, ...parts);
 export const messages = {
   title: 'Call or chat with the bank',
   purpose: "Talk or type to the bank's AI from this browser and watch what it does.",
-  banner: 'Caller simulator: test traffic only. Not a customer product.',
+  banner: 'Caller simulator: test calls are real calls. Use demo customers only.',
+  /** Owner ruling 2026-11-23: a test call is a real call through the flow's real tools. Asked before every call. */
+  realCall: {
+    title: 'Place a real test call?',
+    consequence: (line: ReactNode) => frag('This is a real call on ', line, ', not a rehearsal. Every tool in its flow really runs: a freeze or a card order really happens to the customer you pretend to be. The call is recorded in the audit log under your name.'),
+    confirm: 'Place the test call',
+  },
   wall: 'Live wall',
+  /** Before the Live wall link, only for a viewer who may open the wall (calls.watch). */
+  watchOn: 'Watch it work on the',
   newTab: '(opens in a new tab)',
   loading: 'Loading lines',
   empty: { title: 'No lines yet', body: 'Lines appear here once they are set up.' },
@@ -31,8 +39,8 @@ export const messages = {
     callNote: 'Your browser will ask to use the microphone.',
     chatNote: 'No microphone needed. You type and the AI types back.',
     next: 'What happens next',
-    callSteps: [['Pick', ' a line and who you are pretending to be.'], ['Allow', ' the microphone when your browser asks.'], ['Talk', " to the bank's AI. Watch it work on the"]],
-    chatSteps: [['Pick', ' a line and who you are pretending to be.'], ['Type', ' your message in the box. No microphone is used.'], ['Chat', " with the bank's AI. Watch it work on the"]],
+    callSteps: [['Pick', ' a line and who you are pretending to be.'], ['Allow', ' the microphone when your browser asks.'], ['Talk', " to the bank's AI."]],
+    chatSteps: [['Pick', ' a line and who you are pretending to be.'], ['Type', ' your message in the box. No microphone is used.'], ['Chat', " with the bank's AI."]],
     speakers: 'You need speakers or headphones to hear the AI. Wear headphones to stop it hearing itself.',
     noPins: 'Do not type card numbers or PINs in a message. Use Check who you are to send them.',
   },

@@ -64,7 +64,7 @@ test('D8b-ui supervisor nav screenshots', async ({ kase }) => {
   const { context, page } = await kase.open('supervisor'); page.setDefaultTimeout(15000);
   await signIn(context, 'supervisor');
   const res = [];
-  for (const p of ['team', 'queue', 'alerts', 'quality', 'simulator']) {
+  for (const p of ['team', 'queue', 'alerts', 'quality']) { // no simulator: a supervisor may not place test calls (sim.run is admin and superuser only)
     await page.goto(`${CONSOLE}/${p}`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500);
     await kase.shot(page, `sup-${p}`);
     res.push({ page: p, notAvailable: await page.getByText(/not available/i).count() > 0 });

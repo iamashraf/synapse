@@ -7,9 +7,9 @@ from synapse.console.authz import ACTIONS, authorize, nav, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read", "desk.handle", "desk.transfer", "sim.run"},
+    "agent": {"calls.read", "desk.handle", "desk.transfer"},
     "supervisor": {"calls.read", "calls.watch", "calls.monitor", "calls.take_over", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run",
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
                    "customers.unlock"},  # answer.* and customers.unlock: supervisor ONLY (customers.unlock lifts a customer's PIN or date-of-birth lock)
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
@@ -99,3 +99,13 @@ def test_admin_has_nothing_in_the_monitor_group_and_supervisor_has_cost_and_audi
     assert not [(m, p) for m, p, a in ROUTES if a in monitor | {"reviews.score", "calls.monitor"} and authorize(admin, a).allowed]
     assert not [n for n in nav("admin") if n["group"] == "Monitor"]
     assert all(authorize(sup, a).allowed for a in ("cost.read", "audit.read"))
+
+
+def test_only_roles_that_may_draft_flows_may_place_a_test_call():
+    # owner ruling 2026-11-23: a test call is a real call through the flow's real tools
+    assert {r for r, p in TABLE.items() if "sim.run" in p} == {r for r, p in TABLE.items() if "flows.draft" in p} == {"admin", "superuser"}
+
+
+def test_the_simulator_page_is_shown_only_to_who_may_place_a_test_call():
+    shown = {r for r in TABLE if "simulator" in [n["id"] for n in nav(r)]}
+    assert shown == {"admin", "superuser"}

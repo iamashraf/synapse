@@ -6,9 +6,12 @@
   background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer;
 }
 .flows-toggle:hover, .flows-sha:hover { text-decoration: underline; }
+/* A flow name is an id (no spaces): the cell's wrap-anywhere would break it mid-word, so it stays on one line and the column takes its width. */
+.flows-toggle { white-space: nowrap; }
 /* The shared UntrustedText wraps anywhere; in these tables the by/date cells stay on one line and the description clamps to 2. */
 .flows-nowrap .untrusted { white-space: nowrap; }
 .flows-clamp {
-  white-space: normal; overflow-wrap: anywhere; min-inline-size: calc(2 * var(--kv-label-w));
+  white-space: normal; overflow-wrap: break-word; min-inline-size: calc(2 * var(--kv-label-w));
 }
-.flows-clamp .untrusted { white-space: normal; }
+/* break-word, not anywhere: a word breaks only when it is longer than the column, so "replacement" stays whole at 360 px (the table scrolls instead). */
+.flows-clamp .untrusted { white-space: normal; overflow-wrap: break-word; }

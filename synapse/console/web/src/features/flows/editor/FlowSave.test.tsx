@@ -122,7 +122,7 @@ describe('validate and save draft', () => {
     expect(window.location.search).toBe('?version=v003&view=changes&from=v003&to=v004');
     await userEvent.click(screen.getByRole('tab', { name: 'Editor' }));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^say-?\d*, Say$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^say(_\d+)?, Say$/ })).toBeTruthy();
   });
 
   it('"Save mine" saves on top of the newest version and opens Changes from it to the new one', async () => {

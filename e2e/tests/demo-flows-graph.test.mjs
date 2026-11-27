@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STARTER, endState, sameShape, pickRollback, pickFlowWithVersions } from '../demo/flows-graph.mjs';
+import { STARTER, endState, sameShape, pickRollback, pickFlowWithVersions, J7_STARTER, J7_ADDED, j7EndState } from '../demo/flows-graph.mjs';
 
 test('the starter is not changed by building an end state', () => {
   const before = JSON.stringify(STARTER);
@@ -30,4 +30,16 @@ test('pickFlowWithVersions needs two versions', () => {
   assert.equal(pickFlowWithVersions([f('a', 1), f('b', 3), f('c', 2)]).name, 'b');
   assert.equal(pickFlowWithVersions([f('a', 1)]), undefined);
   assert.equal(pickFlowWithVersions([f('demo_x', 9), f('a', 2)]).name, 'a');
+});
+test('j7 uses its own flow and its end state adds one escalate step reached by the timeout', () => {
+  assert.ok(!J7_STARTER.flow.startsWith('demo_'));
+  const before = JSON.stringify(J7_STARTER), end = j7EndState();
+  assert.equal(JSON.stringify(J7_STARTER), before);
+  assert.ok(!sameShape(J7_STARTER, end));
+  assert.match(J7_ADDED, /^[a-z][a-z0-9_]{0,23}$/); // the server's step id rule
+  assert.deepEqual(end.edges.find((e) => e.from === 'help' && e.event === 'timeout'), { from: 'help', event: 'timeout', to: J7_ADDED });
+  for (const g of [J7_STARTER, end]) {
+    const ids = new Set(g.nodes.map((n) => n.id));
+    for (const e of g.edges) assert.ok(ids.has(e.from) && ids.has(e.to));
+  }
 });

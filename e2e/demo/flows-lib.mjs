@@ -5,6 +5,9 @@ import { expect, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { FLOW, STARTER, sameShape } from './flows-graph.mjs';
 
 export { FLOW };
+// A fixture dry run has no demo_studio_flow: it drives the fixture lost_card_line (v005 is a Draft), whose front and lost_card steps stand in for help and card.
+export const DEMO_FLOW = FIXTURES ? 'lost_card_line' : FLOW;
+export const sid = (id) => (FIXTURES ? ({ help: 'front', card: 'lost_card' }[id] ?? id) : id);
 // The live stack writes the flows/ of the main checkout, not of a worktree: DEMO_FLOWS_DIR must point at it. There is no default, because <worktree>/flows is a stale copy.
 export const FLOWS_DIR = process.env.DEMO_FLOWS_DIR;
 
@@ -47,26 +50,27 @@ export const getVersion = async (a, version, name = FLOW) => {
 
 async function postDraft(a, W, graph, base, why) {
   W.guard();
-  const r = await a.post(`/api/flows/${FLOW}/drafts`, { graph, base });
-  W.add({ what: 'POST draft', flow: FLOW, why, base: base?.version ?? null, status: r.status, version: r.json?.version });
+  const r = await a.post(`/api/flows/${graph.flow}/drafts`, { graph, base });
+  W.add({ what: 'POST draft', flow: graph.flow, why, base: base?.version ?? null, status: r.status, version: r.json?.version });
   expect(r.status, `draft ${why}: ${JSON.stringify(r.json)?.slice(0, 300)}`).toBe(201);
   return r.json;
 }
 
-// Makes the newest version of demo_studio_flow have the shape of `graph` (default: the starter). It writes a version only when needed:
+// Makes the newest version of `graph.flow` (default: demo_studio_flow) have the shape of `graph` (default: the starter). It writes a version only when needed:
 // the flow is missing (base null) or the newest version differs (a draft on top of it). Returns the newest version info. Does nothing in a fixture run.
 export async function ensureShape(a, W, graph = STARTER) {
   if (FIXTURES) return null;
-  const flow = await getFlow(a);
+  const name = graph.flow;
+  const flow = await getFlow(a, name);
   if (!flow) {
     const check = await a.post('/api/flows/validate', { graph });
     expect(check.json?.ok, `the starter must validate: ${JSON.stringify(check.json?.issues)}`).toBe(true);
     await postDraft(a, W, graph, null, 'starter');
   } else {
     const top = newest(flow);
-    if (!sameShape((await getVersion(a, top.version)).graph, graph)) await postDraft(a, W, graph, { version: top.version, sha256: top.sha256 }, 'back to the starter');
+    if (!sameShape((await getVersion(a, top.version, name)).graph, graph)) await postDraft(a, W, graph, { version: top.version, sha256: top.sha256 }, 'back to the starter');
   }
-  return newest(await getFlow(a));
+  return newest(await getFlow(a, name));
 }
 
 // Makes the newest version a Draft: the same content again as a new version when the newest is published, retired or rejected. Seeds the starter first when the flow is missing.
@@ -84,22 +88,27 @@ export async function ensureCandidate(a, W) {
 
 // In-app clicks (no page.goto after the first load, so the recording stays in one page).
 export const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) }).click(); // labels: Flows, Lines, Caller simulator, Live wall
-export async function openLatest(page, name = FLOW) {
+export async function openLatest(page, name = DEMO_FLOW) {
   await page.getByRole('button', { name: `Show versions of ${name}` }).click();
   const history = page.getByRole('table', { name: `Versions of ${name}` });
   await expect(history).toBeVisible();
   await history.getByRole('link', { name: new RegExp(`^Open ${name} v\\d+$`) }).first().click(); // newest first
   await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible();
 }
-const side = (page) => page.getByRole('group', { name: 'Side panel' });
-// Select a step by its id in the Steps list, then show its settings.
+// Select a step by clicking its card on the canvas; the dock then shows its settings.
 export async function selectStep(page, id) {
-  await side(page).getByRole('button', { name: 'Steps', exact: true }).click();
-  await page.getByRole('treeitem', { name: new RegExp(`^${id}, `) }).click();
-  await side(page).getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: id, level: 3, exact: true })).toBeVisible();
+  await page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${id}, `) }).click();
+  await expect(inspector(page).getByRole('heading', { name: id, level: 3, exact: true })).toBeVisible();
 }
+// The dock's two tabs: Parameters (the step's fields) and Connections (one row per outcome, Add connection, Comes from).
+export const stepTab = (page, name) => inspector(page).getByRole('tablist', { name: 'Step panel' }).getByRole('tab', { name, exact: true }).click();
+// One outcome row on the Connections tab, named "<event> to <target>".
+export const connection = (page, event, to) => inspector(page).getByRole('group', { name: `${event} to ${to}`, exact: true });
 export const inspector = (page) => page.getByRole('complementary', { name: 'Step settings' });
+// A step field by its friendly label. Not getByLabel: the label also holds the raw key (aria-hidden), e.g. "Opening line" + "entry_line".
+export const field = (page, name) => inspector(page).getByRole('combobox', { name, exact: true }).or(inspector(page).getByRole('textbox', { name, exact: true }));
+// The live check's pill in the editor bar (scoped: a caption may say the same words).
+export const noProblems = (page) => page.getByRole('toolbar', { name: 'Flow' }).getByText('No problems', { exact: true });
 export const saveButton = (page) => page.getByRole('button', { name: 'Save draft' });
 // Press Save draft (it stays aria-disabled until there is a change and no errors) and wait for the toast.
 export async function saveDraft(page) {

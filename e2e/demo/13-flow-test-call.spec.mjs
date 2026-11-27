@@ -1,6 +1,6 @@
 // Source material for a later journey demo: its narration folder was removed in the demo reset; see demos/README.md
 // Demo 13: test a new workflow in a test chat. Bind a public phone number to the published demo_studio_flow in the Phone numbers dialog, open a chat on it in the Caller simulator, end it, find it on the Live wall and read its path on the call detail, then put the number back.
-// Role: admin+supervisor (demo-admin-sup: lines, simulator and wall). Needs a published demo_studio_flow (run demo 10 first); the line is DEMO_LINE (default `general`, whose usual flow is general_line).
+// Role: admin+supervisor (demo-admin-sup): the admin role covers Lines and the Caller simulator; the supervisor role adds the Live wall and call detail. Needs a published demo_studio_flow (run demo 10 first); the line is DEMO_LINE (default `general`, whose usual flow is general_line).
 // Spends one model reply (the first AI step answers one question): book it in the demo spend ledger. The chat itself is a real call record on the live stack.
 // Writes: two binds. The `finally` restores the original binding by API with `expected` and asserts it against GET /api/lines. flows/ is backed up first, writes go to writes.json. New calls on that line use the demo flow while the demo runs: do not run it while a test call is in progress.
 // The simulator's "Watch on the Live wall" link opens a new tab, which is not recorded, so the spec uses the sidebar instead. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/13-flow-test-call/. See demos/13-flow-test-call/README.md.
@@ -51,6 +51,7 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
     await simulating.done();
     const created = page.waitForResponse((r) => r.request().method() === 'POST' && /\/calls$/.test(new URL(r.url()).pathname));
     await page.getByRole('button', { name: 'Start chat' }).click();
+    await page.getByRole('dialog', { name: 'Place a real test call?' }).getByRole('button', { name: 'Place the test call' }).click(); // every test call asks first (owner ruling: a test call is a real call)
     const callId = (await (await created).json()).call_id;
     await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
     const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message

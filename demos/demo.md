@@ -203,12 +203,12 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Not recorded yet | A11, B4, D3, F1 to F9 |
-| j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Not recorded yet | B2, G1 to G7 |
+| j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run, about 5.5 min); not recorded | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
 | j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Not recorded yet | D10, H1, H2 |
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2), C5 (j3), D9 and D11 (j4), E2 and E6 (j5). j7 joins specs 04 to 13, and 05 to 09 need a refresh for the new editor. j8, j9 and h0 have none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2), C5 (j3), D9 and D11 (j4), E2 and E6 (j5). j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

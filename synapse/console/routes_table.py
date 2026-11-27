@@ -5,9 +5,9 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle", "desk.transfer", "sim.run"),
+    "agent": ("calls.read", "desk.handle", "desk.transfer"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
-                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read", "sim.run",
+                   "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
                    "customers.unlock"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
@@ -147,7 +147,7 @@ NAV = (
     ("quality", "Quality", "Monitor", "quote", "reviews.read", "/quality", None),
     ("answers", "Answers", "Monitor", "quote", "answer.read", "/knowledge/answers", None),
     ("documents", "Documents", "Set up", "list", "document.read", "/knowledge/documents", None),
-    ("simulator", "Caller simulator", "Set up", "speaker", "lines.read", "/simulator", None),
+    ("simulator", "Caller simulator", "Set up", "speaker", "sim.run", "/simulator", None),  # sim.run: only roles that may draft flows (a test call is a real call)
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )
 HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

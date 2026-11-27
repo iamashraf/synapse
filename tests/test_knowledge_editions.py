@@ -137,6 +137,10 @@ def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_and_never_cites_
     assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
     assert json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())["superseded_by"] == "wire-fees-v2"
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == ["document edition rollback failed id=wire-fees-v2 supersedes=wire-fees"]
+    # the edition reads as approved once, never also as a draft
+    assert not (env.drafts / "wire-fees-v2.md").exists()
+    assert env("GET", "/documents/wire-fees-v2").json()["status"] == "approved"
+    assert [d["status"] for d in env("GET", "/documents").json()["documents"] if d["id"] == "wire-fees-v2"] == ["approved"]
 
 
 def test_refusals_never_log_the_caller_text(env, caplog):
@@ -152,9 +156,11 @@ def test_refusals_never_log_the_caller_text(env, caplog):
 
 def _crash_state(tmp_path, new_approved: bool, old_moved: bool):
     """The folders as a crash leaves them: the sidecar is written first, then the new edition, then the old file moves."""
-    approved, withdrawn = tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn"
+    approved, withdrawn, drafts = tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn", tmp_path / "data" / "drafts"
     approved.mkdir(parents=True)
     withdrawn.mkdir()
+    drafts.mkdir()
+    (drafts / "giraffe-fees-v2.md").write_text("---\naudience: public\napproved_by: draft\neffective_date: 2026-11-27\n---\n# Giraffe fees\n\nten pounds\n")
     write(withdrawn if old_moved else approved, "giraffe-fees", "public", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.\n")
     if new_approved:
         write(approved, "giraffe-fees-v2", "public", "# Giraffe fees\n\nThe giraffe surcharge is now ten pounds.\n")
@@ -180,6 +186,7 @@ def test_a_crash_after_the_new_edition_before_the_old_move_is_finished_at_startu
     approved, withdrawn = _crash_state(tmp_path, new_approved=True, old_moved=False)
     client, ids = _restart(tmp_path, monkeypatch)
     assert (withdrawn / "giraffe-fees.md").exists() and not (approved / "giraffe-fees.md").exists()
+    assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()   # the crash's leftover draft goes too
     assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))   # never in the startup index
     assert client.get("/healthz").json()["passages"] == 2   # the bank's and the new edition
     g = client.get("/documents/giraffe-fees", headers={"Authorization": f"Bearer {TOKEN}"}).json()
@@ -190,6 +197,7 @@ def test_a_crash_before_the_new_edition_leaves_the_old_one_approved(tmp_path, mo
     approved, withdrawn = _crash_state(tmp_path, new_approved=False, old_moved=False)
     client, ids = _restart(tmp_path, monkeypatch)
     assert (approved / "giraffe-fees.md").exists() and list(withdrawn.iterdir()) == []
+    assert (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()   # not approved yet: the draft stays
     assert "giraffe-fees#0" in ids("giraffe surcharge eight pounds")
 
 
@@ -220,3 +228,13 @@ def test_restart_after_an_edition_through_the_real_wiring(tmp_path, monkeypatch)
     q = lambda c, s: [p["passage_id"] for p in c.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": s, "tier": "verified"}).json()["passages"]]
     assert fresh.get("/healthz").json()["passages"] == 2
     assert not any(i.startswith("giraffe-fees#") for i in q(fresh, "giraffe surcharge eight pounds"))
+
+
+def test_the_sidecar_is_synced_before_the_edition_is_committed(env, monkeypatch):
+    """A power loss after the edition's rename must not lose the sidecar, or recover() could not finish the move."""
+    trace, real_replace, real_sync = [], os.replace, docstore._sync_dirs
+    monkeypatch.setattr(docstore.os, "replace", lambda a, b: (trace.append(("replace", Path(b).name)), real_replace(a, b))[1])
+    monkeypatch.setattr(docstore, "_sync_dirs", lambda *d: (trace.append(("sync", tuple(x.name for x in d))), real_sync(*d))[1])
+    assert approve(env).status_code == 200
+    side, edition = trace.index(("replace", "wire-fees.withdrawn.json")), trace.index(("replace", "wire-fees-v2.md"))
+    assert ("sync", ("withdrawn",)) in trace[side:edition]

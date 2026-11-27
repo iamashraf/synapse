@@ -102,6 +102,7 @@ class DocStore:
                 new = self._withdrawal(doc_id)["superseded_by"]
                 if new and re.fullmatch(STEM, doc_id) and (self.approved / f"{new}.md").is_file() and (self.approved / f"{doc_id}.md").is_file():
                     os.replace(self.approved / f"{doc_id}.md", self.withdrawn / f"{doc_id}.md")
+                    (self.drafts / f"{new}.md").unlink(missing_ok=True)   # the edition's draft, left by the crash
                     _sync_dirs(self.withdrawn, self.approved)
                     log.warning("document edition finished at startup id=%s supersedes=%s", new, doc_id)
                 else:
@@ -224,6 +225,7 @@ class DocStore:
                     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     _write_synced(stmp, json.dumps({"withdrawn_by": approver, "withdrawn_at": at, "superseded_by": doc_id}), 0o600)
                     os.replace(stmp, side)
+                    _sync_dirs(self.withdrawn)   # the sidecar is durable before the edition is: recover() needs it to finish the move
                 os.replace(tmp, dest)
                 try:
                     if supersedes:
@@ -235,7 +237,8 @@ class DocStore:
                     if moved:   # the old file first: a crash after this and before the unlink below leaves both approved, never neither
                         try:
                             os.replace(gone, old)
-                        except OSError:
+                        except OSError:   # the edition stays complete on disk; its draft must not read as a second, unapproved copy
+                            found[1].unlink(missing_ok=True)
                             raise DocRefused("rollback failed") from None
                         moved = False
                     dest.unlink(missing_ok=True)

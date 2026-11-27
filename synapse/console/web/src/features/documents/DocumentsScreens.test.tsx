@@ -6,6 +6,7 @@ import { renderApp } from '@/test/helpers';
 import { MAX_BYTES, precheck } from './DocumentsListScreen';
 import { allDocumentsWire, fixtureControl, resetDocumentsFixtures } from './fixtureApi';
 import { pickOption } from '@/test/pick';
+import { TAGS } from './queries';
 
 const mountList = () => renderApp('/knowledge/documents');
 const mountDetail = (doc: string) => renderApp(`/knowledge/documents/${doc}`);
@@ -347,4 +348,9 @@ describe('new edition (K1)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
     expect(await within(dialog).findByText(/Another document points to this one/)).toBeTruthy();
   });
+});
+
+it('the topic list is the server tag set', async () => {
+  const spec = (await import('@/api/openapi.json')).default as { components: { schemas: { UploadIn: { properties: { tags: { items: { enum: string[] } } } } } } };
+  expect([...TAGS]).toEqual(spec.components.schemas.UploadIn.properties.tags.items.enum);
 });

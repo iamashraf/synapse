@@ -51,6 +51,7 @@ test(`${ID} a new workflow in a test chat`, async ({ kase }) => {
     await simulating.done();
     const created = page.waitForResponse((r) => r.request().method() === 'POST' && /\/calls$/.test(new URL(r.url()).pathname));
     await page.getByRole('button', { name: 'Start chat' }).click();
+    await page.getByRole('dialog', { name: 'Place a real test call?' }).getByRole('button', { name: 'Place the test call' }).click(); // every test call asks first (owner ruling: a test call is a real call)
     const callId = (await (await created).json()).call_id;
     await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
     const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message

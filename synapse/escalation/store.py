@@ -205,10 +205,13 @@ class EscalationStore:
 
     @_guard
     def handled_customer(self, user: str, customer_id: str) -> bool:
-        """Whether `user` owned an escalation of a call verified as this customer. Reads call-state's calls table, which
-        shares this connection; a call that was never verified names no customer, so it binds nothing."""
-        return self.conn.execute("SELECT 1 FROM escalation_owners o JOIN calls c ON c.id = o.call_id WHERE o.user = ? AND c.customer_id = ? LIMIT 1",
-                                 (user, customer_id)).fetchone() is not None
+        """Whether `user` owned (in the history, or as the row's current owner) an escalation of a call verified as this
+        customer or that typed this customer's id and missed. Reads call-state's calls and call_tries, which share this connection."""
+        return self.conn.execute(
+            "SELECT 1 FROM (SELECT call_id FROM escalation_owners WHERE user = ? UNION SELECT call_id FROM escalations WHERE owner = ?) o "
+            "WHERE EXISTS (SELECT 1 FROM calls c WHERE c.id = o.call_id AND c.customer_id = ?) "
+            "OR EXISTS (SELECT 1 FROM call_tries t WHERE t.call_id = o.call_id AND t.customer_id = ?) LIMIT 1",
+            (user, user, customer_id, customer_id)).fetchone() is not None
 
     @_guard
     def last_of_call(self, call_id: str) -> Escalation | None:

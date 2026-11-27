@@ -207,7 +207,9 @@ def test_a_bad_state_filter_is_422(env):
 
 def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
     env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]  # sam took it over once, then bob took it from sam
-    d = env.sup.get(f"/api/reviews/{CALL}").json()
+    r = env.sup.get(f"/api/reviews/{CALL}")
+    assert "handled_by" not in r.text and '"sam"' not in r.text  # the list stays inside the console
+    d = r.json()
     assert (d["can_score"], d["can_score_reason"]) == (False, "own_call")
     r = put(env.sup)
     assert (r.status_code, r.json()["error"]["code"]) == (403, "own_call")

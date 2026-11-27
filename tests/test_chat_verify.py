@@ -109,6 +109,14 @@ def test_unknown_typed_id_is_not_stored(tmp_path):
     assert start(e, cid="C9999", dob=WRONG_DOB).json() == {"verified": False, "attempts_left": 0}
 
 
+def test_a_wrong_date_records_a_known_id_on_the_call_only(tmp_path):
+    """The separation of duties binds a chat call that missed a known customer's date (fix round 3); an unknown id leaves nothing."""
+    e = make_env(tmp_path)
+    start(e, cid="C9999", dob=WRONG_DOB)
+    start(e, cid="C1001", dob=WRONG_DOB)
+    assert e.app.state.bank.execute("SELECT call_id, customer_id FROM call_tries").fetchall() == [(e.id, "C1001")]
+
+
 def test_otp_expires(tmp_path):
     clk = Clock()
     e = make_env(tmp_path, clock=clk)

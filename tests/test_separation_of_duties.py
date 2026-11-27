@@ -140,3 +140,70 @@ def test_a_lookup_that_fails_refuses_and_unlocks_nothing(w, monkeypatch):
     r = unlock(w, "bob")
     assert (r.status_code, r.json()["error"]["code"]) == (503, "unavailable")
     assert w.app.state.store.conn.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0] == 3
+
+
+# --- a call that never verified: the caller's typed ids bind it (fix round 3)
+
+
+def locked_out_call(w, cid="C1001", user="sue"):
+    """Three wrong PINs for `cid` on a fresh call: account_locked brings a person, `user` accepts."""
+    call = w.c.post("/calls").json()
+    call["worker_token"] = w.app.state.calls[call["call_id"]]["worker_token"]
+    w.ready(user)
+    bodies = [verify(w.c, call, pin="0000", cid=cid) for _ in range(3)]
+    assert {(r.status_code, r.text) for r in bodies} == {(401, bodies[0].text)}
+    eng = w.app.state.escalation
+    eng.tick()
+    e = eng.store.open_escalation_of(call["call_id"])
+    assert e is not None and e.trigger == "account_locked"
+    assert w.c.post(f"/staff/escalations/{e.eid}/accept", headers=w.h(user)).status_code == 200
+    return call
+
+
+def tried(w, call_id):
+    return w.app.state.store.conn.execute("SELECT customer_id FROM call_tries WHERE call_id=?", (call_id,)).fetchall()
+
+
+def test_the_supervisor_who_took_the_lockout_call_cannot_unlock_that_customer(w):
+    call = locked_out_call(w)
+    assert w.app.state.calls[call["call_id"]]["customer_id"] is None  # never verified
+    r = unlock(w, "sue")
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "separation_of_duties")
+    row = [x for x in w.rows() if x["action"] == "pin_unlock"][-1]
+    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", "C**01")
+    assert unlock(w, "sue", kind="dob").json()["error"]["code"] == "separation_of_duties"
+    assert unlock(w, "bob").json() == {"unlocked": True}  # another supervisor may
+
+
+def test_a_take_over_of_the_lockout_call_binds_the_taker(w):
+    call = locked_out_call(w, user="ann")
+    w.app.state.escalation.track_seen(call["call_id"])
+    assert take(w, call["call_id"], user="sue").status_code == 200
+    assert [unlock(w, u).status_code for u in ("ann", "sue")] == [403, 403]
+    assert unlock(w, "bob").json() == {"unlocked": True}
+
+
+def test_a_customer_already_locked_binds_the_call_that_tries_them(w):
+    lock_pin(w)  # locked on an earlier call: every try on this one meets the lock, no PIN is checked
+    locked_out_call(w)
+    assert unlock(w, "sue").json()["error"]["code"] == "separation_of_duties"
+
+
+def test_an_unknown_id_leaves_no_trace(w):
+    call = locked_out_call(w, cid="C9999")
+    assert tried(w, call["call_id"]) == []
+    lock_pin(w)
+    assert unlock(w, "sue").json() == {"unlocked": True}  # nothing binds sue to C1001
+
+
+def test_a_call_that_typed_a_known_id_records_it_once(w):
+    call = locked_out_call(w)
+    assert tried(w, call["call_id"]) == [("C1001",)]
+
+
+def test_the_rows_current_owner_counts_without_its_history(w):
+    """A call handled before the owners table: only the escalation row's owner names the supervisor."""
+    call = verified_call_taken_by(w, "sue")
+    w.app.state.store.conn.execute("DELETE FROM escalation_owners WHERE call_id=?", (call["call_id"],))
+    lock_pin(w)
+    assert unlock(w, "sue").json()["error"]["code"] == "separation_of_duties"

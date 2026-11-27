@@ -269,6 +269,9 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     # a log from before typed unknown ids were stored as NULL: the row still counts, the typed text goes
     db.execute("UPDATE dob_failure_log SET customer_id=NULL WHERE customer_id IS NOT NULL AND customer_id NOT IN (SELECT id FROM customers)")
+    # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
+    # An unknown id is never stored; nothing but that guard reads it
+    db.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
@@ -1489,6 +1492,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         audit(call, "verify", "refused", "already verified")
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                        tried(call_id, known)
                         _burn_scrypt()
                         keypad_miss("account locked")
                     deny(d)
@@ -1510,6 +1514,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
                     bank.execute("UPDATE customers SET failures=failures+1, pin_failure_at=? WHERE id=?", (wall_clock(), body.customer_id))
+                    tried(call_id, known)
                     keypad_miss("id verified")
                     bad_credentials()
                 bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL, voice_failures=0, voice_failure_at=NULL WHERE id=?",
@@ -1525,6 +1530,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
         decider.outcome(request, subject, "call.verify", ok=True, call_id=call_id, customer=body.customer_id)
         return {"state": "verified"}
+
+    def tried(call_id, cid):
+        if cid:  # a known id only: an unknown one is probe text
+            bank.execute("INSERT OR IGNORE INTO call_tries VALUES(?,?)", (call_id, cid))
 
     def pin_failures(count, last_at):
         """Wrong PINs that still count: all of them lapse PIN_LOCK_DECAY after the last one. A try while locked checks no PIN
@@ -1641,6 +1650,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         now = time.time()
         known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() is not None
         bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid if known else None, call_id, now))  # a typed unknown id is never stored
+        tried(call_id, cid if known else None)
         audit(call, "chat_verify_start", "refused", REASON_NO_MATCH)
         if known and not dob_locked(cid) and dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
             bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
@@ -2829,7 +2839,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 try:
                     with store.tx():
-                        for table in ("customers", "cards", "calls", "accounts", "transactions", "disputes", "card_orders"):
+                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
                 except sqlite3.Error:

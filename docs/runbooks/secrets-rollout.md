@@ -45,6 +45,18 @@ The new image reads a plain value with a warning, so an app service rolled back 
 | 12 | langfuse-worker, then langfuse-web (wrapper), after both gates below. langfuse-web is BLOCKED like step 7 | `env $O scripts/stack.sh recreate langfuse-worker`. Then `... recreate langfuse-web`, which refuses (exit 2, nothing stopped) | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
 | 13 | Remove the secret lines from `.env`. Blocked until steps 7 and 12 are done, and every rotation below with it | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
 
+### Step 9 also brings the system log TTL
+
+Step 9's recreate also mounts `deploy/langfuse-clickhouse-system-log-ttl.xml`: ClickHouse's own `system.*_log` tables keep 7 days. It is config only and needs no step of its own. A `podman restart` does not pick it up (the container keeps its old mounts); only the recreate in the window agreed with sibling project does.
+
+- Each changed table is renamed on that start (`system.query_log_0` and so on) and a new one is made. The old rows stay on the data volume until the owner drops the `_0` tables by hand. Never drop a Langfuse table.
+- Check after the recreate (the mTLS health check's options): it prints 12.
+
+```sh
+podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
+```
+- It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), which the image writes at `trace` level, rotated at 1000M with 10 kept.
+
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 
 ### Gate before steps 7 and 12: the netns sidecar

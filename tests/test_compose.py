@@ -771,3 +771,19 @@ def test_memory_job_token_is_a_file_secret_in_memory_and_agent_only():
     assert not any("MEMORY_JOB_TOKEN" in env(n) for n in services())  # never a plain value
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["memory_job_token"]
     assert top == {"file": "${SECRETS_DIR:-../.secrets}/memory/job_token"}
+
+
+# ClickHouse's own system log tables keep 7 days (the pinned image keeps them forever). Checked on a throwaway boot of the pinned image
+# on 2026-11-27: each table below came up with TTL event_date + toIntervalDay(7), the old one renamed to <name>_0.
+CH_TTL_TABLES = {"query_log", "query_thread_log", "query_views_log", "query_metric_log", "trace_log", "text_log", "metric_log",
+                 "asynchronous_metric_log", "error_log", "part_log", "processors_profile_log", "background_schedule_pool_log"}
+
+
+def test_clickhouse_system_logs_keep_seven_days():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(ROOT / "deploy" / "langfuse-clickhouse-system-log-ttl.xml").getroot()
+    assert root.tag == "clickhouse" and {e.tag for e in root} == CH_TTL_TABLES and len(root) == len(CH_TTL_TABLES)
+    for e in root:  # only the TTL: a database, table or engine element here would move or rebuild the table
+        assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag
+    assert "./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro" in svc("langfuse-clickhouse")["volumes"]
+    assert svc("langfuse-clickhouse")["volumes"][:2] == ["langfuse_clickhouse_data:/var/lib/clickhouse", "langfuse_clickhouse_logs:/var/log/clickhouse-server"]

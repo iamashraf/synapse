@@ -4,7 +4,7 @@
 
 An admin uploads a short document with a topic, as a draft, and approves it. A customer who is not verified asks about it in chat, and the reply lists the document under Sources. A supervisor opens that answer, checks its citation and marks it Correct. The admin then sees search settings refuse a bad value, approves a new edition that replaces the first, and withdraws it. Four parts in order: the admin, the customer, the supervisor, the admin again. About 6 minutes (60 lines).
 
-That is over the 3.5 minute target, with every E feature covered; it stays one demo. If the MP4 passes the 4 MB cap in `scripts/check_demo_assets.py`, that is an owner decision (below).
+That is over the 3.5 minute target, with every E feature covered; it stays one demo. Size plan (owner ruling): the commit that adds the MP4 raises the cap to 6 MB for j5 and j6 only, in `scripts/check_demo_assets.py` and its guard test.
 
 ## Who it is for
 

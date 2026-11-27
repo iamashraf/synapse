@@ -11,10 +11,10 @@ Bring up the demo stack and trust the local CA with [the tutorial](../docs/tutor
 | What | URL | Note |
 |---|---|---|
 | Customer page | http://help.localhost:8901/ | Chat or call |
-| Console | http://127.0.0.1:8900/ | Staff. The tutorial's http://localhost:8900/ also works |
+| Console | http://127.0.0.1:8900/ | Staff. The tutorial's http://localhost:8900/ works in dev mode only |
 | Caller simulator | http://127.0.0.1:8900/simulator | Places test calls |
-| Langfuse | https://127.0.0.1:3000/ | Traces. Keep 127.0.0.1: the cookie is bound to it |
-| Call-state | https://127.0.0.1:8800/ | A 403 means it is up |
+| Langfuse | https://127.0.0.1:3000/ | Traces. Keep 127.0.0.1: the cookie is bound to it. https needs `STACK_MTLS=1`, else http |
+| Call-state | https://127.0.0.1:8800/ | A 403 means it is up. https as for Langfuse |
 
 Sources: `e2e/demo/lib.mjs`, `deploy/compose.demo.yaml`, `synapse/console/app.py`, tutorial 03.
 
@@ -43,6 +43,8 @@ The sample bank has no unfreeze, so reset before each take ([details](reseed-dem
 | Flow | The declared steps of a line |
 | Version | A saved copy of a flow; a line points at one |
 | Step | One node of a flow, picked by call-state |
+| Call-state | The service that holds each call's record and checks every action |
+| Front door | The first AI agent on a call; it routes to a specialist |
 | Specialist agent | An AI agent with its own tools |
 | Agent | A person on the desk |
 | Tier | Caller verification: unverified, voice_verified or strong_verified |
@@ -70,130 +72,124 @@ The model proposes; code checks tier, step and the yes before any action.
 
 ## Features
 
-Demo ids map to folders in [Recordings](#recordings); none is recorded yet. Source paths are relative to `synapse/`, `synapse/console/web/src/` or `.../web/customer/src/`.
+Every row was checked against code at main 75f89183, not on a running stack. Rows marked "unverified live" still wait for an owner live check. Demo ids link to [Recordings](#recordings): none is recorded yet. Sources are under `synapse/`, the console at `synapse/console/web/src/`, or the customer page at `customer/` (`synapse/console/web/customer/src/`).
 
 ### A. Customer journeys
 
-Entry is the customer page unless stated.
+Entry is the customer page.
 
-| Feature | Gist | Steps | Demo | Needs | Source |
+| Feature | Gist | Steps | Demo (not recorded yet) | Needs | Source |
 |---|---|---|---|---|---|
-| A1 Chat | Chat with the AI on a line | Pick "Block a card now", type the problem | j1 | None | `features/chat/ChatPanel.tsx`, `features/call/LineChooser.tsx` |
-| A2 Chat verification | ID and birth date in a private field, then a one-time code | Enter C2001's values, type the code from the demo phone panel | j1 | Caller file | `workers/chat_verify.py`, ADR 0079 |
-| A3 Freeze and replace a card | The AI acts only after a yes that code checks | Ask to freeze, say yes; ask for a replacement, say yes | j1, j2 | Reset after | `workers/lost_card.py`, ADR 0005 |
-| A4 Voice call | The same lines by voice, local speech | Press Call us, allow the mic, talk | j2 | Mic or demo WAVs | `features/call/CallPanel.tsx`, ADR 0009 |
-| A5 Voice authentication | The spoken ID is matched to a voiceprint | Say C2001's ID; see "We have confirmed it is you" | j2 | C2001 enrolled | `workers/verify.py`, ADR 0006 |
-| A6 Keypad fallback | The PIN is typed, never spoken | Fail the voice check, type the PIN | j2 | Caller file | `features/call/Controls.tsx`, ADR 0004 |
-| A7 Chat to call | Switch to a call, keep the details | On "Chat to call", press Call instead | j2 | Mic or WAVs | `flows/chat_to_call_line/` |
-| A8 Ask for a person | The AI hands over; the page shows the queue place | Say "I want a person" | j3 | An agent Ready | `workers/human.py`, `workers/waiting.py` |
-| A9 Everyday requests | Balance, dispute, replace card, products, loans, general help | Ask for branch hours, a balance, a dispute | j9 | Caller file | `specialists.py`, `workers/front_door.py` |
-| A10 Feedback | Rating and comment | End the call, rate, send | j2 | None | `features/call/Feedback.tsx` |
-| A11 Forget my voice | A strong_verified caller deletes memory, then voiceprint | Verify by voice, press forget | j6 | Re-enrol after | `features/privacy/ForgetVoice.tsx`, ADR 0076, 0100 |
-| A12 Memory across calls | Code saves an episode and gated facts; the next verified call recalls them. Unverified live | Call twice as C2001 | j9 | Erase and reseed after | `memory/`, ADR 0100 |
+| A1 Chat | Chat with the AI on a line | Pick "Block a card now", type the problem | [j1](#recordings) | None | `customer/features/chat/ChatPanel.tsx` |
+| A2 Chat verification | ID and birth date in a private field, then a one-time code | Enter C2001's values, type the code from the demo phone panel | [j1](#recordings) | Caller file | `workers/chat_verify.py`, ADR 0079 |
+| A3 Freeze and replace a card | The AI acts only after a yes that code checks | Ask to freeze, say yes; ask for a replacement, say yes | [j1](#recordings), [j2](#recordings) | Reset after | `workers/lost_card.py`, ADR 0005 |
+| A4 Voice call | The same lines by voice, local speech | Press Call us, allow the mic, talk | [j2](#recordings) | Mic or demo WAVs | `customer/features/call/CallPanel.tsx`, ADR 0009 |
+| A5 Voice authentication | The spoken ID is matched to a voiceprint | Say C2001's ID. The agent says "confirmed it is you"; the page shows "Partly verified" | [j2](#recordings) | C2001 enrolled | `workers/verify.py`, ADR 0006 |
+| A6 Keypad fallback | The PIN is typed, never spoken | Fail the voice check, type the PIN | [j2](#recordings) | Caller file | `customer/features/call/Controls.tsx`, ADR 0004 |
+| A7 Chat to call | Switch to a call, keep the details | On "Start in chat, move to a call", press Call instead | [j2](#recordings) | Mic or WAVs | `flows/chat_to_call_line/` |
+| A8 Ask for a person | The AI hands over; the page shows the queue place | On "Speak to a person", say "I want a person" | [j3](#recordings) | An agent Ready | `workers/human.py` |
+| A9 Everyday requests | Balance, dispute, replace card, products, loans, general help | Ask for branch hours, a balance, a dispute | [j9](#recordings) | Caller file | `specialists.py`, `workers/front_door.py` |
+| A10 Feedback | Rating and comment | End the call, rate, send | [j2](#recordings) | None | `customer/features/call/Feedback.tsx` |
+| A11 Forget my voice | A strong_verified caller deletes memory, then voiceprint. Unverified live | Reach strong_verified (keypad or birth date), press forget | [j6](#recordings) | Re-enrol after | `customer/features/privacy/ForgetVoice.tsx`, ADR 0076 |
+| A12 Memory across calls | Code saves an episode and gated facts; the next verified call recalls them. Unverified live | Call twice as C2001 | [j9](#recordings) | Erasure blocks memory for that caller for 1 hour (`memory/app.py`) | `memory/`, ADR 0100 |
 
 ### B. Agents and flows at run time
 
-| Feature | Gist | Steps | Entry | Demo | Source |
-|---|---|---|---|---|---|
-| B1 Specialist handoff | An interrupted handoff changes nothing | Read a lost-card call's Path card | `/wall/:cid` | j1 | `workers/handoff.py`, ADR 0008 |
-| B2 Declared flow | Call-state, not the model, moves the call along the flow | Read steps and version on the Path card | `/wall/:cid` | j1, j7 | ADR NNNN-declared-call-flow |
-| B3 Call summary | A masked running summary, checked by call-state, for the next agent. Unverified live | Read Summary on a desk offer | `/desk` | j3 | `features/desk/OfferCard.tsx`, ADR 0083 |
-| B4 Guards | Checks fail closed; code speaks a fixed refusal | Ask for something off-limits | Customer page | j6 | `guard/`, ADR 0021 |
-| B5 Two flow engines | `direct` or `langgraph` behind one interface | Set `FLOW_ENGINE`, run `scripts/parity_live.sh` | Terminal | None | ADR NNNN-flow-engines |
-| B6 Provider registry | Models per role; fallback only if listed | Read `deploy/providers.toml` | Terminal | None | ADR 0055 |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
+|---|---|---|---|---|---|---|
+| B1 Specialist handoff | An interrupted handoff changes nothing | Read a lost-card call's Path card | `/wall/:cid` | [j1](#recordings) | Supervisor | `workers/handoff.py`, ADR 0008 |
+| B2 Declared flow | Call-state, not the model, moves the call along the flow | Read steps and version on the Path card | `/wall/:cid` | [j1](#recordings), [j7](#recordings) | Supervisor | ADR NNNN-declared-call-flow |
+| B3 Call summary | A masked running summary, checked by call-state, for the next agent. Unverified live | Read Summary on a desk offer | `/desk` | [j3](#recordings) | Agent | `features/desk/OfferCard.tsx`, ADR 0083 |
+| B4 Guards | Checks fail closed; code speaks a fixed refusal | Ask for something off-limits | Customer page | [j6](#recordings) | None | `guard/`, ADR 0021 |
+| B5 Two flow engines | `direct` or `langgraph` behind one interface | Set `FLOW_ENGINE`, run `scripts/parity_live.sh` | Terminal | None | Operator | ADR NNNN-flow-engines |
+| B6 Provider registry | Models per role; fallback only if listed | Read `deploy/providers.toml` | Terminal | None | Operator | ADR 0055 |
 
 ### C. A person takes over
 
-Agent login; demo j3 for every row.
-
-| Feature | Gist | Steps | Entry | Source |
-|---|---|---|---|---|
-| C1 Presence | Ready, Away with a reason, or Offline | Press Ready, Away (Break), Offline | `/desk` | `features/desk/DeskScreen.tsx` |
-| C2 Offer | Reason, tier and summary | Decline one, accept the next | `/desk` | `features/desk/OfferCard.tsx` |
-| C3 Chat reply | The agent types; the customer sees it | Accept, type, Send | `/desk/call/:cid` | `features/desk/ActiveCall.tsx` |
-| C4 Voice on the desk | The agent talks to the caller | Accept a voice offer, Join audio | `/desk/call/:cid` | spec 03 |
-| C5 Transfer | Move a live call to another queue | Transfer, pick Specialists (needs two agents) | `/desk/call/:cid` | `features/desk/TransferDialog.tsx`, ADR 0080 |
-| C6 Wrap-up | Record the outcome, return to Ready | Pick Resolved, Save | `/desk/wrapup/:cid` | `features/desk/WrapUp.tsx` |
-| C7 My calls | The agent's handled calls | Open My calls | `/desk/calls` | `app/routes.ts` |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
+|---|---|---|---|---|---|---|
+| C1 Presence | Ready, Away with a reason, or Offline. Unverified live | Press Ready, Away (Break), Offline | `/desk` | [j3](#recordings) | Agent | `features/desk/DeskScreen.tsx` |
+| C2 Offer | Reason, tier and summary | Decline one, accept the next | `/desk` | [j3](#recordings) | Agent, a queued chat | `features/desk/OfferCard.tsx` |
+| C3 Chat reply | The agent types; the customer sees it. Unverified live | Accept, type, Send | `/desk/call/:cid` | [j3](#recordings) | Agent | `features/desk/ActiveCall.tsx` |
+| C4 Voice on the desk | The agent talks to the caller | Accept a voice offer, Join audio | `/desk/call/:cid` | [j3](#recordings) | Agent, mic or WAVs | spec 03 |
+| C5 Transfer | Move a live call to another queue. Unverified live | Transfer, pick Specialists | `/desk/call/:cid` | [j3](#recordings) | Two agents | `features/desk/TransferDialog.tsx`, ADR 0080 |
+| C6 Wrap-up | Record the outcome, return to Ready | Pick Resolved, Save | `/desk/wrapup/:cid` | [j3](#recordings) | Agent | `features/desk/WrapUp.tsx` |
+| C7 My calls | The agent's handled calls | Open My calls | `/desk/calls` | [j3](#recordings) | Agent | `app/routes.ts` |
 
 Supervisor take-over, hand-back and the escalation caps arrive with the next merge: `escalation/engine.py` has `take_over`, but no route or button calls it.
 
 ### D. Supervisor
 
-Supervisor login.
+All rows need a supervisor login.
 
-| Feature | Gist | Steps | Entry | Demo | Source |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Source |
 |---|---|---|---|---|---|
-| D1 Live wall | Calls with line, version, step, tier | Filter Live, then Ended | `/wall` | j4 | `features/wall/WallScreen.tsx` |
-| D2 Call detail | Banner, facts, flow path, masked transcript | Open a wall row | `/wall/:cid` | j1, j2 | `features/wall/CallDetailScreen.tsx` |
-| D3 Actions and refusals | What the AI changed or was refused | Read both panels | `/wall/:cid` | j1, j6 | `features/actions/` |
-| D4 Listen in and whisper | Silent listening; a whisper only the agent hears | Listen in, Whisper to agent, Talk | `/wall/:cid` | j4 | `features/monitor/MonitorPanel.tsx` |
-| D5 Team | Presence counts per team | Change an agent's status | `/team` | j4 | `features/team/` |
-| D6 Queue | Waiting calls, ready agents, counts | Queue a chat while nobody is Ready | `/queue` | j4 | `features/queue/` |
-| D7 Alerts | "Long wait" past the queue's target | Wait, then Open call | `/alerts` | j4 | `callstate/staff_monitor.py` |
-| D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | j4 | `features/quality/` |
-| D9 Customer locks | Lift a PIN or birth-date lock | Type the id twice, Unlock | `/customers/locks` | j4 | `features/customers/`, ADR 0081 |
-| D10 LLM cost | Cost per call and per agent | Open the page | `/cost` | j8 | `features/cost/`, ADR 0057 |
-| D11 Routing mode | Switch call routing after a confirm (needs admin too) | Settings, Call routing, switch and back | `/settings` | j4 | `features/settings/RoutingPanel.tsx` |
+| D1 Live wall | Calls with line, version, step, tier | Filter Live, then Ended | `/wall` | [j1](#recordings), [j4](#recordings) | `features/wall/WallScreen.tsx` |
+| D2 Call detail | Banner, facts, flow path, masked transcript | Open a wall row | `/wall/:cid` | [j1](#recordings), [j2](#recordings) | `features/wall/CallDetailScreen.tsx` |
+| D3 Actions and refusals | What the AI changed or was refused. Refusals unverified live | Read both panels | `/wall/:cid` | [j1](#recordings), [j6](#recordings) | `features/actions/` |
+| D4 Listen in and whisper | Silent listening; a whisper only the agent hears | Listen in, Whisper to agent, Talk | `/wall/:cid` | [j4](#recordings) | `features/monitor/MonitorPanel.tsx` |
+| D5 Team | Presence counts per team | Change an agent's status | `/team` | [j4](#recordings) | `features/team/` |
+| D6 Queue | Waiting calls, ready agents, counts | Queue a chat while nobody is Ready | `/queue` | [j4](#recordings) | `features/queue/` |
+| D7 Alerts | "Long wait" past the queue's target | Wait, then Open call | `/alerts` | [j4](#recordings) | `callstate/staff_monitor.py` |
+| D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | [j4](#recordings) | `features/quality/` |
+| D9 Customer locks | Lift a PIN or birth-date lock. Unverified live | Type the id twice, Unlock | `/customers/locks` | [j4](#recordings) | `features/customers/`, ADR 0081 |
+| D10 LLM cost | Cost per call and per agent | Open the page | `/cost` | [j8](#recordings) | `features/cost/`, ADR 0057 |
+| D11 Routing mode | Switch call routing after a confirm (needs admin too) | Settings, Call routing, switch and back | `/settings` | [j4](#recordings) | `features/settings/RoutingPanel.tsx` |
 
 ### E. Knowledge
 
-Admin login; demo j5 for every row.
-
-| Feature | Gist | Steps | Entry | Source |
-|---|---|---|---|---|
-| E1 Upload and approve | The AI sees no draft until approved | Upload Markdown, type the name, Approve | `/knowledge/documents` | `features/documents/`, ADR 0073 |
-| E2 Withdraw | Remove an approved document from search, for good | Open it, Withdraw, confirm | `/knowledge/documents/:doc` | ADR 0078 |
-| E3 Search settings | Passages read per answer; bad values refused | Change top-k, restore | `/policies` | `features/policies/`, ADR 0029 |
-| E4 Answer with sources | The reply names its source | Ask it on the general line | Customer page | `knowledge/answers.py`, `knowledge/citations.py` |
-| E5 Answers page | Outcome, citation check, passage | Open a row | `/knowledge/answers/:aid` | `features/answers/AnswerDetailScreen.tsx` |
-| E6 Review an answer | Mark it correct or incorrect (supervisor) | Choose in the review panel, save | `/knowledge/answers/:aid` | `features/answers/ReviewPanel.tsx` |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
+|---|---|---|---|---|---|---|
+| E1 Upload and approve | The AI sees no draft until approved | Upload Markdown, type the name, Approve | `/knowledge/documents` | [j5](#recordings) | Admin | `features/documents/`, ADR 0073 |
+| E2 Withdraw | Remove an approved document from search, for good. Unverified live | Open it, Withdraw, confirm | `/knowledge/documents/:doc` | [j5](#recordings) | Admin | ADR 0078 |
+| E3 Search settings | Passages read per answer; bad values refused | Change top-k, restore | `/policies` | [j5](#recordings) | Admin | `features/policies/`, ADR 0029 |
+| E4 Answer with sources | The reply names its source | Ask it on the general line | Customer page | [j5](#recordings) | None | `knowledge/answers.py` |
+| E5 Answers page | Outcome, citation check, passage | Open a row | `/knowledge/answers/:aid` | [j5](#recordings) | Supervisor | `features/answers/AnswerDetailScreen.tsx` |
+| E6 Review an answer | Mark it correct or incorrect. Unverified live | Choose in the review panel, save | `/knowledge/answers/:aid` | [j5](#recordings) | Supervisor | `features/answers/ReviewPanel.tsx` |
 
 ### F. Safety, people and the record
 
-Admin login and demo j6 unless stated.
-
-| Feature | Gist | Steps | Entry | Source |
-|---|---|---|---|---|
-| F1 Stranger refused | "That didn't match", with no hint the account exists | Try made-up id C9876 three times | Customer chat | `workers/lines.py`, `workers/chat_verify.py` |
-| F2 Masked values | PINs, card numbers and ids show as the last 4 (supervisor; j1) | Read any transcript | `/wall/:cid` | `guard/masks.py`, `console/masking.py` |
-| F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | `features/agents/` |
-| F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | `features/tools/ToolsScreen.tsx` |
-| F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | spec 21 |
-| F6 Tool lifecycle | Draft, approve, canary, active; no delete | Move a throwaway tool along | `/tools` | `features/tools/ToolDetail.tsx` |
-| F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | `features/users/`, ADR 0050 |
-| F8 Erase a customer | Deletes memory, voiceprint and consent (superuser) | Type the id twice, Erase | `/admin/privacy` | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
-| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain (supervisor) | Filter, then Verify chain | `/audit` | `features/audit/AuditScreen.tsx`, ADR 0077 |
-| F10 Roles | The role decides nav and routes; others show "Not available" (h0) | Sign in as each role | `/` | `api/nav-by-roles.json` |
-| F11 Own settings | Password, theme and density (any login; no demo) | Open Settings | `/settings` | `features/settings/SettingsScreen.tsx` |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
+|---|---|---|---|---|---|---|
+| F1 Stranger refused | "That didn't match", with no hint the account exists | Try made-up id C9876 three times | Customer chat | [j6](#recordings) | None | `workers/lines.py` |
+| F2 Masked values | PINs, card numbers and ids show as the last 4 | Read any transcript | `/wall/:cid` | [j1](#recordings), [j6](#recordings) | Supervisor | `guard/masks.py` |
+| F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | [j6](#recordings) | Admin | `features/agents/` |
+| F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolsScreen.tsx` |
+| F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | [j6](#recordings) | Admin | spec 21 |
+| F6 Tool lifecycle | Draft, approve, canary, active; no delete | Move a throwaway tool along | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolDetail.tsx` |
+| F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | [j6](#recordings) | Admin | `features/users/`, ADR 0050 |
+| F8 Erase a customer | Deletes memory, voiceprint and consent. Unverified live | Type the id twice, Erase | `/admin/privacy` | [j6](#recordings) | Superuser | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
+| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [j6](#recordings) | Supervisor, one tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
+| F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | [h0](#recordings) | Each login | `api/nav-by-roles.json` |
+| F11 Own settings | Password, theme and density | Open Settings | `/settings` | None | Any login | `features/settings/SettingsScreen.tsx` |
 
 ### G. Builder
 
-Admin login; demo j7 for every row. Restore line bindings after a take.
+All rows need an admin login. Restore line bindings after a take.
 
-| Feature | Gist | Steps | Entry | Source |
-|---|---|---|---|---|
-| G1 Flows and versions | State and SHA-256 per version | Open a flow | `/flows` | spec 04 |
-| G2 Flow editor | A canvas; the live check blocks a broken flow | Edit a step, break an edge, undo | `/flows/:name` | `features/flows/FlowEditorScreen.tsx` |
-| G3 Compare versions | Diff two versions | Compare with | `/flows/:name` | spec 09 |
-| G4 Publish or reject | Publish runs the checks; a reject needs a reason | Publish one draft, reject another | `/flows/:name` | ADR NNNN-flow-publishing |
-| G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | `features/lines/` |
-| G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | `features/simulator/` |
-| G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | `features/builder/` |
-| G8 Overview | One card per area, recent audit rows (h0) | Open it | `/overview` | spec 43 |
+| Feature | Gist | Steps | Entry | Demo (not recorded yet) | Source |
+|---|---|---|---|---|---|
+| G1 Flows and versions | State and SHA-256 per version | Open a flow | `/flows` | [j7](#recordings) | spec 04 |
+| G2 Flow editor | A canvas; the live check blocks a broken flow | Edit a step, break an edge, undo | `/flows/:name` | [j7](#recordings) | `features/flows/FlowEditorScreen.tsx` |
+| G3 Compare versions | Diff two versions | Compare with | `/flows/:name` | [j7](#recordings) | spec 09 |
+| G4 Publish or reject | Publish runs the checks; a reject needs a reason | Publish one draft, reject another | `/flows/:name` | [j7](#recordings) | ADR NNNN-flow-publishing |
+| G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [j7](#recordings) | `features/lines/` |
+| G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | [j7](#recordings) | `features/simulator/` |
+| G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | [j7](#recordings) | `features/builder/` |
+| G8 Overview | One card per area, recent audit rows | Open it | `/overview` | [h0](#recordings) | spec 43 |
 
 ### H. Operations
 
-Terminal; demo j8 for H1 and H2, none for the rest.
+All rows run from a terminal as the operator.
 
-| Feature | Gist | Steps | Source |
-|---|---|---|---|
-| H1 Trace one call | One masked trace per call. Langfuse is shared: never reset it | Place a call, find its session | ADR 0012 |
-| H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | tutorial 10 |
-| H3 Certificates and mTLS | Local CA and mTLS on every hop. Rotation restarts services: owner GO first | `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | ADR 0052 |
-| H4 Evals and red team | Evals, prompt loop, attacks. Spends model credit | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | ADR 0026 |
-| H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | tutorial 08 |
-| H6 States screen | Every UI state on one screen, fixture build only | `/states` | `app/routes.ts` |
+| Feature | Gist | Steps | Demo (not recorded yet) | Needs | Source |
+|---|---|---|---|---|---|
+| H1 Trace one call | One masked trace per call | Place a call, find its session | [j8](#recordings) | Langfuse login. Shared: never reset it | ADR 0012 |
+| H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | [j8](#recordings) | None | tutorial 10 |
+| H3 Certificates and mTLS | Local CA and mTLS on every hop | `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | None | Owner GO: rotation restarts services | ADR 0052 |
+| H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | None | Spends model credit | ADR 0026 |
+| H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | None | None | tutorial 08 |
+| H6 States screen | Every UI state on one screen | `/states` | None | Fixture build | `app/routes.ts` |
 
 ## Recordings
 
@@ -227,4 +223,4 @@ Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md
 
 - Fictional personas and sample data only: no credentials, one-time codes, tokens or real caller data.
 - Masked values stay masked in recordings.
-- A claim not checked on the live stack says "unverified live".
+- This page was checked against code, not a live stack. A row that still waits for a live check says "unverified live".

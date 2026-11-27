@@ -132,6 +132,28 @@ def test_delete_call_removes_the_call_and_only_its_events(tmp_path):
     assert [i["call_id"] for i in s.events_after(0)[0]] == ["c2"]
 
 
+def test_delete_call_removes_only_that_calls_tries(tmp_path):
+    s = Store(str(tmp_path / "s.db"))  # a bare store has the table: delete_call must not raise "no such table"
+    s.save_call(call("c1"))
+    s.save_call(call("c2"))
+    s.conn.executemany("INSERT INTO call_tries VALUES(?,?)", [("c1", "C1001"), ("c2", "C1001")])
+    with s.tx():
+        s.delete_call("c1")
+    assert s.conn.execute("SELECT call_id FROM call_tries").fetchall() == [("c2",)]
+
+
+def test_the_retention_sweep_drops_tries_of_old_and_missing_calls(tmp_path):
+    from datetime import datetime, timezone
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    s = Store(str(tmp_path / "s.db"))
+    s.save_call(call("old", created_at=now.timestamp() - 30 * 86400 - 1))
+    s.save_call(call("edge", created_at=now.timestamp() - 30 * 86400))  # exactly at the cutoff: kept
+    s.save_call(call("new", created_at=now.timestamp() - 86400))
+    s.conn.executemany("INSERT INTO call_tries VALUES(?,'C1001')", [("old",), ("edge",), ("new",), ("gone",)])
+    s.purge_old_tries(now, 30)
+    assert sorted(s.conn.execute("SELECT call_id FROM call_tries").fetchall()) == [("edge",), ("new",)]
+
+
 def test_odd_ids_come_out_unchanged_and_are_not_sql(tmp_path):
     s = Store(str(tmp_path / "s.db"))
     cid = "x'); DROP TABLE calls;--é\n\"" + "z" * 5000

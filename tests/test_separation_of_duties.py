@@ -207,3 +207,30 @@ def test_the_rows_current_owner_counts_without_its_history(w):
     w.app.state.store.conn.execute("DELETE FROM escalation_owners WHERE call_id=?", (call["call_id"],))
     lock_pin(w)
     assert unlock(w, "sue").json()["error"]["code"] == "separation_of_duties"
+
+
+def forget_c1001(w):
+    from fastapi.testclient import TestClient
+    from synapse.tls.policies import CALLSTATE
+    from tests.test_forget_me import as_peer
+    from tests.test_staff_escalation import ORIGIN
+    c = TestClient(as_peer(w.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.post("/admin/customers/C1001/forget", headers={"X-Staff-Token": STAFF}).json() == {"done": True}
+
+
+def test_a_forget_erases_the_tries_so_a_missed_try_binds_no_more(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://lk.test:7880")
+    w = World(tmp_path, monkeypatch, memory_delete=lambda cid: 0)
+    call = locked_out_call(w)
+    forget_c1001(w)
+    assert tried(w, call["call_id"]) == []
+    assert unlock(w, "sue").json() == {"unlocked": True}  # the tries went with the customer (ADR 0081)
+
+
+def test_a_forget_leaves_the_verified_call_binding(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://lk.test:7880")
+    w = World(tmp_path, monkeypatch, memory_delete=lambda cid: 0)
+    verified_call_taken_by(w, "sue")
+    forget_c1001(w)
+    lock_pin(w)
+    assert unlock(w, "sue").json()["error"]["code"] == "separation_of_duties"  # calls.customer_id is not erased by a forget

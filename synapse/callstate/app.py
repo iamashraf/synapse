@@ -269,9 +269,6 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     # a log from before typed unknown ids were stored as NULL: the row still counts, the typed text goes
     db.execute("UPDATE dob_failure_log SET customer_id=NULL WHERE customer_id IS NOT NULL AND customer_id NOT IN (SELECT id FROM customers)")
-    # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
-    # An unknown id is never stored; nothing but that guard reads it
-    db.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
@@ -610,6 +607,7 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
+                store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
             except Exception:
                 failed += 1
             try:
@@ -1891,6 +1889,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
             revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
             bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
+            bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed (ADR 0081)
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
         return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 

@@ -2,6 +2,7 @@
 Everything runs on tmp_path fixtures; nothing here reaches a container, a volume or the live stores."""
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -106,6 +107,31 @@ def test_snapshot_reads_a_wal_database_mid_write(tmp_path):
     w.rollback()
     assert sqlite3.connect(out / "studio.db").execute("SELECT x FROM t").fetchall() == [(1,)]
     assert not list(out.glob("*-wal")) and not list(out.glob("*-shm"))
+
+
+def test_a_wal_store_that_will_not_open_read_only_is_read_from_a_private_copy(tmp_path, monkeypatch):
+    # a stopped service leaves its -wal on a :ro mount, and an older SQLite may refuse a read-only open with no -shm it can
+    # write. Mutation: without the fallback the store fails; reading the source rw would write next to it
+    stopped, src, out = tmp_path / "live", tmp_path / "src", tmp_path / "out"
+    stopped.mkdir()
+    w = sqlite3.connect(stopped / "studio.db")
+    w.execute("PRAGMA journal_mode=WAL")
+    w.execute("PRAGMA wal_autocheckpoint=0")
+    w.execute("CREATE TABLE t(x)")
+    w.execute("INSERT INTO t VALUES ('only in the wal')")
+    w.commit()
+    shutil.copytree(stopped, src)  # what the stopped service left: the db, its -wal and -shm
+    w.close()
+    before = {p.name: p.read_bytes() for p in src.iterdir()}
+    assert "studio.db-wal" in before
+
+    def refuse_ro(path):
+        raise sqlite3.OperationalError("unable to open database file")
+    monkeypatch.setattr(backup_store, "open_ro", refuse_ro)
+    assert backup_store.snapshot(src, out)["databases"] == 1
+    assert sqlite3.connect(out / "studio.db").execute("SELECT x FROM t").fetchall() == [("only in the wal",)]
+    assert {p.name: p.read_bytes() for p in src.iterdir()} == before  # the source was never written
+    assert sorted(p.name for p in out.iterdir()) == ["studio.db"]
 
 
 def test_the_cli_prints_counts_only(tmp_path):

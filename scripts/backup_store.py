@@ -15,6 +15,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,12 +37,30 @@ def is_sqlite(p: Path) -> bool:
         return f.read(16) == MAGIC
 
 
-def vacuum_into(src: Path, dst: Path) -> None:
-    c = sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=BUSY_MS / 1000)
+def open_ro(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=BUSY_MS / 1000)
+
+
+def _vacuum(c: sqlite3.Connection, dst: Path) -> None:
     try:
         c.execute("VACUUM INTO ?", (str(dst),))
     finally:
         c.close()
+
+
+def vacuum_into(src: Path, dst: Path) -> None:
+    try:
+        _vacuum(open_ro(src), dst)
+    except sqlite3.OperationalError:
+        # a WAL store of a stopped service on a :ro mount: SQLite may refuse a read-only open when it cannot write the -shm.
+        # Read a private copy of the file with its -wal and -shm instead; the source is never written. With the service
+        # running the read-only open works, so this copy never races a writer.
+        dst.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory() as t:
+            for side in ("", "-wal", "-shm"):
+                if (f := src.with_name(src.name + side)).is_file():
+                    shutil.copyfile(f, Path(t) / f.name)
+            _vacuum(sqlite3.connect(Path(t) / src.name, timeout=BUSY_MS / 1000), dst)
     d = sqlite3.connect(dst)
     try:
         for table in SCRUB.get(src.name, ()):

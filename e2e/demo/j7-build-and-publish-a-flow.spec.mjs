@@ -1,4 +1,4 @@
-// Demo j7: build and publish a flow, narrated, one seat (demo-admin-sup: admin + supervisor, for Lines and the Caller simulator).
+// Demo j7: build and publish a flow, narrated, one seat (demo-admin-sup): the admin role covers Flows, Lines and the Caller simulator; the supervisor role adds only the Audit log.
 // The admin adds a "Hand to a person" step to its own throwaway flow j7_help_line, sees the editor block Save while the step is unreached,
 // connects it, saves a draft, reviews Changes, publishes through the gate, tests it in a real chat on a phone number bound for the take,
 // after the console's real-call warning; puts the number back, finds the test chat in the Audit log, rolls back (a new draft with

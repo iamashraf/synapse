@@ -99,7 +99,7 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 ## Prerequisites
 
 - The live demo stack rebuilt from this branch once merged: added steps get ids like `escalate_1` (`fc209b5c`; older consoles make `escalate-1`, which the server refuses), the real-call warning (`90d4cb16`), the test-call role rule (`9849e8df`) and the 1280 fixes (`80a06023`).
-- The roster user `demo-admin-sup` (admin and supervisor: Flows, Lines and the Caller simulator in one seat).
+- The roster user `demo-admin-sup`. The admin role alone covers Flows, Lines and the Caller simulator; the supervisor role is there only for the Audit log chapter (`audit.read`).
 - `DEMO_FLOWS_DIR` pointing at the live stack's `flows/` (the main checkout). The spec backs it up to `$DEMO_OUT/j7-build-and-publish-a-flow/flows-backup` before its first write.
 - The `general` line ("Branch hours and fees") public and on its usual flow. `DEMO_LINE` picks another public line.
 - Nobody else using that number for the minute it points at the demo flow.

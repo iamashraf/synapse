@@ -83,8 +83,8 @@ def test_thresholds_calibrated(tmp_path, bge):
     scored = [(near_score(tmp_path / str(i), bge, a, b), label) for i, (a, b, label) in enumerate(PAIRS)]
     merged = [label for score, label in scored if score >= NEAR_DUP]
     assert len(PAIRS) == 40 and "distinct" not in merged  # a merge never loses a distinct fact
-    # the spec's "precision on dup" is 12/13 here: the one contradiction that merges is a word swap, and the update writes
-    # the newer statement, which is what a contradiction should get
+    # the spec's "precision on dup" is 12/13 (0.92) here, signed off by the owner on 2026-11-27: the one contradiction that
+    # merges is a word swap, and the update writes the newer statement, which is what a contradiction should get
     assert sum(label == "dup" for label in merged) >= 10 and merged.count("contradiction") <= 1  # 12 of 14 dups, 1 contradiction
     hard = [near_score(tmp_path / f"h{i}", bge, a, b) for i, (a, b) in enumerate(HARD_DISTINCT)]
     assert max(hard) < NEAR_DUP - 0.05  # margin under the threshold

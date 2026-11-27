@@ -10,13 +10,15 @@ ESCALATION: dict[str, str] = {
     "accepted": "Thanks for waiting. I'm putting you through to {display_name} now.",
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
     "transferred": "I'm passing you to another team. It may take a minute or two.",
+    # the escalation caps (ADR 0097); its second sentence is WAITING_NOTICE's, the fixed way to reach a person later
+    "escalation_limit": "I can't ask the team again just now, so I'll keep helping you myself. You can also start a chat or call back later.",
 }
 
 UNAVAILABLE = "I can't put you through to a person right now, so I'll keep helping you myself."  # worker-only: not a call-state directive key
 
 # a line whose agent only passes callers to a person says this, then ends, when no person can take the call
 NO_COLLEAGUE = "I am sorry, I cannot reach a colleague right now. Please call back later. Goodbye."
-DEAD_ENDS = frozenset({"nobody", "outside_hours", "timeout"})  # the directive keys after which no person is coming
+DEAD_ENDS = frozenset({"nobody", "outside_hours", "timeout", "escalation_limit"})  # the directive keys after which no person is coming
 
 _SAFE_NAME = re.compile(r"[A-Za-z .'-]{1,40}")
 

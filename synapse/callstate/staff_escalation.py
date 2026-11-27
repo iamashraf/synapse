@@ -59,6 +59,11 @@ ERRORS = {
     "target_unavailable": (409, "That queue cannot take the call right now."),
     "transfer_limit": (409, "This call cannot be transferred again."),
     "transfer_rate_limited": (429, "Too many transfer requests. Try again in a minute."),
+    "take_over_forbidden": (403, "You cannot take over calls."),
+    "take_over_refused": (409, "This call cannot be taken over."),  # unknown, no person, not live: one answer, no oracle
+    "take_over_busy": (409, "Finish your own call before you take over another."),
+    "take_over_rate_limited": (429, "Too many take-over requests. Try again in a minute."),
+    "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),  # ADR 0081
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
            "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
@@ -69,7 +74,18 @@ AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "
                 "forbidden": "role not allowed", "not_monitorable": "call not monitorable", "no_human_agent": "no human agent",
                 "monitor_busy": "monitor limit", "rate_limited": "rate_limit", "transfer_rate_limited": "rate_limit",
                 "bad_target": "escalation transfer refused", "target_unavailable": "escalation transfer refused",
-                "transfer_limit": "escalation transfer refused"}
+                "transfer_limit": "escalation transfer refused", "take_over_forbidden": "role not allowed",
+                "take_over_refused": "take-over refused", "take_over_busy": "take-over refused", "take_over_rate_limited": "rate_limit",
+                "separation_of_duties": "own call unlock refused"}
+
+
+class TakeOverBody(BaseModel):  # what the console knows of the taker: shown on the team wall, never caller data
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(None, max_length=64)
+    team: str | None = Field(None, max_length=32)
+
+
+TAKE_OVERS_PER_MIN = 5  # per supervisor: each one moves a person off a call
 
 
 class MonitorBody(BaseModel):
@@ -551,6 +567,45 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         return {"mode": out["mode"], "ws_url": os.environ.get("LIVEKIT_WS_URL"), "expires_in": TOKEN_TTL,
                 "listen": t[f"call-{call_id}"], "aside": t.get(f"call-{call_id}-aside")}
 
+    take_overs = Window(TAKE_OVERS_PER_MIN, 60.0)
+
+    @r.post("/staff/calls/{call_id}/take_over")
+    def take_over(call_id: str, body: TakeOverBody, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
+        """A supervisor the console vouches for becomes the person on a live call (R14). Checks before the call is looked
+        at: role, rate, a room that can be cleared. Any call it cannot take gets one answer. The answer is accept's handoff."""
+        rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
+        rec.who = (user.lower(), x_staff_role or "none")
+        rec.ok = "escalation taken over"
+        if x_staff_role != "supervisor":
+            raise Refused("take_over_forbidden")
+        if not take_overs.admit(user, time.monotonic()):
+            raise Refused("take_over_rate_limited")
+        if getattr(dispatcher, "remove_participant", None) is None:
+            raise Refused("media_unavailable")  # the previous person could not be taken out of the room
+        try:
+            with eng.lock:  # the previous owner read with the move
+                pre = eng.store.open_escalation_of(call_id)
+                m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team)  # a busy taker first, for any id
+                token = media.tokens.pop((call_id, user), None)
+        except EscalationRefused as e:
+            raise Refused("take_over_busy" if e.code == "taker_busy" else "take_over_refused") from None
+        except EscalationUnavailable:
+            raise Refused("unavailable") from None
+        except MediaUnavailable:
+            raise Refused("media_unavailable") from None
+        rec.eid = m.eid
+        if pre.kind != "chat" and pre.owner and pre.owner != user:
+            try:  # their desk leaves on its own; this makes sure, as a monitor stop does. The move stands either way
+                dispatcher.remove_participant(f"call-{call_id}", f"{AGENT_PREFIX}{pre.owner}")
+            except Exception as exc:
+                log.warning("take-over room removal failed: %s", type(exc).__name__)
+        monitors.taken_over(call_id, user)  # the taker's own monitor-* identity leaves too; never raises, a failed removal is owed
+        out = {"eid": m.eid, "state": m.state, "token": None if pre.kind == "chat" else token, "room": f"call-{call_id}",
+               "identity": f"{AGENT_PREFIX}{user}", "kind": pre.kind, "ws_url": os.environ.get("LIVEKIT_WS_URL")}
+        if pre.kind == "chat":
+            out.update(history_of(pre))
+        return out
+
     @r.delete("/staff/calls/{call_id}/monitor")
     def monitor_stop(call_id: str, rec: Rec = Depends(closing), user: str = Depends(user_of), x_staff_role: str = Header("")):
         rec.call_id = call_id if CALL_ID.fullmatch(call_id) else None
@@ -611,10 +666,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         if body.disposition not in DISPOSITIONS:
             raise Refused("invalid_disposition")
-        last = eng.store.last_final_owned_by(user)
-        rec.eid, rec.call_id, rec.ok = last and last.eid, last and last.call_id, "escalation wrap-up saved"
-        refusing(lambda: eng.wrapup_saved(user, body.disposition))
-        return {"state": "ready", "disposition": body.disposition}
+        rec.ok = "escalation wrap-up saved"
+        state, eid = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone (ADR 0090)
+        rec.eid, rec.call_id = eid, eid and eng.store.get(eid).call_id  # the row written, or none
+        return {"state": state, "disposition": body.disposition}
 
     # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
     # row (a raised Refused is a refusal there too); `logged` writes the legacy one.
@@ -635,8 +690,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         call = ctx.worker_call(call_id, authorization)
         m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
                                          attachment=body.attachment.model_dump() if body.attachment else person_note(call, body.reason),
-                                         kind="chat" if call.get("channel") == "chat" else "voice"))
+                                         kind="chat" if call.get("channel") == "chat" else "voice",
+                                         admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
         rec.eid = m.eid
+        if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI (ADR 0097)
+            rec.ok = request.scope.setdefault("state", {})["act_reason"] = "escalation limit"  # the chain row too, still ok
         if m.mode == "waiting":
             enter_escalate_step(ctx, call_id)
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}

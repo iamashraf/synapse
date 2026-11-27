@@ -14,8 +14,6 @@ class Session:
     keypad: str
     channel: str
     line: str
-    token: str | None
-    livekit_url: str | None
     created: float
     last_seen: float
     streams: int = 0

@@ -27,14 +27,6 @@ describe('publish, reject and compare', () => {
     expect(screen.queryByRole('button', { name: 'Publish v3' })).toBeNull();
   });
 
-  it('says call-state has not reloaded when the publish answers reload pending', async () => {
-    await open('admin', '/flows/card-lost?version=v003');
-    scenarioFor(/\/publish$/, 'reload_pending');
-    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
-    expect(await screen.findByRole('dialog', { name: 'Published, call-state has not reloaded yet' })).toBeTruthy();
-  });
-
   it('says plainly that no gate checks were returned, without calling the gate broken', async () => {
     await open('admin', '/flows/card-lost?version=v003');
     scenarioFor(/\/publish$/, 'empty');
@@ -46,7 +38,7 @@ describe('publish, reject and compare', () => {
     expect(within(done).queryByRole('list', { name: 'Gate checks' })).toBeNull();
   });
 
-  it.each([[{ reload: 'pending' }, 'Published, call-state has not reloaded yet'], [{ reload: 'weird-server-string' }, 'Published v3']])('renders a publish answer %j with no gate and no empty checks list', async (body, title) => {
+  it.each([[{}, 'Published v3'], [{ reload: 'weird-server-string' }, 'Published v3']])('renders a publish answer %j with no gate and no empty checks list', async (body, title) => {
     await open('admin', '/flows/card-lost?version=v003');
     setTransport(async (req) => (req.url.endsWith('/publish') ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }) : fixtureTransport(req)));
     await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));

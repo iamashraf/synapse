@@ -299,6 +299,12 @@ secrets_check() {
     m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
     [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
   done
+  f="$SECRETS_DIR/demo/customer_peer_token"  # a demo direct bind, not moved to /run/secrets yet (ADR 0110); absent outside the demo
+  if [ -f "$f" ]; then
+    mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+    [ "$mode" = 600 ] || rc=1
+    printf '%-30s mode %s  (demo direct bind)\n' "demo/customer_peer_token" "$mode"
+  fi
   "$ROOT/.venv/bin/python" "$ROOT/scripts/check_compose_secrets.py" || rc=1
   return "$rc"
 }
@@ -358,6 +364,7 @@ ensure_staff_token() {
 
 # STACK_DEMO=1 only: the date-of-birth pepper call-state needs for chat verify (compose.demo.yaml mounts it read-only). One 64-hex-digit value, mode 600,
 # created once, never overwritten, never printed. Demo customers' hashes are derived from it at first start, so do not replace it on a stack that has run.
+# Also the customer peer token (ADR 0097): shared by call-state and the customer gateway, 48 hex digits, mode 600; replacing it needs both recreated.
 ensure_demo_pepper() {
   [ "${STACK_DEMO:-0}" = 1 ] || return 0
   f="$ROOT/.secrets/demo/dob_pepper"
@@ -365,6 +372,13 @@ ensure_demo_pepper() {
     mkdir -p -m 700 "$ROOT/.secrets/demo"
     t="$(openssl rand -hex 32)" || t=""
     [ "${#t}" -eq 64 ] || { echo "could not generate the demo pepper (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+  f="$ROOT/.secrets/demo/customer_peer_token"
+  if [ ! -f "$f" ]; then
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the customer peer token (openssl failed)" >&2; exit 1; }
     (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
   fi
   chmod 600 "$f"

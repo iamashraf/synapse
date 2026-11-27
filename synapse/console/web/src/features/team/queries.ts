@@ -67,7 +67,6 @@ export const teamKey = ['team-presence'] as const;
 export function useTeam() {
   return useQuery({
     queryKey: teamKey,
-    // NOT WIRED YET: gateway route missing (GET /api/team/presence).
     queryFn: ({ signal }) => request(teamPresence, { signal }),
     refetchInterval: (q) => (isSettled(q.state.error) ? false : pollControl.ms),
   });

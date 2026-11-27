@@ -13,9 +13,9 @@ export const fixtureProposal: Proposal = {
   id: 'p1', kind: 'flow', name: 'card-lost', base_rev: 3, risk: 'R1', class: 'R1', risk_raising: true, status: 'staged', issues: [],
   diff: {
     changes: [
-      { id: 'c0', path: 'steps.greet.prompt', before: 'Say hello.', after: 'Say hello and ask which card. <b>bold</b>', risk: 'R0' },
-      { id: 'c1', path: 'steps.block.tool', before: null, after: 'freeze_card', risk: 'R1' },
-      { id: 'c2', path: 'steps.old_check', removed: true },
+      { id: 'c0', path: ['steps', 'greet', 'prompt'], op: 'replace', before: 'Say hello.', after: 'Say hello and ask which card. <b>bold</b>', risk: 'R0' },
+      { id: 'c1', path: ['steps', 'block', 'tool'], op: 'add', before: null, after: 'freeze_card', risk: 'R1' },
+      { id: 'c2', path: ['steps', 'old_check'], op: 'remove', before: 'x', after: null },
     ],
     walk: { edges: 6, edges_covered: 5, issues: ['edge_uncovered'] },
   },
@@ -23,13 +23,13 @@ export const fixtureProposal: Proposal = {
 
 export const fixtureInvalidProposal: Proposal = {
   id: 'p2', kind: 'flow', name: 'branch-hours', base_rev: null, risk: 'R0', class: 'R0', risk_raising: false, status: 'invalid',
-  diff: { changes: [{ id: 'c0', path: 'steps.start', after: 'x' }] },
+  diff: { changes: [{ id: 'c0', path: ['steps', 'start'], op: 'add', before: null, after: 'x' }] },
   issues: [{ code: 'unknown_tool', path: 'steps.start.tool', message: 'This tool is not in the catalogue.' }],
 };
 
 export const fixtureNoValidatorProposal: Proposal = {
   id: 'p3', kind: 'flow', name: 'new-flow', base_rev: null, risk: 'R0', class: 'R0', risk_raising: false, status: 'invalid',
-  diff: { changes: [{ id: 'c0', path: 'steps.start', after: 'x' }] },
+  diff: { changes: [{ id: 'c0', path: ['steps', 'start'], op: 'add', before: null, after: 'x' }] },
   issues: [{ code: 'no_validator', path: '', message: 'no validator for this kind' }],
 };
 

@@ -26,7 +26,7 @@ The older engineering case artifacts were removed. Every feature and its planned
 
 Status values: VERIFIED LIVE (a ledger report proved it on a live stack, named in brackets), UNVERIFIED, NOT BUILT. Basis: main `d40ac45a`.
 
-Counts: VERIFIED LIVE 18, UNVERIFIED 18, NOT BUILT 4 (total 40).
+Counts: VERIFIED LIVE 18, UNVERIFIED 20, NOT BUILT 2 (total 40).
 
 | # | Step | Where | Expected | Status |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Counts: VERIFIED LIVE 18, UNVERIFIED 18, NOT BUILT 4 (total 40).
 | 9 | Replacement card order | Lost-card line | order_card 200, no escalation | VERIFIED LIVE (merge-deploy-round8) |
 | 10 | First line after handoff, no stray fallback | Main and lost-card lines | Only "Sure, I'll put you through" | VERIFIED LIVE (merge-deploy-round8) |
 | 11 | Main-line transfer to general help | Main line chat | Handoff 200, hours with source | VERIFIED LIVE (merge-deploy-round8) |
-| 12 | products_loans handoff | Main line chat | Handoff to products_loans | UNVERIFIED |
+| 12 | products_loans handoff | Main line chat | Handoff to products_loans | UNVERIFIED live; offline proof `tests/test_products_loans_handoff.py` (main_line v004, masked context) |
 | 13 | Human escalation, agent desk accept | Console agent desk | Offer, accept, hand-back | UNVERIFIED (needs an agent sign-in in a browser; not re-run) |
 | 14 | Voice call, scripted WAV caller | `e2e/demo/wav_caller.py` | greeted, agent_heard, end 200 | VERIFIED LIVE (tutorial-build: main line, identities on, d40ac45a) |
 | 15 | Browser voice call with microphone | Caller page, "Call us" | Greeting, reply | UNVERIFIED |
@@ -54,7 +54,7 @@ Counts: VERIFIED LIVE 18, UNVERIFIED 18, NOT BUILT 4 (total 40).
 | 22 | Own password change, activation | `/api/me/password`, `/api/activate` | Works | UNVERIFIED |
 | 23 | Flow publish and bind v005 | `python -m synapse.flow` | lost_card_line@v005 active | VERIFIED LIVE (merge-deploy-round8) |
 | 24 | Studio in browser: new flow, publish, bind | Console Flows and Lines | Version used on next call | UNVERIFIED |
-| 25 | Studio assistant after limit lift | Builder chat | Answers | UNVERIFIED |
+| 25 | Studio assistant after limit lift | Builder chat (`stack.sh studio` starts it) | Answers | UNVERIFIED live; offline `tests/test_console_studio.py` with a fake model |
 | 26 | Policies, tools, teams screens | Console admin | Edit and restore | UNVERIFIED |
 | 27 | Langfuse traces of new calls | https://127.0.0.1:3000/ | Trace per call | UNVERIFIED |
 | 28 | Identities on, log mode | Call-state audit | No mismatch rows, chain verifies | VERIFIED LIVE (identities-live-log-mode) |
@@ -66,7 +66,7 @@ Counts: VERIFIED LIVE 18, UNVERIFIED 18, NOT BUILT 4 (total 40).
 | 34 | Image hygiene (rmi by tag, no prune) | `podman images` | Only keep-set remains | VERIFIED LIVE (merge-deploy-round8) |
 | 35 | `stack.sh reset` and `down` guards | `stack.sh` | Langfuse volumes untouched | UNVERIFIED (tests only) |
 | 36 | Langfuse tenant teardown, retention, disk alerts | `stack.sh` | n/a | NOT BUILT |
-| 37 | Voiceprint auth | n/a | n/a | NOT BUILT |
-| 38 | Observer grader and GEPA loop | n/a | n/a | NOT BUILT |
+| 37 | Voiceprint auth | Voice call, `synapse/voiceprint` | Voice match gives `voice_verified` | UNVERIFIED (built: ADRs 0065, 0066, 0082) |
+| 38 | Observer grader and GEPA loop | Observer: `python -m synapse.control`, compose profile `observer`. Loop: `python -m synapse.loop` | Signals written; a candidate prompt proposed | UNVERIFIED (built; neither is started by `stack.sh up`) |
 | 39 | LangGraph parity run | `scripts/parity_live.sh` | Same steps | UNVERIFIED |
 | 40 | MoQ transport | n/a | n/a | NOT BUILT (ADR 0011) |

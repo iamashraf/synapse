@@ -32,8 +32,12 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 - It shows no card id, customer id or refusal reason. Each view writes one audit row (`calls.watch`, reason `ok`).
 - It does not prove anything. It is not a check of the audit chain.
 
-## Known stubs
+## Privacy page
 
-The Privacy page is a stub. The agent Desk and some list pages have limited content. 
+The superuser's Privacy page erases one customer. Call-state deletes their memory first, then their voiceprint and voice consent. Transcripts and Langfuse traces are not erased.
+
+- The customer id is typed twice: once in the form, once in the confirm dialog. It is never shown again.
+- It cannot be undone. A session may erase 3 times a minute.
+- The audit row keeps only a two-digit tail of the id.
 
 Verified: row 16. Rows 17 to 19 are unverified in a browser.

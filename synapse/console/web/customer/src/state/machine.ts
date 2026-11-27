@@ -27,7 +27,7 @@ export interface State {
   readonly ctx: boolean;
   readonly muted: boolean;
   readonly seconds: number;
-  readonly queue: { readonly position: number; readonly etaMinutes?: number } | null;
+  readonly queue: { readonly position?: number; readonly etaMinutes?: number } | null;
   readonly agent: string | null;
   readonly items: readonly Item[];
   readonly typing: boolean;
@@ -86,13 +86,17 @@ function session(s: State, e: TransportEvent): State {
       if (e.state === 'reconnecting') return { ...s, call: 'recon' };
       return { ...s, call: liveFace(s) };
     case 'queue': {
-      const queue = e.etaMinutes === undefined ? { position: e.position } : { position: e.position, etaMinutes: e.etaMinutes };
+      const queue = { ...(e.position === undefined ? {} : { position: e.position }), ...(e.etaMinutes === undefined ? {} : { etaMinutes: e.etaMinutes }) };
       const live = s.call === 'live' || s.call === 'hold' || s.call === 'agent';
-      return { ...s, queue, call: live && s.mode === 'call' ? 'hold' : s.call };
+      return { ...s, queue, agent: null, call: live && s.mode === 'call' ? 'hold' : s.call }; // queued again (a transfer): nobody is with the customer
     }
     case 'agent':
       if (e.state === 'joined' && s.agent === e.name) return s;
-      if (e.state === 'left') return { ...s, agent: null, call: s.call === 'agent' ? (s.queue ? 'hold' : 'live') : s.call };
+      if (e.state === 'left') {
+        // also the assistant taking a timed-out queue back: the banner goes; the line only when a person was here, so a repeat adds none
+        const back = { ...s, agent: null, queue: null, call: s.call === 'agent' || s.call === 'hold' ? 'live' as const : s.call };
+        return s.agent === null ? back : sys(back, t('s_left'));
+      }
       return sys({ ...s, agent: e.name, queue: null, call: s.mode === 'call' && s.call !== 'recon' ? 'agent' : s.call }, t('s_joined', e.name));
     case 'message':
       if (s.items.some((i) => i.id === e.id)) return s;

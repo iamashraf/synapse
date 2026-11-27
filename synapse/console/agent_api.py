@@ -258,6 +258,15 @@ def build_router(calls: CallsConfig) -> APIRouter:
         # the answer carries LiveKit tokens: they go to the supervisor untouched and are never logged; the audit rows hold the call id and mode only
         return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/monitor", body.model_dump(), f"monitor.start.{body.mode}", supervisor(who), call_id=call_of(call_id))
 
+    @mon.post("/api/calls/{call_id}/take-over")
+    async def take_over(call_id: str, request: Request, who: Subject = Depends(require("calls.take_over"))):
+        # the taker's name and team come from the console's own records, never the browser; the answer is accept's handoff
+        if not CALL_ID.fullmatch(call_id):  # call-state's answer for an unknown call: malformed and unknown look the same (ADR 0098)
+            raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
+        team = request.app.state.ctx.users.team_of(who.user.id)
+        body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id))
+
     @mon.post("/api/calls/{call_id}/monitor/renew")
     async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
         # the lease: only a session that still holds calls.monitor can renew, so a removed role lapses within the lease; not audited (periodic)

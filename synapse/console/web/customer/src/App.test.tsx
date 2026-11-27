@@ -48,20 +48,14 @@ describe('first visit and the call', () => {
     expect(transport.switchChannel).toHaveBeenCalledWith('call');
     expect(transport.start).not.toHaveBeenCalled();
   });
-  it('mute, hang up and the keypad work from the keyboard-reachable controls', async () => {
+  it('mute and hang up work from the keyboard-reachable controls, and there is no phone-menu pad', async () => {
     const { transport, emit, open, user } = setup();
     open('call');
     emit({ type: 'call', state: 'live' });
     await user.click(screen.getByRole('button', { name: 'Mute' }));
     expect(transport.mute).toHaveBeenCalledWith(true);
     expect(await screen.findByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Keypad' }));
-    const pad = screen.getByRole('group', { name: 'Keypad' });
-    await user.click(within(pad).getByRole('button', { name: '5' }));
-    expect(transport.keypad).toHaveBeenCalledWith({ dtmf: '5' });
-    within(pad).getByRole('button', { name: '1' }).focus();
-    await user.keyboard('7');
-    expect(transport.keypad).toHaveBeenLastCalledWith({ dtmf: '7' });
+    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull(); // nothing on the server reads menu keys (ADR 0095)
     await user.click(screen.getByRole('button', { name: 'End call' }));
     expect(transport.hangup).toHaveBeenCalledOnce();
   });
@@ -123,6 +117,14 @@ describe('dial a number', () => {
     await user.clear(field());
     await user.type(field(), '+15550100123');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
+  });
+  it.each([undefined, '+15550100123'])('a call refused at the per-connection cap says so, never "too fast" (number %s)', async (num) => {
+    const { transport, user } = setup();
+    transport.start.mockRejectedValueOnce(new TransportError('too_many_calls'));
+    await screen.findAllByRole('radio');
+    if (num) await user.type(field(), num);
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many calls are open from your connection. End one, then try again.');
   });
   it('an unknown number gets the generic line message and never echoes the number', async () => {
     const { transport, user } = setup();
@@ -199,7 +201,19 @@ describe('chat', () => {
     expect(screen.getByText('You are number 2 in the queue.')).toBeInTheDocument();
     emit({ type: 'agent', state: 'joined', name: 'Sam' });
     expect(within(screen.getByRole('log')).getByText('Sam has joined the chat')).toBeInTheDocument();
-    expect(screen.getByText('Sam, a person', { selector: '.pill' })).toBeInTheDocument();
+    expect(screen.getByText('A person', { selector: '.pill' })).toBeInTheDocument();
+  });
+  it('a queue with no position shows fixed words, and a person leaving says the assistant is back', () => {
+    const { emit, open } = setup();
+    open('chat');
+    emit({ type: 'queue' });
+    expect(screen.getByText('A person will join this chat soon.')).toBeInTheDocument();
+    expect(screen.queryByText(/in the queue/)).toBeNull();
+    emit({ type: 'agent', state: 'joined', name: 'A colleague' });
+    expect(within(screen.getByRole('log')).getByText('A colleague has joined the chat')).toBeInTheDocument();
+    emit({ type: 'agent', state: 'left' });
+    expect(within(screen.getByRole('log')).getByText('The person has left. The assistant is helping you again.')).toBeInTheDocument();
+    expect(screen.getByText('Automated assistant', { selector: '.pill' })).toBeInTheDocument();
   });
 });
 

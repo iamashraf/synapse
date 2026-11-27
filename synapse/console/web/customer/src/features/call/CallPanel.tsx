@@ -151,7 +151,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
       <>
         <Status><Pill tone="warning" icon="clock">{t('hold_status')}</Pill></Status>
         <Display label={label} seconds={state.seconds} />
-        <Alert icon="clock" role="status" title={t('hold_pos', state.queue?.position ?? 1)}>
+        <Alert icon="clock" role="status" title={state.queue?.position === undefined ? t('hold_wait') : t('hold_pos', state.queue.position)}>
           {state.queue?.etaMinutes === undefined ? null : <>{t('hold_eta', state.queue.etaMinutes)}<br /></>}
           {t('hold_note')}
         </Alert>
@@ -190,7 +190,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
       </>
     );
   }
-  const whoPill = who === 'human' ? <Pill tone="human" icon="headset">{t('who_human', state.agent ?? '')}</Pill> : who === 'ai' ? <Pill tone="ai" icon="bot">{t('who_ai')}</Pill> : null;
+  const whoPill = who === 'human' ? <Pill tone="human" icon="headset">{t('who_person')}</Pill> : who === 'ai' ? <Pill tone="ai" icon="bot">{t('who_ai')}</Pill> : null;
   return (
     <section className={`panel ${who} ${down ? 'off' : ''}`.replace(/\s+/g, ' ').trim()} id="call" aria-labelledby="h-call">
       <header>

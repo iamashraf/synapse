@@ -33,11 +33,8 @@ import type {
   parseValidation,
   parseCallList,
   parseMe,
-  parseMyStats,
   parseNavEntry,
   parsePresenceAck,
-  parseQueueList,
-  parseTeam,
 } from './schemas';
 
 export type { Infer, JsonValue, Parser } from './validate';
@@ -56,6 +53,7 @@ export const PERMISSIONS = [
   'calls.read',
   'calls.watch',
   'calls.monitor',
+  'calls.take_over',
   'cost.read',
   'desk.handle',
   'desk.transfer',
@@ -101,14 +99,11 @@ export interface RetrievalBody {
 
 export type Me = Infer<typeof parseMe>;
 export type NavEntry = Infer<typeof parseNavEntry>;
-export type MyStats = Infer<typeof parseMyStats>;
 export type PresenceAck = Infer<typeof parsePresenceAck>;
 export type CallSummary = Infer<typeof parseCall>;
 export type CallDetail = Infer<typeof parseCallDetail>;
 export type CallList = Infer<typeof parseCallList>;
 export type Health = Infer<typeof parseHealth>;
-export type QueueList = Infer<typeof parseQueueList>;
-export type Team = Infer<typeof parseTeam>;
 
 export type Presence = PresenceAck['presence'];
 

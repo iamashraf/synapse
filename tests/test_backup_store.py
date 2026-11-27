@@ -410,3 +410,26 @@ def test_the_runbook_command_restores_in_a_fresh_process(tmp_path, live):
     assert json.loads(r.stdout)["facts_removed"] == 1 and "C1001" not in r.stdout + r.stderr
     assert scan(tmp_path / "staging", CANARY) == []
     assert list(cwd.rglob("*")) == []  # Mem0 wrote nothing (config.json) outside the staged folder
+
+
+def test_restore_erases_the_call_tries_of_a_forgotten_customer_up_to_the_forget(tmp_path, live):
+    """call_tries (ADR 0081) names customers a call typed and missed. A forget_customer erasure takes the customer's tries of
+    calls that started by then; a call after the forget, and another customer, keep theirs. A backup from before the table restores."""
+    c, clock, mem, st = live
+    plant(c)
+    db = sqlite3.connect(st)
+    db.execute("CREATE TABLE calls(id TEXT PRIMARY KEY, created_at REAL)")
+    db.execute("CREATE TABLE call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
+    db.execute("INSERT INTO calls VALUES('early', ?)", (clock().timestamp(),))
+    db.executemany("INSERT INTO call_tries VALUES('early', ?)", [("C1001",), ("C1002",)])  # a row the live forget missed
+    clock.t += timedelta(hours=1)
+    assert c.delete("/customers/C1001/memory", headers=STAFF).status_code == 200
+    clock.t += timedelta(hours=1)
+    db.execute("INSERT INTO calls VALUES('late', ?)", (clock().timestamp(),))
+    db.execute("INSERT INTO call_tries VALUES('late', 'C1001')")
+    db.commit()
+    db.close()
+    old = take(tmp_path / "backups", "20261101-000000", mem, st)
+    backup_store.restore(old, tmp_path / "staging", ledgers=[mem / "audit.jsonl"])
+    s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
+    assert sorted(s.execute("SELECT call_id, customer_id FROM call_tries").fetchall()) == [("early", "C1002"), ("late", "C1001")]

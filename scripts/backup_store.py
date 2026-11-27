@@ -196,6 +196,10 @@ def reapply_voice(st: Path, staff: dict[str, datetime], newer: list[Path]) -> in
         for row in c.execute("SELECT customer_id, status, at FROM voice_optout WHERE customer_id=?", (cid,)).fetchall():
             if row not in optout and row[2] <= t.timestamp():
                 c.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='call_tries'").fetchone():  # a backup from before the table has none
+        for cid, t in staff.items():  # no proof needed: a try only feeds a guard (ADR 0081), so erasing one more is safe
+            c.execute("DELETE FROM call_tries WHERE customer_id=? AND call_id NOT IN (SELECT id FROM calls WHERE created_at > ?)",
+                      (cid, t.timestamp()))
     c.execute("VACUUM")
     c.close()
     return removed

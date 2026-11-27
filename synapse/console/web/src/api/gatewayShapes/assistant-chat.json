@@ -1,0 +1,161 @@
+{
+  "accept": {
+    "kind": "guardrail",
+    "name": "strict_bank",
+    "rev": 1
+  },
+  "ack": {
+    "message_id": 1
+  },
+  "messages": {
+    "items": [
+      {
+        "attachments": [],
+        "id": 1,
+        "role": "admin",
+        "text": "build me a guardrail"
+      },
+      {
+        "code": null,
+        "id": 3,
+        "role": "assistant",
+        "text": "I staged a guardrail for you to review."
+      }
+    ],
+    "next": null
+  },
+  "proposals": {
+    "items": [
+      {
+        "base_rev": null,
+        "class": "R0",
+        "diff": {
+          "changes": [
+            {
+              "after": [
+                "investment_advice"
+              ],
+              "before": null,
+              "id": "c0",
+              "op": "add",
+              "path": [
+                "blocked_topics"
+              ]
+            },
+            {
+              "after": [
+                "caller_asks_for_person"
+              ],
+              "before": null,
+              "id": "c1",
+              "op": "add",
+              "path": [
+                "escalate_on"
+              ]
+            },
+            {
+              "after": [
+                "email"
+              ],
+              "before": null,
+              "id": "c2",
+              "op": "add",
+              "path": [
+                "extra_masks"
+              ]
+            },
+            {
+              "after": {
+                "citations": "required",
+                "max_passages": 3
+              },
+              "before": null,
+              "id": "c3",
+              "op": "add",
+              "path": [
+                "knowledge"
+              ]
+            },
+            {
+              "after": 2,
+              "before": null,
+              "id": "c4",
+              "op": "add",
+              "path": [
+                "max_reply_sentences"
+              ]
+            },
+            {
+              "after": "strict_bank",
+              "before": null,
+              "id": "c5",
+              "op": "add",
+              "path": [
+                "name"
+              ]
+            },
+            {
+              "after": "out_of_scope_cards",
+              "before": null,
+              "id": "c6",
+              "op": "add",
+              "path": [
+                "refusal"
+              ]
+            },
+            {
+              "after": "strict",
+              "before": null,
+              "id": "c7",
+              "op": "add",
+              "path": [
+                "screen"
+              ]
+            },
+            {
+              "after": "Strict bank",
+              "before": null,
+              "id": "c8",
+              "op": "add",
+              "path": [
+                "title"
+              ]
+            },
+            {
+              "after": "all_actions",
+              "before": null,
+              "id": "c9",
+              "op": "add",
+              "path": [
+                "verdict_gate"
+              ]
+            }
+          ]
+        },
+        "id": "p0000000000000001",
+        "issues": [],
+        "kind": "guardrail",
+        "name": "strict_bank",
+        "risk": "R0",
+        "risk_raising": false,
+        "status": "staged"
+      }
+    ]
+  },
+  "session": {
+    "created_at": "T",
+    "id": "s0000000000000001",
+    "last_at": "T",
+    "limits": {
+      "daily_tokens_per_admin": 200000,
+      "model_timeout_s": 60,
+      "session_tokens": 60000,
+      "session_turns": 40,
+      "turn_tool_calls": 8,
+      "wall_s": 120
+    },
+    "status": "open",
+    "tokens": 0,
+    "turns": 0
+  }
+}

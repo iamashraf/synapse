@@ -70,14 +70,12 @@ export function useReviewList(state: ListState) {
     queryKey: ['quality', 'list', state],
     refetchInterval: POLL_MS,
     queryFn: ({ signal }) =>
-      // NOT WIRED YET: gateway route missing (GET /api/reviews)
       request(listEndpoint(state), { signal }),
   });
 }
 
 export const reviewKey = (cid: string) => ['quality', 'review', cid] as const;
 const fetchReview = (cid: string, signal?: AbortSignal) =>
-  // NOT WIRED YET: gateway route missing (GET /api/reviews/{cid})
   request(reviewEndpoint, { params: { cid }, ...(signal ? { signal } : {}) });
 
 export function useReview(cid: string) {
@@ -89,7 +87,6 @@ export function useScore(cid: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: ScoreBody): Promise<Saved> =>
-      // NOT WIRED YET: gateway route missing (PUT /api/reviews/{cid}/score)
       request(scoreEndpoint, { params: { cid }, body }),
     onSuccess: (done) => {
       client.setQueryData<Review>(reviewKey(cid), (old) => (old ? { ...old, ...done } : old));

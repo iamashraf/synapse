@@ -5,7 +5,7 @@
  */
 import type {
   Catalogue, CallDetail, CallList, CallSummary, FlowEdge, FlowGraph, FlowIssue, FlowLayout, FlowList, FlowNode, FlowState, FlowVersion, Line,
-  Me, MyStats, NavEntry, Role, QueueList, Team, Validation,
+  Me, NavEntry, Role, Validation,
 } from '../types';
 import type { FixtureUserKey } from './control';
 import { lostCardV4, lostCardV5 } from './lostCardLine';
@@ -156,23 +156,6 @@ export const wireCallDetail = ({ traceRef, traceUrl, graphRef, ...item }: CallDe
 export function callList(items: readonly CallSummary[]): CallList {
   return { items: [...items], next: null };
 }
-
-export const fixtureStats: MyStats = { callsToday: 14, averageHandleSeconds: 312 };
-
-export const fixtureQueues: QueueList = {
-  queues: [
-    { id: 'q-cards', name: 'Cards', waiting: 2 },
-    { id: 'q-accounts', name: 'Accounts', waiting: 0 },
-  ],
-};
-
-export const fixtureTeam: Team = {
-  members: [
-    { id: 'u-agent-1', name: 'Ava Agent', presence: 'ready' },
-    { id: 'u-agent-2', name: 'Bo Agent', presence: 'on_call' },
-    { id: 'u-agent-3', name: 'Cy Agent', presence: 'not_ready' },
-  ],
-};
 
 export const fixtureCatalogue: Catalogue = {
   stepTypes: [

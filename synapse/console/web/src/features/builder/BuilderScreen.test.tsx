@@ -46,6 +46,7 @@ describe('builder chat', () => {
     expect(within(card).getAllByText('Raises risk').length).toBeGreaterThan(0);
     expect(within(card).getByText('Waiting for you')).toBeTruthy();
     expect(within(card).getByText('steps.greet.prompt')).toBeTruthy();
+    expect(['Changed', 'Added', 'Removed'].map((label) => within(card).getAllByText(label).length)).toEqual([1, 1, 1]);  // from each change's op
     expect(within(card).getByText(/5 of 6 paths covered/)).toBeTruthy();
     expect(within(card).getByText(/1 problem found/)).toBeTruthy();
   });

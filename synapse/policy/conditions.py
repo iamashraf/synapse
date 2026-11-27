@@ -33,7 +33,7 @@ def origin_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
 
 @condition("admitted")
 def admitted(s: Subject, r: Resource, ctx: Context) -> str | None:
-    return r.attrs["admit_refusal"]  # the limiter's reason, read first as a fact: rate_limit, client_cap, concurrent_cap
+    return r.attrs["admit_refusal"]  # the limiter's reason, read first as a fact: rate_limit, client_cap, peer_cap, concurrent_cap
 
 
 @condition("bound_to_call")

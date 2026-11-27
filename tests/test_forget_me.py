@@ -197,7 +197,7 @@ def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env
     assert audit(env_strong)[-1]["actor"] == "console"
     unlock = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     for kind in ("dob", "pin"):  # the console's lock page may lift either lock too (nothing is locked here)
-        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers=STAFF).json() == {"unlocked": False}
+        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers={**STAFF, "X-Staff-User": "sam"}).json() == {"unlocked": False}  # the console names its supervisor (ADR 0081)
 
 
 @pytest.mark.parametrize("kind", ["dob", "pin"])
@@ -210,7 +210,7 @@ def test_the_unlocks_accept_retention_and_the_console_and_no_other_peer(env_stro
     for peer in ("retention", "console"):
         c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
         assert c.post(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403  # still needs the staff token
-        assert c.post(path, headers=STAFF).json() == {"unlocked": False}
+        assert c.post(path, headers={**STAFF, "X-Staff-User": "sam"} if peer == "console" else STAFF).json() == {"unlocked": False}
     assert [r["actor"] for r in audit(env_strong) if r["action"] == f"{kind}_unlock"] == ["retention", "console"]
 
 
@@ -798,3 +798,18 @@ def test_a_staff_forget_clears_the_recall_of_a_live_call(env_strong, tmp_path, m
     assert put().status_code == 204 and record(e)["recall"]
     assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     assert record(e)["recall"] == [] and put().status_code == 409
+
+
+def test_a_forget_erases_the_customers_call_tries_from_every_file(tmp_path, mem):
+    """call_tries (ADR 0081) names a customer a call typed and missed: the forget takes those rows, another customer's stay.
+    The customer row and the call's own customer_id remain by design, so the canary is the stored (call id, customer id) pair."""
+    e = make_env(tmp_path, memory_delete=mem)
+    for cid in ("C1001", "C1002"):
+        assert keypad(e, cid=cid, pin="0000").status_code == 401
+    tries = lambda: e.app.state.bank.execute("SELECT customer_id FROM call_tries ORDER BY customer_id").fetchall()  # noqa: E731
+    assert tries() == [("C1001",), ("C1002",)]
+    canary = (e.id + "C1001").encode()  # a row's text values sit back to back in the table and in its key index
+    assert any(canary in p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())  # present before: a clean scan means something
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert tries() == [("C1002",)]
+    assert [p for p in tmp_path.rglob("*") if p.is_file() and canary in p.read_bytes()] == []

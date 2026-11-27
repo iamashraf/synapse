@@ -913,6 +913,45 @@
         "title": "ConnectorIn",
         "type": "object"
       },
+      "Consults": {
+        "properties": {
+          "answer_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Rate"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "median_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Seconds"
+          }
+        },
+        "title": "Consults",
+        "type": "object"
+      },
       "CostReport": {
         "properties": {
           "roles": {
@@ -1937,18 +1976,6 @@
         "properties": {
           "gate": {
             "$ref": "#/components/schemas/GateOut"
-          },
-          "reload": {
-            "anyOf": [
-              {
-                "const": "pending",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reload"
           },
           "state": {
             "const": "active",
@@ -3267,15 +3294,110 @@
         "title": "Waiting",
         "type": "object"
       },
+      "Window": {
+        "description": "Every measure is null when its denominator is 0 (no data), never 0. Rates are 0 to 1.",
+        "properties": {
+          "asa_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asa Seconds"
+          },
+          "consults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Consults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "containment_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Containment Rate"
+          },
+          "escalation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Rate"
+          },
+          "handle_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle Seconds"
+          },
+          "returned_to_ai": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned To Ai"
+          },
+          "service_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Level"
+          }
+        },
+        "title": "Window",
+        "type": "object"
+      },
       "Windows": {
         "properties": {
           "hour": {
-            "title": "Hour",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Window"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "today": {
-            "title": "Today",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Window"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "Windows",
@@ -4560,6 +4682,43 @@
           }
         },
         "summary": "Call Refusals"
+      }
+    },
+    "/api/calls/{call_id}/take-over": {
+      "post": {
+        "operationId": "take_over_api_calls__call_id__take_over_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Over"
       }
     },
     "/api/catalogue": {

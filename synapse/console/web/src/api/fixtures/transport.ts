@@ -6,11 +6,11 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
-  fixtureStats, fixtureTeam, currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
+  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
 import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
 
@@ -24,7 +24,6 @@ interface Context {
   readonly body: unknown;
   readonly permissions: readonly string[];
   readonly empty: boolean;
-  readonly reloadPending: boolean;
   readonly scenario: string | undefined;
 }
 
@@ -98,17 +97,12 @@ let myPresence: PresenceAck['presence'] = 'ready';
 const routes: readonly Route[] = [
   route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
   route('GET', '/api/health', () => ({ status: 200, body: { ok: true, dev_banner: true } })),
-  route('GET', '/api/me/stats', () => ({ status: 200, body: fixtureStats })),
   route('PUT', '/api/me/presence', ({ body }) => {
     const wanted = (body as { presence?: unknown } | undefined)?.presence;
     if (wanted !== 'ready' && wanted !== 'not_ready') return failure(422, 'invalid_presence', 'Presence must be ready or not ready.');
     myPresence = wanted;
     return { status: 200, body: { presence: myPresence } };
   }, 'calls.read'),
-  route('GET', '/api/queue', ({ empty }) => ({
-    status: 200,
-    body: empty ? { queues: [] } : fixtureQueues,
-  })),
   route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
     const found = fixtureCallDetails.find((call) => call.id === params['id']);
@@ -178,7 +172,7 @@ const routes: readonly Route[] = [
     const saved = fixtureSaveDraft(params['name'] ?? '', graph, layout ?? null);
     return { status: 201, body: { ...saved, state: 'candidate' } };
   }, 'flows.draft'),
-  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params, empty, reloadPending }) => {
+  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params, empty }) => {
     const name = params['name'] ?? '';
     const version = params['version'] ?? '';
     const found = fixtureFlowVersion(name, version);
@@ -187,7 +181,7 @@ const routes: readonly Route[] = [
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
     const checks = empty ? [] : ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
     fixturePublish(name, version);
-    return { status: 200, body: { state: 'active', ...(reloadPending ? { reload: 'pending' } : {}), gate: { ok: true, checks } } };
+    return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
   }, 'flows.publish'),
   route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) => {
     const name = params['name'] ?? '';
@@ -284,6 +278,10 @@ const routes: readonly Route[] = [
       : failure(422, 'invalid_request', 'The request is not valid.');
   }, 'calls.monitor'),
   route('POST', '/api/calls/{id}/monitor/renew', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
+  route('POST', '/api/calls/{id}/take-over', ({ params, scenario }) => {
+    const call = fixtureCallDetails.find((c) => c.id === params['id']);
+    return fixtureTakeOver(params['id'] ?? '', call !== undefined && call.state !== 'ended', scenario);
+  }, 'calls.take_over'),
   route('DELETE', '/api/calls/{id}/monitor', () => ({ status: 200, body: { ok: true } }), 'calls.monitor'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
@@ -291,7 +289,6 @@ const routes: readonly Route[] = [
       ? (fixtureWrapped(), { status: 200, body: { state: 'ready', disposition } })
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),
-  route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -348,7 +345,7 @@ function handle(request: TransportRequest): Reply {
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
-    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', reloadPending: request.scenario === 'reload_pending', scenario: request.scenario });
+    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', scenario: request.scenario });
   }
   return failure(404, 'not_found', 'There is no such route.');
 }

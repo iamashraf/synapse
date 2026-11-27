@@ -1,5 +1,5 @@
 /** Validators for the builder assistant routes (branch track-builder-chat, synapse/studio/api/assistant.py). */
-import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str } from './validate';
+import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str, type Parser } from './validate';
 
 export const parseChatSession = object({ id: str, status: str, turns: num, tokens: num });
 
@@ -18,11 +18,14 @@ export const parseChatMessages = object({
   next: nullable(num),
 });
 
-/** The differ's change: only `id` is promised. The rest is read when present (a stand-in differ sends path, after, removed). */
+/** The studio's key path (a list, so a key holding a dot stays one key), shown as one dotted label. */
+const keyPath: Parser<string> = (value, path = '$') => arrayOf(str)(value, path).join('.');
+
+/** The differ's change (synapse/studio/assistant/staging.py diff_bodies). Only `id` is promised; the rest is read when present. */
 const parseChange = object({
   id: str,
-  path: optional(str),
-  removed: optional(bool),
+  path: optional(keyPath),
+  op: optional(literal('add', 'remove', 'replace')),
   before: optional(jsonValue),
   after: optional(jsonValue),
   risk: optional(str),

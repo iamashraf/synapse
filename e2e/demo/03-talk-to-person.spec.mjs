@@ -101,7 +101,7 @@ test('demo-03 talk to a person: the assistant hands the call to staff on the age
 
     await test.step('6 staff end the call and save the wrap-up', async () => {
       await caption(desk, 'The staff member ends the call and records how it went', { bottom: 120 });
-      await desk.getByRole('button', { name: 'End call' }).click();
+      await desk.getByRole('button', { name: 'Hand back to AI' }).click();
       await expect(desk.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 30000 });
       await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved');
       await kase.shot(desk, '08-wrap-up');

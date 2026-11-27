@@ -201,3 +201,39 @@ def test_no_call_state_configured_is_503(tmp_path):
 
 def test_a_bad_state_filter_is_422(env):
     assert env.sup.get("/api/reviews?state=everything").status_code == 422
+
+
+# ---- separation of duties (ADR 0081): a call you handled is scored by someone else -------------------------------
+
+def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
+    env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]  # sam took it over once, then bob took it from sam
+    r = env.sup.get(f"/api/reviews/{CALL}")
+    assert "handled_by" not in r.text and '"sam"' not in r.text  # the list stays inside the console
+    d = r.json()
+    assert (d["can_score"], d["can_score_reason"]) == (False, "own_call")
+    r = put(env.sup)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "own_call")
+    assert r.json()["error"]["message"] == "You handled this call, so someone else must score it."
+    rows = [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "reviews.score"]
+    assert rows == [("refused", "own_call_score")]
+    assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 0  # nothing stored
+
+
+def test_someone_who_did_not_handle_it_scores_as_before(env):
+    env.cs.calls[CALL]["handled_by"] = ["bob"]
+    assert put(env.sup).status_code == 200
+
+
+@pytest.mark.parametrize("bad", [None, "sam", {"sam": 1}, 3])
+def test_a_missing_or_malformed_handler_list_fails_closed(env, bad):
+    if bad is None:
+        del env.cs.calls[CALL]["handled_by"]
+    else:
+        env.cs.calls[CALL]["handled_by"] = bad
+    r = put(env.sup)  # call-state did not say who handled it: the existing 503, no own-call row for someone who never handled it
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "dependency_down")
+    assert "own_call_score" not in {x["reason"] for x in env.audit.rows} and env.sup.get(f"/api/reviews/{CALL}").json()["can_score"] is False
+
+
+def test_an_unknown_call_answers_404_as_before_whatever_the_handlers(env):
+    assert put(env.sup, cid="f" * 32).status_code == 404

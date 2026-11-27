@@ -129,7 +129,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (typeof data.state === 'string') lastState = data.state;
       if (repeat) return;
       if (data.state === 'person_joined') { joined = true; emit({ type: 'personJoined', at: Date.now() }); }
-      else if (data.state === 'person_left') { if (joined) emit({ type: 'personLeft', at: Date.now() }); joined = false; }
+      else if (data.state === 'person_left' || data.state === 'queued') { if (joined) emit({ type: 'personLeft', at: Date.now() }); joined = false; } // queued after a person: a transfer
       else if (data.state === 'voice_leg') emit({ type: 'voiceLeg', at: Date.now() });
       else if (data.state === 'ended') finish(typeof data.reason === 'string' && REASONS.has(data.reason) ? (data.reason as EndReason) : 'closed');
     }

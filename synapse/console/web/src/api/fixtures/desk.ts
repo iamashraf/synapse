@@ -161,10 +161,23 @@ export function fixtureWrapped(): void {
 }
 
 /** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
+/**
+ * A supervisor's take-over (POST /api/calls/{id}/take-over): a live call becomes this session's held voice call, so the
+ * desk restores it. A call that is not live, or the `take_over_refused` scenario, gets the one refusal; a held call is busy.
+ */
+export function fixtureTakeOver(callId: string, live: boolean, scenario: string | undefined): FixtureAnswer {
+  if (scenario === 'take_over_busy' || (held && !held.wrap)) return refusal(409, 'take_over_busy', 'Finish your own call before you take over another.');
+  if (scenario === 'take_over_refused' || !live) return refusal(409, 'take_over_refused', 'This call cannot be taken over.');
+  const body = { ...acceptBody(VOICE, { eid: VOICE, state: 'live', identity: 'agent-human-sam' }), call_id: callId };
+  accepted.add(VOICE);
+  held = { eid: VOICE, wrap: false, body };
+  return { status: 200, body };
+}
+
 export function fixtureMine(): Record<string, unknown> {
   if (!held) return { open: null, presence: null, reason: null };
   const { body, wrap } = held;
-  const callId = body['kind'] === 'voice' ? 'a210' : 'k1c7';
+  const callId = typeof body['call_id'] === 'string' ? body['call_id'] : body['kind'] === 'voice' ? 'a210' : 'k1c7';
   const open = {
     history: [], history_dropped: 0, ...body, call_id: callId, state: wrap ? 'wrap_up' : 'live', ...(wrap ? { token: null, ws_url: null } : {}),
     transferred: held.movedTo !== undefined, transferred_to: held.movedTo?.name ?? null,

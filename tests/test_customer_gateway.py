@@ -30,7 +30,7 @@ class Clock:
 
 class Env:
     def __init__(self, tmp_path, web=None, **kw):
-        self.seen, self.status, self.clock, self.detail = [], {}, Clock(), {}
+        self.seen, self.status, self.clock, self.detail, self.minted = [], {}, Clock(), {}, 0
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
@@ -43,6 +43,9 @@ class Env:
                 if json.loads(req.content)["channel"] == "voice":
                     d |= {"token": "ROOM-JWT", "livekit": {"ws_url": "ws://call.localhost:9980"}}
                 return httpx.Response(200, json=d)
+            if req.url.path.endswith("/token"):
+                self.minted += 1
+                return httpx.Response(200, json={"token": f"FRESH-JWT-{self.minted}", "livekit": {"ws_url": "ws://call.localhost:9980"}})
             if req.url.path.endswith("/voice-leg"):
                 return httpx.Response(200, json={"call_id": CALL, "token": "LEG-JWT", "livekit": {"ws_url": "ws://x"}})
             if req.url.path.endswith("/chat/stream"):
@@ -262,11 +265,30 @@ def test_session_route_401_stays_410_expired(env):
 def test_call_token_for_a_call_and_a_chat_to_call_switch(env):
     """M15: a chat session never takes a voice token without voice-leg; M16: a second /calls on switch."""
     env.start("call")
-    assert env.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "ROOM-JWT", "livekit_url": "ws://call.localhost:9980"}
+    assert env.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "FRESH-JWT-1", "livekit_url": "ws://call.localhost:9980"}
     e2 = Env(env.fb.parent)
     e2.start("chat")
     assert e2.c.post("/customer/call/token", json={}, headers=H).json() == {"token": "LEG-JWT", "livekit_url": "ws://x"}
     assert [p for _, p, _, _ in e2.seen] == ["/calls", f"/calls/{CALL}/voice-leg"]
+
+
+def test_each_call_token_is_minted_upstream_with_the_keypad_token_and_never_the_create_token(env):
+    """A rejoin after the create token's life (600 s) needs a new one: nothing is cached (ADR 0096)."""
+    env.start("call")
+    got = [env.c.post("/customer/call/token", json={}, headers=H).json()["token"] for _ in range(2)]
+    assert got == ["FRESH-JWT-1", "FRESH-JWT-2"]
+    asks = [x for x in env.seen if x[1] == f"/calls/{CALL}/token"]
+    assert len(asks) == 2 and all(x[0] == "POST" and x[2]["x-keypad-token"] == KEYPAD for x in asks)
+
+
+@pytest.mark.parametrize("status, want", [(404, (409, "conflict")), (403, (410, "expired")), (429, (429, "rate"))])
+def test_a_refused_call_token_is_a_fixed_code(env, status, want):
+    env.start("call")
+    env.status[f"/calls/{CALL}/token"] = status
+    r = env.c.post("/customer/call/token", json={}, headers=H)
+    assert (r.status_code, r.json()) == (want[0], {"error": want[1]}) and "UPSTREAM" not in r.text and KEYPAD not in r.text
+    if status == 429:
+        assert r.headers["retry-after"] == "7"
 
 
 def test_events_pass_through_resume_and_stream_cap(env):
@@ -510,3 +532,30 @@ def test_a_stream_the_client_never_starts_releases_its_slot(env):
             pass
     asyncio.run(go())
     assert next(iter(env.app.state.sessions.by_id.values())).streams == 0
+
+
+PEER_TOKEN = "t" * 40
+
+
+def test_with_the_peer_token_the_call_names_the_browsers_address_and_never_logs_it(tmp_path, caplog):
+    """ADR 0097. M: the peer header sent without the token (call-state ignores it), or the token in a log line."""
+    env = Env(tmp_path, peer_token=PEER_TOKEN)
+    with caplog.at_level(logging.DEBUG):
+        assert env.start().status_code == 200
+    _, path, h, _ = env.seen[-1]
+    assert path == "/calls" and h["x-synapse-peer"] == "testclient" and h["x-synapse-peer-token"] == PEER_TOKEN
+    assert PEER_TOKEN not in caplog.text
+
+
+def test_without_a_peer_token_no_peer_header_is_sent(env):
+    env.start()
+    _, _, h, _ = env.seen[-1]
+    assert "x-synapse-peer" not in h and "x-synapse-peer-token" not in h
+
+
+@pytest.mark.parametrize("detail,code", [("too many live calls", "too_many_calls"), ("too many calls", "rate"), ("all lines are busy", "rate")])
+def test_the_per_peer_live_cap_has_its_own_code_and_every_other_429_stays_rate(env, detail, code):
+    """ADR 0097. M: the cap worded as "sending messages too fast", or every 429 turned into too_many_calls."""
+    env.status["/calls"], env.detail["/calls"] = 429, detail
+    r = env.start()
+    assert (r.status_code, r.json()) == (429, {"error": code}) and KEYPAD not in r.text

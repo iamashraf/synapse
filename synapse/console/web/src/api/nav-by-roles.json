@@ -232,6 +232,13 @@
     "home": "/overview",
     "nav": [
       {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
         "group": "Monitor",
         "icon": "activity",
         "id": "calls",
@@ -374,9 +381,11 @@
     ],
     "permissions": [
       "calls.read",
+      "desk.handle",
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.take_over",
       "flows.read",
       "lines.read",
       "users.read",
@@ -548,6 +557,7 @@
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.take_over",
       "flows.read",
       "lines.read",
       "users.read",
@@ -650,6 +660,13 @@
     "home": "/wall",
     "nav": [
       {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
         "group": "Monitor",
         "icon": "activity",
         "id": "calls",
@@ -743,9 +760,11 @@
     ],
     "permissions": [
       "calls.read",
+      "desk.handle",
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.take_over",
       "flows.read",
       "lines.read",
       "users.read",

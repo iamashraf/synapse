@@ -101,6 +101,8 @@ def router(ctx: Ctx) -> APIRouter:
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
                 "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
                 "ended_at": _iso(call.get("ended_at")),
-                "owner": ctx.call_owner(call_id) if ctx.call_owner else None}  # internal: the console checks it and drops it
+                "owner": ctx.call_owner(call_id) if ctx.call_owner else None,  # internal: the console checks it and drops it
+                # internal, for the separation of duties: everyone who ever owned a row of this call; the console checks and drops it
+                "handled_by": ctx.call_handlers(call_id) if ctx.call_handlers else []}
 
     return r

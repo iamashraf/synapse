@@ -250,3 +250,37 @@ def test_restore_refuses_a_staging_folder_that_holds_files(tmp_path, live):
     (tmp_path / "staging" / "x").write_text("x")
     with pytest.raises(SystemExit, match="not empty"):
         backup_store.restore(b, tmp_path / "staging", no_newer_source=True)
+
+
+def test_a_restore_that_fails_midway_leaves_no_staging_folder(tmp_path, live, monkeypatch):
+    # mutation: building in place leaves a staging folder with memory re-applied but consent and the ledger not
+    c, clock, mem, st = live
+    plant(c)
+    old = take(tmp_path / "backups", "20261101-000000", mem, st)
+
+    def broken(*a, **k):
+        raise RuntimeError("mem0 seam moved")
+    monkeypatch.setattr("synapse.memory.mem0_store.Mem0Store.__init__", broken)
+    with pytest.raises(RuntimeError):
+        backup_store.restore(old, tmp_path / "staging", no_newer_source=True)
+    assert not (tmp_path / "staging").exists() and (tmp_path / "staging.partial").is_dir()
+    with pytest.raises(SystemExit, match="failed restore"):
+        backup_store.restore(old, tmp_path / "staging", no_newer_source=True)
+
+
+def test_the_runbook_command_restores_in_a_fresh_process(tmp_path, live):
+    # the CLI path: sys.path, MEM0_DIR and the Mem0 import happen here, not in the test process
+    c, clock, mem, st = live
+    plant(c)
+    old = take(tmp_path / "backups", "20261101-000000", mem, st)
+    clock.t += timedelta(days=1)
+    c.delete("/customers/C1001/memory", headers=STAFF)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("MEM0_DIR", "MEMORY_DB")}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "backup_store.py"), "restore", str(old), str(tmp_path / "staging"),
+                        "--ledger", str(mem / "audit.jsonl")], capture_output=True, text=True, timeout=120, cwd=cwd, env=env)
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert json.loads(r.stdout)["facts_removed"] == 1 and "C1001" not in r.stdout + r.stderr
+    assert scan(tmp_path / "staging", CANARY) == []
+    assert list(cwd.rglob("*")) == []  # Mem0 wrote nothing (config.json) outside the staged folder

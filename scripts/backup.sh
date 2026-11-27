@@ -86,8 +86,12 @@ chmod 600 "$WORK/manifest.json"
 mv "$WORK" "$BR/$TS"
 echo "backup $status: $BR/$TS"
 
-# keep the newest BACKUP_KEEP finished backups; each deleted one held erased text until now (decision 0120)
-ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
-  rm -rf "${BR:?}/$old"; echo "pruned $old"
+# keep the newest BACKUP_KEEP good backups and any failed one newer than the oldest of them; delete the rest and every
+# .partial left by a crashed run. Each deleted one held erased text until now (decision 0120). Failed runs never push out good ones.
+n=0
+ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | while read -r d; do
+  if [ "$n" -ge "$KEEP" ]; then rm -rf "${BR:?}/$d"; echo "pruned $d"; continue; fi
+  grep -q '"status":"ok"' "$BR/$d/manifest.json" 2>/dev/null && n=$((n + 1))
 done
+ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}[.]partial$' | while read -r d; do rm -rf "${BR:?}/$d"; echo "pruned $d"; done
 exit "$rc"

@@ -118,9 +118,24 @@ def test_old_backups_are_pruned_to_the_keep_count(tmp_path):
     br = tmp_path / "backups"
     for n in ("20250101-000000", "20250102-000000", "notes"):
         (br / n).mkdir(parents=True)
+        (br / n / "manifest.json").write_text('{"status":"ok"}')
+    (br / "20250103-000000.partial").mkdir()  # a crashed run: it holds data a forget may have reached since
     assert run(root, env, BACKUP_KEEP="2").returncode == 0
     left = sorted(p.name for p in br.iterdir())
     assert "20250101-000000" not in left and "20250102-000000" in left and "notes" in left and len(left) == 3
+
+
+def test_failed_backups_never_push_out_good_ones(tmp_path):
+    # mutation: counting every backup, a week of failed runs deletes the last good one
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    (br / "20250101-000000").mkdir(parents=True)
+    (br / "20250101-000000" / "manifest.json").write_text('{"status":"ok"}')
+    for n in ("20250102-000000", "20250103-000000"):
+        (br / n).mkdir()
+        (br / n / "manifest.json").write_text('{"status":"failed"}')
+    assert run(root, env, BACKUP_KEEP="2").returncode == 0
+    assert len([p for p in br.iterdir()]) == 4
 
 
 def test_langfuse_is_dumped_only_when_asked_and_with_no_password_argument(tmp_path):

@@ -34,7 +34,7 @@ A launchd job, not loaded by any script. Write it to `~/Library/LaunchAgents/loc
 </dict></plist>
 ```
 
-The operations check raises `backup_stale` when the newest backup is over 26 hours old.
+Check it ran: the newest `results/backups/<stamp>/manifest.json` shows `"status":"ok"`.
 
 ## Restore
 
@@ -48,12 +48,12 @@ The restore writes a staging folder only. Putting it in place is a manual step w
      --ledger results/stack/memory/audit.jsonl --ledger results/stack/memory/memory.db
    ```
 
-   It prints counts: `erasures`, `memory_rows_removed`, `facts_removed`, `consent_rows_removed`. Pass each live ledger that still opens. It refuses with no erasure source newer than the backup. `--no-newer-source` accepts that a forget made since may come back.
+   It builds `<staging>.partial` and renames it when every step passed; a `.partial` left behind is a failed restore, delete it. It prints counts: `erasures`, `memory_rows_removed`, `facts_removed`, `consent_rows_removed`. Pass each live ledger that still opens. It refuses with no erasure source newer than the backup. `--no-newer-source` accepts that a forget made since may come back.
 3. Stop only the service whose store you replace: `podman stop synapse-<service>-1`. Never `down` or prune: the machine is shared.
 4. Copy the staged store into place:
-   - Host folders (`memory`, `callstate-data`): copy into `results/stack/<folder>/`. Copy `memory.db` and `mem0/` together (`docs/runbooks/memory.md`).
-   - Volumes: `podman run --rm --network none -v synapse_<volume>:/dst -v /tmp/synapse-restore/<store>:/src:ro localhost/synapse-app:latest sh -c 'rm -f /dst/*-wal /dst/*-shm /dst/*-journal && cp -a /src/. /dst/'`
-   - Remove the old `-wal`, `-shm` and `-journal` files in host folders too: a leftover journal would roll the restored file back.
+   Replace the folder's contents, never copy over them: a leftover `-wal` or `-journal` file, at any depth (`mem0/` has its own), would roll the restored file back.
+   - Host folders (`memory`, `callstate-data`): move `results/stack/<folder>` aside, then copy the staged folder in its place. `memory.db` and `mem0/` go together (`docs/runbooks/memory.md`).
+   - Volumes: `podman run --rm --network none -v synapse_<volume>:/dst -v /tmp/synapse-restore/<store>:/src:ro localhost/synapse-app:latest sh -c 'find /dst -mindepth 1 -delete && cp -a /src/. /dst/'`
 5. Start it again: `scripts/stack.sh recreate <service>`.
 6. Delete the staging folder. `rm` does not erase disk blocks, so keep staging on an encrypted disk.
 

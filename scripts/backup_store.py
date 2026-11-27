@@ -198,6 +198,9 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
                "A forget made since the backup would come back; --no-newer-source accepts that")
     if staging.exists() and any(staging.iterdir()):
         refuse(f"{staging} is not empty")
+    final, staging = staging, staging.with_name(staging.name + ".partial")  # renamed only once every step passed
+    if staging.exists():
+        refuse(f"{staging} is left from a failed restore; delete it first")
     lines, forgets = [], {}
     for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *map(Path, ledgers)]:
         if f.is_file():
@@ -236,6 +239,9 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
         uniq = sorted(set(lines), key=lambda s: (json.loads(s).get("ts", ""), s))
         led.write_text("\n".join(uniq) + "\n")
         led.chmod(0o600)
+    if final.exists():
+        final.rmdir()  # empty, checked above
+    staging.rename(final)
     return n
 
 

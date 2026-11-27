@@ -5,7 +5,7 @@ import { Banner, Button, EmptyState, Field, formatDate, href, IdText, Input, Pag
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
-import { useDocumentList, useUpload, type Audience, type DocRow } from './queries';
+import { TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
 import './documents.css';
 
 export const MAX_BYTES = 2_000_000;
@@ -30,15 +30,22 @@ const columns: readonly Column<DocRow>[] = [
   { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono">{r.id}</span> },
   { id: 'title', header: m.list.columns.title, cell: (r) => <UntrustedText text={r.title} /> },
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
+  { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },
   { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
   { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
   { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date, { timeZone: 'UTC' })}</span> },
 ];
 
+/** Tags as words; an unknown one (a newer service) shows as sent, as inert text. */
+export function Topics({ tags }: { readonly tags: readonly string[] }) {
+  return tags.length === 0 ? <span className="muted">{m.noTopics}</span> : <span>{tags.map((t) => (m.tags as Record<string, string>)[t] ?? t).join(', ')}</span>;
+}
+
 function Upload() {
   const upload = useUpload();
   const [file, setFile] = useState<File | null>(null);
   const [audience, setAudience] = useState<Audience>('verified');
+  const [tags, setTags] = useState<readonly Tag[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [key, setKey] = useState(0);
@@ -50,10 +57,11 @@ function Upload() {
     setDone(null);
     if (bad !== null) return;
     try {
-      const body = { filename: file.name, content_b64: await readBase64(file), audience };
+      const body = { filename: file.name, content_b64: await readBase64(file), audience, tags };
       const r = await upload.mutateAsync(body);
       setDone(r.id);
       setFile(null);
+      setTags([]);
       setKey((k) => k + 1);
     } catch { /* shown below from upload.error */ }
   };
@@ -64,6 +72,17 @@ function Upload() {
           {(f) => <Input {...f} key={key} type="file" accept=".pdf,.docx,.md,.txt" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setProblem(null); setDone(null); upload.reset(); }} />}
         </Field>
         <Segmented label={m.upload.audience} value={audience} options={(['verified', 'public'] as const).map((a) => ({ value: a, label: m.upload.audiences[a] }))} onChange={setAudience} />
+        <fieldset className="dc-topics" aria-describedby="dc-topics-hint">
+          <legend>{m.upload.topics}</legend>
+          <p id="dc-topics-hint" className="sm muted">{m.upload.topicsHint}</p>
+          <div className="dc-topic-list">
+            {TAGS.map((t) => (
+              <label key={t} className="dc-topic">
+                <input type="checkbox" checked={tags.includes(t)} onChange={(e) => { setTags(e.target.checked ? [...tags, t] : tags.filter((x) => x !== t)); }} /> {m.tags[t]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div><Button type="submit" variant="primary" loading={upload.isPending}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
       </form>
       <div aria-live="polite">

@@ -1,0 +1,209 @@
+"""scripts/backup.sh run for real against a repo copy in tmp_path, with podman replaced by a fake that maps each named volume to a
+fixture folder and runs the snapshot on the host. Nothing here reaches a container, a volume or the shared podman machine."""
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRET = "SECRETVALUE-91be"
+VOLUMES = {"synapse_callstate_state": "state.db", "synapse_callstate-audit": None, "synapse_console_data": "console.sqlite3",
+           "synapse_knowledge-data": "answers.db", "synapse_studio-data": "studio.db", "synapse_studio-audit": None}
+
+
+def db(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE t(x)")
+    c.execute("INSERT INTO t VALUES ('row')")
+    c.commit()
+    c.close()
+
+
+def repo(tmp_path, volumes=VOLUMES) -> tuple[Path, dict]:
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    for s in ("backup.sh", "backup_store.py", "audit_verify.py"):
+        shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
+    os.symlink(ROOT / "synapse", root / "synapse")  # audit_verify.py imports the package from the repo root
+    db(root / "results" / "stack" / "memory" / "memory.db")
+    (root / "results" / "stack" / "callstate").mkdir(parents=True)
+    (root / "results" / "stack" / "callstate" / "audit.jsonl").write_text("{}\n")
+    # every credential a careless backup could pick up, each holding the planted value
+    (root / "results" / "stack" / "staff_token").write_text(SECRET)
+    (root / "results" / "stack" / "connectors").mkdir()
+    (root / "results" / "stack" / "connectors" / "connectors.json").write_text(SECRET)
+    (root / ".secrets" / "langfuse").mkdir(parents=True)
+    (root / ".secrets" / "langfuse" / "secret_key").write_text(SECRET)
+    (root / ".env").write_text(f"X={SECRET}\n")
+    (root / ".pki" / "ca").mkdir(parents=True)
+    (root / ".pki" / "ca" / "ca.key").write_text(SECRET)
+    vols = tmp_path / "volumes"
+    for name, need in volumes.items():
+        (vols / name).mkdir(parents=True)
+        if need:
+            db(vols / name / need)
+    b = tmp_path / "bin"
+    b.mkdir()
+    log = tmp_path / "podman.log"
+    fake = b / "podman"
+    fake.write_text(f'''#!/bin/sh
+echo "$*" >> "{log}"
+case "$1" in
+  volume) [ "$2" = exists ] && [ -d "{vols}/$3" ] && exit 0; exit 1 ;;
+  exec) echo PGDUMP; exit "${{PGDUMP_RC:-0}}" ;;
+  run) for a in "$@"; do case "$a" in *:/src:ro) s="{vols}/${{a%%:/src:ro}}" ;; *:/out) o="${{a%:/out}}" ;; esac; done
+       exec "{sys.executable}" "{root}/scripts/backup_store.py" snapshot "$s" "$o" ;;
+esac
+exit 99
+''')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PYTHON": sys.executable, "BACKUP_ROOT": str(tmp_path / "backups")}
+    return root, env
+
+
+def run(root, env, **extra):
+    return subprocess.run(["sh", str(root / "scripts" / "backup.sh")], capture_output=True, text=True, timeout=60, env={**env, **extra})
+
+
+def calls(tmp_path) -> list[str]:
+    f = tmp_path / "podman.log"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def only(tmp_path) -> Path:
+    (d,) = [p for p in (tmp_path / "backups").iterdir()]
+    return d
+
+
+def test_a_backup_holds_every_store_and_no_credential(tmp_path):
+    root, env = repo(tmp_path)
+    r = run(root, env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    b = only(tmp_path)
+    everything = b"".join(p.read_bytes() for p in (tmp_path / "backups").rglob("*") if p.is_file())
+    assert SECRET.encode() not in everything  # mutation: a parent folder (results/stack, the repo) as a source carries it in
+    m = json.loads((b / "manifest.json").read_text())
+    assert m["status"] == "ok" and m["langfuse"] == "skipped"
+    assert m["stores"] == {"memory": "ok", "callstate-data": "ok", "callstate-state": "ok", "callstate-audit": "ok", "console": "ok",
+                           "knowledge": "ok", "studio": "ok", "studio-audit": "ok", "tools-audit": "absent", "retrieval": "absent"}
+    assert (b / "callstate-state" / "state.db").is_file() and (b / "memory" / "memory.db").is_file()
+    assert oct(b.stat().st_mode & 0o777) == "0o700"
+    for c in calls(tmp_path):  # read-only on the stack: only exists checks and :ro throwaway runs
+        assert c.split()[0] in ("volume", "run") and (c.startswith("volume exists ") or ("--network none" in c and ":/src:ro" in c and "--rm" in c))
+
+
+def test_a_missing_volume_fails_the_backup_and_is_never_mounted(tmp_path):
+    vols = {k: v for k, v in VOLUMES.items() if k != "synapse_console_data"}
+    root, env = repo(tmp_path, vols)
+    r = run(root, env)
+    assert r.returncode == 1
+    m = json.loads((only(tmp_path) / "manifest.json").read_text())
+    assert m["status"] == "failed" and m["stores"]["console"] == "missing"
+    assert not [c for c in calls(tmp_path) if c.startswith("run") and "synapse_console_data" in c]
+
+
+def test_a_store_without_its_database_is_missing(tmp_path):
+    vols = {**VOLUMES, "synapse_studio-data": None}
+    root, env = repo(tmp_path, vols)
+    assert run(root, env).returncode == 1
+    assert json.loads((only(tmp_path) / "manifest.json").read_text())["stores"]["studio"] == "missing"
+
+
+def test_old_backups_are_pruned_to_the_keep_count(tmp_path):
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    for n in ("20250101-000000", "20250102-000000", "notes"):
+        (br / n).mkdir(parents=True)
+        (br / n / "manifest.json").write_text('{"status":"ok"}')
+    (br / "20250103-000000.partial").mkdir()  # a crashed run: it holds data a forget may have reached since
+    assert run(root, env, BACKUP_KEEP="2").returncode == 0
+    left = sorted(p.name for p in br.iterdir())
+    assert "20250101-000000" not in left and "20250102-000000" in left and "notes" in left and len(left) == 3
+
+
+def test_failed_backups_never_push_out_good_ones(tmp_path):
+    # mutation: counting every backup, a week of failed runs deletes the last good one
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    (br / "20250101-000000").mkdir(parents=True)
+    (br / "20250101-000000" / "manifest.json").write_text('{"status":"ok"}')
+    for n in ("20250102-000000", "20250103-000000"):
+        (br / n).mkdir()
+        (br / n / "manifest.json").write_text('{"status":"failed"}')
+    assert run(root, env, BACKUP_KEEP="2").returncode == 0
+    assert len([p for p in br.iterdir()]) == 4
+
+
+def test_a_failed_oldest_backup_inside_the_window_does_not_fail_the_run(tmp_path):
+    # set -e: a prune loop whose last test is false would exit 1 after a good backup. Stale .partial runs still go
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    (br / "20250101-000000").mkdir(parents=True)
+    (br / "20250101-000000" / "manifest.json").write_text('{"status":"failed"}')
+    (br / "20250102-000000.partial").mkdir()
+    r = run(root, env, BACKUP_KEEP="3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in br.iterdir())[0] == "20250101-000000" and not (br / "20250102-000000.partial").exists()
+
+
+def test_a_second_run_waits_its_turn_and_never_prunes_the_first(tmp_path):
+    # mutation: without the lock the second run deletes the first run's .partial as stale
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    (br / ".lock").mkdir(parents=True)  # the first run holds it
+    (br / "20250102-000000.partial").mkdir()  # and is still writing this
+    r = run(root, env)
+    assert r.returncode == 3 and "another backup is running" in r.stderr
+    assert sorted(p.name for p in br.iterdir()) == [".lock", "20250102-000000.partial"]
+
+
+def test_a_finished_run_releases_the_lock(tmp_path):
+    root, env = repo(tmp_path)
+    assert run(root, env).returncode == 0
+    assert not (tmp_path / "backups" / ".lock").exists()
+
+
+def test_a_run_in_the_same_second_as_a_finished_one_gets_its_own_folder(tmp_path):
+    # mutation: without the wait, mv puts the new run inside the existing folder
+    root, env = repo(tmp_path)
+    n = tmp_path / "date-calls"
+    real = subprocess.run(["sh", "-c", "command -v date"], capture_output=True, text=True).stdout.strip()
+    fake = tmp_path / "bin" / "date"  # the stamp format counts up from 20260101-000000, one per call; any other format is real
+    fake.write_text(f'''#!/bin/sh
+case "$*" in *%Y%m%d-%H%M%S*) c=$(cat "{n}" 2>/dev/null || echo 0); echo $((c + 1)) > "{n}"; printf '20260101-00000%s\\n' "$c" ;;
+  *) exec {real} "$@" ;; esac
+''')
+    fake.chmod(0o755)
+    br = tmp_path / "backups"
+    (br / "20260101-000000").mkdir(parents=True)
+    (br / "20260101-000000" / "manifest.json").write_text('{"status":"ok"}')
+    assert run(root, env).returncode == 0
+    assert sorted(p.name for p in br.iterdir()) == ["20260101-000000", "20260101-000001"]
+    assert sorted(p.name for p in (br / "20260101-000000").iterdir()) == ["manifest.json"]
+
+
+def test_langfuse_is_dumped_only_when_asked_and_with_no_password_argument(tmp_path):
+    root, env = repo(tmp_path)
+    run(root, env)
+    assert not [c for c in calls(tmp_path) if c.startswith("exec")]
+    shutil.rmtree(tmp_path / "backups")
+    assert run(root, env, BACKUP_LANGFUSE="1").returncode == 0
+    (ex,) = [c for c in calls(tmp_path) if c.startswith("exec")]
+    assert ex == "exec synapse-langfuse-postgres-1 pg_dump -U postgres --format=custom postgres"
+    b = only(tmp_path)
+    assert json.loads((b / "manifest.json").read_text())["langfuse"] == "ok" and (b / "langfuse" / "postgres.dump").read_text() == "PGDUMP\n"
+
+
+def test_a_broken_audit_chain_is_recorded(tmp_path):
+    root, env = repo(tmp_path)
+    keys = root / ".secrets" / "audit" / "callstate"
+    subprocess.run([sys.executable, str(root / "scripts" / "audit_verify.py"), "keygen", "--key-dir", str(keys)], check=True,
+                   capture_output=True, timeout=30)
+    (tmp_path / "volumes" / "synapse_callstate-audit" / "audit-000001.jsonl").write_text('{"not": "a chain row"}\n')
+    r = run(root, env)
+    m = json.loads((only(tmp_path) / "manifest.json").read_text())
+    assert m["audit"] == {"callstate": "broken", "studio": "no_keys"}, r.stdout

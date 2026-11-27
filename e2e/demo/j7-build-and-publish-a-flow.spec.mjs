@@ -29,6 +29,10 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
   const { context, page } = await kase.open('admin');
   const n = narrator(kase, loadLines(ID), { page, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   const W = writes(kase.dir);
+  page.setDefaultTimeout(30000); // no action may hang: a hang past the run's alarm would skip `finally` and leave the number on the demo flow
+  // a nav link to light: scrolled to the middle of the nav first, so the bottom links are not cut off or under the Demo data tag
+  const navLink = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) });
+  const litNav = async (name) => { const l = navLink(name); await l.evaluate((e) => e.scrollIntoView({ block: 'center' })); return l; };
   let a, orig, chatOpen = false;
   try {
     // off camera: seed or reset the flow, read the phone number, refuse a take that cannot be put back
@@ -161,19 +165,17 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(result).toBeVisible({ timeout: 30000 });
       const checks = result.getByRole('list', { name: 'Gate checks' });
       await expect(checks.getByText('Failed', { exact: true })).toHaveCount(0);
-      await n.point('gate', checks, { hold: 3000 });
-      await result.getByRole('button', { name: 'Close' }).click();
+      await n.show('gate', result, () => result.getByRole('button', { name: 'Close' }).click(), { actAt: 4200, hold: 800 }); // the checks are read first, then Close
       if (!FIXTURES) expect((await getFlow(a, J7_FLOW)).active, 'the edited draft is the published version').toBe(edited);
     });
 
     await test.step('6 test it in a chat', async () => {
       await chapterCard(page, n, { num: 6, title: 'Test it in a chat' });
       await card(page, { title: 'Test calls are real calls', subtitle: 'Any tool in the flow really runs. Use demo data only.', tag: 'Demo data' }, { n, say: 'real-call' });
-      await nav(page, 'Lines');
-      await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
+      await n.show('lines-page', await litNav('Lines'), async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000 });
       const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let bind;
-      await n.show('lines-page', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/); }, { actAt: 2500 });
+      await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/); }, { actAt: 1500 });
       await expect(bind.dialog.getByText(/This switches it to a different flow\./)).toBeVisible();
       W.guard();
       W.add({ what: 'UI bind', line: LINE, from: orig ?? null, to: { flow: FLOW, version: edited } });
@@ -183,17 +185,17 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       }, { actAt: 3000 });
       if (!FIXTURES) expect((await getLine(a, LINE)).flow).toBe(J7_FLOW);
 
-      await nav(page, 'Caller simulator');
-      await expect(page.getByRole('heading', { name: 'Set up your test' })).toBeVisible({ timeout: 30000 });
+      await n.show('sim', await litNav('Caller simulator'), async () => { await clearPointer(page); await nav(page, 'Caller simulator'); await expect(page.getByRole('heading', { name: 'Set up your test' })).toBeVisible({ timeout: 30000 }); }, { actAt: 1800 });
       const radio = page.getByRole('radio', { name: new RegExp(`${label}.*${FLOW}`) });
-      await n.show('sim', radio, async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
+      await n.show('sim-line', radio, async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
       if (FIXTURES) return; // the fixture simulator has no chat backend: the chat is live only
-      await page.getByRole('button', { name: 'Start chat' }).click();
-      chatOpen = true;
-      await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
+      const startChat = page.getByRole('button', { name: 'Start chat' });
+      await n.show('start', startChat, async () => {
+        await clearPointer(page); await startChat.click(); chatOpen = true;
+        await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
+      }, { actAt: 1500 });
       const box = page.getByLabel('Your message to the bank');
-      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); }, { actAt: 1500 });
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
       if (!(await replies.first().waitFor({ timeout: 3000 }).then(() => true, () => false))) { await n.say('wait'); await n.clearCaption(); }
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
@@ -204,11 +206,11 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
     });
 
     await test.step('6b put the number back', async () => {
-      await nav(page, 'Lines');
-      await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
-      const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let back;
-      await n.show('restore', change, async () => { await clearPointer(page); back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
+      await n.show('restore', await litNav('Lines'), async () => {
+        await clearPointer(page); await nav(page, 'Lines');
+        await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
+        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
         W.add({ what: 'UI bind (back)', line: LINE, to: usual });
         await back.confirm.click();
         await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold
@@ -216,14 +218,27 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(usual.flow);
     });
 
+    await test.step('6c the record', async () => {
+      await n.show('audit-open', await litNav('Audit log'), async () => { await clearPointer(page); await nav(page, 'Audit log'); await expect(page.getByRole('table', { name: 'Audit log' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2200 });
+      const action = page.getByRole('search', { name: 'Filter the audit log' }).getByRole('textbox', { name: 'Action', exact: true });
+      await n.show('audit-filter', action, async () => { await action.click(); await typeSlow(page, 'sim.create'); await page.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 2000 });
+      const rows = page.getByRole('table', { name: 'Audit log' }).getByRole('row');
+      if (FIXTURES) { await n.point('audit-row', page.getByRole('table', { name: 'Audit log' }), { hold: 2500 }); return; } // the fixture log has no sim.create row
+      const row = rows.filter({ hasText: 'sim.create' }).first(); // newest first: this take's chat (the resource reads line:<id>:<channel>, possibly masked: unverified live)
+      await expect(row).toContainText('allowed');
+      await n.point('audit-row', row, { hold: 3500 });
+    });
+
     await test.step('7 roll back', async () => {
       await chapterCard(page, n, { num: 7, title: 'Roll back' });
-      await nav(page, 'Flows');
-      await page.getByRole('button', { name: `Show versions of ${FLOW}` }).click();
-      await page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: `Open ${FLOW} ${short(edited)}` }).click();
-      await expect(page.getByRole('tablist', { name: 'View' })).toBeVisible({ timeout: 30000 });
       const versionsTab = page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Versions' });
-      await n.show('versions-tab', versionsTab, () => versionsTab.click(), { actAt: 2800 });
+      const flowsLink = await litNav('Flows');
+      await n.show('versions-tab', flowsLink, async () => {
+        await clearPointer(page); await nav(page, 'Flows');
+        await page.getByRole('button', { name: `Show versions of ${FLOW}` }).click();
+        await page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: `Open ${FLOW} ${short(edited)}` }).click();
+        await versionsTab.click();
+      }, { actAt: 2800 });
       const table = page.getByRole('table', { name: `Versions of ${FLOW}` });
       await expect(table).toBeVisible();
       await n.point('versions-table', table, { hold: 2000 });
@@ -249,7 +264,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       const result = page.getByRole('dialog', { name: /^Published/ });
       await expect(result).toBeVisible({ timeout: 30000 });
       await expect(result.getByRole('list', { name: 'Gate checks' }).getByText('Failed', { exact: true })).toHaveCount(0);
-      await result.getByRole('button', { name: 'Close' }).click();
+      await n.show('republish-gate', result, () => result.getByRole('button', { name: 'Close' }).click(), { actAt: 3000, hold: 800 });
       const state = page.getByRole('toolbar', { name: 'Flow' }).getByText('Published', { exact: true });
       await expect(state).toBeVisible({ timeout: 15000 });
       if (!FIXTURES) {

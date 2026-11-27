@@ -2,7 +2,7 @@
 
 > Status: recording pending. The spec and `narration.json` are ready and dry-run against the fixture console. No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. Then they roll back to the old steps and publish that. About 6 minutes (47 lines, 566 words), narrated, one screen. That is over the 5 minute target: the test chat chapter is the one to cut if the take runs long.
+An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. Then they roll back to the old steps and publish that. About 7.5 minutes (54 lines, 668 words), narrated, one screen. That is over the 5 minute target, and at about 10 KB per second the MP4 may pass the 4 MB cap; see the owner decisions in the handback.
 
 A flow is the script the assistant follows on a phone line. Each version is numbered and kept.
 
@@ -19,15 +19,15 @@ A flow is the script the assistant follows on a phone line. Each version is numb
 | Add a step | "Add a step" list in plain words, the new step `escalate_1`, Queue "general" |
 | The editor stops a broken flow | The step's Issues list, Save draft off with "Fix 1 error before saving.", the problem count |
 | Connect it and save | The "timeout to bye" row re-pointed to `escalate_1`, "No problems", "Draft saved.", the Draft pill |
-| Review, then publish | "Changes from vX to vY", the step tagged Added, the publish dialog with "No caller gets vY yet.", every gate check "Passed" |
-| Test it in a chat | Card "Test calls are real calls", "Branch hours and fees updated.", the simulator line naming the flow, the reply, the number put back |
+| Review, then publish | "Changes from vX to vY", the step tagged Added after its change card is clicked, the publish dialog with "No caller gets vY yet.", every gate check "Passed" |
+| Test it in a chat | Card "Test calls are real calls", "Branch hours and fees updated.", the simulator line naming the flow, the reply, the number put back, the `sim.create` row in the Audit log marked "allowed" |
 | Roll back | Versions table, "Roll back to vX?" with "Nothing changes for callers until you publish it.", the new draft published, state "Published" |
 
 The spec asserts each claim through the console API as well: the saved draft has the new step reached by `timeout`, the published version is the edited one, the roll back version has the old steps.
 
 ## Editor functions each chapter covers
 
-Every beat is narrated (`n.show` or `n.point`); bare lines are only the cold open, the title, the real-call card and the close.
+Every click sits inside a narrated beat (`n.show` or `n.point`): the line starts, the target is lit, then the click runs. Bare lines are only the cold open, the title, the real-call card, the close and one wait line while the model answers (spoken only if the reply takes over 3 s). Three beats run more than one click under one line: opening the newest version (Show versions, then Open), Change version (dialog, flow, version), and the number put back (Lines, dialog, confirm).
 
 | Chapter | Editor functions used on camera |
 |---|---|
@@ -36,10 +36,10 @@ Every beat is narrated (`n.show` or `n.point`); bare lines are only the cold ope
 | The editor stops a broken flow | The step's Issues list, Save draft blocked with its reason (hover tooltip), the problem count in the bar |
 | Connect it and save | Select a step on the canvas, the Connections tab, an outcome row's "Goes to", the live check ("No problems"), Save draft, the Draft state pill |
 | Review, then publish | View switch to Changes, a change card that finds its step on the canvas, the Added mark, Publish from Review actions, the publish dialog (what is in it, which phone numbers), gate check results |
-| Test it in a chat | Lines: Change the version a number runs; Caller simulator chat (outside the editor) |
+| Test it in a chat | Outside the editor: Lines (Change version, Switch), Caller simulator (Chat with us, the line, Start chat, Send, End chat), Audit log (Action filter, Apply filters) |
 | Roll back | View switch to Versions, the versions table, Roll back and its dialog, Publish from the bar |
 
-Editor functions this demo does not use, and where they are exercised instead:
+Editor functions this demo does not use. The specs named here are unrecorded source material, so none of these is in a recorded demo:
 
 | Function | Where |
 |---|---|
@@ -48,7 +48,7 @@ Editor functions this demo does not use, and where they are exercised instead:
 | Add connection form, Says (line per outcome), delete an outcome | Specs 06 and 07 |
 | Opening line, Turn limit, Tools checklist | Spec 05 |
 | Compare with an older version | Spec 09 |
-| Reject with a reason | Spec 11 (not updated: it only uses the bar button and dialog, whose names are unchanged) |
+| Reject with a reason | Spec 11 (not dry-run here; the strategy puts it in j7 as "Publish or reject": owner decision) |
 | Search (Ctrl K), List view, Return paths, zoom and fit, minimap | None |
 | Hover toolbar (Duplicate, Delete step, Make start step), Step actions menu | None |
 | Collect options editor, read-only state, the "newer version saved" conflict strip, the leave-without-saving dialog | None |
@@ -56,18 +56,21 @@ Editor functions this demo does not use, and where they are exercised instead:
 ## What it does not show
 
 - A warning in the editor before a test call. The owner ruled that test calls are real calls and the editor must say so; that warning is not built yet. The take shows it on a card instead.
-- The audit log rows for the draft, publish, bind and test chat. They are written (`flows.draft`, `flows.publish`, `sim.create`); `j6` shows the audit log.
+- The audit rows for the draft, publish and bind. They are written (`flows.draft`, `flows.publish`); the take shows only the test chat's row.
 - A role without `flows.draft` or `flows.publish` (the editor shows "Read only" and hides Publish). Not taken.
 - Reject with a reason, Builder chat drafts, two admins saving at once, the call path on the call detail page.
+- Who may place a test call: `sim.run` is held by agent, supervisor, admin and superuser, wider than `flows.draft`. The ruling says only roles that may draft flows; not shown, and not enforced today.
 - A test-only phone number. None exists on the live stack and none is added. The take binds a public number for about a minute.
 
 ## Screen issues seen in the fixture dry run (1280 by 720)
 
 Read from frames at each cue plus 1 s. Not fixed here: they are console layout, not demo code.
 
+- Caller simulator: its banner says "test traffic only. Not a customer product." on the same screen as the take's "Test calls are real calls" card. Both are true (fictional customers, real tools), but they read as opposite. Owner decision.
 - Connections tab: the event select of each outcome row is too narrow, so "Hand off: human" shows as "Ha..." and "H". The take lights only the "Timed out" row, which reads in full.
 - Lines table, Runs column: a long flow name breaks mid-word ("lost_card_l ine"). The live name `j7_help_line` is shorter; unverified. Never lit.
 - Flows list, Flow column: the same mid-word break for long names ("lost_card_li ne"). Not lit.
+- On the editor route the nav is a 56 px icon rail, so the first "Lines" beat lights an icon with no text; the narration names it. Later nav beats light the full nav, scrolled so the link is not under the Demo data tag.
 - A step added from the "Add a step" list lands below the others, half off the canvas. The take presses Tidy right after, and asserts the step is fully in view.
 
 ## Chapters
@@ -119,7 +122,7 @@ A failed take can leave an edited Draft as the newest version. The next take see
 export DEMO_OUT=$HOME/synapse-run/demo-out
 scripts/demo_narration.sh j7-build-and-publish-a-flow
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
-  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j7-build-and-publish-a-flow.spec.mjs
+  perl -e 'alarm 1200; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/j7-build-and-publish-a-flow.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j7-build-and-publish-a-flow
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/j7-build-and-publish-a-flow $DEMO_OUT/j7-build-and-publish-a-flow/admin.webm demos/j7-build-and-publish-a-flow/j7-build-and-publish-a-flow-demo.mp4
 python3 scripts/check_demo_assets.py
@@ -129,8 +132,8 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Specs this replaces
 
-Old specs 04 to 13 are source material. 05 to 08 were updated for the redesigned editor and keep their selectors readable; their narration folders were removed in the demo reset, so they do not run until those are restored.
+Old specs 04 to 13 are source material. 05 to 08 were updated for the redesigned editor; 05 to 09 pass a fixture dry run with their old narration restored from git as temporary files. Their narration folders were removed in the demo reset, so they do not run live until those are restored.
 
 ## Unverified until the first take
 
-The whole live path. In particular: the live problem count and wording for an unreached step with a typed queue, the gate check names, the reply time of the help agent, and whether the simulator radio names the flow `j7_help_line`. The outline approval step of the docs rule was skipped because this was prepared unattended.
+The whole live path. The fixture dry run (chat skipped) passes end to end; it cannot check: Save draft blocked by the unreached step (the server marks `unreachable` an error, the fixture a warning), Queue as a text box, the gate check names, the whole chat (Start chat, the reply time, whether End chat asks to confirm), whether the simulator radio names `j7_help_line`, the Audit log row text (the resource may be masked), Tidy and the change card on the small live flow, the MP4 size. The outline approval step of the docs rule was skipped because this was prepared unattended.

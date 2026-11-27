@@ -14,9 +14,15 @@ IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
 case "$KEEP" in '' | *[!0-9]* | 0) echo "BACKUP_KEEP must be a whole number of at least 1" >&2; exit 2 ;; esac
-TS="$(date -u +%Y%m%d-%H%M%S)"
 umask 077
 mkdir -p "$BR"; chmod 700 "$BR"
+# one run at a time: a second one would take the first one's .partial for a crashed run and prune it
+LOCK="$BR/.lock"
+mkdir "$LOCK" 2>/dev/null || { echo "another backup is running (if none is, a run crashed: remove $LOCK)" >&2; exit 3; }
+trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+trap 'exit 130' INT TERM
+TS="$(date -u +%Y%m%d-%H%M%S)"
+while [ -e "$BR/$TS" ]; do sleep 1; TS="$(date -u +%Y%m%d-%H%M%S)"; done  # one folder per stamp: mv into an existing one nests
 WORK="$BR/$TS.partial"
 mkdir "$WORK"
 rc=0

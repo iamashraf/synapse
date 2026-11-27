@@ -49,11 +49,11 @@ The new image reads a plain value with a warning, so an app service rolled back 
 
 Step 9's recreate also mounts `deploy/langfuse-clickhouse-system-log-ttl.xml`: ClickHouse's own `system.*_log` tables keep 7 days. It is config only and needs no step of its own. A `podman restart` does not pick it up (the container keeps its old mounts); only the recreate in the window agreed with sibling project does.
 
-- Each changed table is renamed on that start (`system.query_log_0` and so on) and a new one is made. The old rows stay on the data volume until the owner drops the `_0` tables by hand. Never drop a Langfuse table.
-- Check after the recreate (the mTLS health check's options): it prints 12.
+- Each changed table is renamed at its first log flush after the start, not at the start itself (`system.query_log_0` and so on), and a new one is made. The old rows stay on the data volume until the owner drops the `_0` tables by hand. Never drop a Langfuse table.
+- Check after the recreate (the mTLS health check's options). The flush makes every table now; it prints 12.
 
 ```sh
-podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
+podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SYSTEM FLUSH LOGS; SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
 ```
 - The same file caps the server's text logs (`/var/log/clickhouse-server`, the `langfuse_clickhouse_logs` volume): 100M files, 3 kept, instead of the image's 1000M and 10. The level stays `trace`. Older rotated files should go at the first rotation after the recreate; check with `du` on the volume.
 

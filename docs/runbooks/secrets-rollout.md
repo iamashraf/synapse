@@ -55,7 +55,7 @@ Step 9's recreate also mounts `deploy/langfuse-clickhouse-system-log-ttl.xml`: C
 ```sh
 podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SYSTEM FLUSH LOGS; SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
 ```
-- The same file caps the server's text logs (`/var/log/clickhouse-server`, the `langfuse_clickhouse_logs` volume): 100M files, 3 kept, instead of the image's 1000M and 10. The level stays `trace`. Older rotated files should go at the first rotation after the recreate; check with `du` on the volume.
+- It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), which the image writes at `trace` level, rotated at 1000M with 10 kept.
 
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 

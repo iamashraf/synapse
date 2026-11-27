@@ -33,9 +33,12 @@ class ChatVerifyGate:
         self._cid: str | None = None  # the customer ID, held here (RAM) only until the call-state route has the date
         self._misses, self._reissued = 0, False
         self._done: asyncio.Future | None = None
+        self.stopped = False  # the chat moved to a call: set once by stop(), never cleared; checked after every await below
 
     async def run(self) -> None:
         """The verify_caller tool awaits this; it returns when the verification ended either way."""
+        if self.stopped:  # the chat already moved to a call: nothing to ask
+            return
         self._cid, self._misses, self._reissued = None, 0, False
         self._done = asyncio.get_running_loop().create_future()
         try:
@@ -77,7 +80,7 @@ class ChatVerifyGate:
         kind, raw = self.kind_of(ev), ev.pop("raw", None) or ""
         self._post("caller", V.HELD[kind])
         async with self._lock:
-            if self.step is None or kind != self.step:  # a late or stray row: nothing is waiting for it
+            if self.step is None or kind != self.step:  # a late or stray row (stop() clears the step too): nothing is waiting for it
                 return
             try:
                 await self._answer(kind, raw)
@@ -91,6 +94,8 @@ class ChatVerifyGate:
             return await self._ask("dob")
         if kind == "dob" and (d := parse_spoken_dob(raw)):
             r = await self._client.chat_verify_start(self._cid, d.isoformat())
+            if self.stopped:  # the chat moved to a call while the date was checked: no code step, no line
+                return
             if r.get("sent"):
                 self._misses = 0
                 return await self._ask("code")
@@ -101,6 +106,8 @@ class ChatVerifyGate:
         if kind == "code" and re.fullmatch(r"[\d \-]{6,8}", raw.strip()) and len(digits := re.sub(r"\D", "", raw)) == 6:
             tried = self._misses
             r = await self._client.chat_verify_code(digits)
+            if self.stopped:  # the chat moved to a call while the code was checked: no retry, no line
+                return
             if r.get("verified"):
                 return self._end()
             if "refused" in r:
@@ -119,12 +126,19 @@ class ChatVerifyGate:
 
     async def _ask(self, kind: str, say: bool = True) -> None:
         await self._client.chat_expect(kind)  # before the line: only then can the caller's answer be taken as a secret
+        if self.stopped:  # stopped while the ask was on its way: it may have landed after run() closed the field, so close it again
+            await self._client.chat_expect("none")
+            return
         self.step = kind
         if say:
             self._post("agent", ASK[kind])
 
     def stop(self) -> None:
-        """The chat moved to a call: a check still waiting ends with no line and no tier change; run() then closes the ask."""
+        """The chat moved to a call: a check still waiting ends with no line and no tier change; run() then closes the ask.
+        Synchronous, so it runs between two awaits of the event loop. Every await that can be in flight at that moment checks
+        `stopped` when it resumes (the date and code checks, and the ask, which closes the field again), so a stopped gate never
+        sets a step, posts a line or leaves the field open. A row still queued for the lock finds no step."""
+        self.stopped = True
         self._end()
 
     def _end(self, line: str | None = None) -> None:

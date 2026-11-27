@@ -123,3 +123,144 @@ async def test_a_refused_switch_leaves_the_typed_check_running(r):
     await r.start()
     switch_to_voice(Session(), r.deps, '{"channel":"voice"}')  # not chat -> chat+voice: ignored
     assert r.deps.chat_gate is r.gate and r.gate.step == "id" and not r.task.done()
+
+
+# --- a stopped gate stays stopped: the races of a switch while a call-state request is on its way -------------------------------------------------
+
+def paused(r, name, when=lambda *a: True):
+    """Wraps one client method so the call waits on `go` once it is entered; returns (entered, go)."""
+    entered, go, real = asyncio.Event(), asyncio.Event(), getattr(r.client, name)
+
+    async def wrapper(*a, **kw):
+        if when(*a):
+            entered.set()
+            await go.wait()
+        return await real(*a, **kw)
+    r.mp.setattr(r.client, name, wrapper)
+    return entered, go
+
+
+def asked_after(r, n, line):
+    return ("agent", line) in r.posts[n:]
+
+
+@voice_rig
+async def test_a_switch_while_the_code_is_being_sent_never_asks_for_it_or_opens_the_field(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    entered, go = paused(r, "chat_verify_start")
+    typing = asyncio.create_task(r.type(DOB_TEXT))
+    await asyncio.wait_for(entered.wait(), 5)
+    n = len(r.posts)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    go.set()
+    await typing
+    await asyncio.wait_for(r.task, 5)
+    assert not asked_after(r, n, V.ASK_CODE) and r.gate.step is None
+    assert "chat_expect" not in r.app.state.calls[r.cid]  # the private field stays closed: nothing can be typed as a code
+    assert (await r.type(r.code())).status_code == 422 and r.tier() == "unverified"  # the late code is a plain number: refused, no tier
+
+
+@voice_rig
+async def test_a_switch_while_the_first_ask_is_on_its_way_leaves_no_ask_open(r):
+    await r.start(run=False)
+    entered, go = paused(r, "chat_expect", when=lambda kind: kind == "id")
+    r.task = asyncio.create_task(verify_mod.run_verification(r.deps, "strong"))
+    await asyncio.wait_for(entered.wait(), 5)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    go.set()
+    await asyncio.wait_for(r.task, 5)
+    await asyncio.sleep(0.05)
+    assert ("agent", V.ASK_ID) not in r.posts and r.gate.step is None
+    assert "chat_expect" not in r.app.state.calls[r.cid]
+
+
+@voice_rig
+async def test_a_switch_while_a_wrong_code_is_checked_posts_no_retry_and_reopens_nothing(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    await r.type(DOB_TEXT)
+    await r.asked(V.ASK_CODE)
+    entered, go = paused(r, "chat_verify_code")
+    wrong = "000000" if r.code() != "000000" else "111111"
+    typing = asyncio.create_task(r.type(wrong))
+    await asyncio.wait_for(entered.wait(), 5)
+    n = len(r.posts)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    go.set()
+    await typing
+    await asyncio.wait_for(r.task, 5)
+    assert not asked_after(r, n, V.CODE_RETRY) and r.gate.step is None
+    assert "chat_expect" not in r.app.state.calls[r.cid] and r.tier() == "unverified"
+
+
+@voice_rig
+async def test_a_typed_secret_that_lands_after_the_switch_reaches_no_gate(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    stored = await r.http.post(f"/calls/{r.cid}/messages", json={"text": DOB_TEXT}, headers={"X-Keypad-Token": r.call["keypad_token"]})
+    assert stored.status_code < 300  # the row was taken while the field was open; the reader sees it only after the switch
+    n = len(r.posts)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    await asyncio.wait_for(r.task, 5)
+    for ev in await r.client.chat_inbound(r.reader.cursor, 1):
+        await r.reader.handle(ev)  # NoSession: a model turn would raise
+    assert r.posts[n:] == []  # no placeholder from the gate, no prompt, no model line
+    assert r.app.state.otp_outbox.get(r.cid) is None and r.tier() == "unverified"  # no code was sent for it
+
+
+@voice_rig
+async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    entered, go = asyncio.Event(), asyncio.Event()
+
+    async def refused(*a):  # call-state answers after the switch: this date is locked
+        entered.set()
+        await go.wait()
+        return {"refused": "locked"}
+    r.mp.setattr(r.client, "chat_verify_start", refused)
+    typing = asyncio.create_task(r.type(DOB_TEXT))
+    await asyncio.wait_for(entered.wait(), 5)
+    n = len(r.posts)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    go.set()
+    await typing
+    await asyncio.wait_for(r.task, 5)
+    assert r.posts[n:] == []  # no "Sorry, I can't check" in a call that has moved on
+
+
+@voice_rig
+async def test_a_code_refusal_that_lands_after_the_switch_posts_no_line(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    await r.type(DOB_TEXT)
+    await r.asked(V.ASK_CODE)
+    entered, go = asyncio.Event(), asyncio.Event()
+
+    async def refused(*a):
+        entered.set()
+        await go.wait()
+        return {"refused": "caller not joined"}
+    r.mp.setattr(r.client, "chat_verify_code", refused)
+    typing = asyncio.create_task(r.type(r.code()))
+    await asyncio.wait_for(entered.wait(), 5)
+    n = len(r.posts)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    go.set()
+    await typing
+    await asyncio.wait_for(r.task, 5)
+    assert r.posts[n:] == [] and r.tier() == "unverified"
+
+
+@voice_rig
+async def test_a_gate_stopped_before_it_runs_returns_at_once_and_asks_nothing(r):
+    await r.start(run=False)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    await asyncio.wait_for(r.gate.run(), 5)  # never waits out its 360 s
+    assert ("agent", V.ASK_ID) not in r.posts and r.gate.step is None and "chat_expect" not in r.app.state.calls[r.cid]

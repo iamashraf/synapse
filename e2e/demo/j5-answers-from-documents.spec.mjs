@@ -6,7 +6,7 @@
 // the document title, Grounded, "Citation: Pass", the passage marked Cited, the review "Correct", the top-k refusal with the setting unchanged (API),
 // "Approved. <old> is withdrawn ...", the old row "Withdrawn" with "Replaced by <new>", "Withdrawn. The knowledge agent can no longer find it."
 // Names: a withdrawn name is never reused (docstore), so each take uploads large-print-<k> and large-print-<k+1>, k past every earlier take.
-// Before the marker it deletes a leftover large-print-* draft and withdraws a leftover approved one (a failed take), by API, logged in writes.json.
+// It touches only documents it uploaded itself (`mine`): in finally it deletes their drafts and withdraws their approved copies, logged in writes.json.
 // Live writes: two uploads, two approves (the second withdraws the first), one withdraw, one answer review (kept for good), one chat (model calls).
 // Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no customer chapter; the fixture answer
 // "how much is a swift payment" stands in for the take's answer, and the fixture's loan-rates-2025 is the edition replaced).
@@ -78,7 +78,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
   const api = (path, init = {}) => adm.context.request.fetch(`${CONSOLE}/api${path}`, { headers: hdr, ...init });
   const docs = async () => (await (await api('/documents')).json()).items;
   const generalTopK = async () => (await (await api('/retrieval/settings')).json()).items.find((x) => /general/.test(x.scope)).settings.top_k;
-  // off camera: a large-print-* draft is deleted, an approved one withdrawn (never reused, never searchable again)
+  // off camera, in finally: this take's own drafts are deleted and its approved uploads withdrawn (never reused, never searchable again)
   const tidy = async (keep) => {
     for (const d of (await docs()).filter((x) => x.id.startsWith(PREFIX) && keep(x.id))) {
       if (d.status === 'draft') { logWrite(kase.dir, `delete draft ${d.id}`); expect((await api(`/documents/${d.id}`, { method: 'DELETE' })).status(), `delete ${d.id}`).toBe(200); }
@@ -97,12 +97,11 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
   const upload = (p, name, days) => p.getByLabel('File', { exact: true }).setInputFiles({ name: `${name}.md`, mimeType: 'text/markdown', buffer: Buffer.from(body(days)) });
 
   try {
-    // off camera, before any marker: read the live state, clean up a failed take, refuse a take that cannot show the story
+    // off camera, before any marker: read the live state, refuse a take that cannot show the story. It never touches a document it did not upload
     let k = 1, origTopK = null;
     if (!FIXTURES) {
       const csrf = await signIn(adm.context, 'admin');
       hdr = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
-      await tidy(() => true);
       const all = await docs();
       const other = all.find((d) => d.status === 'approved' && d.title === TITLE);
       if (other) throw new Error(`${other.id} is approved with the title "${TITLE}", so Sources could name it instead of this take's upload. Withdraw it on its Documents page first. Nothing else was changed.`);

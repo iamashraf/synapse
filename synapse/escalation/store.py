@@ -61,6 +61,12 @@ class EscalationStore:
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
+            # every user who ever owned a row (accept or take-over): R14 replaces the owner, the separation of duties needs them all
+            self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, user TEXT, PRIMARY KEY(eid, user))")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_user ON escalation_owners(user)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")  # every staff call read asks it
+            if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:  # owners from before this table
+                self.conn.execute("INSERT OR IGNORE INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")  # the chat stream's person_state, every 0.5 s
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
@@ -193,6 +199,18 @@ class EscalationStore:
         return r[0] if r else None
 
     @_guard
+    def handlers_of(self, call_id: str) -> list[str]:
+        """Every staff user who owned an escalation row of this call, by accept or take-over, whatever happened after."""
+        return [r[0] for r in self.conn.execute("SELECT DISTINCT user FROM escalation_owners WHERE call_id = ? ORDER BY user", (call_id,))]
+
+    @_guard
+    def handled_customer(self, user: str, customer_id: str) -> bool:
+        """Whether `user` owned an escalation of a call verified as this customer. Reads call-state's calls table, which
+        shares this connection; a call that was never verified names no customer, so it binds nothing."""
+        return self.conn.execute("SELECT 1 FROM escalation_owners o JOIN calls c ON c.id = o.call_id WHERE o.user = ? AND c.customer_id = ? LIMIT 1",
+                                 (user, customer_id)).fetchone() is not None
+
+    @_guard
     def last_of_call(self, call_id: str) -> Escalation | None:
         """The call's newest escalation, in any state."""
         r = self.conn.execute("SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1", (call_id,)).fetchone()
@@ -245,6 +263,8 @@ class EscalationStore:
                             "wrapup_s": s.wrapup_s, "skills": list(s.skills),
                             "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open})
         self.conn.execute("INSERT OR REPLACE INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        if e.owner is not None:  # in the same transaction as the row: an owner is never set without its history
+            self.conn.execute("INSERT OR IGNORE INTO escalation_owners VALUES(?,?,?)", (e.eid, e.call_id, e.owner))
 
     # presence
     @_guard

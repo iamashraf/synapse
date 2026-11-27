@@ -138,7 +138,7 @@ class FakeCallState:
                           "step_type": "agent", "agent": "triage", "tier": "unverified", "state": "live",
                           "started_at": "2026-11-13T16:31:00Z", "step_entered_at": "2026-11-13T16:31:00Z",
                           "trace_id": trace_id, "transcript": [], "path": [], "graph_ref": {"flow": "lost_card_line", "version": "v001"},
-                          "ended_reason": None}
+                          "ended_reason": None, "handled_by": []}
         self.emit("call.started", id, line=line, flow="lost_card_line", version="v001", channel=channel)
 
     def step(self, id, step, event, step_type="agent"):

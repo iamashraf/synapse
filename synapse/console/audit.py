@@ -25,6 +25,7 @@ REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "
                      "transferred",  # a desk transfer
                      "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                      "unlocked", "was_not_locked",  # customer lock routes
+                     "own_call_unlock", "own_call_score",  # separation of duties (ADR 0081)
                      "ingested", "approved", "rejected", "outcome unknown", "write failed",  # document routes, as the knowledge service answers
                      "invalid name", "unsupported type", "too large", "too many pages", "archive too large", "encrypted", "corrupt",
                      "invalid document", "already exists", "not found",

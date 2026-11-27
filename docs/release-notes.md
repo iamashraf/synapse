@@ -17,6 +17,7 @@ Changes an operator must know before upgrading or rolling back. Each entry says 
 | Phone-menu keypad ([0095](decisions/0095-no-phone-menu-keypad.md)) | Removed from the customer page. Nothing read the keys. | None. |
 | Caller room token ([0096](decisions/0096-caller-token-refresh.md)) | A voice caller gets a fresh token on every join, so a rejoin after 600 s works. | None. |
 | Per-peer caps ([0097](decisions/0097-per-peer-call-and-escalation-caps.md)) | New `MAX_CALLS_PER_PEER`, `ESCALATIONS_PER_PEER_HOUR` and `ESCALATIONS_GLOBAL_HOUR` (3, 10 and 120; the demo layer sets 12 and 60 per peer). Every escalation trigger counts, nothing is exempt. A refused escalation gets a fixed line that says the caller can start a chat or call back later, not a queue. `stack.sh` with `STACK_DEMO=1` makes `.secrets/demo/customer_peer_token`. | Recreate `callstate` and `customer` together, so both read the token. |
+| Separation of duties ([0081](decisions/0081-lock-recovery.md)) | A supervisor cannot unlock a customer whose verified call they handled, nor score a call they handled. Call-state adds the table `escalation_owners` (and two indexes) at start and fills it from today's owners. The console names its supervisor on an unlock. | Recreate `console` and `callstate` together: an older console's unlock gets 400, and an older call-state sends no `handled_by`, so no call can be scored. The table can stay on rollback; the previous build ignores it. |
 
 ### Rollback
 

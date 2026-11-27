@@ -63,6 +63,7 @@ ERRORS = {
     "take_over_refused": (409, "This call cannot be taken over."),  # unknown, no person, not live: one answer, no oracle
     "take_over_busy": (409, "Finish your own call before you take over another."),
     "take_over_rate_limited": (429, "Too many take-over requests. Try again in a minute."),
+    "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),  # ADR 0081
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
            "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
@@ -74,7 +75,8 @@ AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "
                 "monitor_busy": "monitor limit", "rate_limited": "rate_limit", "transfer_rate_limited": "rate_limit",
                 "bad_target": "escalation transfer refused", "target_unavailable": "escalation transfer refused",
                 "transfer_limit": "escalation transfer refused", "take_over_forbidden": "role not allowed",
-                "take_over_refused": "take-over refused", "take_over_busy": "take-over refused", "take_over_rate_limited": "rate_limit"}
+                "take_over_refused": "take-over refused", "take_over_busy": "take-over refused", "take_over_rate_limited": "rate_limit",
+                "separation_of_duties": "own call unlock refused"}
 
 
 class TakeOverBody(BaseModel):  # what the console knows of the taker: shown on the team wall, never caller data

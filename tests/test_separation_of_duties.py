@@ -1,0 +1,142 @@
+"""Separation of duties (fix round 2, ADRs 0081 and 0098): a supervisor cannot unlock a customer whose call they handled, nor
+score a call they handled. "Handled" is any escalation row of the call the user ever owned, by accept or by take-over,
+so a taker taken over in turn still counts. Call-state holds the record; a lookup it cannot make refuses."""
+from tests.test_callstate import verify, worker
+from tests.test_staff_escalation import STAFF, World
+from tests.test_staff_listen import new_call
+from tests.test_staff_take_over import take
+
+import pytest
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://lk.test:7880")
+    return World(tmp_path, monkeypatch)
+
+
+def handled(w, cid):
+    r = w.c.get(f"/staff/calls/{cid}", headers=w.h())
+    assert r.status_code == 200, r.text
+    return r.json()["handled_by"]
+
+
+def test_every_owner_of_the_call_is_remembered_across_take_overs(w):
+    cid = new_call(w, human=True)  # ann accepts
+    assert take(w, cid, user="sue").status_code == 200  # sue takes over from ann
+    assert take(w, cid, user="bob").status_code == 200  # bob takes over from sue: R14 replaces the owner on the same row
+    assert sorted(handled(w, cid)) == ["ann", "bob", "sue"]
+
+
+def test_an_accept_that_never_went_live_still_counts(w):
+    cid = new_call(w)
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    assert eng.store.open_escalation_of(cid).state == "connecting"
+    eng.call_ended(cid)  # the caller hangs up before the person's audio arrived
+    assert handled(w, cid) == ["ann"]
+
+
+def test_a_call_nobody_took_has_no_handlers(w):
+    assert handled(w, new_call(w)) == []
+
+
+def test_owners_from_before_the_history_table_are_kept(tmp_path):
+    import sqlite3
+    from synapse.escalation.store import EscalationStore
+    conn = sqlite3.connect(tmp_path / "old.db")
+    EscalationStore(conn)
+    conn.execute("INSERT INTO escalations(eid, call_id, owner, state) VALUES('e1', 'c1', 'ann', 'closed')")
+    conn.execute("DROP TABLE escalation_owners")
+    conn.commit()
+    assert EscalationStore(conn).handlers_of("c1") == ["ann"]
+
+
+def test_the_handler_reads_use_their_indexes(tmp_path):
+    import sqlite3
+    from synapse.escalation.store import EscalationStore
+    s = EscalationStore(sqlite3.connect(tmp_path / "s.db"))
+    plan = lambda sql, *a: " ".join(str(r[3]) for r in s.conn.execute("EXPLAIN QUERY PLAN " + sql, a))  # noqa: E731
+    assert "esc_owner_call" in plan("SELECT DISTINCT user FROM escalation_owners WHERE call_id = ? ORDER BY user", "c1")
+    assert "esc_owner_user" in plan("SELECT 1 FROM escalation_owners WHERE user = ?", "ann")
+
+
+# --- unlock
+
+
+def unlock(w, user=None, kind="pin", cid="C1001", peer="console"):
+    """The console (or retention) identity behind the real mTLS route policy, as the unlock routes require."""
+    from fastapi.testclient import TestClient
+    from synapse.tls.policies import CALLSTATE
+    from tests.test_forget_me import as_peer
+    from tests.test_staff_escalation import ORIGIN
+    c = TestClient(as_peer(w.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    h = {"X-Staff-Token": STAFF, **({"X-Staff-User": user} if user else {})}
+    return c.post(f"/admin/customers/{cid}/{kind}_unlock", headers=h)
+
+
+def verified_call_taken_by(w, user):
+    """A call verified as C1001, escalated and accepted by `user`."""
+    call = w.c.post("/calls").json()
+    call["worker_token"] = w.app.state.calls[call["call_id"]]["worker_token"]
+    assert verify(w.c, call).status_code == 200
+    w.ready(user)
+    eng = w.app.state.escalation
+    eng.trigger(call["call_id"], "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(call["call_id"]).eid
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h(user)).status_code == 200
+    return call
+
+
+def lock_pin(w, cid="C1001"):
+    w.app.state.store.conn.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id=?", (w.t, cid))
+
+
+def test_a_supervisor_cannot_unlock_a_customer_whose_call_they_handled(w):
+    verified_call_taken_by(w, "sue")
+    lock_pin(w)
+    r = unlock(w, "sue")
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "separation_of_duties")
+    assert w.app.state.store.conn.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0] == 3  # still locked
+    row = [x for x in w.rows() if x["action"] == "pin_unlock"][-1]
+    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", "C**01")
+    assert unlock(w, "bob").json() == {"unlocked": True}  # another supervisor may
+
+
+def test_the_same_holds_for_the_date_of_birth_unlock(w):
+    verified_call_taken_by(w, "sue")
+    assert unlock(w, "sue", kind="dob").json()["error"]["code"] == "separation_of_duties"
+
+
+def test_a_taker_taken_over_in_turn_still_cannot_unlock(w):
+    call = verified_call_taken_by(w, "ann")
+    w.app.state.escalation.track_seen(call["call_id"])
+    assert take(w, call["call_id"], user="sue").status_code == 200
+    assert take(w, call["call_id"], user="bob").status_code == 200
+    lock_pin(w)
+    assert [unlock(w, u).status_code for u in ("ann", "sue", "bob")] == [403, 403, 403]
+
+
+def test_an_unknown_or_unhandled_customer_answers_as_before(w):
+    verified_call_taken_by(w, "sue")
+    assert unlock(w, "sue", cid="C9999").json() == {"unlocked": False}  # unknown: today's answer, no oracle
+    assert unlock(w, "sue", cid="C1002").json() == {"unlocked": False}  # known, not handled, not locked
+    lock_pin(w)
+    assert unlock(w, peer="retention").json() == {"unlocked": True}  # the retention identity names no user: today's route
+    assert unlock(w).json()["error"]["code"] == "bad_request"  # the console always names its user
+
+
+def test_a_lookup_that_fails_refuses_and_unlocks_nothing(w, monkeypatch):
+    verified_call_taken_by(w, "bob")
+    lock_pin(w)
+    def boom(*a):
+        raise RuntimeError("db gone")
+    monkeypatch.setattr(w.app.state.escalation.store, "handled_customer", boom)
+    r = unlock(w, "bob")
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "unavailable")
+    assert w.app.state.store.conn.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0] == 3

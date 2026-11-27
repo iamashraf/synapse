@@ -1907,12 +1907,37 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
         return {"id": None, "customer_id": None}, "unknown"
 
+    def not_own_customer(request, customer_id, user, action):
+        """Separation of duties (ADR 0081): the console names its supervisor, and one who ever owned an escalation of a call
+        verified as this customer cannot lift its lock. The retention identity names nobody. A lookup that fails refuses."""
+        peer = request.scope.get("state", {}).get("peer")
+        if not user:
+            if peer == "console":  # the console always names its user: a request without one is not the console's
+                raise staff_escalation.Refused("bad_request")
+            return
+        if not staff_escalation.USER.fullmatch(user):
+            raise staff_escalation.Refused("bad_request")
+        if (eng := getattr(app.state, "escalation", None)) is None:
+            return  # no person desk: nobody can have handled a call
+        try:
+            with lock:  # the shared connection, as staff_typed
+                mine = eng.store.handled_customer(user, customer_id)
+        except Exception as e:
+            log.warning("unlock: separation of duties lookup failed: %s", type(e).__name__)
+            raise staff_escalation.Refused("unavailable") from None
+        if mine:
+            row, klass = staff_typed(customer_id)
+            audit(row, action, "refused", "own call unlock refused", actor=peer or "admin", customer_class=klass)
+            raise staff_escalation.Refused("separation_of_duties")
+
     @app.post("/admin/customers/{customer_id}/dob_unlock")
-    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+                         x_staff_user: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
         with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            not_own_customer(request, customer_id, x_staff_user, "dob_unlock")
             with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
                 was = dob_locked(customer_id)
                 if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
@@ -1926,11 +1951,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/pin_unlock")
-    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+                         x_staff_user: str = Header("")):
         # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
         with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            not_own_customer(request, customer_id, x_staff_user, "pin_unlock")
             with lock, store.tx():  # the verify route's lock and transaction: a miss cannot land between the check and the reset
                 was = pin_locked(customer_id)  # an unknown id, a lapsed lock and a few misses all answer "was not locked"
                 if was:  # the keypad count only: the date-of-birth lock, voice counts and cards are other locks
@@ -2745,6 +2772,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              call_handlers=lambda cid: e.store.handlers_of(cid) if (e := getattr(app.state, "escalation", None)) is not None else [],
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
               person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,

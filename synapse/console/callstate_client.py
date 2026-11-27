@@ -24,7 +24,7 @@ UNLOCK_PATHS = {"pin": "pin_unlock", "dob": "dob_unlock"}  # a closed map: no ot
 REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable",
                       "forbidden", "not_monitorable", "no_human_agent", "monitor_busy", "rate_limited",
-                      "take_over_forbidden", "take_over_refused", "take_over_busy", "take_over_rate_limited"})
+                      "take_over_forbidden", "take_over_refused", "take_over_busy", "take_over_rate_limited", "separation_of_duties"})
 # the transfer refusals: the console's own status and words, so call-state's text never travels on
 OWN_REFUSALS = {"bad_target": (422, "That queue cannot take a transfer."),
                 "target_unavailable": (409, "That queue cannot take the call right now."),
@@ -86,7 +86,7 @@ class CallState(Protocol):
     async def forget_customer(self, customer_id: str) -> dict: ...
     async def voice_summary(self) -> dict: ...
     async def customer_locks(self, customer_id: str) -> dict: ...
-    async def unlock(self, customer_id: str, kind: str) -> dict: ...
+    async def unlock(self, customer_id: str, kind: str, user: str | None = None) -> dict: ...
 
 
 class HttpCallState:
@@ -202,9 +202,10 @@ class HttpCallState:
         """Two booleans for an id staff typed; an unknown id reads as not locked."""
         return await self._call("GET", f"/staff/customers/{customer_id}/locks")
 
-    async def unlock(self, customer_id: str, kind: str) -> dict:
-        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`."""
-        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}")
+    async def unlock(self, customer_id: str, kind: str, user: str | None = None) -> dict:
+        """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`. `user` names the supervisor, so
+        call-state can refuse one who handled this customer's call (Refused separation_of_duties)."""
+        return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}", user=user)
 
     async def aclose(self) -> None:
         await self.client.aclose()

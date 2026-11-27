@@ -23,7 +23,7 @@ export const actionMessages = {
   outcomes: { done: 'Done', refused: 'Refused' },
 } as const;
 
-export const REFUSAL_ACTIONS = ['chat_verify_start', 'otp_verify', 'dob_verify', 'verify', 'voice_verify', 'handoff'] as const;
+export const REFUSAL_ACTIONS = ['chat_verify_start', 'otp_verify', 'dob_verify', 'verify', 'voice_verify', 'handoff', 'guard_lock'] as const;
 export type RefusalAction = (typeof REFUSAL_ACTIONS)[number];
 
 export const refusalMessages = {
@@ -42,6 +42,7 @@ export const refusalMessages = {
     verify: 'Keypad PIN',
     voice_verify: 'Voice match',
     handoff: 'Hand-off to a specialist',
+    guard_lock: 'Flagged message, call locked', // the guard's text screen flagged a message: no state-changing act for the rest of the call
   } satisfies Record<RefusalAction, string>,
   refused: 'Refused',
   unknownTime: 'Unknown',

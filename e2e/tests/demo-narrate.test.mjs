@@ -162,13 +162,16 @@ test('captionTop moves the caption to the other edge only when it overlaps the l
   assert.equal(captionTop(cap, { x: 600, y: 0, width: 100, height: 720 }, vp), null, 'both edges overlap: leave it');
 });
 
-test('j7 narration: every line is 20 words or fewer, and every line the spec speaks exists and is used', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { loadLines } = await import('../demo/narrate.mjs');
-  const lines = loadLines('j7-build-and-publish-a-flow');
-  for (const l of lines) assert.ok(l.text.split(/\s+/).length <= 20, `${l.id}: ${l.text.split(/\s+/).length} words`);
-  const spec = readFileSync(new URL('../demo/j7-build-and-publish-a-flow.spec.mjs', import.meta.url), 'utf8');
-  const spoken = new Set([...spec.matchAll(/n\.(?:say|show|point)\('([a-z0-9-]+)'/g), ...spec.matchAll(/say: (?:'([a-z0-9-]+)'|\[([^\]]+)\])/g)].flatMap((m) => (m[2] ?? m[1]).split(',').map((s) => s.trim().replace(/'/g, ''))));
-  assert.deepEqual([...spoken].filter((id) => !lines.some((l) => l.id === id)), [], 'spoken ids missing from narration.json');
-  assert.deepEqual(lines.map((l) => l.id).filter((id) => !spoken.has(id)), [], 'narration lines the spec never speaks');
-});
+for (const id of ['j5-answers-from-documents', 'j6-ai-limits-and-record', 'j7-build-and-publish-a-flow']) {
+  test(`${id.split('-')[0]} narration: every line is 20 words or fewer, and every line the spec speaks exists and is used`, async () => {
+    const { readFileSync } = await import('node:fs');
+    const { loadLines } = await import('../demo/narrate.mjs');
+    const lines = loadLines(id);
+    for (const l of lines) assert.ok(l.text.split(/\s+/).length <= 20, `${l.id}: ${l.text.split(/\s+/).length} words`);
+    const spec = readFileSync(new URL(`../demo/${id}.spec.mjs`, import.meta.url), 'utf8');
+    // one narrator per seat: n., na., nc., ns. and so on
+    const spoken = new Set([...spec.matchAll(/\bn[a-z]?\.(?:say|show|point)\('([a-z0-9-]+)'/g), ...spec.matchAll(/say: (?:'([a-z0-9-]+)'|\[([^\]]+)\])/g)].flatMap((m) => (m[2] ?? m[1]).split(',').map((s) => s.trim().replace(/'/g, ''))));
+    assert.deepEqual([...spoken].filter((x) => !lines.some((l) => l.id === x)), [], 'spoken ids missing from narration.json');
+    assert.deepEqual(lines.map((l) => l.id).filter((x) => !spoken.has(x)), [], 'narration lines the spec never speaks');
+  });
+}

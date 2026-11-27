@@ -782,6 +782,9 @@ CH_TTL_TABLES = {"query_log", "query_thread_log", "query_views_log", "query_metr
 def test_clickhouse_system_logs_keep_seven_days():
     import xml.etree.ElementTree as ET
     root = ET.parse(ROOT / "deploy" / "langfuse-clickhouse-system-log-ttl.xml").getroot()
+    logger = root.find("logger")  # the text logs on langfuse_clickhouse_logs: smaller files, fewer kept, the level left as the image's
+    assert logger is not None and {c.tag: c.text for c in logger} == {"size": "100M", "count": "3"}
+    root.remove(logger)
     assert root.tag == "clickhouse" and {e.tag for e in root} == CH_TTL_TABLES and len(root) == len(CH_TTL_TABLES)
     for e in root:  # only the TTL: a database, table or engine element here would move or rebuild the table
         assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag

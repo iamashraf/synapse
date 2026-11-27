@@ -5,6 +5,9 @@
      (docs/runbooks/secrets-rollout.md, step 9). A table whose TTL changes is renamed (query_log_0 and so on) and a new one made; the
      old rows stay until that table is dropped by hand. Langfuse's own tables (traces, observations, scores) are not touched. -->
 <clickhouse>
+    <!-- the server's text logs (the langfuse_clickhouse_logs volume): the image rotates at 1000M and keeps 10 of each file, up to
+         about 20 GB; 100M and 3 cap them near 800 MB. The level stays the image's (trace). -->
+    <logger><size>100M</size><count>3</count></logger>
     <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
     <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
     <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>

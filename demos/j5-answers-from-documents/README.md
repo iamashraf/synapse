@@ -74,7 +74,7 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 | One answer record and its review ("Correct") | For good | None. The review panel has no undo |
 | One chat | A call record and model calls | Book it in the demo spend ledger |
 
-A failed take can leave a `large-print-*` draft or an approved one. The next take deletes the draft and withdraws the approved one by API before its marker, and logs both in `writes.json`. The `finally` block does the same for this take's own documents. The top-k setting is never saved, so it needs no restore.
+The spec touches only documents it uploaded in this take. Its `finally` block deletes their drafts and withdraws their approved copies by API, and logs both in `writes.json`. A take killed before `finally` can leave an approved copy with this title; the next take then refuses and names it. Withdraw it on its Documents page (or delete a leftover draft there), then retake. The top-k setting is never saved, so it needs no restore.
 
 ## Reproduce
 

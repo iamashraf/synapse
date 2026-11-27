@@ -1,34 +1,39 @@
-// Demo j2: lost card by phone, narrated, two seats. The caller starts a voice call, is recognised by voice (says the customer ID; the same audio is matched to the enrolled voiceprint), and has the card frozen after a read-back; the supervisor then checks the record.
-// Proof moments: the voice match on the caller page and the call page (voice_verified), the read-back before the freeze, the Account actions rows. Storyboard: demos/j2-lost-card-call/README.md.
-// The narrator is never played in the page. It speaks only while the call is quiet: every beat waits for a window in which the assistant is not speaking and is not about to prompt (room()).
-// Spends model calls and changes live demo state (the card ends up frozen). Refuses without DEMO_CONFIRM=1.
-// Before each take: reseed (BACKUP_DIR=<dir outside the repo> scripts/demo_reseed.sh, see demos/reseed-demo-callers.md; it re-grants voice consent), the narrator clips (scripts/demo_narration.sh j2-lost-card-call) and the caller WAVs
-// in the enrolled voice (scripts/demo_caller_wavs.sh into $DEMO_OUT/wav-voice, enrolled by scripts/demo_voice_enrol.sh; DEMO_WAVS). Needs callstate started with the demo voiceprint seed (C2001 enrolled).
+// Demo j2: lost card by phone, narrated, two seats. The customer starts in chat and moves to a call ("Call instead"), is recognised by voice (says the
+// customer ID; the same audio is matched to the enrolled voiceprint), has the card frozen after a read-back and rates the call. A second call says the
+// same ID in a voice that is not enrolled: three misses, then the PIN keypad. The supervisor then checks both records.
+// Proof moments: "Your chat is kept", the voice match (page and call page: voice_verified), the read-back before the freeze, the feedback thanks,
+// the keypad and strong_verified, the Account actions rows, the Refused attempts rows. Storyboard and status: demos/j2-lost-card-call/README.md.
+// The narrator is never played in the page. During a call it speaks only while the call is quiet: every beat waits for a quiet window (room()).
+// Spends model calls and changes live demo state (the card ends up frozen). Refuses without DEMO_CONFIRM=1. The caller page is live only: no fixture run.
+// Before each take: erase, then reseed (demos/reseed-demo-callers.md; it re-enrols C2001), make the narrator clips (scripts/demo_narration.sh j2-lost-card-call)
+// and two caller WAV sets: the enrolled voice (DEMO_WAVS, default $DEMO_OUT/wav-voice) and a stranger (DEMO_WAVS_STRANGER, default $DEMO_OUT/wav-voice-stranger,
+// VOICE=am_adam), both from scripts/demo_caller_wavs.sh. Needs callstate started with the demo voiceprint seed (C2001 enrolled).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/j2-lost-card-call.spec.mjs
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/j2-lost-card-call demos/j2-lost-card-call/j2-lost-card-call-demo.mp4 --seat caller=$DEMO_OUT/j2-lost-card-call/caller.webm,$DEMO_OUT/j2-lost-card-call/call-audio.webm --seat supervisor=$DEMO_OUT/j2-lost-card-call/supervisor.webm
-//   --mute-tag id (the spoken customer ID) plus one --mute A-B per spot where the assistant says the card's last digits (found by ASR of call-audio.webm)
-// Persona values (customer id, PIN, last 4) are read at run time from the seeded callers file; nothing is hard-coded or logged. The customer ID IS spoken (id.wav, tagged "id" in call-audio.json) and muted in the published audio.
+//   --mute-tag id (every spoken customer ID, both voices) plus one --mute A-B per spot where the assistant says the card's last digits (found by ASR of call-audio.webm)
+// Persona values (customer id, PIN, last 4) are read at run time from the seeded callers file; nothing is hard-coded or logged.
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
 import { MIXER_INIT, say as callerSay, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { keypadPersona } from './persona.mjs';
 import { narrator, loadLines, loadDurations } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
 const ID = 'j2-lost-card-call';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // not Cy Demo, which j1 uses
+const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // the only enrolled caller (C2001); not Cy Demo, which j1 uses
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`; // the enrolled synthetic voice
-const LINES = ['lost', 'id', 'freeze', 'yes-freeze'];
+const STRANGER = process.env.DEMO_WAVS_STRANGER ?? `${ARTIFACTS}/wav-voice-stranger`; // a second synthetic voice, never enrolled
+const LINES = ['lost', 'id', 'freeze', 'yes-freeze'], LINES_STRANGER = ['lost', 'id', 'done'];
 const IDLE_MS = Number(process.env.DEMO_IDLE_MS ?? 25000); // a line is started only if it ends before this much quiet. The one reminder prompt is waited out below, so this is a safety margin only
 const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-// the page-load cover: the sync marker (black, 0.6 s) is drawn at DOMContentLoaded, the cover sits under it so the video never shows the bare page
 // the call panel lists the browser's virtual test devices ("Fake Default Audio Input"): shown as "Test microphone" / "Test speaker" (text nodes edited in place)
 const RELABEL = `const fix = () => { if (!document.body) return; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const v = n.nodeValue.replace('Fake Default Audio Input', 'Test microphone').replace('Fake Default Audio Output', 'Test speaker'); if (v !== n.nodeValue) n.nodeValue = v; } }; new MutationObserver(fix).observe(document, { childList: true, subtree: true, characterData: true });`;
+// the page-load cover: the sync marker (black, 0.6 s) is drawn at DOMContentLoaded, the cover sits under it so the video never shows the bare page
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
 
 // call ids and trace ids on the supervisor page (12+ hex digits, or the short form "Call ab12") are cut to dots plus their last 4 characters as soon as they enter the DOM, so no frame shows a full id and a lit row stays legible
@@ -70,13 +75,13 @@ const textIn = (loc, re) => ({
   }, re.source),
 });
 
-test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, async ({ kase }) => {
-  test.setTimeout(15 * 60 * 1000);
+test(`${ID} lost card by phone: chat to call, voice verify, freeze, rate, keypad fallback, supervisor check`, async ({ kase }) => {
+  test.setTimeout(20 * 60 * 1000);
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this spends model calls and changes live demo state (freezes a card). Set DEMO_CONFIRM=1.');
   const persona = keypadPersona(readFileSync(CALLERS, 'utf8'), PERSONA);
-  const wav = (name) => `${WAVS}/${name}.wav`;
-  const missing = LINES.filter((n) => !existsSync(wav(n)));
-  if (missing.length) throw new Error(`missing caller WAVs: ${missing.join(', ')}. Run scripts/demo_caller_wavs.sh "${WAVS}"`);
+  const wav = (name, dir = WAVS) => `${dir}/${name}.wav`;
+  const missing = [...LINES.map((n) => wav(n)), ...LINES_STRANGER.map((n) => wav(n, STRANGER))].filter((f) => !existsSync(f));
+  if (missing.length) throw new Error(`missing caller WAVs: ${missing.join(', ')}. Run scripts/demo_caller_wavs.sh (VOICE=am_adam for the stranger set)`);
   const lines = loadLines(ID);
   const dur = loadDurations(`${kase.dir}/narration`);
   const log = { marker: 0, cues: [] };
@@ -90,8 +95,14 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
 
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays on screen for the whole video
   const captionPx = async (p) => { const px = await p.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize); console.log(`caption font size ${px}`); expect(px, 'captions are 22 px').toBe('22px'); };
+  const status = page.getByRole('status', { name: 'Verification status' });
+  const centre = (loc) => loc.evaluate((el) => el.scrollIntoView({ block: 'center' })); // the page is not zoomed: the lit thing is brought to the middle first
+  const callPanel = page.getByRole('region', { name: 'Call us' });
+  const chat = page.getByRole('region', { name: 'Chat with us' });
+  const lineRadio = page.getByRole('radio', { name: /Lost or stolen card/ });
+  const lineLabel = page.locator('label', { has: lineRadio });
 
-  // --- the call: narrator only in a window of quiet ---------------------------------------------------------------------------------------------------
+  // --- during a call: narrator only in a window of quiet ----------------------------------------------------------------------------------------------
   // a beat or line starts when the assistant has been quiet for 1.5 s and the beat would end before the assistant's idle prompt is due (quiet + beat <= IDLE_MS); if it cannot fit, it waits for the next quiet window
   const room = (id, extra = 1800) => page.waitForFunction(([need, idle]) => { const q = window.__mix.quietMs(); return q === -1 || (q >= 1500 && (q + need <= idle || q > idle + 5000 || need > idle - 1500)); }, [dur[id] * 1000 + extra, IDLE_MS], { polling: 150, timeout: 180000 });
   const call = {
@@ -99,16 +110,17 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
     point: async (id, ...a) => { await room(id); return nc.point(id, ...a); },
     say: async (id, o) => { await room(id, 600); return nc.say(id, o); },
   };
-  let callId = '';
-  const transcript = async () => (await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).transcript;
+  let callId = '', callId2 = '';
+  const transcriptOf = async (cid) => (await getJson(sup.context, CONSOLE, `/api/calls/${cid}`)).transcript;
+  const transcript = () => transcriptOf(callId);
   const agentText = (t, from) => t.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ');
-  const said = async (re, from, what) => { // the assistant's words after turn `from` match `re` (state, not wording)
+  const said = async (re, from, what, cid = callId) => { // the assistant's words after turn `from` match `re` (state, not wording)
     let text = '';
-    await expect.poll(async () => { text = agentText(await transcript(), from); return re.test(text); }, { message: what, timeout: 60000, intervals: [1500] }).toBe(true);
+    await expect.poll(async () => { text = agentText(await transcriptOf(cid), from); return re.test(text); }, { message: what, timeout: 60000, intervals: [1500] }).toBe(true);
     return text;
   };
   // the caller speaks a WAV; returns the page-clock end (epoch ms)
-  const speak = async (name) => (await callerSay(page, wav(name), name)).end;
+  const speak = async (name, dir = WAVS) => (await callerSay(page, wav(name, dir), name)).end;
   // waits for the assistant's reply to start and to finish (quiet for `quiet` ms), and logs how long it took
   const listen = async (end, label, quiet = 1500, { clear = false } = {}) => { // clear: the caption goes when the assistant starts (a "working" caption must not stay up while it speaks)
     await page.waitForFunction((since) => window.__mix.lastLoud > since, end, { timeout: 120000, polling: 150 });
@@ -117,14 +129,15 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
     await waitAgentTurn(page, end, { quietMs: quiet });
     console.log(`${label}: the assistant began ${began} ms after the caller finished and had finished ${Date.now() - end - quiet} ms after`);
   };
-  
+  const quiet = () => page.waitForFunction(() => window.__mix.quietMs() >= 1500, null, { polling: 150, timeout: 60000 });
+
   let saved = 0, chap = 0;
   const nextChap = () => ++chap; // chapter numbers follow the cards actually shown
   try {
     await signIn(sup.context, 'supervisor');
-    await s.goto(`${CONSOLE}/wall`); // open before the call starts: the wall lists an ended call only if it was open while the call was live
+    await s.goto(`${CONSOLE}/wall`); // open before the calls start: the wall lists an ended call only if it was open while the call was live
     await mark(s);
-    await page.goto(CALLER);
+    await page.goto(CALLER); // no zoom: the page is read at its own size
     await page.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.pill{zoom:1.2}'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }); // the status pill is 12 px at zoom 1: about 14 px in the video. A constructed sheet: the page's CSP blocks a <style> tag
     await mark(page);
     await page.bringToFront();
@@ -138,26 +151,37 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await nc.say('risk');
       await nc.say('scope');
       await nc.say('voice');
-      const status = page.getByRole('status', { name: 'Verification status' });
       await expect(status.getByText('Not yet verified')).toBeVisible();
-      await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await centre(status);
       await nc.point('status', status, { hold: 2000 });
     });
 
-    await test.step('1 start the call', async () => {
-      await chapterCard(page, nc, { num: nextChap(), title: 'Start the call', subtitle: 'The customer\'s screen' }, { ms: 2400 });
-      const radio = page.getByRole('radio', { name: /Lost or stolen card/ });
-      await nc.show('topic', page.locator('label', { has: radio }), () => radio.check(), { actAt: 1500, hold: 1200, pad: 4 });
-      const callBtn = page.getByRole('button', { name: 'Call us', exact: true });
+    await test.step('1 start in chat, move to a call', async () => {
+      await chapterCard(page, nc, { num: nextChap(), title: 'Start in chat, then call', subtitle: 'The customer\'s screen' }, { ms: 2400 });
+      await nc.show('line', lineLabel, () => lineRadio.check(), { actAt: 1500, hold: 1200, pad: 4 }); // the chat starts on the chosen line
+      const msg = page.locator('#msg');
       const before = await liveIds(sup.context, CONSOLE);
-      await nc.show('call', callBtn, async () => { await clearPointer(page); await callBtn.click(); }, { actAt: 900, hold: 200 }); // the click comes at the end of the line: the greeting must not start under the voice
-      const onCall = page.getByText('On a call').first();
-      await expect(onCall).toBeVisible({ timeout: 60000 });
-      callId = await newLiveCall(sup.context, CONSOLE, before);
-      await waitAgentTurn(page, 0); // the fixed greeting, then quiet
-      expect(await page.evaluate(() => window.__mix.heardMs), 'the page heard the assistant speak').toBeGreaterThan(500);
-      await kase.shot(page, '01-on-a-call');
-      await call.point('live', onCall, { hold: 600 });
+      await nc.show('chat-hi', msg, async () => { await msg.click(); await msg.pressSequentially('Hello', { delay: 80 }); }, { actAt: 1500, hold: 600 });
+      await page.keyboard.press('Enter');
+      callId = await newLiveCall(sup.context, CONSOLE, before); // the chat's call record: the call that follows keeps it
+      const bots = chat.locator('.msg.bot .b');
+      const w0 = await nc.say('wait-chat', { wait: false });
+      await expect(bots.first(), 'the assistant answers in the chat').toBeVisible({ timeout: 120000 });
+      await expect(page.locator('.typing')).toHaveCount(0, { timeout: 120000 });
+      await w0.done();
+      // a chat whose identity check already started cannot move to a call cleanly: stop here, before any state changes (no reseed needed)
+      if (await page.locator('#secret').isVisible()) throw new Error('refused: the assistant began the chat identity check on "Hello", so Call instead is not tried. Nothing was changed; see the README (Unverified until the first take).');
+      const instead = chat.locator('header').getByRole('button', { name: 'Call instead' });
+      await nc.show('call-instead', instead, async () => { await instead.click(); await clearPointer(page); }, { actAt: 2400, hold: 300 });
+      await expect(callPanel.getByText('On a call')).toBeVisible({ timeout: 60000 });
+      expect.soft((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).channel, 'the chat became chat and voice on the same record').toBe('chat+voice');
+      const kept = callPanel.getByText('Your chat is kept. You will not need to repeat yourself.');
+      await expect(kept, 'the call panel says the chat is kept').toBeVisible();
+      const t0 = Date.now();
+      await page.waitForFunction((t) => window.__mix.lastLoud > t, t0, { timeout: 8000, polling: 150 }).catch(() => console.log('no voice line on the switch'));
+      await quiet();
+      await kase.shot(page, '01-chat-to-call');
+      await call.point('kept', kept, { hold: 2000 });
     });
 
     await test.step('2 prove who you are', async () => {
@@ -190,24 +214,23 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await chapterCard(page, nc, { num: nextChap(), title: 'Freeze the card', subtitle: 'The customer\'s screen' }, { ms: 2400 }); // silent: the follow-up may play under it
       await page.waitForFunction((t) => window.__mix.lastLoud > t + 300, lastMatch, { timeout: 20000, polling: 150 }).catch(() => console.log('no follow-up after the voice match'));
       const asked = await expect.poll(async () => /\?\s*$/.test(agentText(await transcript(), m2b).trim()), { message: 'the assistant asks about the card', timeout: 12000, intervals: [1000] }).toBe(true).then(() => true, () => false); // the probe saw no question within 12 s: the specialist waits for the caller
-      await page.waitForFunction(() => window.__mix.quietMs() >= 1500, null, { polling: 150, timeout: 60000 });
+      await quiet();
       const readBack = /freeze[\s\S]*\?/i.test(agentText(await transcript(), m2b));
       const handedOff = ((await getJson(sup.context, CONSOLE, `/api/calls/${callId}`)).path ?? []).some((x) => x.event === 'handoff_lost_card');
       console.log(`after the voice match: asked ${asked}, read-back already ${readBack}, handed off ${handedOff}`);
-      // a voice match is voice_verified: the page (it polls its own tier every 3 s) shows "Partly verified" and says a date of birth is also needed; the line says the demo setting skips it
-      const status = page.getByRole('status', { name: 'Verification status' });
+      // a voice match is voice_verified: the page (it polls its own tier) shows "Partly verified" and says a date of birth is also needed; the line says the demo setting skips it
       await expect(status.locator('.pill', { hasText: 'Partly verified' }), 'the caller page shows the voice match').toBeVisible({ timeout: 30000 });
       await kase.shot(page, '02-verified');
-      await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await centre(status);
       const why = page.getByText(/we also need your date of birth/).first();
       await expect(why, 'the page says a date of birth is also needed').toBeVisible();
       const dob = textIn(why, /we also need your date of birth/);
       let m4;
-      if (readBack) { // the confirmation lapses 20 s after the read-back (synapse/workers/confirm.py WAIT_SECONDS): two lines, then the answer, about 15 s
+      if (readBack) { // the confirmation lapses after its timeout (synapse/workers/confirm.py): two lines, then the answer
         expect(handedOff, 'the call was handed to the lost-card specialist (the next line says so)').toBe(true);
         await call.point('verified', dob, { hold: 600 });
         m4 = (await transcript()).length;
-        await call.say('readback-early'); // ends with "The customer says yes" 
+        await call.say('readback-early'); // ends with "The customer says yes"
       } else {
         if (handedOff) await call.say('handoff');
         await call.point('verified', dob, { hold: 1500 });
@@ -238,14 +261,13 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       await pause(page, 500);
     });
 
-    await test.step('4 end the call', async () => {
-      const end = page.getByRole('button', { name: 'End call', exact: true });
+    await test.step('4 end the call and rate it', async () => {
+      await chapterCard(page, nc, { num: nextChap(), title: 'End the call and rate it', subtitle: 'The customer\'s screen' }, { ms: 2400 });
+      const end = callPanel.getByRole('button', { name: 'End call', exact: true });
+      await centre(end);
       await call.show('end-call', end, async () => { await clearPointer(page); await end.click(); }, { actAt: 1500, hold: 300 }); // released first: the button goes away on the click
-      await expect(page.getByText('Call ended').first()).toBeVisible({ timeout: 30000 });
+      await expect(callPanel.getByText('Call ended').first()).toBeVisible({ timeout: 30000 });
       await kase.shot(page, '03-ended');
-      await pause(page, 1500);
-      saved = await saveCallAudio(page, kase.dir); // the caller seat ends here; "Skip" is not pressed (it starts a new session)
-      expect(saved, 'the call audio was recorded').toBeGreaterThan(10000);
       // the order of the call, by speaker and position (the caller's words are speech-to-text and not matched): read-back, caller turn, then the assistant says frozen
       const t = await transcript();
       const readIdx = t.findIndex((x) => x.who === 'agent' && /freeze[\s\S]*\?/i.test(x.text));
@@ -255,50 +277,154 @@ test(`${ID} lost card by phone: call, voice verify, freeze, supervisor check`, a
       expect(yesIdx, 'the caller answered the read-back').toBeGreaterThan(readIdx);
       expect(frozenIdx, 'the assistant said frozen after the answer').toBeGreaterThan(yesIdx);
       writeFileSync(`${kase.dir}/order.json`, JSON.stringify({ readIdx, yesIdx, frozenIdx, turns: t.length })); // counts only
+      const rating = callPanel.getByRole('group', { name: 'How was this call?' });
+      const five = rating.locator('label', { has: page.getByRole('radio', { name: /^5/ }) });
+      await centre(rating);
+      await nc.show('rate', rating, () => five.click(), { actAt: 3200, hold: 1200 });
+      const send = callPanel.getByRole('button', { name: 'Send feedback' });
+      await nc.show('send-fb', send, async () => { await clearPointer(page); await send.click(); }, { actAt: 1300, hold: 300 });
+      const thanks = callPanel.getByText('Thank you. Your feedback is sent.');
+      await expect(thanks, 'the page thanks the customer for the feedback').toBeVisible({ timeout: 30000 });
+      await nc.point('thanks', thanks, { hold: 2000 });
     });
 
-    await test.step('5 supervisor view: check the record', async () => {
+    await test.step('5 when the voice does not match', async () => {
+      await chapterCard(page, nc, { num: nextChap(), title: 'When the voice does not match', subtitle: 'A second call, in a voice that is not enrolled' }, { ms: 2400 });
+      const again = callPanel.getByRole('button', { name: 'Start a new call' });
+      await nc.show('new-call', again, async () => { await clearPointer(page); await again.click(); }, { actAt: 1200, hold: 800 });
+      await expect(status.getByText('Not yet verified'), 'a new session starts unverified').toBeVisible({ timeout: 30000 });
+      const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });
+      const before = await liveIds(sup.context, CONSOLE);
+      await nc.show('call-2', together(lineLabel, callBtn), async () => { await lineRadio.check(); await clearPointer(page); await callBtn.click(); }, { actAt: 3500, hold: 200 }); // the click comes at the end of the line: the greeting must not start under the voice
+      await expect(callPanel.getByText('On a call').first()).toBeVisible({ timeout: 60000 });
+      callId2 = await newLiveCall(sup.context, CONSOLE, before);
+      await waitAgentTurn(page, 0); // the fixed greeting, then quiet
+      await call.say('say-lost-2');
+      const m1 = (await transcriptOf(callId2)).length;
+      const end1 = await speak('lost', STRANGER);
+      await pause(page, 1100);
+      const w1 = await nc.say('wait-1', { wait: false });
+      await listen(end1, 'lost (stranger)', 1500, { clear: true });
+      await w1.done();
+      await said(/customer\s*I\s*D/i, m1, 'the assistant asks for the customer ID by voice', callId2);
+      const pad = page.getByRole('group', { name: 'Enter your PIN on this keypad' });
+      // three tries (call-state MAX_VOICE_ATTEMPTS): the same ID in a voice that is not enrolled; tagged "id", muted in the published audio
+      const tries = ['say-id-2', 'no-match', 'no-match-2'];
+      for (const line of tries) {
+        await call.say(line);
+        const endId = await speak('id', STRANGER);
+        await nc.clearCaption();
+        await listen(endId, `id (stranger, ${line})`);
+        if (await pad.isVisible()) break;
+      }
+      await said(/couldn't verify you by voice/i, m1, 'the voice check gave up after three tries', callId2);
+      await quiet();
+      if (!(await pad.isVisible())) { // the assistant's line says to tap Enter PIN; the pad normally opens by itself
+        const enter = callPanel.getByRole('button', { name: 'Enter PIN' });
+        await call.show('enter-pin', enter, () => enter.click(), { actAt: 2200, hold: 800 });
+      }
+      await expect(pad, 'the PIN keypad is open').toBeVisible({ timeout: 30000 });
+      await centre(pad);
+      await kase.shot(page, '04-keypad');
+      await call.point('keypad', pad, { hold: 1500 });
+      const idField = pad.getByLabel('Customer ID'), last4 = pad.getByLabel('Last 4 digits of your card');
+      await call.show('keypad-fields', pad.locator('.fields'), async () => {
+        await idField.click(); await typeSlow(page, persona.id);
+        await last4.click(); await typeSlow(page, persona.last4);
+      }, { actAt: 600, hold: 600 });
+      await call.show('pin', pad.locator('.kpd'), async () => {
+        await pad.getByRole('button', { name: '1', exact: true }).focus(); // digits typed on the keyboard, so the video shows no key presses
+        await typeSlow(page, persona.pin);
+      }, { actAt: 600, hold: 1200 });
+      await expect(pad.getByLabel(`${persona.pin.length} digits entered`)).toBeAttached();
+      const sendPin = pad.getByRole('button', { name: 'Send PIN' });
+      await call.show('send-pin', sendPin, async () => { await clearPointer(page); await sendPin.click(); }, { actAt: 1200, hold: 300 });
+      await expect(pad, 'the keypad closes after sending').toBeHidden({ timeout: 30000 });
+      await call.say('say-done');
+      const endDone = await speak('done', STRANGER);
+      await listen(endDone, 'done (stranger)');
+      // a voice call has no chat stream: the page polls its own tier
+      await expect(status.locator('.pill', { hasText: 'We have confirmed it is you' }), 'the caller page shows the keypad verification').toBeVisible({ timeout: 30000 });
+      await kase.shot(page, '05-pin-verified');
+      await centre(status);
+      await call.point('pin-ok', status, { hold: 2500 });
+      const end = callPanel.getByRole('button', { name: 'End call', exact: true });
+      await centre(end);
+      await call.show('end-call-2', end, async () => { await clearPointer(page); await end.click(); }, { actAt: 1300, hold: 300 });
+      await expect(callPanel.getByText('Call ended').first()).toBeVisible({ timeout: 30000 });
+      await pause(page, 1500);
+      saved = await saveCallAudio(page, kase.dir); // the caller seat ends here; the second call's feedback is left alone
+      expect(saved, 'the call audio was recorded').toBeGreaterThan(10000);
+    });
+
+    await test.step('6 supervisor view: check both records', async () => {
       await s.bringToFront();
       await ns.marker();
       await chapterCard(s, ns, { num: nextChap(), title: 'Supervisor view', subtitle: 'Check the record. A different seat.' }, { ms: 2400 });
-      const ended = s.getByRole('button', { name: 'Ended' });
-      await ns.show('sup-ended', ended, () => ended.click(), { hold: 1500, pad: 1 }); // pad 1: the Live button beside it stays clear
-      const row = s.getByTestId('wall-row').first(); // newest first
-      await expect(row, 'the ended call is on the wall').toBeVisible({ timeout: 60000 });
-      await expect.soft(row, 'the wall row shows the verified tier').toContainText('voice_verified');
-      await kase.shot(s, '04-wall-ended');
-      await ns.point('sup-row', row, { hold: 1500 });
-      await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
+      const ended = s.getByRole('button', { name: 'Ended', exact: true });
+      await ns.show('sup-ended', ended, () => ended.click(), { actAt: 2500, hold: 1500, pad: 1 }); // pad 1: the Live button beside it stays clear
+      const rows = s.getByTestId('wall-row');
+      const row1 = rows.filter({ hasText: 'voice_verified' }).first(), row2 = rows.filter({ hasText: 'strong_verified' }).first();
+      await expect(row1, 'the first call is on the wall, voice verified').toBeVisible({ timeout: 60000 });
+      await expect(row2, 'the second call is on the wall, strong verified').toBeVisible({ timeout: 60000 });
+      await kase.shot(s, '06-wall-ended');
+      await ns.point('sup-rows', together(row2, row1), { hold: 2000, pad: 2 });
+      await ns.point('sup-row', row1, { hold: 1500 });
+      await row1.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
       await captionPx(s);
       await expect(s.getByText('Call ended').first(), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
       await expect(s.getByTestId('call-detail-turn').first(), 'the transcript is shown').toBeVisible();
-      const log2 = await s.getByRole('log', { name: 'Call transcript' }).innerText();
-      expect(log2, 'the card is frozen').toMatch(/frozen/i);
-      for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(squash(log2), `the ${what} is not in the transcript`).not.toContain(squash(v));
-      await kase.shot(s, '05-call-detail');
-      const verification = s.locator('dt').filter({ hasText: /^Verification$/ });
-      const verificationValue = verification.locator('xpath=following-sibling::dd[1]');
-      await expect(verificationValue, 'the call page shows the verification tier').toContainText('voice_verified');
-      await ns.point('sup-verified', together(verification, verificationValue), { hold: 2000, pad: 2 });
+      const callLog = s.getByRole('log', { name: 'Call transcript' });
+      const log1 = await callLog.innerText();
+      expect(log1, 'the card is frozen').toMatch(/frozen/i);
+      for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(squash(log1), `the ${what} is not in the transcript`).not.toContain(squash(v));
+      await kase.shot(s, '07-call-detail');
+      const fact = (p, label) => { const dt = p.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
+      const ver = fact(s, 'Verification');
+      await expect(ver.dd, 'the call page shows the verification tier').toContainText('voice_verified');
+      await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
+      const cost = s.getByTestId('cost-total');
+      if (await cost.isVisible()) { await cost.evaluate((el) => el.scrollIntoView({ block: 'center' })); await ns.point('sup-cost', s.getByRole('region', { name: 'LLM cost' }), { hold: 2500 }); }
+      else console.log('no cost recorded yet: the sup-cost line is skipped');
+      const actions = s.getByTestId('call-actions');
+      await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
+      const arow = (a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}]`);
+      for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) await expect(arow(a).and(s.locator('[data-outcome=done]')), `${a} is done`).toBeVisible();
+      await actions.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); });
+      await kase.shot(s, '08-call-actions');
+      await ns.point('sup-freeze', together(arow('request_freeze'), arow('confirm_freeze'), arow('freeze_card')), { hold: 3000, pad: 1 });
       const path = s.getByRole('region', { name: 'Path', exact: true });
       await path.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); }); // 64 px: the heading stays below the console header
       await ns.point('sup-path', path, { hold: 1500 });
       const pathStep = (re) => s.getByTestId('call-detail-path-item').filter({ hasText: re }).first();
       await ns.point('sup-step-hand', pathStep(/handoff_lost_card/), { hold: 1000 });
       await ns.point('sup-step-freeze', pathStep(/freeze_confirm/), { hold: 1000 });
+      const firstTurn = s.getByTestId('call-detail-turn').first();
+      await expect(firstTurn, 'the transcript starts with the typed hello').toContainText(/hello/i);
+      await callLog.evaluate((el) => { el.scrollTop = 0; el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); }); // from its first turn, never mid-turn
+      await ns.point('sup-transcript', firstTurn, { hold: 2500 });
       const frozenTurn = s.getByTestId('call-detail-turn').filter({ hasText: /frozen/ }).filter({ hasText: /withheld/ }).first();
       await expect(frozenTurn, 'the assistant\'s frozen reply, with the card number withheld').toBeVisible();
-      const callLog = s.getByRole('log', { name: 'Call transcript' });
-      await callLog.evaluate((el) => { el.scrollTop = 0; el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); }); // from its first turn, never mid-turn
-      await ns.point('sup-transcript', callLog, { hold: 2000 });
+      await frozenTurn.evaluate((el) => el.scrollIntoView({ block: 'center' })); // the whole turn in view: never lit mid-turn
       await ns.point('sup-withheld', frozenTurn, { hold: 3000 });
-      const actions = s.getByTestId('call-actions');
-      await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
-      const rows = (a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}]`);
-      for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) await expect(rows(a).and(s.locator('[data-outcome=done]')), `${a} is done`).toBeVisible();
-      await kase.shot(s, '06-call-actions');
-      await ns.point('sup-freeze', together(rows('request_freeze'), rows('confirm_freeze'), rows('freeze_card')), { hold: 3000, pad: 1 });
-      const tail = { title: 'Lost card by phone', subtitle: 'What this does not show: a stranger refused, the keypad when a voice does not match, a recorded or cloned voice (there is no check for one), a replacement card, the LLM cost, the audit log entry, a real bank. The voice is synthetic.', tag: 'Demo data' };
+
+      const back = s.getByRole('link', { name: 'Wall', exact: true });
+      await back.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await ns.show('sup-back', back, async () => { await clearPointer(s); await back.click(); await rows.filter({ hasText: 'strong_verified' }).first().click(); }, { actAt: 2600, hold: 1200 });
+      await expect(s.getByTestId('call-detail-turn').first(), 'the second call\'s transcript is shown').toBeVisible({ timeout: 30000 });
+      const log2 = await callLog.innerText();
+      for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(squash(log2), `the ${what} is not in the second transcript`).not.toContain(squash(v));
+      const ver2 = fact(s, 'Verification');
+      await expect(ver2.dd, 'the second call is strong verified').toContainText('strong_verified');
+      await ns.point('sup-verified-2', together(ver2.dt, ver2.dd), { hold: 2000, pad: 2 });
+      const refused = s.getByTestId('call-refusals');
+      const voiceRows = refused.locator('[data-testid=call-refusals-row][data-action=voice_verify]');
+      await expect(voiceRows.first(), 'the failed voice matches are listed as refused').toBeVisible({ timeout: 30000 });
+      console.log(`refused voice matches listed: ${await voiceRows.count()}`);
+      await refused.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); });
+      await kase.shot(s, '09-refused');
+      await ns.point('sup-refused', refused, { hold: 3000 });
+      const tail = { title: 'Lost card by phone', subtitle: 'What this does not show: a stranger without the PIN, a recorded or cloned voice (there is no check for one), a replacement card, memory from an earlier call, the audit log entry, a real bank. The voices are synthetic.', tag: 'Demo data' };
       await card(s, tail, { n: ns, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
       await pause(s, 800);
     });

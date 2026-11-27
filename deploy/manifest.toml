@@ -117,6 +117,18 @@ source = "docker.io, multi-arch index digest from the registry (metadata query, 
 approved = true
 
 [[image]]
+name = "otel-collector"
+ref = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc"
+source = "ghcr.io, contrib 0.159.0 (built 2026-08-18), digest of the copy already on the VM (sibling project's demo pulled it); the operators' collector (ADR 0130, issue #3)"
+approved = false  # the owner's: until true, `stack.sh otel` refuses (scripts/verify_manifest.py HELD)
+
+[[image]]
+name = "jaeger"
+ref = "quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b"
+source = "quay.io, v2.19.0 (built 2026-06-03), digest of the copy already on the VM (sibling project's demo pulled it); the in-memory span store behind the collector (ADR 0130)"
+approved = false
+
+[[image]]
 name = "trivy"
 ref = "docker.io/aquasec/trivy@sha256:fc223b6f033406fd0c5efe59b566295e90cff76ccd2af696bd0d66d53ad83a2d"
 source = "docker.io, digest from scripts/scan_images.sh; a scanner, not part of the stack"

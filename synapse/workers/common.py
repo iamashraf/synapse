@@ -22,6 +22,7 @@ from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
 from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
+from synapse import otel
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 from synapse.workers.providers_wiring import check_providers, require_ok
 
@@ -782,6 +783,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
             "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
             "synapse.provider": sdk.resolved.entry_name},
             record_exception=False, set_status_on_exception=False) as span:
+        started = time.perf_counter()
         try:
             r = await sdk.messages.create(
                 # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
@@ -794,7 +796,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         # no prompt or summary text on the span: usage only
         if usage := getattr(r, "usage", None):  # tracing must never cost the summary
             if ledger is not None:
-                ledger.record_sdk("summariser", usage, sdk.resolved.model)
+                ledger.record_sdk("summariser", usage, sdk.resolved.model, time.perf_counter() - started)
             span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                  "gen_ai.usage.output_tokens": usage.output_tokens})
     text = next((b.text for b in r.content if b.type == "text"), None)
@@ -894,10 +896,12 @@ def job_call(ctx) -> tuple[str, str] | None:
 
 
 def setup_tracing(proc) -> None:
+    otel.setup("agent", global_meter=True)  # this job process's own metrics and logs; its spans go through export_spans below
     provider = make_provider("synapse-worker")
     if provider is None:
         return
     provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False))))
+    otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)  # explicit: transcript text is wanted in Langfuse
     proc.userdata["tracer_provider"] = provider
 
@@ -907,6 +911,7 @@ async def flush_job(ctx) -> None:
     provider = ctx.proc.userdata.get("tracer_provider")
     if provider is not None:
         await asyncio.to_thread(flush, provider, FLUSH_SECONDS)
+    await asyncio.to_thread(otel.flush, FLUSH_SECONDS)
 
 
 # The one place the detector's backdating of a turn's start is set: the detector loaded below uses it, and the

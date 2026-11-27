@@ -565,3 +565,27 @@ def test_a_malformed_traceparent_gives_no_link(traced):
     c, exp, _ = traced
     c.get(f"/calls/{'a' * 32}/state", headers={"traceparent": "00-xyz-1-01"})
     assert by_route(exp, "/calls/{call_id}/state")[0].links == ()
+
+
+@pytest.mark.parametrize("stored", [False, True])  # True: call-state's stored-trace path, re-exported from a scratch span
+@pytest.mark.parametrize("path", ["boom", "fail", "ok"])
+def test_a_5xx_or_an_exception_marks_the_span_error_with_no_text(mem, path, stored):
+    """Issue 3, ADR 0130: a 5xx or an exception sets status ERROR; the status carries no description (it could quote the caller)."""
+    from fastapi import FastAPI
+    from fastapi.responses import Response
+    from opentelemetry.trace import StatusCode
+
+    from synapse.tracing import trace_requests
+    provider, exp = mem
+    app = FastAPI()
+
+    @app.get("/calls/{call_id}/{what}")
+    def route(call_id: str, what: str):
+        if what == "boom":
+            raise RuntimeError("caller said 4821")
+        return Response(status_code=503 if what == "fail" else 200)
+    trace_requests(app, "svc", provider, stored_trace=(lambda cid: ("ab" * 16, "cd" * 8)) if stored else None)
+    TestClient(app, raise_server_exceptions=False).get(f"/calls/abcdef01abcdef01abcdef01abcdef01/{path}")
+    provider.force_flush()
+    (s,) = spans(exp)
+    assert s.status.status_code == (StatusCode.UNSET if path == "ok" else StatusCode.ERROR) and not s.status.description

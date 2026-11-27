@@ -426,6 +426,51 @@ services:
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 
+  # Operators' telemetry (ADR 0130), off by default: deploy/compose.otel.yaml (STACK_OTEL=1, `stack.sh otel`) points the services
+  # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
+  # yet, see the ADR) and publishes only its Prometheus scrape endpoint, on loopback. No service waits for it: while it is not
+  # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
+  otel-collector:
+    <<: *hardened
+    profiles: [otel]  # `stack.sh otel` starts it once the owner approves its image (deploy/manifest.toml); `up` never does
+    cpus: 0.25
+    mem_limit: 256m
+    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
+    networks: [offline]
+    user: "1000:1000"  # the log folder is a host bind mount, which shows as uid 1000 (the virtiofs note above)
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      GOMEMLIMIT: 160MiB
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
+      - ../results/stack/otel:/logs  # the log store: rotating JSON files, at most 160 MB
+    ports:
+      - "127.0.0.1:8889:8889/tcp"  # Prometheus scrape endpoint (sibling project binds 4317, 4318, 9090 and 16686)
+    depends_on:
+      jaeger: {condition: service_healthy}
+
+  # spans from the collector only, in memory (a restart loses them; Langfuse stays the trace record). The query UI and API on loopback.
+  jaeger:
+    <<: *hardened
+    profiles: [otel]
+    cpus: 0.25
+    mem_limit: 384m
+    image: quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b
+    networks: [offline]
+    command: ["--config=file:/etc/jaeger/config.yaml"]
+    environment:
+      GOMEMLIMIT: 300MiB
+    volumes:
+      - ./otel/jaeger.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "127.0.0.1:16687:16686/tcp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.

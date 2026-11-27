@@ -2,6 +2,20 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## OpenTelemetry for operators (branch `feat/otel`, issue #3)
+
+Every service sends allow-listed spans, metrics and logs to a new `otel-collector` (ADR 0130). Langfuse is unchanged. Runbook: `docs/runbooks/observability.md`.
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Two new services, off by default | `otel-collector` (0.25 CPU, 256m) and `jaeger` (0.25 CPU, 384m), offline network only, compose profile `otel`. The services' collector address is in `deploy/compose.otel.yaml`. `stack.sh up` layers neither: no service exports. | The owner sets `approved = true` on the `otel-collector` and `jaeger` entries in `deploy/manifest.toml`, then runs `scripts/stack.sh otel` (`up` with `STACK_OTEL=1`). It refuses while either is unapproved; nothing else is blocked. |
+| Published ports | 127.0.0.1:8889 (Prometheus scrape), 127.0.0.1:16687 (Jaeger UI) | Point the operators' Prometheus at 8889 |
+| Log folder | `results/stack/otel`, made by `stack.sh otel` | None |
+| Langfuse request spans | A 5xx or exception now has status ERROR (no description) | None |
+| Off switch | `stack.sh up` without `STACK_OTEL=1` | None |
+
 ## Backlog wave 1 (branch `feat/backlog-1`)
 
 ### Upgrade

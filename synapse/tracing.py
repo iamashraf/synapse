@@ -21,7 +21,7 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import Link, SpanKind, Status
+from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import _CUE, _ITEM_RE, _RUN, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
 
@@ -300,6 +300,18 @@ class MaskingExporter(SpanExporter):
         return self._inner.force_flush(timeout_millis)
 
 
+def tls_files(url: str, env: Mapping[str, str], name: str) -> dict[str, str]:
+    """The OTLP exporter's TLS arguments: none for plain http (refused under SYNAPSE_REQUIRE_TLS=1), else mutual TLS from
+    TLS_CLIENT_DIR. urllib3 reads the files per new connection, so a renewal is picked up."""
+    if not _check(url, env):
+        return {}
+    folder = env.get("TLS_CLIENT_DIR")
+    if not folder:
+        raise ValueError(f"TLS_CLIENT_DIR is required for an https {name}")
+    return {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
+            "client_key_file": f"{folder}/tls.key"}
+
+
 def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
     # Relay mode (TRACE_RELAY_URL) wins over direct Langfuse: no key, no Authorization header; the relay holds the key.
     # Spans, masking and the traceparent/call-attributes path are the same in both modes.
@@ -316,13 +328,7 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
         headers = exporter_headers(public, secret)
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
-    tls = {}
-    if _check(host, env):  # https; plain http is refused under SYNAPSE_REQUIRE_TLS=1  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
-        folder = env.get("TLS_CLIENT_DIR")
-        if not folder:
-            raise ValueError("TLS_CLIENT_DIR is required for an https " + ("TRACE_RELAY_URL" if relay else "LANGFUSE_HOST"))
-        tls = {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
-               "client_key_file": f"{folder}/tls.key"}
+    tls = tls_files(host, env, "TRACE_RELAY_URL" if relay else "LANGFUSE_HOST")
     path = "/v1/traces" if relay else "/api/public/otel/v1/traces"
     exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}{path}", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
@@ -453,6 +459,7 @@ class _TraceRequests:
     def _export_scratch(self, scratch, context, started: int) -> None:
         real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context, links=scratch.links,
                                       attributes=dict(scratch.attributes), start_time=started)
+        real.set_status(scratch.status)
         real.end()
 
     def _finish(self, span, scope, status: int, failed: bool) -> None:
@@ -465,6 +472,8 @@ class _TraceRequests:
         call_id = scope.get("path_params", {}).get("call_id")
         if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
             span.set_attributes({k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY})
+        if failed or status >= 500:
+            span.set_status(Status(StatusCode.ERROR))  # the code only: an exception text can quote the caller
         if "synapse.outcome" not in span.attributes:
             outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
             span.set_attribute("synapse.outcome", outcome)

@@ -402,18 +402,22 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
     """Run the steps the caller still needs, then report the tier call-state holds."""
     need = "strong_verified" if level == "strong" else "voice_verified"
 
-    joined_by = asyncio.get_running_loop().time() + JOIN_WAIT
+    loop = asyncio.get_running_loop()
+    joined_by: float | None = None  # set at the first "caller not joined": time spent in the chat check before the switch does not count
 
     async def tier() -> str | None:
+        nonlocal joined_by
         while True:
             try:
                 return (await deps.client.get_record())["tier"]
             except Exception as e:
                 # chat+voice: call-state takes the voice leg and the worker switches before the caller joins, and until then it
                 # refuses the read (409 caller not joined). Wait for the join, bounded; on timeout the steps are skipped (keypad).
-                if deps.channel == "chat+voice" and _not_joined(e) and asyncio.get_running_loop().time() < joined_by:
-                    await asyncio.sleep(JOIN_POLL)
-                    continue
+                if deps.channel == "chat+voice" and _not_joined(e):
+                    joined_by = joined_by if joined_by is not None else loop.time() + JOIN_WAIT
+                    if loop.time() < joined_by:
+                        await asyncio.sleep(JOIN_POLL)
+                        continue
                 log.warning("could not read the call record: %s", type(e).__name__)
                 return None
 

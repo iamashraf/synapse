@@ -4,8 +4,10 @@ A tier the chat already earned stays on the call record, as for any call (run_ve
 never raises it. Against the real call-state (ASGI), as test_chat_verify_worker.py."""
 import asyncio
 import logging
+import time
 
 import httpx
+import pytest
 from test_chat_expect import ORIGIN
 from test_chat_verify_worker import DOB_TEXT, V, NoSession, Rig
 
@@ -366,3 +368,20 @@ async def test_a_caller_who_never_joins_gets_the_keypad_within_the_bound_and_no_
     assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE  # fails closed: the keypad
     assert asyncio.get_running_loop().time() - t0 < 3  # no hang past the bound
     assert r.voice_steps == [] and r.tier() == "unverified"
+
+
+@pytest.mark.parametrize("chat_seconds", [0.2, 0.8])  # 0.8 > JOIN_WAIT: the bound starts at the first "caller not joined", not at the check's start
+def test_the_join_bound_starts_when_the_caller_is_first_missing(tmp_path, monkeypatch, caplog, chat_seconds):
+    @voice_rig
+    async def body(r):
+        leg_ok(r)
+        r.mp.setattr(verify_mod, "JOIN_WAIT", 0.5)
+        await r.start()
+        await asyncio.sleep(chat_seconds)  # the caller spends a while in the chat check first
+        assert (await voice_leg(r)).status_code == 200
+        switch_to_voice(Session(), r.deps, SWITCH)
+        await asyncio.sleep(0.1)
+        await join(r)
+        await asyncio.wait_for(r.task, 5)
+        assert r.voice_steps == [{"strong": True, "voice": True}]
+    body(tmp_path, monkeypatch, caplog)

@@ -271,3 +271,24 @@ def test_the_sidecar_is_synced_before_the_edition_is_committed(env, monkeypatch)
     assert approve(env).status_code == 200
     side, edition = trace.index(("replace", "wire-fees.withdrawn.json")), trace.index(("replace", "wire-fees-v2.md"))
     assert ("sync", ("withdrawn",)) in trace[side:edition]
+
+
+def test_a_stale_sidecar_never_withdraws_the_old_document_when_its_draft_is_approved_plainly(env):
+    """A rollback whose sidecar cleanup failed leaves {superseded_by: wire-fees-v2} beside an approved wire-fees.
+    A later plain approve of wire-fees-v2 must not make the next startup finish that abandoned edition."""
+    env.withdrawn.mkdir(exist_ok=True)
+    side = env.withdrawn / "wire-fees.withdrawn.json"
+    side.write_text('{"withdrawn_by": "admin.two", "withdrawn_at": "2026-11-27T10:00:00Z", "superseded_by": "wire-fees-v2"}')
+    assert approve(env, supersedes=None).status_code == 200
+    assert not side.exists()
+    docstore.DocStore(env.bank, env.drafts, env.approved, env.withdrawn).recover()   # the next startup
+    assert (env.approved / "wire-fees.md").exists() and cited(env, OLD_Q, "wire-fees")
+
+
+def test_a_stale_sidecar_that_cannot_be_removed_refuses_the_approve(env, monkeypatch):
+    env.withdrawn.mkdir(exist_ok=True)
+    (env.withdrawn / "wire-fees.withdrawn.json").write_text('{"superseded_by": "wire-fees-v2"}')
+    real = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda self, missing_ok=False: (_ for _ in ()).throw(PermissionError("no")) if self.name.endswith(".withdrawn.json") else real(self, missing_ok=missing_ok))
+    assert approve(env, supersedes=None).json() == {"detail": "write failed"}
+    assert (env.drafts / "wire-fees-v2.md").exists() and not (env.approved / "wire-fees-v2.md").exists()

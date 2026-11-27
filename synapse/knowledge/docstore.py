@@ -220,9 +220,18 @@ class DocStore:
             old, gone = (self.approved / f"{supersedes}.md", self.withdrawn / f"{supersedes}.md") if supersedes else (None, None)
             side, stmp = (self.withdrawn / f"{supersedes}{SIDECAR}", self.withdrawn / f".{supersedes}.withdrawn.tmp") if supersedes else (None, None)
             moved = False
+            # a sidecar naming this draft whose old file never moved is left from an edition rolled back with a failed cleanup:
+            # recover() would finish it once this draft is approved, so it goes first (this approve writes its own, if any)
+            stale = [p for p in (self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else [])
+                     if not (self.withdrawn / f"{p.name.removesuffix(SIDECAR)}.md").is_file()
+                     and self._withdrawal(p.name.removesuffix(SIDECAR))["superseded_by"] == doc_id]
             try:
                 _write_synced(tmp, text, 0o666)   # write_text's mode: the umask decides, as before
                 passages._parse(tmp)
+                for p in stale:
+                    p.unlink()
+                if stale:
+                    _sync_dirs(self.withdrawn)
                 if supersedes:
                     self.withdrawn.mkdir(parents=True, exist_ok=True, mode=0o700)
                     at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

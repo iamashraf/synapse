@@ -27,6 +27,8 @@ def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
         app = otel.instrument(app)
     config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, **options)
     logging.getLogger("uvicorn.access").addFilter(_NoQuery())  # after Config, which sets the loggers up
+    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        otel.bridge_logger("uvicorn.error")  # an unhandled exception's line; it stops at the "uvicorn" logger, never root
     return config
 
 

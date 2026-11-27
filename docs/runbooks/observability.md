@@ -21,6 +21,8 @@ Service names match compose: `agent`, `callstate`, `console`, `memory`, `knowled
 - `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`: model, operation, provider, token type.
 - `lk.agents.*`: livekit's turn latency and usage counters (agent only).
 
+Logs: the root logger's level applies. The agent logs INFO; services that set no level send WARNING and up, plus uvicorn's error lines. On call-state and memory call routes a log line's `trace_id` is the Langfuse request span's, which is not in Jaeger.
+
 ## Masking rules
 
 Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed is dropped, not masked.

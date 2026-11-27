@@ -26,7 +26,7 @@ from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
-from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.tracing import mask_text, tls_files
 
@@ -62,15 +62,16 @@ def _allowed(key: str, value) -> bool:
 
 
 class AllowListExporter(SpanExporter):
-    """Drops every attribute off the allow-list, every event (an exception event carries its message) and the status
-    text, masks every string it keeps (mask_text, as Langfuse content is masked) and stamps this path's resource."""
+    """Drops every attribute off the allow-list, every event (an exception event carries its message), the status text
+    and link attributes, masks the name and every string it keeps (mask_text, as Langfuse content is masked) and stamps this path's resource."""
 
     def __init__(self, inner: SpanExporter, resource: Resource):
         self._inner, self._resource = inner, resource
 
     def export(self, spans):
         return self._inner.export([ReadableSpan(
-            name=s.name, context=s.context, parent=s.parent, resource=self._resource, kind=s.kind, links=s.links,
+            name=mask_text(s.name, bare=False), context=s.context, parent=s.parent, resource=self._resource, kind=s.kind,
+            links=tuple(Link(link.context) for link in s.links),  # the linked span only, never a link's attributes
             attributes={k: mask_text(v, bare=False) if isinstance(v, str) else v
                         for k, v in (s.attributes or {}).items() if _allowed(k, v)},
             status=Status(s.status.status_code), start_time=s.start_time, end_time=s.end_time,
@@ -196,10 +197,18 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
         if global_meter:
             metrics.set_meter_provider(t.meter_provider)  # livekit's own metrics (turn latency, gen_ai.*) use the global one
-        logging.getLogger().addHandler(t.log_handler())
+        t.handler = t.log_handler()
+        logging.getLogger().addHandler(t.handler)
         _patch_httpx()
         _current = t
         return t
+
+
+def bridge_logger(name: str) -> None:
+    """Also bridge a logger that does not propagate to the root (uvicorn's, after uvicorn.Config has set them up)."""
+    lg = logging.getLogger(name)
+    if _current is not None and _current.handler not in lg.handlers:
+        lg.addHandler(_current.handler)
 
 
 def export_spans(provider: TracerProvider) -> None:

@@ -66,6 +66,16 @@ def test_only_allow_listed_attributes_leave_and_no_event_or_status_text(t):
     assert s.events == () and s.status.status_code == StatusCode.ERROR and not s.status.description
 
 
+def test_span_name_is_masked_and_a_link_keeps_its_context_only(t):
+    other = trace.SpanContext(int("ab" * 16, 16), int("cd" * 8, 16), is_remote=True)
+    with t.tracer.start_as_current_span("verify pin 4821", links=[trace.Link(other, {"lk.user_transcript": "hello"})]):
+        pass
+    (s,) = exported(t)
+    assert "4821" not in s.name
+    (link,) = s.links
+    assert link.context.trace_id == other.trace_id and not link.attributes
+
+
 def test_allowed_text_is_still_masked(t):
     with t.tracer.start_as_current_span("x") as span:
         span.set_attribute("synapse.refusal_reason", "pin 4821")
@@ -116,6 +126,7 @@ def test_server_duration_labels_the_route_template_never_the_path(t):
     (p,) = points(t, "http.server.request.duration")
     assert dict(p.attributes) == {"http.request.method": "GET", "http.route": "/customers/{customer_id}/memory",
                                   "http.response.status_code": 200}
+    assert tuple(p.explicit_bounds) == otel._BUCKETS  # the wildcard view keeps the seconds buckets
     (s,) = exported(t)
     assert s.name == "GET /customers/{customer_id}/memory" and s.kind == trace.SpanKind.SERVER
     assert s.status.status_code == StatusCode.UNSET

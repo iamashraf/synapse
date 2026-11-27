@@ -61,3 +61,16 @@ def test_no_service_waits_for_the_collector_and_it_holds_no_secret():
     assert not any("otel-collector" in (s.get("depends_on") or {}) for s in S.values())
     for n in NEW:
         assert "secrets" not in S[n], n
+
+
+def test_telemetry_is_off_by_default_and_only_the_otel_overlay_turns_it_on():
+    """No OTEL_ setting in any default file: without `stack.sh otel` no service exports, so no export errors and no
+    flush wait at a job's end. compose.otel.yaml sets the collector's address and the compose name, nothing else."""
+    for f in DEPLOY.glob("compose*.yaml"):
+        if f.name != "compose.otel.yaml":
+            assert "OTEL_" not in f.read_text(), f.name
+    over = yaml.safe_load((DEPLOY / "compose.otel.yaml").read_text())["services"]
+    assert set(over) == {"callstate", "console", "memory", "knowledge", "agent", "studio", "observer"} and set(over) <= set(S)
+    for name, d in over.items():
+        assert set(d) == {"environment"}, name
+        assert d["environment"] == {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318", "OTEL_SERVICE_NAME": name}

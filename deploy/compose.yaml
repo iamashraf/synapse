@@ -80,11 +80,6 @@ x-tracing: &tracing
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
   LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
 
-# Operators' telemetry (ADR 0130): spans, metrics and logs over OTLP to otel-collector, next to the Langfuse path and stricter
-# (only allow-listed attributes leave, text masked). Each service adds OTEL_SERVICE_NAME, its compose name. Unset = off.
-x-otel: &otel
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-
 x-worker: &worker
   <<: *hardened
   image: localhost/synapse-app:latest
@@ -105,7 +100,7 @@ x-worker: &worker
     memory: {condition: service_healthy}
 
 x-worker-env: &worker-env
-  <<: [*livekit-secrets, *tracing, *otel]
+  <<: [*livekit-secrets, *tracing]
   LIVEKIT_URL: ws://livekit:9980
   CALLSTATE_URL: http://callstate:8800
   MEMORY_URL: http://memory:8801
@@ -168,8 +163,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
     environment:
-      <<: [*livekit-secrets, *tracing, *otel]
-      OTEL_SERVICE_NAME: callstate
+      <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       MEMORY_URL: http://memory:8801  # the forget route deletes a customer's memory here; the staff token goes with it
@@ -230,8 +224,6 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
     environment:
-      <<: *otel
-      OTEL_SERVICE_NAME: console
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
@@ -271,8 +263,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
     environment:
-      <<: [*tracing, *otel]
-      OTEL_SERVICE_NAME: memory
+      <<: *tracing
       MEMORY_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CALLSTATE_URL: http://callstate:8800
@@ -306,8 +297,6 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
     environment:
-      <<: *otel
-      OTEL_SERVICE_NAME: knowledge
       KNOWLEDGE_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
@@ -348,7 +337,6 @@ services:
       - fixed_audio:/data/fixed-audio
     environment:
       <<: *worker-env
-      OTEL_SERVICE_NAME: agent
       WORKER_PORT: "8821"
       FIXED_AUDIO_DIR: /data/fixed-audio  # shared by both replicas: each fixed sentence is synthesised once
       TTS_MODEL_REV: ${TTS_MODEL_REV:-1}  # the cache is per revision: bump it when the Kokoro model or voices file changes
@@ -393,8 +381,6 @@ services:
     networks: [offline]
     command: ["python", "-m", "synapse.studio"]
     environment:
-      <<: *otel
-      OTEL_SERVICE_NAME: studio
       STUDIO_HOST: 0.0.0.0
       SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       STUDIO_PORT: "8804"
@@ -435,7 +421,8 @@ services:
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 
-  # Operators' telemetry (ADR 0130). The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
+  # Operators' telemetry (ADR 0130), off by default: deploy/compose.otel.yaml (STACK_OTEL=1, `stack.sh otel`) points the services
+  # at it and turns this profile on, after the owner's image gate. The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
   # yet, see the ADR) and publishes only its Prometheus scrape endpoint, on loopback. No service waits for it: while it is not
   # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
   otel-collector:
@@ -493,8 +480,6 @@ services:
     networks: [offline, egress]
     command: ["python", "-m", "synapse.control"]
     environment:
-      <<: *otel
-      OTEL_SERVICE_NAME: observer
       CALLSTATE_URL: http://callstate:8800
       STAFF_TOKEN_FILE: /run/observer/staff
       OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}

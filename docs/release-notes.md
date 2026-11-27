@@ -10,11 +10,11 @@ Every service sends allow-listed spans, metrics and logs to a new `otel-collecto
 
 | What | Effect | Action |
 |---|---|---|
-| Two new services | `otel-collector` (0.25 CPU, 256m) and `jaeger` (0.25 CPU, 384m), offline network only, compose profile `otel`. `stack.sh up` does not start them. | The owner sets `approved = true` on the `otel-collector` and `jaeger` entries in `deploy/manifest.toml`, then runs `scripts/stack.sh otel`. It refuses while either is unapproved. Until then exports are dropped; nothing else is blocked. |
+| Two new services, off by default | `otel-collector` (0.25 CPU, 256m) and `jaeger` (0.25 CPU, 384m), offline network only, compose profile `otel`. The services' collector address is in `deploy/compose.otel.yaml`. `stack.sh up` layers neither: no service exports. | The owner sets `approved = true` on the `otel-collector` and `jaeger` entries in `deploy/manifest.toml`, then runs `scripts/stack.sh otel` (`up` with `STACK_OTEL=1`). It refuses while either is unapproved; nothing else is blocked. |
 | Published ports | 127.0.0.1:8889 (Prometheus scrape), 127.0.0.1:16687 (Jaeger UI) | Point the operators' Prometheus at 8889 |
 | Log folder | `results/stack/otel`, made by `stack.sh otel` | None |
 | Langfuse request spans | A 5xx or exception now has status ERROR (no description) | None |
-| Off switch | Remove `OTEL_EXPORTER_OTLP_ENDPOINT` from `x-otel` | Recreate the services |
+| Off switch | `stack.sh up` without `STACK_OTEL=1` | None |
 
 ## Memory v1: episodes and facts, Mem0 behind our gate (branch `feat/memory`)
 

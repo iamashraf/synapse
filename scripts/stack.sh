@@ -38,6 +38,8 @@ otel_gate() {
 
 compose() {
   unset COMPOSE_PROFILES  # a caller's profile list would start the held otel services past the gate; profiles are chosen here
+  # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
+  [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"
   case " $* " in *" otel-collector "* | *" jaeger "* | *" --profile otel "*) otel_gate ;; esac
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
@@ -776,12 +778,13 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
-# Additive: the operators' collector and Jaeger (ADR 0130), beside a running stack. Their images need the owner's approval
-# in deploy/manifest.toml (approved = true) first; `up` never starts them.
+# The stack with the operators' telemetry on (ADR 0130): `up` with STACK_OTEL=1, after the owner's image gate. A later `up` or
+# `recreate` without STACK_OTEL=1 recreates the services without the collector's address (telemetry off again).
 otel() {
   otel_gate
+  export STACK_OTEL=1
   mkdir -p "$OUT/otel"
-  compose --profile otel up -d --no-deps jaeger otel-collector
+  up "$@"
 }
 
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
@@ -854,7 +857,7 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
-  otel) otel ;;
+  otel) otel "$@" ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
   recreate) recreate "$@" ;;

@@ -1,14 +1,15 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-Every Synapse service sends spans, metrics and logs to `otel-collector` (ADR 0130). This path is for operators and on-call tools. Langfuse keeps its own path and its own masking (ADR 0013).
+With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector` (ADR 0130). It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and its own masking (ADR 0013).
 
 ## Start it: the owner's approval first
 
-`otel-collector` and `jaeger` sit behind the compose profile `otel`. `scripts/stack.sh up` never starts them, so the rest of the stack runs without them. Until they run, every service's export fails and is dropped; calls are unaffected.
+`otel-collector` and `jaeger` sit behind the compose profile `otel`, and the services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports and nothing waits for a flush.
 
 1. The owner reviews the two `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
 2. The owner sets `approved = true` on both and commits.
-3. `scripts/stack.sh otel` starts both beside the running stack. It refuses while either entry is unapproved (`verify_manifest.py approved --profile otel`).
+3. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: the overlay and the profile are layered, the two services start and the app services are recreated with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming `otel-collector` or `jaeger`, and a caller's `COMPOSE_PROFILES` is ignored.
+4. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
 ## Endpoints
 
@@ -48,7 +49,7 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
 - **Stop it.** `podman stop synapse-otel-collector-1 synapse-jaeger-1`. Nothing else depends on them.
-- **Turn it off.** Remove `OTEL_EXPORTER_OTLP_ENDPOINT` from `x-otel` in `deploy/compose.yaml` and recreate the services. Langfuse is unaffected.
+- **Turn it off.** `scripts/stack.sh up` without `STACK_OTEL=1` recreates the services without the collector's address. Langfuse is unaffected.
 
 ## Decisions in force (2026-11-27)
 

@@ -15,6 +15,7 @@ HELD = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved={a}\n[[imag
 
 
 def run(tmp_path, call, approved=False, env=None):
+    tmp_path.mkdir(exist_ok=True)
     root = tmp_path / "root"
     (root / "scripts").mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
@@ -59,3 +60,12 @@ def test_once_approved_the_otel_services_start(tmp_path):
 
 def test_compose_is_the_only_way_the_script_runs_compose():
     assert TEXT.count("podman compose") == 1 and "docker-compose" not in TEXT
+
+
+def test_stack_otel_layers_the_overlay_and_the_profile_only_after_the_gate(tmp_path):
+    r, log = run(tmp_path / "a", "compose up -d", env={"STACK_OTEL": "1"})
+    assert r.returncode == 1 and log == ""
+    r, log = run(tmp_path / "b", "compose up -d", approved=True, env={"STACK_OTEL": "1"})
+    assert r.returncode == 0 and "/deploy/compose.otel.yaml --profile otel up -d" in log
+    r, log = run(tmp_path / "c", "compose up -d", approved=True)
+    assert r.returncode == 0 and "compose.otel.yaml" not in log and "--profile otel" not in log  # off by default

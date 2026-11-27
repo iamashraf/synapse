@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "9f61759a0036f7d2bad805697b163f1346ffb641c27cb1e8d7b28eed0ae6fe7f",
+    "deploy/compose.yaml": "c91614ff458a14b816e46e76f9d3e78f3ca78e460f30e26e817fd35ac71603a4",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -268,7 +268,6 @@ def render(*files):
 
 
 FILES = (DEPLOY / "compose.yaml", OVERLAY, DEMO)
-PLAIN_KEYS_OK = {"OTEL_EXPORTER_OTLP_ENDPOINT"}  # every service's: the collector has no CA-permitted name yet (ADR 0130; tests/test_mtls_hops.py)
 PLAIN_OK = {("customer", "CUSTOMER_ORIGIN"), ("console", "CONSOLE_SIM_ORIGIN")}  # the console's own origin (dev, plain http on loopback); the caller page itself is plain http on loopback by design (demo-crm and egress carry no URL variable)
 
 
@@ -316,7 +315,7 @@ def check_demo_mtls(r):
     # no plain URL in a service's environment, except the named plain-by-design ones
     for name, d in r.items():
         for k, v in d.get("environment", {}).items():
-            assert not str(v).startswith(("http://", "ws://")) or (name, k) in PLAIN_OK or k in PLAIN_KEYS_OK, (name, k)
+            assert not str(v).startswith(("http://", "ws://")) or (name, k) in PLAIN_OK, (name, k)
 
 
 def test_demo_plus_mtls_with_the_fix_renders_correctly():

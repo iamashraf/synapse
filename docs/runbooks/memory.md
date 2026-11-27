@@ -16,7 +16,7 @@ Back up and restore `memory.db` and `mem0/` together. A restore of one without t
 
 ## Retention sweep
 
-The sweep runs at start and every 24 hours. It deletes facts 90 days past their last write. Claim and recall stop serving a fact the moment it expires, so the sweep only removes the bytes.
+The sweep runs at start and every 24 hours. It deletes facts 90 days past their last write. Separately, each customer holds at most 50 facts: a new fact over the cap evicts the weakest tier first, then the oldest within that tier. Claim and recall stop serving a fact the moment it expires, so the sweep only removes the bytes.
 
 - Check it ran: `grep memory.retention results/stack/memory/audit.jsonl | tail -1` shows `{"action": "memory.retention", "count": N}`. No row means nothing expired that day.
 - `memory vacuum not done (SQLITE_FULL)` in the log: the facts are deleted and their pages zeroed, but VACUUM could not finish. Free disk (and `/tmp`, a tmpfs in the container), then restart `memory`: the startup sweep retries at the next expiry. To force it now: stop `memory`, `sqlite3 <file> VACUUM` on both Mem0 files above, start it.

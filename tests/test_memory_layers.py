@@ -235,7 +235,7 @@ def test_a_stronger_call_takes_a_fact_over(env):
     assert {f["text"]: f["tier"] for f in facts(c)} == {"Prefers email": "strong_verified"}
 
 
-def test_fact_cap_drops_oldest(env, monkeypatch):
+def test_fact_cap_drops_oldest_within_a_tier(env, monkeypatch):
     c, clock, _, data = env
     monkeypatch.setattr(memory_app, "FACTS_PER_CUSTOMER", 3)
     c.app.state.close()
@@ -250,6 +250,27 @@ def test_fact_cap_drops_oldest(env, monkeypatch):
     finally:
         app.state.close()
 
+
+
+def test_weak_tier_adds_cannot_push_out_strong_facts(env, monkeypatch):
+    c, clock, _, data = env
+    monkeypatch.setattr(memory_app, "FACTS_PER_CUSTOMER", 3)
+    c.app.state.close()
+    app = create_app(FakeCallState(), str(data / "m.db"), retention_days=90, now=clock, embedder=WordEmbedder(), job_token="job-token")
+    c = TestClient(app)
+    try:
+        for call, words in (("a", ["alpha", "bravo", "charlie"]), ("v", ["delta", "echo"])):  # strong, then voice match
+            for w in words:
+                clock.t += timedelta(minutes=1)
+                save(c, call, f"caller: {w}")
+                result(c, claim(c).json(), [{"op": "add", "text": f"Fact {w}"}])
+        assert texts(c) == ["Fact alpha", "Fact bravo", "Fact charlie"]  # the newer voice-match facts were the ones dropped
+        clock.t += timedelta(minutes=1)
+        save(c, "a", "caller: foxtrot")
+        result(c, claim(c).json(), [{"op": "add", "text": "Fact foxtrot"}])
+        assert texts(c) == ["Fact bravo", "Fact charlie", "Fact foxtrot"]  # within a tier: the oldest goes
+    finally:
+        app.state.close()
 
 def test_recall_is_gated_capped_and_untrusted(env):
     c, _, cs, _ = env

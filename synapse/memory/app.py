@@ -23,7 +23,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import mask_display, screen
 from synapse.memory.secret import read_secret_file
-from synapse.specialists import meets_tier, min_tier, tier_ok
+from synapse.specialists import TIERS, meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
@@ -73,6 +73,7 @@ LEASE = timedelta(minutes=10)  # longer than one extraction (two model tries); a
 NEAR_DUP = 0.95  # passage against passage: an add this close to a fact the call may change becomes an update of it
 RECALL_MIN = 0.30  # query against passage: a floor under every measured fact score, so ranking, not the floor, picks the 10
 Q_MAX = 200
+TIER_RANK = "CASE tier " + " ".join(f"WHEN '{t}' THEN {i}" for i, t in enumerate(TIERS)) + " ELSE -1 END"  # TIERS: fixed names
 
 
 # episodic: one code-written row per call. Semantic: the facts live in Mem0; fact_map is ours (owner, tier, dedup key,
@@ -517,9 +518,11 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                     audit({"action": "fact_add", "call_id": call_id, "fact": fid})
                 db.commit()
                 applied += 1
-            over = [r[0] for r in db.execute("SELECT mem0_id FROM fact_map WHERE customer_id=? ORDER BY ts DESC, rowid DESC"
-                                             " LIMIT -1 OFFSET ?", (cust, FACTS_PER_CUSTOMER))]
-            drop_facts(over)  # the oldest, over the cap
+            # over the cap: the weakest tier goes first, then the oldest within a tier (owner ruling 2026-11-27), so
+            # voice-match calls can never push out what a strongly verified call recorded
+            over = [r[0] for r in db.execute("SELECT mem0_id FROM fact_map WHERE customer_id=? ORDER BY " + TIER_RANK + " DESC,"
+                                             " ts DESC, rowid DESC LIMIT -1 OFFSET ?", (cust, FACTS_PER_CUSTOMER))]
+            drop_facts(over)
             db.execute("DELETE FROM jobs WHERE call_id=?", (call_id,))
             db.commit()
         return {"applied": applied, "dropped": dropped}

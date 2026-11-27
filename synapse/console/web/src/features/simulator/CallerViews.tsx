@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Line } from '@/api';
+import { useCan } from '@/auth';
 import { Banner, Button, ExternalLink, Field, Icon, Input, NumberPad, Panel, Pill, Select, Stepper, Thread, Timer, formatClock, formatVersion, useToast, UntrustedText, type ThreadMessage } from '@/ui';
 import { CallerCard } from './CallerCard';
 import type { Channel } from './callerTransport';
@@ -13,14 +14,18 @@ export const StateHeading = ({ children }: { readonly children: ReactNode }) => 
   <h2 tabIndex={-1}>{children}</h2>
 );
 
-const WallLink = ({ children }: { readonly children: ReactNode }) => (
-  <ExternalLink href="/wall" className="row"><Icon name="activity" />{children}<Icon name="arrow-up-right" size="sm" /> {messages.newTab}</ExternalLink>
-);
+/** The Live wall needs calls.watch (supervisor): an admin or superuser who places test calls gets no link it cannot open. */
+function WallLink({ children }: { readonly children: ReactNode }) {
+  const can = useCan();
+  if (!can('calls.watch')) return null;
+  return <ExternalLink href="/wall" className="row"><Icon name="activity" />{children}<Icon name="arrow-up-right" size="sm" /> {messages.newTab}</ExternalLink>;
+}
 
 const personName = (name?: string) => (name ? <UntrustedText text={name} /> : undefined);
 const labels = (m: typeof messages.chat) => ({ ai: 'AI', you: 'You', person: 'Person', newLines: m.newLines, typing: m.typing, sendAgain: m.sendAgain });
 
-export function Ready({ lines, callers, onStart }: { readonly lines: readonly Line[]; readonly callers: readonly string[] | undefined; readonly onStart: (channel: Channel, line: Line, customer: string) => void }) {
+/** `canWall`: the viewer may open the Live wall (calls.watch); otherwise the last step has no wall sentence. */
+export function Ready({ lines, callers, onStart, canWall = false }: { readonly lines: readonly Line[]; readonly callers: readonly string[] | undefined; readonly onStart: (channel: Channel, line: Line, customer: string) => void; readonly canWall?: boolean }) {
   const [channel, setChannel] = useState<Channel>('call');
   const [lineId, setLineId] = useState(lines[0]?.id);
   const [customer, setCustomer] = useState('');
@@ -82,7 +87,7 @@ export function Ready({ lines, callers, onStart }: { readonly lines: readonly Li
         <div className="col g3">
           <ol className="caller-steps numbered">
             {(channel === 'call' ? m.callSteps : m.chatSteps).map((s, i) => (
-              <li key={s[0]}><b>{s[0]}</b>{s[1]}{i === 2 && <> <WallLink>{messages.wall}</WallLink></>}</li>
+              <li key={s[0]}><b>{s[0]}</b>{s[1]}{i === 2 && canWall && <> {messages.watchOn} <WallLink>{messages.wall}</WallLink></>}</li>
             ))}
           </ol>
           <p className="sm">{channel === 'call' ? m.speakers : m.noPins}</p>

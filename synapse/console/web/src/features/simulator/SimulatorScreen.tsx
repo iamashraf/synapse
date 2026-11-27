@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
-import { roleName, rolesFor, useMe } from '@/auth';
+import { roleName, rolesFor, useCan, useMe } from '@/auth';
 import { Banner, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, PanelErrorBoundary, SkeletonRows, UntrustedText } from '@/ui';
 import { Connecting, Ended, Live, ProblemView, Ready } from './CallerViews';
 import { messages } from './messages';
@@ -16,6 +16,7 @@ function Forbidden() {
 export default function SimulatorScreen() {
   const query = useLines();
   const raw = useCaller();
+  const can = useCan();
   // Every way to place a new call (Start, Call again, New chat, Try again) asks first: a test call is a real call.
   // UI only: the server gate is sim.run (admin, superuser). Switching a chat to a voice leg is the same, already confirmed call (CallerViews).
   const [asked, setAsked] = useState<Target | null>(null);
@@ -46,7 +47,7 @@ export default function SimulatorScreen() {
     <>
       <Banner tone="warning" title={messages.banner} />
       <PageHeader title={messages.title}>
-        {messages.purpose} <Link to="/wall">{messages.wall}</Link>.
+        {messages.purpose}{can('calls.watch') && <> <Link to="/wall">{messages.wall}</Link>.</>}
       </PageHeader>
       <PanelErrorBoundary what="the caller page">
         <div ref={stage} className="caller-stage">
@@ -56,7 +57,7 @@ export default function SimulatorScreen() {
             : c.phase === 'problem' && c.problem ? <ProblemView c={c} problem={c.problem} />
             : lines ? (
               lines.length === 0 ? <EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState>
-              : <Ready lines={lines} callers={c.callers} onStart={(channel, line, customer) => { void c.start({ channel, lineId: line.id, lineName: line.label, customer }); }} />
+              : <Ready lines={lines} callers={c.callers} canWall={can('calls.watch')} onStart={(channel, line, customer) => { void c.start({ channel, lineId: line.id, lineName: line.label, customer }); }} />
             ) : query.isError ? (
               isApiError(query.error) && query.error.forbidden ? <Forbidden />
               : <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>

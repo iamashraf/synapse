@@ -105,6 +105,23 @@ describe('caller page: ready', () => {
   });
 });
 
+describe('caller page: Live wall links', () => {
+  it('shows no Live wall link to a viewer who cannot open the wall (an admin)', async () => {
+    renderApp('/simulator');
+    await screen.findByText('Main line');
+    expect(screen.queryByRole('link', { name: /Live wall/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Watch it work on the/);
+  });
+
+  it('links the Live wall for a viewer who holds calls.watch', async () => {
+    setFixtureUser('admin+supervisor');
+    renderApp('/simulator');
+    await screen.findByText('Main line');
+    expect(screen.getAllByRole('link', { name: /Live wall/ }).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toMatch(/Watch it work on the/);
+  });
+});
+
 describe('caller page: a test call is a real call', () => {
   it('asks before placing a call, says plainly that it is real, and Cancel places nothing', async () => {
     const f = fake();

@@ -751,7 +751,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
     per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer (ADR 0097)
-    escalations_per_hour = env_setting("ESCALATIONS_PER_PEER_HOUR", "3", int, 1)  # new escalations per peer per hour
+    escalations_per_hour = env_setting("ESCALATIONS_PER_PEER_HOUR", "10", int, 1)  # new escalations per peer per hour; sized for a shared (NAT) address
+    escalations_global = env_setting("ESCALATIONS_GLOBAL_HOUR", "120", int, 1)  # new escalations per hour across everyone: the ceiling
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
     connector_cap = env_setting("CONNECTOR_MAX_CALLS", "5", int, 1)  # connector tool calls one call may make
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
@@ -789,7 +790,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if not test_posture or not 0 < read_delay <= 10:
             raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl,
-                                             max_per_peer=per_peer, escalations_per_hour=escalations_per_hour)
+                                             max_per_peer=per_peer, escalations_per_hour=escalations_per_hour,
+                                             escalations_global_hour=escalations_global)
     # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
     # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart (ADR 0097)
     peer_want = None
@@ -2036,7 +2038,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     agent = call["record"].active
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id))  # a repeat on an open escalation adds none (engine R18)
+                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
+                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger (ADR 0097)
+                    if m.eid is None:
+                        capped_row(call_id)
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
                         call["guard_escalated"] = True
                         audit(call, "guard_flag", "allowed", "guard escalation requested")
@@ -2442,6 +2447,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """"chat" for a pure chat call, else "voice" (chat+voice has a room once its voice leg is up), as the manual escalate route does."""
         return "chat" if calls.get(call_id, {}).get("channel") == "chat" else "voice"
 
+    def capped_row(call_id):
+        """The cap opened no row: the same legacy row a capped /escalate writes, with no customer and no row id."""
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
+                     "action": "escalation.raise", "outcome": "ok", "reason": "escalation limit", "resource": None}])
+
     @contextmanager
     def escalate_after(call_id):
         """Yields a list of (agent, trigger, reason[, attachment]) to raise once the handler's change and audit row are done, refusal or not.
@@ -2455,9 +2465,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     try:
                         m = eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}),
                                         admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # capped per peer like /escalate (ADR 0097)
-                        if m.eid is None:  # the cap opened no row: the same legacy row a capped /escalate writes
-                            write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
-                                         "action": "escalation.raise", "outcome": "ok", "reason": "escalation limit", "resource": None}])
+                        if m.eid is None:
+                            capped_row(call_id)
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 

@@ -180,7 +180,8 @@ services:
       CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600
       # the customer gateway's per-peer caps (ADR 0097); they apply only to calls the gateway names with CUSTOMER_PEER_TOKEN_FILE (demo layer)
       MAX_CALLS_PER_PEER: "3"  # live calls per gateway peer
-      ESCALATIONS_PER_PEER_HOUR: "3"  # new escalations per gateway peer per sliding hour; high priority and regulated topics are never capped
+      ESCALATIONS_PER_PEER_HOUR: "10"  # new escalations per gateway peer per sliding hour; every trigger counts, nothing is exempt
+      ESCALATIONS_GLOBAL_HOUR: "120"  # new escalations per sliding hour across every caller, peer key or not: the ceiling
       CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800"  # who may POST /calls: the call page's own origin
       # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"

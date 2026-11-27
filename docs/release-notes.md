@@ -16,7 +16,7 @@ Changes an operator must know before upgrading or rolling back. Each entry says 
 | `calls.watch` audit rows ([0094](decisions/0094-watch-audit-once-per-session.md)) | A live call page writes one row per console session and call, not one per 30 s poll. | Update reports that count these rows. |
 | Phone-menu keypad ([0095](decisions/0095-no-phone-menu-keypad.md)) | Removed from the customer page. Nothing read the keys. | None. |
 | Caller room token ([0096](decisions/0096-caller-token-refresh.md)) | A voice caller gets a fresh token on every join, so a rejoin after 600 s works. | None. |
-| Per-peer caps ([0097](decisions/0097-per-peer-call-and-escalation-caps.md)) | New `MAX_CALLS_PER_PEER` and `ESCALATIONS_PER_PEER_HOUR` (3 and 3; the demo layer sets 12 and 60). A refused escalation gets a fixed line, not a queue. `stack.sh` with `STACK_DEMO=1` makes `.secrets/demo/customer_peer_token`. | Recreate `callstate` and `customer` together, so both read the token. |
+| Per-peer caps ([0097](decisions/0097-per-peer-call-and-escalation-caps.md)) | New `MAX_CALLS_PER_PEER`, `ESCALATIONS_PER_PEER_HOUR` and `ESCALATIONS_GLOBAL_HOUR` (3, 10 and 120; the demo layer sets 12 and 60 per peer). Every escalation trigger counts, nothing is exempt. A refused escalation gets a fixed line that says the caller can start a chat or call back later, not a queue. `stack.sh` with `STACK_DEMO=1` makes `.secrets/demo/customer_peer_token`. | Recreate `callstate` and `customer` together, so both read the token. |
 
 ### Rollback
 

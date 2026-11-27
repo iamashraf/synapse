@@ -2,9 +2,9 @@
 from synapse.callstate.limits import ESCALATION_WINDOW, InMemoryCallLimiter, Refusal
 
 
-def limiter(per_peer=3, escalations=3, max_clients=10000, max_seconds=1800.0):
+def limiter(per_peer=3, escalations=3, max_clients=10000, max_seconds=1800.0, ceiling=1000):
     return InMemoryCallLimiter(1000, 60.0, 100, max_seconds, max_clients, 100, max_per_peer=per_peer,
-                               escalations_per_hour=escalations)
+                               escalations_per_hour=escalations, escalations_global_hour=ceiling)
 
 
 def test_a_peer_at_its_live_call_cap_is_refused_and_other_peers_are_not():
@@ -100,4 +100,51 @@ def test_clear_forgets_the_peer_tables():
     lim.admit("gw", 0.0, "c0", peer="p1")
     lim.admit_escalation("c0", 0.0)
     lim.clear()
-    assert lim._per_peer == lim._peer_of == lim._escalations == {}
+    assert lim._per_peer == lim._peer_of == lim._escalations == {} and not lim._global
+
+
+def test_the_global_ceiling_stops_new_escalations_across_every_peer_and_the_hour_slides():
+    lim = limiter(escalations=1, ceiling=3)
+    for i in range(5):
+        lim.admit("gw", 0.0, f"c{i}", peer=f"p{i}")
+    assert [lim.admit_escalation(f"c{i}", float(i)) for i in range(3)] == [None] * 3
+    assert lim.admit_escalation("c3", 3.0) == Refusal("escalation_ceiling", ESCALATION_WINDOW - 3.0)  # a fresh peer, refused by the ceiling
+    assert lim.admit_escalation("c3", ESCALATION_WINDOW) is None  # the first one has left the hour
+
+
+def test_the_per_peer_bound_is_asked_first_and_its_refusal_does_not_burn_the_global_budget():
+    lim = limiter(escalations=1, ceiling=2)
+    lim.admit("gw", 0.0, "a", peer="flooder")
+    lim.admit("gw", 0.0, "b", peer="other")
+    assert lim.admit_escalation("a", 0.0) is None
+    for t in range(1, 50):
+        assert lim.admit_escalation("a", float(t)).reason == "escalation_cap"  # the peer's own bound, not the ceiling
+    assert lim.admit_escalation("b", 60.0) is None  # the 49 refusals took nothing from the ceiling
+
+
+def test_a_ceiling_refusal_does_not_count_against_the_peer():
+    lim = limiter(escalations=2, ceiling=1)
+    lim.admit("gw", 0.0, "a", peer="p1")
+    lim.admit("gw", 0.0, "b", peer="p2")
+    assert lim.admit_escalation("a", 0.0) is None
+    for t in range(1, 5):
+        assert lim.admit_escalation("b", float(t)).reason == "escalation_ceiling"
+    lim._global.clear()
+    lim.escalations_global_hour = 10  # the ceiling frees up: p2 still has both of its own
+    assert [lim.admit_escalation("b", 10.0), lim.admit_escalation("b", 11.0)] == [None, None]
+
+
+def test_without_peer_keys_one_flooder_with_many_calls_is_stopped_by_the_ceiling():
+    lim = limiter(escalations=10, ceiling=5)
+    got = []
+    for i in range(20):
+        lim.admit("gw", float(i), f"c{i}")  # no peer key: every call counts on its own id
+        got.append(lim.admit_escalation(f"c{i}", float(i)))
+    assert got[:5] == [None] * 5 and all(r.reason == "escalation_ceiling" for r in got[5:])
+
+
+def test_a_peer_over_its_own_bound_is_refused_by_that_bound_even_when_the_ceiling_is_full_too():
+    lim = limiter(escalations=1, ceiling=1)
+    lim.admit("gw", 0.0, "a", peer="p1")
+    lim.admit_escalation("a", 0.0)
+    assert lim.admit_escalation("a", 1.0).reason == "escalation_cap"  # per-peer first, then global

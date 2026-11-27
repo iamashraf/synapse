@@ -32,8 +32,6 @@ MOVE_REASON = {"queued": "escalation queued", "offered": "escalation offered", "
                "closed": "escalation closed"}
 
 _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
-_CAP_EXEMPT = ("regulated_topic",  # fraud, bereavement, vulnerability: refusing one is the costly failure, so never capped (ADR 0097)
-               "account_locked")  # once per call; only a person can help, and behind carrier NAT a shared peer's count would strand them
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20
@@ -287,8 +285,8 @@ class EscalationEngine:
     # escalation calls
     def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None, kind: str = "voice",
                 admit: Callable[[], bool] | None = None) -> Opened:
-        """`admit`, when given, is asked (and counts) only for a trigger that would open a new row at normal priority and
-        is not exempt; False opens none and says the fixed `escalation_limit` line instead (ADR 0097)."""
+        """`admit`, when given, is asked (and counts) for every trigger that would open a new row, whatever its name or
+        priority: nothing is exempt. False opens none and says the fixed `escalation_limit` line instead (ADR 0097)."""
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
         if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
@@ -303,7 +301,7 @@ class EscalationEngine:
         cur = self.store.open_escalation_of(call_id)
         if cur:
             return self._move(op, cur, ev)
-        if admit is not None and ev.priority != "high" and trigger not in _CAP_EXEMPT and not admit():
+        if admit is not None and not admit():
             self.store.add_directive(call_id, None, "escalation_limit", now)  # no row: the call stays with the AI
             return Moved(None, "refused", "cap", ev.priority, ("escalation_limit",), "active")
         q = self.store.queue_for(agent_name)

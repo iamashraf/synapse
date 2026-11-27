@@ -38,7 +38,7 @@ Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, 
   - A supervisor can take over a live call and work it from the desk ([ADR 0098](docs/decisions/0098-supervisor-take-over.md)).
   - The team tiles show service level, speed of answer, handle time and returns, last hour and today ([ADR 0093](docs/decisions/0093-team-tile-windows.md)).
   - A voice caller gets a fresh room token on every join, so a rejoin works ([ADR 0096](docs/decisions/0096-caller-token-refresh.md)).
-  - Live calls and new escalations are capped per customer peer ([ADR 0097](docs/decisions/0097-per-peer-call-and-escalation-caps.md)).
+  - Live calls and new escalations are capped per customer peer, and new escalations also have one ceiling per hour across everyone. No escalation trigger is exempt ([ADR 0097](docs/decisions/0097-per-peer-call-and-escalation-caps.md)).
   - A live call page writes one `calls.watch` audit row per session and call, not one per poll ([ADR 0094](docs/decisions/0094-watch-audit-once-per-session.md)).
 - Not built yet: password reset, alert acknowledge, audit export, card unfreeze, scheduled callbacks (wrap-up can only mark "Callback needed").
 - Contract-first: the UI builds to one API contract; fixture mode covers every state.

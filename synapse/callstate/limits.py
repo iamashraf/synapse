@@ -2,11 +2,12 @@ import math
 import os
 import re
 import threading
+from collections import deque
 from typing import NamedTuple, Protocol
 
 
 class Refusal(NamedTuple):
-    reason: str  # "rate_limit", "client_cap", "peer_cap" or "concurrent_cap"; "escalation_cap" from admit_escalation
+    reason: str  # "rate_limit", "client_cap", "peer_cap" or "concurrent_cap"; "escalation_cap" or "escalation_ceiling" from admit_escalation
     retry_after: float  # seconds until an attempt could be admitted
 
 
@@ -14,7 +15,7 @@ class CallLimiter(Protocol):
     """`now` is a per-process monotonic reading, so a store shared between processes must supply a common clock."""
 
     def admit(self, client: str, now: float, call_id: str, peer: str | None = None) -> Refusal | None: ...  # records the call if admitted
-    def admit_escalation(self, call_id: str, now: float) -> Refusal | None: ...  # counts a new escalation for the call's peer if admitted
+    def admit_escalation(self, call_id: str, now: float) -> Refusal | None: ...  # counts a new escalation for the call's peer and the ceiling if admitted
     def release(self, call_id: str) -> None: ...  # call ended or creation failed; unknown ids are ignored
     def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
     def clear(self) -> None: ...  # forget every call and every client's history (test posture reset only)
@@ -31,7 +32,9 @@ class InMemoryCallLimiter:
 
     A call admitted with a peer key (the customer gateway's real client, keyed and hashed by call-state, ADR 0097) also counts
     against that peer's live-call cap, and the peer's new escalations are capped per sliding hour. A call with no peer key
-    counts its escalations on its own: its client may be the gateway, which everyone shares.
+    counts its escalations on its own: its client may be the gateway, which everyone shares. Every new escalation also
+    counts against one global ceiling per sliding hour, across all peers and calls, so callers with no peer key (or many
+    peers) cannot flood the team either.
 
     A call nobody joined expires `token_ttl` seconds after admission (its room token is dead by then); a joined call
     expires after `max_seconds`.
@@ -40,13 +43,14 @@ class InMemoryCallLimiter:
     stays bounded and known clients are unaffected.
 
     shortcut: state lives in this process, so replicas would each allow the full limit, and `now` is this process's
-    monotonic clock, so a shared store also needs a common clock; a restart forgets every peer key and escalation count
-    (restored calls come back with no peer); swap one in behind CallLimiter before running more than one call-state
+    monotonic clock, so a shared store also needs a common clock; a restart forgets every peer key and escalation count,
+    the global ceiling's included (restored calls come back with no peer); swap one in behind CallLimiter before running more than one call-state
     instance.
     """
 
     def __init__(self, rate_limit: int, window: float, max_concurrent: int, max_seconds: float, max_clients: int,
-                 max_per_client: int, token_ttl: float | None = None, max_per_peer: int = 3, escalations_per_hour: int = 3):
+                 max_per_client: int, token_ttl: float | None = None, max_per_peer: int = 3, escalations_per_hour: int = 10,
+                 escalations_global_hour: int = 120):
         self.rate_limit, self.window, self.max_concurrent = rate_limit, window, max_concurrent
         self.max_seconds, self.max_clients, self.max_per_client = max_seconds, max_clients, max_per_client
         self.token_ttl = max_seconds if token_ttl is None else min(token_ttl, max_seconds)  # unjoined calls never outlive joined ones
@@ -56,10 +60,11 @@ class InMemoryCallLimiter:
         self._per_client: dict[str, int] = {}  # client key -> live calls
         self._joined: set[str] = set()  # live calls whose caller is in the room
         self._lapsed: list[str] = []  # calls that expired (unjoined past the token life, or joined past max seconds), until take_lapsed hands them over
-        self.max_per_peer, self.escalations_per_hour = max_per_peer, escalations_per_hour
+        self.max_per_peer, self.escalations_per_hour, self.escalations_global_hour = max_per_peer, escalations_per_hour, escalations_global_hour
         self._peer_of: dict[str, str] = {}  # live call_id -> peer key; memory only, never stored or logged
         self._per_peer: dict[str, int] = {}  # peer key -> live calls; bounded by the live calls themselves
         self._escalations: dict[str, list[float]] = {}  # peer key (or call id) -> new-escalation times; least recently counted first
+        self._global: deque[float] = deque()  # every admitted new escalation's time in the last hour; at most the ceiling long
 
     def admit(self, client: str, now: float, call_id: str, peer: str | None = None) -> Refusal | None:
         with self._lock:
@@ -88,7 +93,8 @@ class InMemoryCallLimiter:
             return None
 
     def admit_escalation(self, call_id: str, now: float) -> Refusal | None:
-        """Count one new escalation for the call's peer, or refuse when the peer had `escalations_per_hour` in the last hour."""
+        """Count one new escalation for the call's peer and the ceiling, or refuse when the peer had `escalations_per_hour`
+        in the last hour (asked first), or everyone together had `escalations_global_hour`. Only an admit counts, on both."""
         with self._lock:
             while self._escalations and next(iter(self._escalations.values()))[-1] <= now - ESCALATION_WINDOW:
                 del self._escalations[next(iter(self._escalations))]
@@ -98,6 +104,11 @@ class InMemoryCallLimiter:
             times = [t for t in self._escalations.get(key, []) if t > now - ESCALATION_WINDOW]
             if len(times) >= self.escalations_per_hour:
                 return Refusal("escalation_cap", times[0] + ESCALATION_WINDOW - now)
+            while self._global and self._global[0] <= now - ESCALATION_WINDOW:
+                self._global.popleft()
+            if len(self._global) >= self.escalations_global_hour:
+                return Refusal("escalation_ceiling", self._global[0] + ESCALATION_WINDOW - now)
+            self._global.append(now)
             self._escalations.pop(key, None)  # re-insert so the dict stays ordered by last count
             self._escalations[key] = [*times, now]
             return None
@@ -133,7 +144,7 @@ class InMemoryCallLimiter:
     def clear(self) -> None:
         with self._lock:
             self._clients.clear(), self._live.clear(), self._per_client.clear(), self._joined.clear(), self._lapsed.clear()
-            self._peer_of.clear(), self._per_peer.clear(), self._escalations.clear()
+            self._peer_of.clear(), self._per_peer.clear(), self._escalations.clear(), self._global.clear()
 
     def _drop(self, call_id: str) -> None:
         self._joined.discard(call_id)

@@ -203,7 +203,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Not recorded yet | A11, B4, D3, F1 to F9 |
-| j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run); not recorded | G1, G2, G4 to G6; G3 as the Changes view. Not B2 or G7 (see the j7 README) |
+| j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run, about 5.5 min); not recorded | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
 | j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Not recorded yet | D10, H1, H2 |
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |

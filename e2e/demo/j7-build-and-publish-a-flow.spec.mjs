@@ -1,10 +1,11 @@
 // Demo j7: build and publish a flow, narrated, one seat (demo-admin-sup: admin + supervisor, for Lines and the Caller simulator).
 // The admin adds a "Hand to a person" step to its own throwaway flow j7_help_line, sees the editor block Save while the step is unreached,
 // connects it, saves a draft, reviews Changes, publishes through the gate, tests it in a real chat on a phone number bound for the take,
-// puts the number back, then rolls back (a new draft with the old steps) and publishes that.
+// after the console's real-call warning; puts the number back, finds the test chat in the Audit log, rolls back (a new draft with
+// the old steps) and publishes that, then rejects a further draft with a reason.
 // Storyboard and status: demos/j7-build-and-publish-a-flow/README.md. Built from the old 04 to 13 flow specs.
 // Never touches a demo_* flow. Before the marker it seeds or resets j7_help_line to J7_STARTER by API (flows/ backup and writes.json first).
-// Writes: up to one seed draft, one UI draft, two publishes, one roll back draft, two binds of LINE (restored in `finally` by API and asserted).
+// Writes: up to one seed draft, two UI drafts, two publishes, one roll back draft, one reject, two binds of LINE (restored in `finally` by API and asserted).
 // The test chat is a real call on the live stack: one model reply, one audit row (sim.create). Refuses without DEMO_CONFIRM=1.
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (the fixture lost_card_line stands in; its front step plays help).
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
@@ -20,10 +21,11 @@ const HELP = FIXTURES ? 'front' : 'help';
 const QUEUE = FIXTURES ? 'cards' : 'general'; // live: a free text name; fixture: a Select with its own queues
 const LINE = process.env.DEMO_LINE ?? (FIXTURES ? 'main' : 'general'); // a public number; live `general` is "Branch hours and fees"
 const QUESTION = 'What are your branch opening hours?';
+const REASON = 'Turn limit too low for real calls.';
 const short = (v) => `v${Number(v.slice(1))}`; // formatVersion: v007 -> v7
 const raw = (v) => `v${v.slice(1).padStart(3, '0')}`; // back: v7 -> v007 (the API and the Select values)
 
-test(`${ID} add a step, check, review, publish, test in a chat, roll back`, async ({ kase }) => {
+test(`${ID} add a step, check, review, publish, test in a chat, roll back, reject`, async ({ kase }) => {
   test.setTimeout(15 * 60 * 1000);
   if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this publishes flow versions, rebinds a live phone number for the take and places a real test chat. Set DEMO_CONFIRM=1.');
   const { context, page } = await kase.open('admin');
@@ -70,7 +72,6 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible({ timeout: 30000 });
       await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
       await n.point('canvas', canvas, { hold: 1500 });
-      await n.point('help-step', canvas.getByRole('button', { name: new RegExp(`^${HELP}, `) }), { hold: 1200 });
     });
 
     await test.step('2 add a step', async () => {
@@ -81,10 +82,13 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(palette).toBeVisible();
       await n.point('palette', palette, { hold: 1500 });
       const person = page.getByRole('option', { name: 'Add step: Hand to a person' });
-      await n.show('pick-person', person, async () => { await clearPointer(page); await person.click(); }, { actAt: 1200 });
-      await expect(inspector(page).getByRole('heading', { name: J7_ADDED, level: 3 })).toBeVisible(); // the server's id rule: escalate_1, never escalate-1
       const tidy = page.getByRole('group', { name: 'Canvas tools' }).getByRole('button', { name: /^Tidy/ });
-      await n.show('tidy', tidy, () => tidy.click(), { actAt: 2600, hold: 1500 }); // an added step lands below the others, half off the canvas; Tidy lays out and fits
+      await n.show('pick-person', person, async () => {
+        await clearPointer(page); await person.click();
+        await expect(inspector(page).getByRole('heading', { name: J7_ADDED, level: 3 })).toBeVisible(); // the server's id rule: escalate_1, never escalate-1
+        await page.waitForTimeout(800);
+        await tidy.click(); // an added step lands below the others, half off the canvas; Tidy lays out and fits
+      }, { actAt: 1200, hold: 1500 });
       const added = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${J7_ADDED}, `) });
       // fixture only: the stand-in lost_card_line is wide, Tidy stops at the 75 percent floor and leaves the start step off the canvas. The live three-step flow fits.
       if (FIXTURES) for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Zoom out' }).click();
@@ -107,7 +111,6 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
         await expect(saveButton(page)).toHaveAccessibleDescription(/^Fix \d+ errors? before saving\.$/);
       }
       await n.show('save-off', saveButton(page), () => saveButton(page).hover(), { actAt: 1800, hold: 2500 }); // hover shows the reason tooltip
-      await n.point('count', page.getByRole('button', { name: /^\d+ (problems?|warnings?)$/ }), { hold: 1500 });
     });
 
     await test.step('4 connect it and save', async () => {
@@ -171,8 +174,11 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
 
     await test.step('6 test it in a chat', async () => {
       await chapterCard(page, n, { num: 6, title: 'Test it in a chat' });
-      await card(page, { title: 'Test calls are real calls', subtitle: 'Any tool in the flow really runs. Use demo data only.', tag: 'Demo data' }, { n, say: 'real-call' });
-      await n.show('lines-page', await litNav('Lines'), async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000 });
+      // the editor route shows the nav as an icon rail: hovering a link shows its name, and the beat lights that name
+      await navLink('Lines').hover();
+      const railName = page.locator('.tip-pop').filter({ hasText: /^Lines$/ });
+      await expect(railName).toBeVisible();
+      await n.show('lines-page', railName, async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000, pad: 12 });
       const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let bind;
       await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/); }, { actAt: 1500 });
@@ -188,12 +194,17 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await n.show('sim', await litNav('Caller simulator'), async () => { await clearPointer(page); await nav(page, 'Caller simulator'); await expect(page.getByRole('heading', { name: 'Set up your test' })).toBeVisible({ timeout: 30000 }); }, { actAt: 1800 });
       const radio = page.getByRole('radio', { name: new RegExp(`${label}.*${FLOW}`) });
       await n.show('sim-line', radio, async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
-      if (FIXTURES) return; // the fixture simulator has no chat backend: the chat is live only
       const startChat = page.getByRole('button', { name: 'Start chat' });
-      await n.show('start', startChat, async () => {
-        await clearPointer(page); await startChat.click(); chatOpen = true;
+      const warning = page.getByRole('dialog', { name: 'Place a real test call?' });
+      await n.show('start', startChat, async () => { await startChat.click(); await expect(warning).toBeVisible(); }, { actAt: 1000 });
+      await expect(warning.getByText(/This is a real call on .+, not a rehearsal\. Every tool in its flow really runs/)).toBeVisible();
+      await n.point('warn', warning, { hold: 3000 });
+      const place = warning.getByRole('button', { name: 'Place the test call' });
+      if (FIXTURES) { await n.show('warn-confirm', place, async () => { await clearPointer(page); await warning.getByRole('button', { name: 'Cancel' }).click(); }, { actAt: 1800 }); return; } // the fixture simulator has no chat backend: the chat is live only
+      await n.show('warn-confirm', place, async () => {
+        await clearPointer(page); await place.click(); chatOpen = true;
         await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
-      }, { actAt: 1500 });
+      }, { actAt: 1800 });
       const box = page.getByLabel('Your message to the bank');
       await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
@@ -219,9 +230,11 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
     });
 
     await test.step('6c the record', async () => {
-      await n.show('audit-open', await litNav('Audit log'), async () => { await clearPointer(page); await nav(page, 'Audit log'); await expect(page.getByRole('table', { name: 'Audit log' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2200 });
       const action = page.getByRole('search', { name: 'Filter the audit log' }).getByRole('textbox', { name: 'Action', exact: true });
-      await n.show('audit-filter', action, async () => { await action.click(); await typeSlow(page, 'sim.create'); await page.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 2000 });
+      await n.show('audit-filter', await litNav('Audit log'), async () => {
+        await clearPointer(page); await nav(page, 'Audit log'); await expect(page.getByRole('table', { name: 'Audit log' })).toBeVisible({ timeout: 30000 });
+        await action.click(); await typeSlow(page, 'sim.create'); await page.getByRole('button', { name: 'Apply filters' }).click();
+      }, { actAt: 2200 });
       const rows = page.getByRole('table', { name: 'Audit log' }).getByRole('row');
       if (FIXTURES) { await n.point('audit-row', page.getByRole('table', { name: 'Audit log' }), { hold: 2500 }); return; } // the fixture log has no sim.create row
       const row = rows.filter({ hasText: 'sim.create' }).first(); // newest first: this take's chat (the resource reads line:<id>:<channel>, possibly masked: unverified live)
@@ -241,16 +254,14 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       }, { actAt: 2800 });
       const table = page.getByRole('table', { name: `Versions of ${FLOW}` });
       await expect(table).toBeVisible();
-      await n.point('versions-table', table, { hold: 2000 });
       const row = table.getByRole('row').filter({ has: page.getByText(short(base.version), { exact: true }) });
       const roll = row.getByRole('button', { name: 'Roll back' });
       await n.show('rollback', roll, () => roll.click(), { actAt: 2500 });
       const dialog = page.getByRole('dialog', { name: `Roll back to ${short(base.version)}?` }).or(page.getByRole('alertdialog', { name: `Roll back to ${short(base.version)}?` }));
       await expect(dialog.getByText(/Nothing changes for callers until you publish it\./)).toBeVisible();
-      await n.point('rollback-dialog', dialog, { hold: 2000 });
       W.guard();
       const yes = dialog.getByRole('button', { name: `Roll back to ${short(base.version)}` });
-      await n.show('rollback-confirm', yes, async () => { await clearPointer(page); await yes.click(); }, { actAt: 1200 });
+      await n.show('rollback-dialog', dialog, async () => { await clearPointer(page); await yes.click(); }, { actAt: 4500 }); // read first, then confirm
       await expect(page.getByRole('combobox', { name: 'Flow version' })).not.toHaveText(new RegExp(`^${short(edited)}\\b`), { timeout: 20000 }); // the roll back draft opens
       if (!FIXTURES) {
         const top = newest(await getFlow(a, J7_FLOW));
@@ -275,11 +286,39 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await n.point('rolled-back', state, { hold: 3000 });
     });
 
+    await test.step('8 reject a draft', async () => {
+      await chapterCard(page, n, { num: 8, title: 'Reject a draft' });
+      const helpCard = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${HELP}, `) });
+      await n.show('reject-edit', helpCard, async () => {
+        await clearPointer(page); await selectStep(page, HELP); await stepTab(page, 'Parameters');
+        const limit = field(page, 'Turn limit'); await limit.fill('5'); await limit.press('Tab'); // the value commits on blur
+      }, { actAt: 2500, hold: 1500 });
+      const save = saveButton(page);
+      await expect(save).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
+      W.guard();
+      await n.show('reject-save', save, async () => { await save.click(); await expect(page.getByText('Draft saved.').last()).toBeVisible({ timeout: 20000 }); }, { actAt: 1000 });
+      const rejectButton = page.getByRole('toolbar', { name: 'Flow' }).getByRole('button', { name: 'Reject…' });
+      await n.show('reject-button', rejectButton, () => rejectButton.click(), { actAt: 2200 });
+      const dialog = page.getByRole('dialog', { name: /^Reject .+ v\d+\?$/ });
+      const reason = dialog.getByRole('textbox', { name: 'Reason' });
+      await n.show('reject-reason', reason, async () => { await reason.click(); await typeSlow(page, REASON); }, { actAt: 1800 });
+      const confirm = dialog.getByRole('button', { name: /^Reject v\d+$/ });
+      await n.show('reject-confirm', confirm, async () => { await clearPointer(page); await confirm.click(); await expect(dialog).toBeHidden({ timeout: 20000 }); }, { actAt: 1300 });
+      const state = page.getByRole('toolbar', { name: 'Flow' }).getByText('Rejected', { exact: true });
+      await expect(state).toBeVisible({ timeout: 15000 });
+      if (!FIXTURES) {
+        const top = newest(await getFlow(a, J7_FLOW));
+        W.add({ what: 'UI reject', flow: J7_FLOW, version: top.version, reason: REASON });
+        expect(top.state).toBe('rejected');
+      }
+      await n.point('rejected', state, { hold: 3000 });
+    });
+
     await test.step('close', async () => {
-      await card(page, { title: 'Edit, check, review, publish', subtitle: 'Roll back is a new version too', tag: 'Demo data' }, { n, say: ['recap', 'next'] });
+      await card(page, { title: 'Edit, check, review, test, publish', subtitle: 'Roll back and reject are on record too', tag: 'Demo data' }, { n, say: ['recap', 'next'] });
       await card(page, {
         title: 'What this does not show',
-        subtitle: 'A warning in the editor before a test call. The audit log rows. A second admin editing at once. Builder chat drafts.',
+        subtitle: 'Compare with an older version. Builder chat drafts. Two admins saving at once. The call path on the call page.',
         tag: 'Demo data',
       }, { ms: 4000, keep: true });
     });

@@ -23,7 +23,7 @@ describe('call detail route', () => {
   it('shows the refused attempts panel with rows from the fixture', async () => {
     setFixtureUser('supervisor');
     renderApp('/wall/a210');
-    expect(await screen.findAllByTestId('call-refusals-row', undefined, { timeout: 4000 })).toHaveLength(2);
+    expect(await screen.findAllByTestId('call-refusals-row', undefined, { timeout: 4000 })).toHaveLength(3); // two refused checks and the guard's lock
     expect(screen.queryByTestId('call-refusals-error')).toBeNull();
   });
 

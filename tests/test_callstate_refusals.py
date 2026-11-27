@@ -20,10 +20,13 @@ def row(action="chat_verify_start", outcome="refused", call_id=A, ts="2026-11-22
 
 
 def test_the_action_set():
-    assert REFUSAL_ACTIONS == ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff")
+    assert REFUSAL_ACTIONS == ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock")
 
 
-@pytest.mark.parametrize("action", REFUSAL_ACTIONS)
+RAW = [a for a in REFUSAL_ACTIONS if a != "guard_lock"]  # guard_lock is a name that leaves, read from the lock row below
+
+
+@pytest.mark.parametrize("action", RAW)
 def test_each_allowlisted_refusal_is_present(tmp_path, action):
     p = rows(tmp_path, row(action))
     assert read_call_refusals(p, A)["items"] == [{"at": "2026-11-22T10:01:02Z", "action": action, "outcome": "refused"}]
@@ -35,6 +38,28 @@ def test_each_allowlisted_refusal_is_present(tmp_path, action):
                                             ("voice_login", "refused")])
 def test_other_rows_are_absent(tmp_path, action, outcome):
     p = rows(tmp_path, row(action, outcome))
+    assert read_call_refusals(p, A)["items"] == [] and read_refusals(p, 100)["items"] == []
+
+
+def lock_row(**kw):
+    # what call-state writes when the guard's text screen locks a call (app.py guard_flag): no caller text in it
+    return row("guard_flag", "allowed", reason="guard lock engaged", customer_id="C0001", **kw)
+
+
+def test_the_guard_lock_is_a_row(tmp_path):
+    p = rows(tmp_path, lock_row())
+    assert read_call_refusals(p, A)["items"] == [{"at": "2026-11-22T10:01:02Z", "action": "guard_lock", "outcome": "refused"}]
+    assert read_refusals(p, 100)["items"] == [{"at": "2026-11-22T10:01:02Z", "call_ref": "0123ab", "action": "guard_lock", "outcome": "refused"}]
+    text = json.dumps([read_call_refusals(p, A), read_refusals(p, 100)])
+    assert "C0001" not in text and "guard lock engaged" not in text and "guard_flag" not in text
+
+
+@pytest.mark.parametrize("action,outcome,reason", [("guard_flag", "allowed", "guard escalation requested"),
+                                                   ("guard_flag", "allowed", "guard escalation not queued"),
+                                                   ("guard_flag", "refused", "guard lock engaged"),
+                                                   ("guard_lock", "refused", "no match")])
+def test_other_guard_rows_are_absent(tmp_path, action, outcome, reason):
+    p = rows(tmp_path, row(action, outcome, reason=reason))
     assert read_call_refusals(p, A)["items"] == [] and read_refusals(p, 100)["items"] == []
 
 

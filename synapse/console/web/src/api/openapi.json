@@ -2035,7 +2035,8 @@
               "dob_verify",
               "verify",
               "voice_verify",
-              "handoff"
+              "handoff",
+              "guard_lock"
             ],
             "title": "Action",
             "type": "string"

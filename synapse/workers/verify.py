@@ -413,11 +413,15 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
                 return (await deps.client.get_record())["tier"]
             except Exception as e:
                 # chat+voice: call-state takes the voice leg and the worker switches before the caller joins, and until then it
-                # refuses the read (409 caller not joined). Wait for the join, bounded; on timeout the steps are skipped (keypad).
-                if deps.channel == "chat+voice" and _not_joined(e):
+                # refuses the read (409 caller not joined). Wait for the join, bounded; on timeout or the end of the call the
+                # steps are skipped (keypad, or nothing for an ended call).
+                if deps.channel == "chat+voice" and _not_joined(e) and not deps.ended.is_set():
                     joined_by = joined_by if joined_by is not None else loop.time() + JOIN_WAIT
                     if loop.time() < joined_by:
-                        await asyncio.sleep(min(pause, joined_by - loop.time()))
+                        try:
+                            await asyncio.wait_for(deps.ended.wait(), min(pause, joined_by - loop.time()))
+                        except TimeoutError:
+                            pass
                         pause = min(pause * 2, JOIN_POLL_MAX)
                         continue
                 log.warning("could not read the call record: %s", type(e).__name__)
@@ -442,6 +446,8 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
         return f"verified: {have}"
     if deps.chat_gate is not None:
         return _NOT_VERIFIED
+    if deps.ended.is_set():  # the call is over: nothing is published to it
+        return _NOT_VERIFIED_VOICE
     deps.expect_need = need
     await expect_input(deps, "")  # a re-ask (a wrong PIN) toggles the attribute so the page opens the pad again; the page ignores the gap
     await expect_input(deps, "pin")  # the reply below sends the caller to the keypad: open the page's PIN pad

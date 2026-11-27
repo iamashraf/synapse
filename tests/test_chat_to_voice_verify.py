@@ -425,3 +425,38 @@ def test_the_wait_polls_at_most_about_once_a_second(monkeypatch):
     took = time.monotonic() - t0
     assert 2.5 < took < 5 and steps == []
     assert client.reads <= 3 + 5  # a 0.25 s start doubling to 1 s: one call-state audit row per read, about one a second (no hot spin)
+
+
+def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):
+    client = NotJoined()
+    d, steps, published = waiting_deps(monkeypatch, client, wait=30.0)
+
+    async def go():
+        task = asyncio.create_task(verify_mod.run_verification(d, "strong"))
+        await asyncio.sleep(0.4)
+        reads, t = client.reads, time.monotonic()
+        d.ended.set()  # the job shuts down or the room disconnects (agent.py)
+        await asyncio.wait_for(task, 2)
+        return client.reads - reads, time.monotonic() - t
+    extra, took = asyncio.run(go())
+    assert took < 0.5 and extra <= 2  # stops at once: no more polling of an ended call
+    assert steps == [] and published == []  # no keypad ask to a call that is over
+
+
+def test_the_room_disconnect_and_the_job_shutdown_mark_the_call_ended(monkeypatch):
+    from session_harness import run_shutdown
+    from test_expect_attr import _job
+
+    from synapse.workers import agent
+    for end in ("disconnect", "shutdown"):
+        ctx, _, box = _job(monkeypatch)
+
+        async def go():
+            await agent.entrypoint(ctx)
+            assert not box[0].ended.is_set()
+            if end == "disconnect":
+                ctx.room.emit("disconnected", "client initiated")
+            else:
+                await run_shutdown(ctx)
+            assert box[0].ended.is_set(), end
+        asyncio.run(go())

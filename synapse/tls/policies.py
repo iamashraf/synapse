@@ -47,6 +47,7 @@ CALLSTATE = _table({
     "PATCH /calls/{call_id}/transcript/{seq}": AGENTS,
     "POST /calls/{call_id}/speaking": AGENTS,
     "PUT /calls/{call_id}/summary": AGENTS,
+    "PUT /calls/{call_id}/recall": AGENTS,
     "GET /calls/{call_id}/chat/inbound": AGENTS,
     "POST /calls/{call_id}/chat/inbound/ack": AGENTS,
     "POST /calls/{call_id}/voice-leg": {"browser"},
@@ -108,6 +109,9 @@ MEMORY = _table({
     "DELETE /calls/{call_id}/memory": AGENTS,
     "PUT /calls/{call_id}/checkpoint": AGENTS,
     "GET /calls/{call_id}/checkpoint": AGENTS,
+    "GET /calls/{call_id}/recall": AGENTS,
+    "POST /jobs/claim": AGENTS,  # the post-call extractor in the agent worker's main process; the job token is checked too
+    "POST /jobs/{call_id}/result": AGENTS,
     "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": {"*"},
 })

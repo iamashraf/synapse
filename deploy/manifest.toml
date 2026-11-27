@@ -169,6 +169,15 @@ approved = true
 approved_on = "2026-11-13"
 
 [[packages]]
+name = "mem0ai"
+project = "pyproject.toml"
+lock = "uv.lock"
+sync = "uv sync --locked --group pki"
+index = "pypi.org, mem0ai==2.2.1 and qdrant-client==1.20.0 (the memory service's fact store, ADR 0100), with backoff 2.2.1, distro 1.9.0, h2 4.4.1, hpack 4.2.0, hyperframe 6.1.0, portalocker 4.4.2, posthog 7.86.6, pytz 2026.6, sqlalchemy 2.1.8; protobuf moved to 6.33.6 for mem0ai's <7 bound (ADR 0101). Every pin resolves with uv lock --exclude-newer 2026-11-11 (two weeks before locking)"
+approved = true
+approved_on = "2026-11-26"
+
+[[packages]]
 name = "tts"
 project = "deploy/tts/pyproject.toml"
 lock = "deploy/tts/uv.lock"

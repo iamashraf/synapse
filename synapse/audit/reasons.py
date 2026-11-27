@@ -36,7 +36,7 @@ _TEMPLATES = [
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
-    "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "jobs unavailable", "job gone", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

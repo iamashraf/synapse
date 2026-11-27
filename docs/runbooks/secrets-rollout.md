@@ -7,6 +7,9 @@ This runbook moves the live stack's credentials from environment values to files
 - Recreate only the named service. Never `down`, `rm`, `prune` or `reset`, and never touch a `synapse_langfuse_*` volume.
 - Use the overlays the stack runs with. Today that is `O="STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1"`.
 - Recreate with `env $O scripts/stack.sh recreate <service>`. It runs `compose up -d --no-deps --force-recreate` on that service only.
+- `recreate` refuses `livekit` and `langfuse-web` with exit 2 and changes nothing. Their sidecars (`livekit-tls`, `langfuse-tls`) share the parent's network namespace (`network_mode: service:`). Podman will not remove a parent while its sidecar exists, so a recreate would stop the parent and then fail. In a live deploy this caused a 65 s LiveKit outage and left an orphan `<hash>_synapse-livekit-1`. A sidecar on its own recreates fine.
+- `scripts/stack.sh precheck <service>...` runs the same refusals and changes nothing. `synapse rotate` runs it before writing a new value. If `podman ps -a` gives no list, both refuse a netns parent (fail closed).
+- `recreate` warns about any orphan `<hash>_synapse-<service>-N` container. It never removes one. Ask the owner.
 - Verify each step three ways: the service is healthy (`scripts/stack.sh status`), its feature works, and `scripts/check_inspect_clean.sh` prints `PASS <container>`. The script prints names and PASS/FAIL only.
 - No `scripts/stack.sh up` (or `down`) until step 13 is done: `up` recreates services on the new wiring all at once. The certificate renewer only runs `podman restart`, which keeps each container's old wiring.
 - Steps 8 to 12 recreate shared Langfuse services and pause sibling project's traces. Get the owner's GO and warn sibling project first.
@@ -34,17 +37,26 @@ The new image reads a plain value with a warning, so an app service rolled back 
 | 4 | callstate: livekit secret, tracing key | `env $O scripts/stack.sh recreate callstate` | a call starts; a trace lands in Langfuse |
 | 5 | memory: tracing key | `env $O scripts/stack.sh recreate memory` | a recall in a call; a memory span in Langfuse |
 | 6 | agent (both replicas) | `env $O scripts/stack.sh recreate agent` | an e2e call connects and speaks |
-| 7 | livekit `--key-file` (livekit-tls follows) | `env $O scripts/stack.sh recreate livekit` | an e2e call connects |
+| 7 | livekit `--key-file`: BLOCKED, see the gate below | `env $O scripts/stack.sh recreate livekit` refuses (exit 2, nothing stopped) | an e2e call connects |
 | 8 | langfuse-redis: config file, not argv | `env $O scripts/stack.sh recreate langfuse-redis` | healthy; web and worker still healthy |
 | 9 | langfuse-clickhouse `CLICKHOUSE_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-clickhouse` | healthy (the probe runs an authenticated query) |
 | 10 | langfuse-minio: password from its file | `env $O scripts/stack.sh recreate langfuse-minio` | healthy; a new trace with a large payload lands |
 | 11 | langfuse-postgres `POSTGRES_PASSWORD_FILE` | `env $O scripts/stack.sh recreate langfuse-postgres` | healthy; logs show no initdb (`podman logs synapse-langfuse-postgres-1 2>&1 \| grep -c initdb` is 0); old traces still listed |
-| 12 | langfuse-worker, then langfuse-web (wrapper), after the gate below | `env $O scripts/stack.sh recreate langfuse-worker`, then `... recreate langfuse-web` | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
-| 13 | Remove the secret lines from `.env` | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
+| 12 | langfuse-worker, then langfuse-web (wrapper), after both gates below. langfuse-web is BLOCKED like step 7 | `env $O scripts/stack.sh recreate langfuse-worker`. Then `... recreate langfuse-web`, which refuses (exit 2, nothing stopped) | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
+| 13 | Remove the secret lines from `.env`. Blocked until steps 7 and 12 are done, and every rotation below with it | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
 
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 
-### Gate before step 12
+### Gate before steps 7 and 12: the netns sidecar
+
+Steps 7 and 12 (langfuse-web) stay blocked until a podman-accepted order is proven. Prove it on a throwaway two-container project under another compose project name, never on `synapse`. The candidate order is to remove the sidecar first, then recreate the parent and the sidecar in one `up`. Then run it on the live stack in an owner window, warning sibling project first for langfuse-web.
+
+The gate before running either step:
+
+- `env $O scripts/stack.sh recreate livekit` (or `langfuse-web`) still exits 2 and names the sidecar. Nothing has been stopped.
+- `podman ps -a --format '{{.Names}}' | grep -E '^[0-9a-f]+_synapse-'` prints nothing. An orphan from an earlier failure must be handled by the owner first.
+
+### Gate before step 12: the wrapper
 
 The wrapper relies on each image's entrypoint building `DATABASE_URL` from the `DATABASE_*` parts and appending `DATABASE_ARGS` (the mTLS `sslaccept=strict`). Checked on 2026-11-26 for the pinned digests. Re-check whenever a digest changes; both commands must print the assembly line, the `DATABASE_ARGS` line and `exec "$@"`:
 
@@ -80,10 +92,10 @@ Moving is not rotating. Every value below was readable through `podman inspect` 
 
 | When | Secret | How |
 |---|---|---|
-| Any time (roll-safe) | LiveKit secret (and key id) | `scripts/synapse rotate livekit --yes` (`livekit-key-id` for the id) |
+| Owner window (blocked under mTLS) | LiveKit secret (and key id) | `scripts/synapse rotate livekit --yes` (`livekit-key-id` for the id). Under mTLS it refuses before writing (exit 1, nothing written, nothing restarted) until the livekit order is proven live (gate before steps 7 and 12) |
 | Any time | `TEST_RESET_TOKEN` | `scripts/synapse rotate test-reset-token --yes` |
-| Sibling project window | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; it recreates the shared langfuse-web, and Langfuse logins sign in again |
-| Sibling project window | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates the shared redis, web and worker |
+| Sibling project window | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; it recreates the shared langfuse-web, and Langfuse logins sign in again. Under mTLS it refuses before writing until the langfuse-web order is proven live |
+| Sibling project window | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates the shared redis, web and worker. Under mTLS it refuses before writing until the langfuse-web order is proven live |
 | Sibling project window | Langfuse project key pair | the procedure below |
 | Sibling project window | `LANGFUSE_ADMIN_PASSWORD` | change it in the Langfuse UI, then write the new value to `.secrets/langfuse/admin_password` |
 | Sibling project window | postgres and ClickHouse passwords | the store procedure below |
@@ -109,7 +121,7 @@ The Langfuse stores are shared with sibling project. Never reset or recreate the
 1. Agree a window with sibling project.
 2. Postgres: `ALTER ROLE postgres PASSWORD '<new>'` inside `synapse-langfuse-postgres-1`. Send the statement on stdin, never as an argument.
 3. Write the new value to `.secrets/langfuse/postgres_password` (mode 600, `printf '%s'`). Use URL-safe characters only: the image's entrypoint splices it into `DATABASE_URL` without encoding.
-4. Recreate `langfuse-worker`, then `langfuse-web`. Verify login and an old trace.
+4. Recreate `langfuse-worker`, then `langfuse-web`. Verify login and an old trace. `recreate langfuse-web` refuses under mTLS (see the gate before steps 7 and 12).
 5. ClickHouse: its entrypoint rewrites `users.d` from the file at each start (inferred from the compose comment, not tested). Write the file, recreate `langfuse-clickhouse`, then the worker and web.
 6. MinIO root: needs owner review first.
 

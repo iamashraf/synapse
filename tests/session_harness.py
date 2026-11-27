@@ -78,6 +78,9 @@ class FakeMemory:
     async def recall(self, q):
         return []
 
+    async def recall_pack(self, q=""):  # no earlier calls: the record gets no recall
+        return {"untrusted": True, "source": "memory", "episodes": [], "facts": []}
+
     async def save(self, kind, text):
         pass
 

@@ -33,6 +33,7 @@ _PEPPER = (
 _FILES = (
     ("staff-token", "results/stack/staff_token", ("callstate", "console", "memory", "observer")),
     ("knowledge-read", ".secrets/knowledge/read_token", ("knowledge", "console")),
+    ("memory-job", ".secrets/memory/job_token", ("memory", "agent")),
     ("knowledge-write", ".secrets/knowledge/write_token", ("knowledge", "console")),
     ("studio-gateway", ".secrets/studio/gateway_token", ("console", "studio")),
     ("studio-token", ".secrets/studio/token", ("studio", "studio-assistant")),

@@ -1278,6 +1278,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
         call["record"].tier = "unverified"
         call["record"].summary = ""  # the first participant's conversation is not handed to the next agent as theirs
+        call["record"].recall = []  # nor the first participant's earlier calls
 
     def check_caller(call, sid, read=False, chat_ok=False):
         """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
@@ -1784,7 +1785,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rec = call["record"]
             call["state"], call["customer_id"], rec.tier = "unverified", None, "unverified"
             call["pending"], rec.pending, call["handles"] = None, [], {}  # voice_attempts is kept
-            rec.summary = ""
+            rec.summary, rec.recall = "", []
         return {"state": "unverified"}
 
     @app.post("/calls/{call_id}/voice/enrol")
@@ -1872,7 +1873,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:  # first, and kept on a partial: a summary in flight on a live call of this customer must not land after it (ADR 0083)
             for live in [c["id"] for c in calls.values() if c["customer_id"] == cid and c["state"] != "ended"]:
                 with mutate(live) as c:
-                    c["record"].summary, c["summary_off"] = "", True  # stored: a restart keeps the fence
+                    c["record"].summary, c["record"].recall, c["summary_off"] = "", [], True  # stored: a restart keeps the fence
         deleted = None
         for _ in range(2):  # one retry
             try:
@@ -2050,6 +2051,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 out["voice_as_strong"] = True
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
+                # the memory service's episode row, from the record's code-written fields; present before the end too,
+                # since the worker's hang-up save can reach memory before the call is marked ended (ADR 0100)
+                rec = call["record"]
+                out["episode"] = {"intent": rec.intent, "done": rec.done, "pending": rec.pending, "hops": rec.hops,
+                                  **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
             return out
 
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
@@ -2464,7 +2470,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
-            c["record"].summary = ""  # nothing reads it after the end: the stored row never keeps it (ADR 0083)
+            c["record"].summary, c["record"].recall = "", []  # nothing reads them after the end: the stored row never keeps them (ADR 0083)
             c.pop("chat_expect", None)
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call

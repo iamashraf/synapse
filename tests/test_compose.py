@@ -720,3 +720,21 @@ def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():
 
 def test_callstate_knows_the_memory_service():  # without it forget hits its own loopback and the memory delete never lands
     assert env("callstate")["MEMORY_URL"] == "http://memory:8801"
+
+
+def test_memory_runs_mem0_offline_with_its_own_folder_and_a_1g_cap():
+    """ADR 0100: telemetry off and MEM0_DIR on the volume (both read at import), the embedder mounted read-only, no network."""
+    m = svc("memory")
+    assert m["mem_limit"] == "1g" and m["networks"] == ["offline"]
+    assert env("memory")["MEM0_TELEMETRY"] == "False" and env("memory")["MEM0_DIR"] == "/data/mem0"
+    assert env("memory")["HF_HUB_OFFLINE"] == "1" and env("memory")["MEMORY_MODEL_DIR"] == "/app/models/bge-small-en-v1.5"
+    assert "../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro" in m["volumes"]
+
+
+def test_memory_job_token_is_a_file_secret_in_memory_and_agent_only():
+    holders = sorted(n for n, d in services().items() if "memory_job_token" in d.get("secrets", []))
+    assert holders == ["agent", "memory"]
+    assert env("memory")["MEMORY_JOB_TOKEN_FILE"] == env("agent")["MEMORY_JOB_TOKEN_FILE"] == "/run/secrets/memory_job_token"
+    assert not any("MEMORY_JOB_TOKEN" in env(n) for n in services())  # never a plain value
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["memory_job_token"]
+    assert top == {"file": "${SECRETS_DIR:-../.secrets}/memory/job_token"}

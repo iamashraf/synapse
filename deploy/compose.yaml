@@ -262,7 +262,7 @@ services:
   memory:
     <<: *hardened
     cpus: 0.5
-    mem_limit: 512m
+    mem_limit: 1g  # Mem0 and the bge-small embedder measured 454-457 MB (ADR 0100)
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
@@ -274,9 +274,16 @@ services:
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
-    secrets: [staff_token, langfuse_secret_key]
+      MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the agent's extractor uses it on /jobs (ADR 0100)
+      # Mem0 reads both at import: telemetry off (the code refuses to start otherwise), its folder on the volume, not ~/.mem0
+      MEM0_TELEMETRY: "False"
+      MEM0_DIR: /data/mem0
+      HF_HUB_OFFLINE: "1"
+      MEMORY_MODEL_DIR: /app/models/bge-small-en-v1.5
+    secrets: [staff_token, langfuse_secret_key, memory_job_token]
     volumes:
       - ../results/stack/memory:/data
+      - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro  # as knowledge has it; never fetched at run time
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
@@ -354,6 +361,8 @@ services:
       # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
+      MEMORY_JOB_TOKEN_FILE: /run/secrets/memory_job_token  # the post-call fact extractor's bearer to memory's /jobs routes (ADR 0100)
+    secrets: [livekit_api_secret, langfuse_secret_key, memory_job_token]  # the worker's two plus the job token (a list replaces the anchor's)
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -627,6 +636,9 @@ secrets:
     file: ${SECRETS_DIR:-../.secrets}/langfuse/redis_auth
   langfuse_admin_password:
     file: ${SECRETS_DIR:-../.secrets}/langfuse/admin_password
+  # made by scripts/stack.sh ensure-secrets (SECRET_FILES); mounted into memory and agent only
+  memory_job_token:
+    file: ${SECRETS_DIR:-../.secrets}/memory/job_token
 
 volumes:
   fixed_audio:

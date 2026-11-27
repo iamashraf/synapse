@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from synapse.memory.app import create_app
+from synapse.memory.app import MEMORY_TABLES, create_app
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import MEMORY
 
@@ -155,7 +155,7 @@ def test_save_allowed_after_hangup_but_recall_is_not(env):
 def test_healthz_needs_no_token(env):
     c, _ = env
     r = c.get("/healthz")
-    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "facts": 0}
 
 
 def stored_text(c, call="a"):
@@ -582,6 +582,9 @@ def test_a_locked_store_starts_and_retries_the_clear_next_time(tmp_path, caplog,
     data = tmp_path / "data"
     data.mkdir()
     _old_store(data / "m.db")
+    with sqlite3.connect(data / "m.db") as db:  # the tables the upgrade adds take the write lock once, at the first start
+        for ddl in MEMORY_TABLES:
+            db.execute(ddl)
     monkeypatch.setattr("synapse.memory.app.LOCK_WAIT", 0.1)
     other = sqlite3.connect(data / "m.db")
     other.execute("BEGIN")

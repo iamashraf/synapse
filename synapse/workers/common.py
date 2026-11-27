@@ -476,6 +476,10 @@ class CallStateClient:
                 raise
             return await self._read("record", {"tier": "unverified"})  # call-state dropped the verification on this request: the record now says so
 
+    async def save_recall(self, items: list[str]):  # earlier calls, once at the recall tier; call-state masks, screens and cuts each
+        r = await self._http.put(f"/calls/{self.call_id}/recall", json={"items": items[:12]}, headers=self._sid())
+        r.raise_for_status()
+
     async def save_summary(self, text):  # the call so far, for the next handoff note; call-state masks, screens and cuts it
         r = await self._http.put(f"/calls/{self.call_id}/summary", json={"text": text[:4000]}, headers=self._sid())
         r.raise_for_status()
@@ -591,6 +595,11 @@ class MemoryClient:
         r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q}, headers=self._sid_header())
         r.raise_for_status()
         return r.json()["entries"]
+
+    async def recall_pack(self, q: str = "") -> dict:  # the bounded fetch at the recall tier: newest episodes, facts nearest q
+        r = await self._http.get(f"/calls/{self.call_id}/recall", params={"q": q[:200]} if q else None, headers=self._sid_header())
+        r.raise_for_status()
+        return r.json()
 
     async def checkpoint(self, text: str) -> None:  # the call's running transcript, replaced each time
         r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text})
@@ -1024,3 +1033,39 @@ def prewarm(proc):
     proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)
+
+
+RECALL_WAIT = 5.0  # seconds the background recall fetch and write may take; the call never waits on it
+
+
+def recall_lines(pack: dict) -> list[str]:
+    """The recall pack as one line per episode and fact. Day and month only: a full date reads as a number to the mask."""
+    def day(ts):
+        try:
+            return datetime.fromisoformat(ts).strftime("%-d %b")
+        except (TypeError, ValueError):
+            return "earlier"
+    eps = [f"{day(e.get('ts'))}, {e.get('intent') or 'call'}: done {'; '.join(e.get('done') or []) or 'nothing'};"
+           f" pending {'; '.join(e.get('pending') or []) or 'nothing'}; outcome {e.get('outcome')}. {e.get('summary') or ''}".strip()
+           for e in pack.get("episodes", [])]
+    return [x[:300] for x in eps + [f"Fact: {f['text']}" for f in pack.get("facts", [])]][:12]
+
+
+def recall_query(record: dict) -> str:
+    """The question recall ranks facts by: the call's intent and the last line of its summary, cut to 200 characters
+    (the memory service masks it again)."""
+    last = (record.get("summary") or "").strip().splitlines()[-1:] or [""]
+    return mask_display(" ".join(filter(None, (record.get("intent") or "", last[0]))))[:200]
+
+
+async def load_recall(memory: "MemoryClient", callstate: "CallStateClient", q: str = "") -> bool:
+    """Once, when the caller reaches the recall tier: memory's pack into the call record, where every later agent reads it.
+    Never raises: a refusal, an outage or the time limit leaves the record without recall (ADR 0100)."""
+    try:
+        async with asyncio.timeout(RECALL_WAIT):
+            if lines := recall_lines(await memory.recall_pack(q)):
+                await callstate.save_recall(lines)
+                return True
+    except Exception as e:  # the type only
+        log.warning("recall not loaded for call %s: %s", memory.call_id, type(e).__name__)
+    return False

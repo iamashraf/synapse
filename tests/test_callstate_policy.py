@@ -571,6 +571,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
                         ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"))},
         "PATCH /calls/{call_id}/transcript/{seq}": ("call.transcript_write", ("internal",), False),
         "PUT /calls/{call_id}/summary": ("call.summary_write", ("internal",), False),
+        "PUT /calls/{call_id}/recall": ("call.recall_write", ("internal",), False),
         "POST /calls/{call_id}/guard_flag": ("call.guard_flag", ("internal",), False),
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
@@ -799,7 +800,8 @@ def test_ended_state_still_readable_for_the_summary_window(env):
     call = mk(c)
     verify(c, call)
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
-    assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001"}
+    assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001",
+                                                "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "hangup"}}
     assert at(c, call, "record", "get").status_code == 200
     assert [r["decision"] for r in chain_rows(chain, action="call.read_state")] == ["allow"]
 

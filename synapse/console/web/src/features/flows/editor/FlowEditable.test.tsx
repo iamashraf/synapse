@@ -177,7 +177,7 @@ describe('flow editing', () => {
       await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
       expect(asked()).not.toBeNull();
       await cancel();
-      expect(screen.queryByRole('button', { name: 'say-1, Say' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'say_1, Say' })).toBeNull();
     });
 
     it('asks before Duplicate and before Delete step, and runs them after Leave', async () => {
@@ -185,11 +185,11 @@ describe('flow editing', () => {
       await userEvent.click(stepTools().getByRole('button', { name: 'Duplicate' }));
       expect(asked()).not.toBeNull();
       await cancel();
-      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^collect_2, / })).toBeNull();
       await userEvent.click(stepTools().getByRole('button', { name: 'Delete step' }));
       expect(asked()).not.toBeNull();
       await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Leave and lose them' }));
-      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect-1, / })).toBeNull(); });
+      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect_1, / })).toBeNull(); });
     });
 
     it('keeps one pending action: a second one asked while the dialog is open replaces the first', async () => {
@@ -198,13 +198,13 @@ describe('flow editing', () => {
       expect(asked()).not.toBeNull();
       await userEvent.keyboard('{Control>}z{/Control}'); // replaces the pending Duplicate
       await cancel();
-      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^collect_2, / })).toBeNull();
       await userEvent.click(stepTools().getByRole('button', { name: 'Duplicate' }));
       await userEvent.keyboard('{Control>}z{/Control}');
       await userEvent.click(within(asked() ?? document.body).getByRole('button', { name: 'Leave and lose them' }));
       // the undo ran (the Collect step is gone), the duplicate did not
-      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect-1, / })).toBeNull(); });
-      expect(screen.queryByRole('button', { name: /^collect-2, / })).toBeNull();
+      await waitFor(() => { expect(screen.queryByRole('button', { name: /^collect_1, / })).toBeNull(); });
+      expect(screen.queryByRole('button', { name: /^collect_2, / })).toBeNull();
     });
   });
 
@@ -222,10 +222,10 @@ describe('flow editing', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'finish, End' }));
     await userEvent.click(within(await screen.findByRole('toolbar', { name: 'Step tools' })).getByRole('button', { name: 'Duplicate' }));
-    expect(screen.getByRole('button', { name: 'end-1, End' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'end_1, End' })).toBeTruthy();
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     await userEvent.click(within(screen.getByRole('toolbar', { name: 'Step tools' })).getByRole('button', { name: 'Make start step' }));
-    expect(within(screen.getByRole('button', { name: 'end-1, End' })).getByText('Start')).toBeTruthy();
+    expect(within(screen.getByRole('button', { name: 'end_1, End' })).getByText('Start')).toBeTruthy();
   });
 
   it('keeps Tidy and Return paths on a read-only version', async () => {
@@ -248,7 +248,7 @@ describe('flow editing', () => {
     await addSay();
     expect(nodes()).toHaveLength(before + 1);
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
-    await waitFor(() => { expect(status().textContent).toBe('Step added: say-1'); });
+    await waitFor(() => { expect(status().textContent).toBe('Step added: say_1'); });
     await userEvent.click(screen.getByRole('button', { name: 'Undo, Ctrl+Z' }));
     expect(nodes()).toHaveLength(before);
     expect(status().textContent).toBe('Undone');
@@ -265,7 +265,7 @@ describe('flow editing', () => {
     await open();
     const before = nodes().length;
     await addSay();
-    const added = screen.getByRole('button', { name: 'say-1, Say' });
+    const added = screen.getByRole('button', { name: 'say_1, Say' });
     act(() => { added.focus(); });
     fireEvent.keyDown(added, { key: 'Delete' });
     expect(nodes()).toHaveLength(before);
@@ -322,7 +322,7 @@ describe('flow editing', () => {
   it('shows the new step on the canvas by its id', async () => {
     await open();
     await addSay();
-    expect(nodes().some((n) => n.getAttribute('aria-label') === 'say-1, Say')).toBe(true);
+    expect(nodes().some((n) => n.getAttribute('aria-label') === 'say_1, Say')).toBe(true);
   });
 
   it('shows palette loading and error states', async () => {
@@ -402,7 +402,7 @@ describe('flow editing', () => {
     await waitFor(() => { expect(within(flyout()).getAllByRole('option', { name: /^Add step: / })).toHaveLength(1); });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();
-    expect(nodes().some((n) => n.getAttribute('aria-label') === 'confirm-1, Confirm')).toBe(true);
+    expect(nodes().some((n) => n.getAttribute('aria-label') === 'confirm_1, Confirm')).toBe(true);
     expect(document.activeElement).toBe(button);
     await userEvent.click(button);
     await userEvent.keyboard('{Escape}');

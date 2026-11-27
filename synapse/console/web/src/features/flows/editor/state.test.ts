@@ -45,16 +45,16 @@ describe('editor state', () => {
 
   it('adds a step with the smallest unused id and only required catalogue fields', () => {
     let s = run(fresh(), add('collect', { x: 5, y: 6 }));
-    expect(s.graph.nodes.at(-1)).toEqual({ id: 'collect-1', type: 'collect', prompt: '', slot: '' });
-    expect(s.layout['collect-1']).toEqual({ x: 5, y: 6 });
-    expect(s.selection).toEqual({ kind: 'node', id: 'collect-1' });
-    s = run(fresh(), add('say'), add('say'), { type: 'select', selection: { kind: 'node', id: 'say-1' } }, { type: 'deleteSelection' }, add('say'));
-    expect(s.graph.nodes.filter((n) => n.type === 'say' && n.id.startsWith('say-')).map((n) => n.id)).toEqual(['say-2', 'say-1']);
+    expect(s.graph.nodes.at(-1)).toEqual({ id: 'collect_1', type: 'collect', prompt: '', slot: '' });
+    expect(s.layout['collect_1']).toEqual({ x: 5, y: 6 });
+    expect(s.selection).toEqual({ kind: 'node', id: 'collect_1' });
+    s = run(fresh(), add('say'), add('say'), { type: 'select', selection: { kind: 'node', id: 'say_1' } }, { type: 'deleteSelection' }, add('say'));
+    expect(s.graph.nodes.filter((n) => n.type === 'say' && n.id.startsWith('say_')).map((n) => n.id)).toEqual(['say_2', 'say_1']);
   });
 
   it('uses the minimum for a required int and refuses an unknown type', () => {
     const s = run(fresh(), { type: 'addStep', stepType: { type: 'n', fields: [{ name: 'k', kind: 'int', required: true, min: 2 }, { name: 'o', kind: 'text', required: false }], events: { fixed: [], prefixes: [] } }, typeName: 'n' });
-    expect(s.graph.nodes.at(-1)).toMatchObject({ id: 'n-1', k: 2 });
+    expect(s.graph.nodes.at(-1)).toMatchObject({ id: 'n_1', k: 2 });
     expect(s.graph.nodes.at(-1)).not.toHaveProperty('o');
     const bad = run(fresh(), add('nope'));
     expect(bad.graph).toBe(fresh().graph);
@@ -70,14 +70,14 @@ describe('editor state', () => {
 
   it('connects with the event it is given, and refuses one the step already uses', () => {
     let s = run(fresh(), add('say'), add('end'));
-    s = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
-    expect(s.graph.edges.at(-1)).toEqual({ from: 'say-1', event: 'done', to: 'end-1' });
-    expect(s.notice).toBe('Edge added: say-1 to end-1');
-    const again = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
+    s = run(s, { type: 'connect', from: 'say_1', to: 'end_1', event: 'done' });
+    expect(s.graph.edges.at(-1)).toEqual({ from: 'say_1', event: 'done', to: 'end_1' });
+    expect(s.notice).toBe('Edge added: say_1 to end_1');
+    const again = run(s, { type: 'connect', from: 'say_1', to: 'end_1', event: 'done' });
     expect(again.graph).toBe(s.graph);
     expect(again.notice).toBe('This step already has an edge for done.');
     expect(again.past).toBe(s.past);
-    const other = run(s, { type: 'connect', from: 'say-1', to: 'end-1', event: 'timeout' });
+    const other = run(s, { type: 'connect', from: 'say_1', to: 'end_1', event: 'timeout' });
     expect(other.graph.edges).toHaveLength(s.graph.edges.length + 1);
   });
 
@@ -116,10 +116,10 @@ describe('editor state', () => {
   it('undoes and redoes, clears redo on a new edit, and caps history at 100', () => {
     let s = run(fresh(), add('say'), add('say'));
     s = run(s, { type: 'undo' });
-    expect(s.graph.nodes.some((n) => n.id === 'say-2')).toBe(false);
+    expect(s.graph.nodes.some((n) => n.id === 'say_2')).toBe(false);
     expect(s.notice).toBe('Undone');
     s = run(s, { type: 'redo' });
-    expect(s.graph.nodes.some((n) => n.id === 'say-2')).toBe(true);
+    expect(s.graph.nodes.some((n) => n.id === 'say_2')).toBe(true);
     expect(s.notice).toBe('Redone');
     s = run(s, { type: 'undo' }, add('end'));
     expect(s.future).toHaveLength(0);
@@ -178,9 +178,9 @@ describe('editor state', () => {
     const v5 = initEditor(lostCardV5, null, 'k');
     const s = run(v5, sel('node', 'lost_card'), { type: 'duplicateSelection' });
     const copy = s.graph.nodes.at(-1);
-    expect(copy).toEqual({ ...lostCardV5.nodes.find((n) => n.id === 'lost_card'), id: 'agent-1' });
+    expect(copy).toEqual({ ...lostCardV5.nodes.find((n) => n.id === 'lost_card'), id: 'agent_1' });
     expect(s.graph.edges).toEqual(lostCardV5.edges);
-    expect(s.selection).toEqual({ kind: 'node', id: 'agent-1' });
+    expect(s.selection).toEqual({ kind: 'node', id: 'agent_1' });
     expect(run(v5, { type: 'duplicateSelection' })).toBe(v5);
     const edge = run(v5, sel('edge', 'front:timeout:bye'));
     expect(run(edge, { type: 'duplicateSelection' })).toBe(edge);
@@ -202,7 +202,7 @@ describe('editor state', () => {
   });
 
   it('produces a graph the contract parser accepts', () => {
-    const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say-1', to: 'end-1', event: 'done' });
+    const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say_1', to: 'end_1', event: 'done' });
     expect(parseFlowGraph(JSON.parse(JSON.stringify(s.graph)))).toEqual(s.graph);
   });
 });

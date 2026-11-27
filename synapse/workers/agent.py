@@ -13,7 +13,7 @@ from livekit import rtc
 from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
-from synapse import specialists
+from synapse import otel, specialists
 from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
@@ -598,6 +598,7 @@ def use_livekit_credentials(env=os.environ) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    otel.setup("agent")  # the main process: the memory extractor's calls and the lines job processes forward
     use_livekit_credentials()
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")

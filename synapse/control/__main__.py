@@ -5,6 +5,7 @@ import os
 
 from opentelemetry import trace
 
+from synapse import otel
 from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine
 from synapse.control.observers import observer_prompts
@@ -16,6 +17,7 @@ from synapse.usage import UsageLedger
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    otel.setup("observer")
     url = os.environ["CALLSTATE_URL"]
     staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()
     prompts = observer_prompts()

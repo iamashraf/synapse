@@ -473,7 +473,7 @@ def test_reason_is_a_closed_set():
                             "tool_config_invalid", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                             "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
                             "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
-                            "withdrawn", "in use", "rollback failed", "reviewed",  # emitted by documents_api (withdraw) and answers_api (review)
+                            "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                             "own_call_unlock", "own_call_score",  # separation of duties refusals (ADR 0081, 0098)
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "422", "429", "500", "502", "503"}

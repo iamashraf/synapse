@@ -122,7 +122,7 @@ ROUTES = (  # (method, path, action)
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
-# (id, label, group, icon, action the person must hold, path = the UI route, roles that may see it or None = any holder).
+# (id, label, group, icon, action the person must hold (or a tuple: any one of them), path = the UI route, roles that may see it or None = any holder).
 # Contract v1.4 keeps the wall's id `calls` (path /wall). The desk entries are the agent's: calls.read is held by supervisors too, so they are role-gated.
 NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
@@ -139,7 +139,7 @@ NAV = (
     ("customers", "Customer locks", "People", "lock", "customers.unlock", "/customers/locks", None),
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
-    ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
+    ("settings", "Settings", "Set up", "settings", ("users.manage", "routing.mode"), "/settings", None),  # Call routing lives there: a supervisor holds routing.mode
     ("users", "Users", "People", "users", "users.read", "/users", None),
     ("team", "Team", "Monitor", "users", "calls.watch", "/team", None),
     ("queue", "Queue and agents", "Monitor", "list", "calls.watch", "/queue", None),

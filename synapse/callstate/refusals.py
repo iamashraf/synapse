@@ -1,18 +1,25 @@
-"""Refused verification and hand-off attempts from call-state's own audit file, cut down to time, act and outcome (plus the
-last 6 characters of the call id across calls). No customer ids, reasons, trace ids, agents or steps leave."""
+"""Refused verification and hand-off attempts, and the guard's lock, from call-state's own audit file, cut down to time, act and
+outcome (plus the last 6 characters of the call id across calls). No customer ids, reasons, trace ids, agents, steps or caller text leave."""
 import json
 import re
 from pathlib import Path
 
 from synapse.callstate.actions import _utc_z
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff")
+REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock")
+GUARD_LOCK = ("guard_flag", "allowed", "guard lock engaged")  # the one row app.py's guard_flag writes when it locks a call: read as guard_lock
 TAIL_BYTES = 2_000_000
 _CALL_ID = re.compile(r"[0-9a-f]{32}")
 
 
-def _refused(row) -> bool:
-    return isinstance(row, dict) and row.get("action") in REFUSAL_ACTIONS and row.get("outcome") == "refused"
+def _name(row) -> str | None:
+    """The name a row leaves as, or None when it is not a refusal: the guard's lock row, or a refused attempt (never a raw guard_lock)."""
+    if not isinstance(row, dict):
+        return None
+    if (row.get("action"), row.get("outcome"), row.get("reason")) == GUARD_LOCK:
+        return "guard_lock"
+    a = row.get("action")
+    return a if a in REFUSAL_ACTIONS and a != "guard_lock" and row.get("outcome") == "refused" else None
 
 
 def read_call_refusals(path: Path, call_id: str, limit: int = 100) -> dict:
@@ -25,12 +32,12 @@ def read_call_refusals(path: Path, call_id: str, limit: int = 100) -> dict:
                     row = json.loads(line)
                 except ValueError:
                     continue  # a write in flight
-                if not _refused(row) or row.get("call_id") != call_id:
+                if (name := _name(row)) is None or row.get("call_id") != call_id:
                     continue
                 if len(items) == limit:
                     truncated = True
                     break
-                items.append({"at": _utc_z(row.get("ts")), "action": row["action"], "outcome": "refused"})
+                items.append({"at": _utc_z(row.get("ts")), "action": name, "outcome": "refused"})
     except FileNotFoundError:
         pass
     return {"items": items, "truncated": truncated}
@@ -53,9 +60,9 @@ def read_refusals(path: Path, limit: int) -> dict:
         except ValueError:
             continue
         cid = row.get("call_id") if isinstance(row, dict) else None
-        if not _refused(row) or not isinstance(cid, str) or not _CALL_ID.fullmatch(cid):
+        if (name := _name(row)) is None or not isinstance(cid, str) or not _CALL_ID.fullmatch(cid):
             continue
-        items.append({"at": _utc_z(row.get("ts")), "call_ref": cid[-6:], "action": row["action"], "outcome": "refused"})
+        items.append({"at": _utc_z(row.get("ts")), "call_ref": cid[-6:], "action": name, "outcome": "refused"})
         if len(items) == limit:
             break
     return {"items": items}

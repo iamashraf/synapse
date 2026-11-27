@@ -122,6 +122,7 @@ const routes: readonly Route[] = [
     body: { call_id: params['id'], items: empty ? [] : [
       { at: '2026-11-22T10:00:30Z', action: 'otp_verify', outcome: 'refused' },
       { at: '2026-11-22T10:01:05Z', action: 'voice_verify', outcome: 'refused' },
+      { at: '2026-11-22T10:01:40Z', action: 'guard_lock', outcome: 'refused' },
     ] },
   }), 'calls.watch'),
   route('GET', '/api/audit', ({ empty, scenario }) => {

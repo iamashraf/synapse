@@ -36,6 +36,12 @@ def test_shape_and_unknown_action_dropped(tmp_path):
     assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": ITEMS, "truncated": False}
 
 
+def test_the_guard_lock_row_passes(tmp_path):
+    lock = {"at": "2026-11-22T10:05:00Z", "action": "guard_lock", "outcome": "refused"}
+    r = env_with(tmp_path, ITEMS + [lock]).sup.get(f"/api/calls/{CALL}/refusals")
+    assert r.status_code == 200 and r.json()["items"] == ITEMS + [lock]
+
+
 def test_extra_upstream_fields_never_leave(tmp_path):
     env = env_with(tmp_path, [{**ITEMS[0], "customer_id": "C0001", "reason": "no match", "call_ref": "7e8f90"}])
     r = env.sup.get(f"/api/calls/{CALL}/refusals")

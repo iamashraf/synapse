@@ -359,3 +359,16 @@ def test_worker_loads_the_pack_into_the_record_once(env):
     assert CS.got[0].startswith("1 Jan, lost card: done froze card") and "outcome open" in CS.got[0]
     assert CS.got[-1] == "Fact: Prefers email"
     assert recall_lines({"episodes": [], "facts": []}) == []
+
+
+def test_the_recall_pack_holds_at_most_twelve_items(env):
+    c, _, cs, _ = env
+    for i in range(6):
+        cs.calls[f"x{i}"] = (f"tok-x{i}", "ended", "C1001")
+        save(c, f"x{i}", "caller: hello")
+    end_call(c)
+    words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet".split()
+    jobs = list(iter(lambda: claim(c).json(), {}))  # every queued job; the facts come from the last
+    assert result(c, jobs[-1], [{"op": "add", "text": f"Fact {w}"} for w in words]).json()["applied"] == 10
+    r = c.get("/calls/a/recall", headers=auth("a")).json()
+    assert len(r["episodes"]) == 5 and len(r["facts"]) == 7  # 12 items: the facts give way to the episodes

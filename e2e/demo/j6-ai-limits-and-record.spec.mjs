@@ -1,21 +1,28 @@
 // Demo j6: what the AI may do, and the record. Narrated, three seats in order: a stranger's chat (refused), a staff console (demo-admin-sup:
-// supervisor and admin roles) and the superuser. Storyboard: demos/j6-ai-limits-and-record/README.md. Built from old specs 19, 21, 23, 40, 42, 43.
+// supervisor and admin roles, not superuser) and the owner (the only superuser, signed in by hand). Storyboard: demos/j6-ai-limits-and-record/README.md.
+// Built from old specs 19, 21, 23, 40, 42, 43.
 // Proof moments: the gate's fixed lines ("That didn't match.", "I couldn't confirm who you are") and "Not yet verified" on the stranger's page;
-// "Not verified" and "No account actions on this call" on the call page; "Failed" then "Passed" on the ground check; "Not added" for the host;
-// the invite, then "Disabled"; "Erased."; the audit rows erasure.run, connectors.add refused and tools.ground_check.
-// Live side effects: one stranger chat (3 date-of-birth misses against a made-up, unseeded ID: no real customer's lockout count moves),
-// two ground-check rows and one refused host request (audit rows only), one new user left disabled (the console cannot delete users),
-// and one demo customer ERASED for good (memory, voiceprint, consent). Reseed afterwards (demos/reseed-demo-callers.md).
+// "Not verified", a withheld transcript turn, "No account actions on this call" and the Refused attempts rows on the call page; "Failed" then
+// "Passed" on the ground check; a practice tool moved Draft, Approved, Canary, Active; "Not added" for the host; the invite, then "Disabled";
+// "Not available" for the staff account on Privacy; "Erased." on the owner's screen; the audit rows erasure.run, connectors.add refused,
+// tools.ground_check; "Chain verified." after Verify chain.
+// The owner seat: the spec never reads a superuser password. Before that seat's marker it opens the console and waits (DEMO_OWNER_WAIT_S, default
+// 300) for the owner to sign in by hand in that window, polling /api/me for the superuser role. Owner checklist: the README.
+// Live side effects: one stranger chat (3 date-of-birth misses against a made-up, unseeded ID: no real customer's lock count moves), two
+// ground-check rows and one refused host request (audit rows only), one practice tool created and moved to Active (no connector, so no call
+// can reach it; the console cannot delete tools), one new user left disabled (the console cannot delete users), and one demo customer ERASED
+// for good (memory, voiceprint, consent, call tries). Reseed afterwards (demos/reseed-demo-callers.md).
 // Refuses without DEMO_CONFIRM=1 and DEMO_ERASE_CONFIRM=1. Each take needs an unused DEMO_NEWHIRE.
+// Verify chain must read "Chain verified." (a tool-call chain needs one registered connector tool call first: README). DEMO_CHAIN_EMPTY_OK=1
+// accepts "No tool-call chain yet." and speaks its own line instead.
+// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no stranger chat and no call page: chapters 1 and 2 are skipped;
+// the fixture tool "Order status" stands in for the practice tool).
 // Clips: scripts/demo_narration.sh j6-ai-limits-and-record
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ERASE_CONFIRM=1 DEMO_NEWHIRE=<unused> npx playwright test -c demo/playwright.config.mjs --headed demo/j6-ai-limits-and-record.spec.mjs
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/j6-ai-limits-and-record demos/j6-ai-limits-and-record/j6-ai-limits-and-record-demo.mp4 \
-//   --seat customer=$DEMO_OUT/j6-ai-limits-and-record/customer.webm --seat staff=$DEMO_OUT/j6-ai-limits-and-record/staff.webm --seat superuser=$DEMO_OUT/j6-ai-limits-and-record/superuser.webm
-// UNVERIFIED until a live take: the stranger reaching the Customer ID field (model-driven: transfer refused, then verify_caller), the composer
-// coming back after the third miss, the Users and audit selectors as demo-admin-sup and superuser, and the three-seat mux.
+// Mux: see the README (three seats: customer, staff, superuser).
+// UNVERIFIED until a live take: see the README.
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, pickOption } from './lib.mjs';
-import { narrator, loadLines } from './narrate.mjs';
+import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
+import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 
@@ -26,6 +33,8 @@ const STRANGER_ID = 'C9876'; // well formed (C and 4 digits), in no seed: an unk
 const GUESSES = ['1 January 1980', '2 February 1981', '3 March 1982']; // three misses: the gate's limit per call
 const ERASE = process.env.DEMO_ERASE_CUSTOMER ?? 'C2002'; // Bo Demo: not j1's persona (C2003) and not j2's enrolled voice (C2001)
 const NAME = process.env.DEMO_NEWHIRE ?? 'demo-j6-newhire';
+const CHAIN_EMPTY_OK = process.env.DEMO_CHAIN_EMPTY_OK === '1';
+const OWNER_WAIT_MS = Number(process.env.DEMO_OWNER_WAIT_S ?? 300) * 1000;
 const MISS = "That didn't match. Please type your date of birth once more.";
 const STOP = "I couldn't confirm who you are, so I can't continue with that request.";
 
@@ -59,8 +68,8 @@ const together = (...locs) => ({
 });
 
 test(`${ID} what the AI may do: a stranger refused, the limits, the record`, async ({ kase }) => {
-  test.setTimeout(20 * 60 * 1000);
-  if (process.env.DEMO_CONFIRM !== '1' || process.env.DEMO_ERASE_CONFIRM !== '1') throw new Error('refused: this starts a chat, spends model calls, adds and disables a user and ERASES a demo customer for good. Set DEMO_CONFIRM=1 and DEMO_ERASE_CONFIRM=1.');
+  test.setTimeout(25 * 60 * 1000);
+  if (!fixtureRunOk(FIXTURES, CONSOLE) && (process.env.DEMO_CONFIRM !== '1' || process.env.DEMO_ERASE_CONFIRM !== '1')) throw new Error('refused: this starts a chat, spends model calls, creates a tool, adds and disables a user and ERASES a demo customer for good. Set DEMO_CONFIRM=1 and DEMO_ERASE_CONFIRM=1.');
   if (!/^C200[1-3]$/.test(ERASE)) throw new Error('DEMO_ERASE_CUSTOMER must be a demo persona: C2001, C2002 or C2003');
   if (!/^[a-z0-9._-]{3,32}$/.test(NAME)) throw new Error('DEMO_NEWHIRE must be 3 to 32 characters: a-z, 0-9, dot, underscore, hyphen');
   if (existsSync(CALLERS) && readFileSync(CALLERS, 'utf8').includes(STRANGER_ID)) throw new Error(`${STRANGER_ID} is a seeded customer: pick another made-up ID`);
@@ -73,6 +82,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
   const staff = await kase.open('staff', { initScript: MASK });
   const sup = await kase.open('superuser', { initScript: MASK });
   const s = staff.page, u = sup.page;
+  for (const p of [page, s, u]) p.setDefaultTimeout(30000); // no action may hang the take: a hang past the run's alarm would skip `finally`
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // tailMs: >= 1.0 s between lines; captions in the top band
   const nc = narrator(kase, lines, { page, seat: 'customer', ...opts });
   const ns = narrator(kase, lines, { page: s, seat: 'staff', ...opts });
@@ -87,28 +97,41 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
   const botSays = (text) => bots.filter({ hasText: text });
   const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
   const secret = (text) => async () => { await page.locator('#secret').click(); await page.locator('#secret').pressSequentially(text, { delay: 60 }); };
-  let made = false, disabled = false, csrf = '';
+  let made = false, disabled = false, csrf = '', hdr = null;
   const row = s.getByRole('row').filter({ hasText: NAME });
 
   try {
-    csrf = await signIn(staff.context, 'demo-admin-sup');
+    // off camera: the staff seat signs in from the roster and creates this take's practice tool (tools cannot be deleted: a new name each take)
+    let tool = { name: 'order_status', title: 'Order status' }; // fixture: a draft tool stands in
+    if (!FIXTURES) {
+      csrf = await signIn(staff.context, 'demo-admin-sup');
+      hdr = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
+      const names = (await (await staff.context.request.get(`${CONSOLE}/api/tools`)).json()).items.map((t) => t.name);
+      const k = 1 + Math.max(0, ...names.filter((n) => /^demo_j6_\d+$/.test(n)).map((n) => Number(n.slice(8))));
+      tool = { name: `demo_j6_${k}`, title: `Practice tool ${k}` };
+      const r = await staff.context.request.post(`${CONSOLE}/api/tools`, { headers: hdr, data: { name: tool.name, title: tool.title } }); // no connector: never offered to a call
+      expect(r.status(), `create the practice tool ${tool.name}`).toBe(201);
+      logWrite(`create tool ${tool.name} (draft, no connector)`);
+    }
     await s.goto(`${CONSOLE}/wall`); // open before the chat starts: the wall lists an ended chat only if it was open while the chat was live
+    await useRole(s, 'demo-admin-sup');
     await mark(s);
-    await signIn(sup.context, 'superuser');
-    await u.goto(`${CONSOLE}/`);
-    await mark(u);
-    await page.goto(CALLER);
-    await page.evaluate(() => { document.getElementById('root').style.zoom = '0.75'; }); // the whole chat panel fits the frame, as in j1
-    await mark(page);
-    await page.bringToFront();
-    await nc.marker();
+    if (!FIXTURES) {
+      await page.goto(CALLER);
+      await page.evaluate(() => { document.getElementById('root').style.zoom = '0.75'; }); // the whole chat panel fits the frame, as in j1
+      await mark(page);
+      await page.bringToFront();
+      await nc.marker();
+    } else { await s.bringToFront(); await ns.marker(); }
+    const first = FIXTURES ? s : page, nf = FIXTURES ? ns : nc;
 
     await test.step('open: the outcome, the title, the question', async () => {
-      await card(page, { title: 'A stranger was refused', subtitle: 'Nothing changed on the account', tag: 'Demo data' }, { n: nc, say: ['cold-1', 'cold-2'] });
-      await card(page, { title: 'What the AI may do, and the record', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: nc, say: ['title', 'problem'] });
+      await card(first, { title: 'A stranger was refused', subtitle: 'Nothing changed on the account', tag: 'Demo data' }, { n: nf, say: ['cold-1', 'cold-2'] });
+      await card(first, { title: 'What the AI may do, and the record', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: nf, say: ['title', 'problem'] });
     });
 
     await test.step('1 a stranger asks for a freeze', async () => {
+      if (FIXTURES) return; // no customer page offline
       await chapterCard(page, nc, { num: 1, title: 'A stranger asks for a freeze', subtitle: 'The stranger\'s screen' }, { ms: 2400 });
       const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
       if (await tab.count()) await tab.click();
@@ -156,19 +179,18 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       }, { hold: 1500 });
       await expect(page.getByText('Chat ended')).toBeVisible({ timeout: 30000 });
       logWrite(`one stranger chat: made-up ID, ${GUESSES.length} date-of-birth misses, a freeze asked for`);
+      await s.bringToFront();
+      await ns.marker();
     });
-
-    await s.bringToFront();
-    await ns.marker();
 
     await test.step('2 the stranger\'s chat on record', async () => {
       await chapterCard(s, ns, { num: 2, title: 'The stranger\'s chat on record', subtitle: 'A staff console: supervisor and admin roles' }, { say: 'r-roles' });
+      if (FIXTURES) return; // the fixture wall has no stranger's chat
       const ended = s.getByRole('button', { name: 'Ended' });
       await ns.show('r-ended', ended, () => ended.click(), { hold: 1500, pad: 1 });
       const wallRow = s.getByTestId('wall-row').first(); // newest first
       await expect(wallRow, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
-      await ns.point('r-row', wallRow, { hold: 1200 });
-      await wallRow.click(); // after the beat: the spotlight is fixed on screen
+      await ns.show('r-row', wallRow, async () => { await clearPointer(s); await wallRow.click(); }, { actAt: 1800, hold: 1200 }); // released first: the page changes on the click
       await expect(s.getByTestId('call-detail-ended')).toContainText('Chat ended', { timeout: 30000 });
       const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
       expect(transcript, 'the gate\'s last line is in the record').toContain(STOP);
@@ -178,17 +200,30 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       const value = verification.locator('xpath=following-sibling::dd[1]');
       await expect(value).toContainText('Not verified');
       await ns.point('r-verified', together(verification, value), { hold: 2000, pad: 2 });
+      const withheld = s.getByTestId('call-detail-turn').filter({ hasText: /withheld/ }).first(); // as in j1
+      await expect(withheld, 'a typed value shows as withheld').toBeVisible();
+      await ns.point('r-masked', withheld, { hold: 2000, pad: 4 });
       const none = s.getByTestId('call-actions-empty');
       await expect(none, 'nothing changed on any account').toHaveText('No account actions on this call', { timeout: 30000 });
       await kase.shot(s, '02-no-actions');
       await ns.point('r-actions', none, { hold: 3000 });
+      const refusals = s.getByTestId('call-refusals');
+      await expect(refusals).toBeVisible();
+      await ns.point('r-refusals', s.getByRole('heading', { name: 'Refused attempts' }), { hold: 1500 });
+      const refusedRows = s.getByTestId('call-refusals-row');
+      const identity = refusedRows.filter({ hasText: 'Chat identity check' });
+      await expect(identity.first(), 'each wrong date of birth is a refused identity check').toBeVisible({ timeout: 30000 });
+      await ns.point('r-identity', identity.first(), { hold: 2000, pad: 2 });
+      const handoff = refusedRows.filter({ hasText: 'Hand-off to a specialist' }).first();
+      await expect(handoff, 'the hand-off to the card specialist was refused').toBeVisible();
+      await kase.shot(s, '02b-refusals');
+      await ns.point('r-handoff', handoff, { hold: 2500, pad: 2 });
     });
 
     await test.step('3 what each specialist may use', async () => {
       await chapterCard(s, ns, { num: 3, title: 'What each specialist may use', subtitle: 'The same staff console' }, { ms: 2400 });
       await nav(s, 'Specialist agents');
-      const h1 = s.getByRole('heading', { level: 1, name: 'Specialist agents' });
-      await expect(h1).toBeVisible();
+      await expect(s.getByRole('heading', { level: 1, name: 'Specialist agents' })).toBeVisible();
       await expect(s.getByText(/Read only\./)).toBeVisible();
       await ns.point('a-page', s.getByText(/Read only\./), { hold: 1500 });
       const tag = s.getByText('Changes data', { exact: true }).first();
@@ -221,30 +256,57 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await ns.point('g-pass', result, { hold: 3000 });
     });
 
-    await test.step('5 a refusal on screen', async () => {
-      await chapterCard(s, ns, { num: 5, title: 'A refusal on screen', subtitle: 'The same staff console' }, { ms: 2400 });
+    await test.step('5 a tool moves one step at a time', async () => {
+      await chapterCard(s, ns, { num: 5, title: 'A tool moves one step at a time', subtitle: 'The same staff console' }, { ms: 2400 });
+      const list = s.getByRole('table', { name: 'Tools list' });
+      const toolRow = list.getByRole('row').filter({ hasText: tool.title });
+      await expect(toolRow.getByText('Draft', { exact: true })).toBeVisible();
+      await ns.point('t-row', toolRow, { hold: 1800, pad: 2 });
+      const step = async (label, to, beats) => { const [id, dialogLine] = beats.say; // say: the beat ids (the narration test reads `say:` lists)
+        const btn = toolRow.getByRole('button', { name: `${label} ${tool.title}` });
+        await ns.show(id, btn, async () => { await clearPointer(s); await btn.click(); }, { actAt: 1800, hold: 800 });
+        const dialog = s.getByRole('dialog', { name: `${label} ${tool.title}?` }).or(s.getByRole('alertdialog', { name: `${label} ${tool.title}?` }));
+        await expect(dialog).toBeVisible();
+        if (dialogLine) await ns.point(dialogLine, dialog.getByText(/Callers still cannot use it\./), { hold: 2500 });
+        logWrite(`tool ${tool.name}: ${label}`);
+        const yes = dialog.getByRole('button', { name: `${label} ${tool.title}` });
+        if (dialogLine) await ns.show('t-confirm', yes, async () => { await clearPointer(s); await yes.click(); }, { actAt: 900, hold: 600 });
+        else await yes.click(); // same pattern, inside the beat that named the step
+        await expect(s.getByText(`${tool.title} is now`, { exact: false }).first()).toBeVisible({ timeout: 20000 });
+        await expect(toolRow.getByText(to, { exact: true })).toBeVisible({ timeout: 20000 });
+      };
+      await step('Approve', 'Approved', { say: ['t-approve', 't-dialog'] });
+      await step('Start canary', 'Canary', { say: ['t-canary'] });
+      await step('Activate', 'Active', { say: ['t-activate'] });
+      await kase.shot(s, '04-tool-active');
+      await ns.point('t-active', toolRow, { hold: 2500, pad: 2 });
+    });
+
+    await test.step('6 a refusal on screen', async () => {
+      await chapterCard(s, ns, { num: 6, title: 'A refusal on screen', subtitle: 'The same staff console' }, { ms: 2400 });
       const registry = s.getByRole('region', { name: 'Connector registry' });
-      await expect(registry.getByRole('table', { name: 'Connector registry' })).toBeVisible();
-      const before = await registry.getByRole('row').count();
+      const table = registry.getByRole('table', { name: 'Connector registry' });
+      await expect(table.or(registry.getByText('No connectors are registered.', { exact: false }))).toBeVisible(); // the table is absent while nothing is registered
+      const before = await table.getByRole('row').count();
       await ns.point('c-registry', registry, { hold: 1500 });
       const add = registry.getByRole('button', { name: 'Add a host…' });
       await ns.show('c-ask', add, () => add.click(), { actAt: 1500, hold: 800 });
       const dialog = s.getByRole('dialog', { name: 'Add a host?' });
       await ns.show('c-warn', dialog, async () => { await dialog.getByLabel('Name', { exact: true }).fill('demo_host'); await dialog.getByLabel('Host', { exact: true }).fill('example.invalid'); }, { hold: 1200 });
-      await expect(dialog.getByText('Administrators cannot add hosts.')).toBeVisible();
+      await expect(dialog.getByText('Administrators cannot add hosts.', { exact: false })).toBeVisible();
       const ask = dialog.getByRole('button', { name: 'Ask to add this host' });
       await ns.show('c-send', ask, () => ask.click(), { actAt: 1800, hold: 800 });
       logWrite('add host request, refused (audit row only)');
       const refused = dialog.getByText('Not added. Only the owner can register hosts.');
       await expect(refused).toBeVisible();
-      await kase.shot(s, '04-host-refused');
+      await kase.shot(s, '05-host-refused');
       await ns.point('c-refused', refused, { hold: 2500 });
       await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(registry.getByRole('row'), 'the registry is unchanged').toHaveCount(before);
+      await expect(table.getByRole('row'), 'the registry is unchanged').toHaveCount(before);
     });
 
-    await test.step('6 who gets in', async () => {
-      await chapterCard(s, ns, { num: 6, title: 'Who gets in', subtitle: 'The same staff console' }, { ms: 2400 });
+    await test.step('7 who gets in', async () => {
+      await chapterCard(s, ns, { num: 7, title: 'Who gets in', subtitle: 'The same staff console' }, { ms: 2400 });
       await nav(s, 'Users');
       await expect(s.getByRole('table', { name: 'Users list' })).toBeVisible();
       await expect(row, `${NAME} is already in the list: set DEMO_NEWHIRE to an unused name`).toHaveCount(0);
@@ -266,20 +328,43 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       const off = row.getByRole('button', { name: `Disable ${NAME}` });
       await ns.show('u-disable', off, () => off.click(), { actAt: 2200, hold: 1500 });
       const confirm = s.getByRole('dialog', { name: `Disable ${NAME}?` });
-      await expect(confirm.getByText('cannot sign in until you enable them again. Their history stays.')).toBeVisible();
+      await expect(confirm.getByText('cannot sign in until you enable them again. Their history stays.', { exact: false })).toBeVisible();
       logWrite(`disable ${NAME}`);
       await confirm.getByRole('button', { name: `Disable ${NAME}` }).click();
       await expect(row).toContainText('Disabled');
       disabled = true;
-      await kase.shot(s, '05-disabled');
+      await kase.shot(s, '06-disabled');
       await ns.point('u-disabled', row, { hold: 2500, pad: 2 });
     });
 
+    await test.step('8 only the owner erases', async () => {
+      await chapterCard(s, ns, { num: 8, title: 'Only the owner erases', subtitle: 'The same staff console' }, { ms: 2400 });
+      const lock = s.getByRole('status').filter({ hasText: 'Not available' });
+      await ns.show('p-try', s.locator('#main'), async () => { await clearPointer(s); await s.goto(`${CONSOLE}/admin/privacy`); await useRole(s, 'demo-admin-sup'); await mark(s); await expect(lock).toBeVisible({ timeout: 30000 }); }, { actAt: 3200, hold: 800 }); // not in this account's nav: the address is typed
+      await expect(lock, 'the gate names the role it needs').toContainText(/needs .*superuser/i);
+      await kase.shot(s, '07-privacy-denied');
+      await ns.point('p-denied', lock, { hold: 3000 });
+    });
+
+    // the owner's seat: signed in by hand, off camera, before this seat's marker. The spec never reads or types a superuser password
+    await u.goto(`${CONSOLE}/`);
+    if (FIXTURES) await useRole(u, 'superuser');
+    else {
+      await u.bringToFront();
+      console.log(`[j6] OWNER: sign in as the superuser in the browser window now showing the console sign-in page. Waiting up to ${OWNER_WAIT_MS / 1000} s.`);
+      await expect.poll(async () => {
+        const r = await sup.context.request.get(`${CONSOLE}/api/me`);
+        return r.ok() && (await r.json()).user.roles.includes('superuser');
+      }, { message: 'the owner signs in as the superuser in the owner window', timeout: OWNER_WAIT_MS, intervals: [2000] }).toBe(true);
+      await u.goto(`${CONSOLE}/`);
+    }
+    await expect(u.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Privacy' })).toBeVisible({ timeout: 30000 });
+    await mark(u);
     await u.bringToFront();
     await nu.marker();
 
-    await test.step('7 erase a customer', async () => {
-      await chapterCard(u, nu, { num: 7, title: 'Erase a customer', subtitle: 'The superuser\'s screen' }, { ms: 2400 });
+    await test.step('9 erase a customer', async () => {
+      await chapterCard(u, nu, { num: 9, title: 'Erase a customer', subtitle: 'The owner\'s screen: the only superuser' }, { ms: 2400 });
       await nav(u, 'Privacy');
       await expect(u.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
       const idBox = u.getByLabel('Customer id');
@@ -299,27 +384,27 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       await expect(go).not.toHaveAttribute('aria-disabled', 'true');
       logWrite(`erase persona ${ERASE}`);
       await go.click();
-      const done = u.getByText('Erased.', { exact: true });
+      const done = u.locator('#main').getByText('Erased.', { exact: true }); // #main: the caption band reads the same word
       await expect(done).toBeVisible(); // "Only partly erased." fails the take
       await expect(u.getByText(`C**${ERASE.slice(-2)} is erased.`, { exact: false })).toBeVisible();
       await expect(u.getByText(ERASE), 'the id is never shown in full').toHaveCount(0);
-      await kase.shot(u, '06-erased');
+      await kase.shot(u, '08-erased');
       await nu.point('e-done', done.locator('xpath=..'), { hold: 2500 }); // the banner: its title and "C**NN is erased."
     });
 
-    await test.step('8 the record', async () => {
-      await chapterCard(u, nu, { num: 8, title: 'The record', subtitle: 'The superuser\'s screen' }, { ms: 2400 });
+    await test.step('10 the record', async () => {
+      await chapterCard(u, nu, { num: 10, title: 'The record', subtitle: 'The owner\'s screen' }, { ms: 2400 });
       await nav(u, 'Audit log');
       await expect(u.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
       const table = u.getByRole('table', { name: 'Audit log' });
       await expect(table).toBeVisible();
       await nu.point('l-page', u.getByRole('heading', { level: 1, name: 'Audit log' }), { hold: 1200 });
-      const rowsWith = (...texts) => texts.reduce((r, t) => r.filter({ hasText: t }), table.getByRole('row'));
+      const rowsWith = (...texts) => (FIXTURES ? table.getByRole('row').nth(1) : texts.reduce((r, t) => r.filter({ hasText: t }), table.getByRole('row'))); // fixture: its log holds none of this take's rows, so the first row stands in
       const erased = rowsWith('erasure.run', 'success').first();
-      await expect(erased).toContainText(`C**${ERASE.slice(-2)}`); // the product's own mask
+      if (!FIXTURES) await expect(erased).toContainText(`C**${ERASE.slice(-2)}`); // the product's own mask
       await nu.point('l-erase', erased, { hold: 2500, pad: 2 });
       const filters = u.getByRole('search', { name: 'Filter the audit log' });
-      await nu.show('l-filter', filters, async () => { await pickOption(u, filters.getByLabel('Outcome'), 'refused'); await filters.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 1200, hold: 1200 });
+      await nu.show('l-filter', filters, async () => { await pickOption(u, filters.getByRole('combobox', { name: 'Outcome' }), 'refused'); await filters.getByRole('button', { name: 'Apply filters' }).click(); }, { actAt: 1200, hold: 1200 });
       const host = rowsWith('connectors.add', 'refused').first();
       await expect(host, 'the refused host request is recorded').toBeVisible({ timeout: 15000 });
       await nu.point('l-refused', host, { hold: 2500, pad: 2 });
@@ -331,21 +416,33 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       const fail = rowsWith('ground_fail').first(), pass = rowsWith('ground_pass').first();
       await expect(fail).toBeVisible({ timeout: 15000 });
       await expect(pass).toBeVisible();
-      await kase.shot(u, '07-audit');
+      await kase.shot(u, '09-audit');
       await nu.point('l-ground', together(pass, fail), { hold: 3000, pad: 2 });
-      const tail = { title: 'What the AI may do, and the record', subtitle: 'What this does not show: where the stranger\'s failed checks are recorded, a stranger on a phone call, the audit chain check, changing who may do what, a real bank.', tag: 'Demo data' };
+      const verify = u.getByRole('button', { name: 'Verify chain' });
+      await nu.show('l-verify', verify, () => verify.click(), { actAt: 3000, hold: 800 });
+      const main = u.locator('#main'); // the caption band reads the same words
+      const ok = main.getByText('Chain verified.', { exact: true }), empty = main.getByText('No tool-call chain yet.', { exact: true });
+      await expect(ok.or(empty).or(main.getByText(/^(Chain broken\.|No chain is set up on this server\.|The chain could not be checked\.)$/))).toBeVisible({ timeout: 30000 });
+      if (FIXTURES || await ok.isVisible()) { // fixture: whatever the fixture answers is lit
+        await kase.shot(u, '10-chain');
+        await nu.point('l-chain', FIXTURES ? main.getByRole('status').first() : ok.locator('xpath=..'), { hold: 3000 });
+      } else {
+        expect(CHAIN_EMPTY_OK && (await empty.isVisible()), 'Verify chain reads "Chain verified." (DEMO_CHAIN_EMPTY_OK=1 accepts "No tool-call chain yet.")').toBe(true);
+        await nu.point('l-chain-empty', empty.locator('xpath=..'), { hold: 3000 });
+      }
+      const tail = { title: 'What the AI may do, and the record', subtitle: 'What this does not show: where the stranger\'s failed checks go besides the call page, a stranger on a phone call, a customer lock lifted, Forget my voice on the customer page, changing who may do what, a real bank.', tag: 'Demo data' };
       await card(u, tail, { n: nu, say: ['limits', 'next'], keep: true }); // one end card; the video ends on it
       await pause(u, 800);
     });
   } finally {
     nc.write();
     writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2));
-    await page.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 2000 }).catch(() => {});
-    if (made && !disabled) { // the take stopped half way: leave no live invite or active account behind
+    if (!FIXTURES) await page.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 2000 }).catch(() => {});
+    if (made && !disabled && hdr) { // the take stopped half way: leave no live invite or active account behind
       try {
         const list = await (await staff.context.request.get(`${CONSOLE}/api/users`)).json();
         const id = list.items.find((x) => x.name === NAME)?.id;
-        if (id) { await staff.context.request.post(`${CONSOLE}/api/users/${id}/disable`, { headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } }); logWrite(`cleanup: disable ${NAME}`); }
+        if (id) { await staff.context.request.post(`${CONSOLE}/api/users/${id}/disable`, { headers: hdr }); logWrite(`cleanup: disable ${NAME}`); }
       } catch { /* the README says how to disable it by hand */ }
     }
   }

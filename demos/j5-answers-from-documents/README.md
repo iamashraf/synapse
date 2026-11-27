@@ -15,13 +15,13 @@ That is over the 3.5 minute target, with every E feature covered; it stays one d
 
 | Chapter | Seat | Proof on screen | demo.md features |
 |---|---|---|---|
-| 1 Upload a draft | Admin (`demo-admin-1`) | Audience changed from "Verified callers only" to "Everyone", topic "Service" ticked, "is waiting for approval", the new row "Draft" with its topic | E1, K2 topics (ADR 0111) |
+| 1 Upload a draft | Admin (`demo-admin-1`) | Audience changed from "Verified callers only" to "Everyone", topic "Service" ticked, "is waiting for approval", the new row "Draft" with its topic | E1, E8 (topics, ADR 0111) |
 | 2 Approve it | Admin | Preview marked "Document text, untrusted", "The agent cannot find this draft.", the typed name, "Approved. The knowledge agent can now find it." | E1 |
 | 3 A customer asks | Customer | "Not yet verified", the question, a reply whose Sources names "Statements in large print, braille or audio" | E4 |
 | 4 Check the answer | Supervisor (`demo-sup-1`) | The question's row with Outcome "Grounded", "What the agent said", "Citation: Pass", the document's passage marked "Cited" | E5 |
 | 5 Review the answer | Supervisor | Verdict "Correct", Save review, "Review saved", the panel's "Latest review" reading Correct | E6 |
 | 6 How many passages an answer reads | Admin | Policies, "Passages per answer (top-k)" set to 9, Save settings, "Passages per answer must be a whole number from 1 to 6.", the old value typed back | E3 |
-| 7 A new edition | Admin | Second upload whose Preview says "five working days", Approve with "Replaces" set to the first, the dialog "... is withdrawn for good", "Approve and withdraw the old one", "Approved. <old> is withdrawn and the knowledge agent now finds this edition.", the old row "Withdrawn", its "Replaced by" link | K1 editions (ADR 0112), E2 |
+| 7 A new edition | Admin | Second upload whose Preview says "five working days", Approve with "Replaces" set to the first, the dialog "... is withdrawn for good", "Approve and withdraw the old one", "Approved. <old> is withdrawn and the knowledge agent now finds this edition.", the old row "Withdrawn", its "Replaced by" link | E7 (editions, ADR 0112), E2 |
 | 8 Withdraw a document | Admin | The new edition's Withdraw dialog ("The agent stops finding it at once. Answers already given keep their record."), "Withdraw document", "Withdrawn. The knowledge agent can no longer find it." | E2 |
 
 The spec asserts each claim. Through the API it also checks that the top-k setting is unchanged after the refusal and that both editions end Withdrawn. It refuses the take if another document with the same title is approved, so Sources can only name this take's upload. No bank document covers this topic (`knowledge/docs/`).

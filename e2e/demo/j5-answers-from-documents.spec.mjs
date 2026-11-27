@@ -64,6 +64,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
   const s = sup.page;
   const ed = await kase.open('editor', { initScript: BLUR_IDS }); // the admin again: one video per part, so the mux plays admin, customer, supervisor, admin
   const e = ed.page;
+  for (const p of [a, c, s, e]) p.setDefaultTimeout(30000); // no action may hang the take: a hang past the run's alarm would skip `finally`
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
   const na = narrator(kase, lines, { page: a, seat: 'admin', ...opts });
   const nc = narrator(kase, lines, { page: c, seat: 'customer', ...opts });

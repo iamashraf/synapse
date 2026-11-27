@@ -50,7 +50,7 @@ def test_studio_is_additive_up_only(tmp_path):
     r, _ = run(tmp_path)
     log = (tmp_path / "podman.log").read_text()
     assert "--profile studio-assistant up -d --no-deps studio studio-assistant" in log
-    body = TEXT[TEXT.index("studio() {"):TEXT.index("usage() {")]
+    body = TEXT[TEXT.index("\nstudio() {"):TEXT.index("\n}", TEXT.index("\nstudio() {"))]  # the function only
     assert "down" not in body and "volume rm" not in body and " -v" not in body
     assert "mtls_prepare" not in log  # STACK_MTLS=0: plain path
 

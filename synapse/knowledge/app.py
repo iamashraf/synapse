@@ -119,11 +119,13 @@ class UploadBody(BaseModel):
     filename: Annotated[str, StringConstraints(max_length=120)]
     content_b64: str   # the body cap bounds it; docstore checks the decoded size
     audience: Literal["public", "verified"]
+    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] = Field([], max_length=len(DOMAIN_TAGS))   # a set from the closed list (ADR 0111)
 
 
 class ApproveBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+    supersedes: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,40}$")] | None = None   # an approved upload this draft replaces (ADR 0112)
 
 
 class WithdrawBody(BaseModel):
@@ -303,6 +305,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
                docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
+    docstore = docstore or DocStore(*_dirs())
+    docstore.recover()   # before the startup index: an edition a crash left half done is finished, so its old document never loads
     if index is None:
         start = time.perf_counter()
         index, count_tokens, rebuild = _build_index()
@@ -444,9 +448,6 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
 
-    docstore = docstore or DocStore(*_dirs())
-    docstore.recover()
-
     index_lock = threading.Lock()   # around every swap of the live index, so a rebuild and a withdraw's drop never undo each other
 
     def reindex() -> None:
@@ -456,16 +457,33 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         with index_lock:
             index = rebuild()   # one reference swap: a search in flight keeps the old index
 
+    retry = False   # set by an edition's double fault: the next documents request retries the rebuild once
+
+    def retry_rebuild() -> None:
+        """Off the call path: the console's refresh after the 503 lands here. Under the store lock, so no approve or withdraw interleaves."""
+        nonlocal retry
+        if not retry:
+            return
+        retry = False
+        try:
+            with docstore._lock:
+                reindex()
+            log.warning("index rebuilt after an edition rollback failure")
+        except Exception:
+            log.error("index rebuild retry failed: the edition is live after a restart")
+
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
     @app.get("/documents")
     def list_documents():
+        retry_rebuild()
         return {"documents": docstore.list()}
 
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str):
+        retry_rebuild()
         try:
             return docstore.get(doc_id)
         except DocRefused as e:
@@ -474,7 +492,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     @app.post("/documents")
     def upload_document(body: UploadBody):
         try:
-            out = docstore.upload(body.filename, body.content_b64, body.audience, date.today())
+            out = docstore.upload(body.filename, body.content_b64, body.audience, date.today(), tuple(body.tags))
         except DocRefused as e:
             log.info("document upload refused reason=%s", e.reason)
             return refused(e)
@@ -483,12 +501,19 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
 
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
+        nonlocal index, retry
         try:
-            out = docstore.approve(doc_id, body.approved_by, reindex)
+            out = docstore.approve(doc_id, body.approved_by, reindex, body.supersedes)
         except DocRefused as e:
-            log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            if e.reason == "rollback failed":   # the edition is complete on disk but the rebuild failed: stop citing the old one now
+                with index_lock:
+                    index = index.without(body.supersedes)
+                retry = True
+                log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
+            else:
+                log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
             return refused(e)
-        log.info("document approved id=%s by=%s", out["id"], body.approved_by)
+        log.info("document approved id=%s by=%s%s", out["id"], body.approved_by, f" supersedes={body.supersedes}" if body.supersedes else "")
         return out
 
     @app.post("/documents/{doc_id}/withdraw")

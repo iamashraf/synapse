@@ -120,6 +120,7 @@ services:
     <<: *hardened
     cpus: 1
     mem_limit: 512m
+    memswap_limit: 512m  # = mem_limit: no swap on the media path (it would add latency)
     networks: [offline]
     image: localhost/synapse-livekit:latest
     # the key file holds "<key id>: <secret>"; LiveKit refuses one that group or other can read (the bind shows 600)
@@ -588,6 +589,7 @@ services:
     volumes:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
+      - ./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro  # 7 days of system.*_log; read at start
     healthcheck:
       # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment, set from the file for this probe only); /ping is liveness only
       test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/langfuse_clickhouse_password)\" clickhouse-client --query 'SELECT 1' | grep -qx 1"]

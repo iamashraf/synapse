@@ -16,6 +16,22 @@ Every service sends allow-listed spans, metrics and logs to a new `otel-collecto
 | Langfuse request spans | A 5xx or exception now has status ERROR (no description) | None |
 | Off switch | `stack.sh up` without `STACK_OTEL=1` | None |
 
+## Document topics and new editions (branch `feat/backlog-k`)
+
+An upload may carry topics from the closed tag set, so the products and loans agent can find it (ADR 0111). Approving a draft may name an approved upload it replaces: that one is withdrawn in the same step (ADR 0112).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Deploy order | An older knowledge service refuses the new `tags` and `supersedes` fields as an invalid request. An older console drops the new answer fields. | Deploy `knowledge` before `console`. |
+| Startup recovery | `recover()` now runs before the startup index and may finish a half-done edition (moves the old file to `withdrawn/`, logs `document edition finished at startup`). | None. |
+| Withdrawal sidecar | A sidecar written by an edition carries `superseded_by`. Older code ignores the key. | None. Back up `withdrawn/` with `approved/`. |
+
+### Rollback
+
+Roll back the console first, then knowledge. Documents already tagged or replaced stay as they are: an older service loads tags from front matter, and replaced documents stay withdrawn.
+
 ## Memory v1: episodes and facts, Mem0 behind our gate (branch `feat/memory`)
 
 After each call the memory service keeps an episode (intent, done, pending, outcome, summary) and the agent worker proposes facts about the verified customer. Mem0 stores and searches the facts; the memory service decides what lands (ADR 0100). Runbook: `docs/runbooks/memory.md`.

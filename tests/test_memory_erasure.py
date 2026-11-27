@@ -227,3 +227,14 @@ def test_a_transcript_saved_after_a_staff_forget_queues_no_job_and_no_episode(en
     with sqlite3.connect(data / "m.db") as db:
         assert db.execute("SELECT count(*) FROM episodes").fetchone() == (0,)
         assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
+
+
+def test_the_callers_own_forget_fences_and_audits_too(env):
+    c, _, _, data = env
+    add_fact(c, "Prefers email")
+    assert forget(c, "call") == 3  # the transcript, its episode, the fact
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("a")).status_code == 409  # fenced
+    end_call(c)  # the call's own hang-up save after the forget
+    assert claim(c).json() == {}
+    rows = [json.loads(x) for x in (data / "audit.jsonl").read_text().splitlines()]
+    assert {k: v for k, v in rows[-1].items() if k != "ts"} == {"action": "forget_call", "customer_id": "C1001", "deleted": 3}

@@ -288,11 +288,12 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         except sqlite3.OperationalError as e:
             log.warning("memory vacuum not done (%s): retried at the next erasure or sweep", getattr(e, "sqlite_errorname", "error"))
 
-    def erase(cust) -> int:
+    def erase(cust, action: str) -> int:
         """Every layer of one customer (ADR 0076), under the caller's lock. The tombstone and the job deletion commit first,
         so no late job can land while the rest runs. Then each mapped Mem0 point, then delete_all for any point the map
         lost (the store purges Mem0's history after each), then the rows here. The count is rows and facts, not jobs (a
-        job points at a transcript counted already). The caller runs compact() after its own fence and audit."""
+        job points at a transcript counted already). Then the 1-hour fence and one audit row (`action`, the customer and the
+        count, never content), for both DELETE routes. The caller runs compact() after."""
         db.execute("INSERT OR REPLACE INTO erased(customer_id,ts) VALUES(?,?)", (cust, stamp()))
         db.execute("DELETE FROM jobs WHERE customer_id=?", (cust,))
         db.commit()
@@ -302,7 +303,11 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             store().delete_all(cust)
         n = len(ids) + sum(db.execute(f"DELETE FROM {t} WHERE customer_id=?", (cust,)).rowcount for t in ("mem", "checkpoints", "episodes"))
         db.execute("DELETE FROM fact_map WHERE customer_id=?", (cust,))
+        # shortcut: fences the customer, not one call (memory is not told which call forgot); a call in flight stops
+        # checkpointing and its later transcript queues nothing; a new call after the fence lapses works again
+        db.execute("INSERT OR REPLACE INTO forgotten(customer_id,ts) VALUES(?,?)", (cust, stamp()))
         db.commit()
+        audit({"action": action, "customer_id": cust, "deleted": n})
         return n
 
     def sweep() -> int:
@@ -413,7 +418,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
         cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")  # strong_verified; the demo switch cannot lift it
         with lock:
-            n = erase(cust)
+            n = erase(cust, "forget_call")
             compact()
         return {"deleted": n}
 
@@ -426,14 +431,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if len(got) != len(staff) or not hmac.compare_digest(got, staff):
             raise HTTPException(403, "forbidden")
         with lock:
-            n = erase(customer_id)  # the forgetting call's checkpoint, queued extractions and facts too
-            # shortcut: fences the customer, not one call (memory is not told which call forgot); a call in flight stops
-            # checkpointing, a new call after the fence lapses works again
-            db.execute("INSERT OR REPLACE INTO forgotten(customer_id,ts) VALUES(?,?)", (customer_id, stamp()))
-            db.commit()
-            row = {"ts": stamp(), "action": "forget_customer", "customer_id": customer_id, "deleted": n}
-            with audit_path.open("a") as f:  # the customer and the count, never the content
-                f.write(json.dumps(row) + "\n")
+            n = erase(customer_id, "forget_customer")  # the forgetting call's checkpoint, queued extractions and facts too
             compact()
         return {"deleted": n}
 

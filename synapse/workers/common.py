@@ -896,7 +896,7 @@ def job_call(ctx) -> tuple[str, str] | None:
 
 
 def setup_tracing(proc) -> None:
-    otel.setup("agent")  # this job process's own metrics and logs; its spans go through export_spans below
+    otel.setup("agent", global_meter=True)  # this job process's own metrics and logs; its spans go through export_spans below
     provider = make_provider("synapse-worker")
     if provider is None:
         return

@@ -225,3 +225,30 @@ def test_a_line_from_another_process_or_the_exporter_itself_is_not_sent(t):
     lg.handle(forwarded)
     _logger(t, "opentelemetry.exporter.otlp.proto.http").warning("Failed to export batch")
     assert finished_logs(t) == ()
+
+
+def test_setup_in_a_service_leaves_the_global_providers_alone(monkeypatch):
+    """FastAPI 0.162 records its own request metrics, spans (with url.path) and exception logs on any global provider."""
+    from opentelemetry import _logs, metrics
+
+    monkeypatch.setattr(otel, "_current", None)
+    before = (metrics.get_meter_provider(), trace.get_tracer_provider(), _logs.get_logger_provider())
+    root = logging.getLogger()
+    handlers = list(root.handlers)
+    try:
+        t = otel.setup("knowledge", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9", "OTEL_SERVICE_NAME": "knowledge"})
+        assert t is otel._current and t.resource.attributes["service.name"] == "knowledge"
+        assert otel.setup("other", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9"}) is t  # once per process
+        assert (metrics.get_meter_provider(), trace.get_tracer_provider(), _logs.get_logger_provider()) == before
+    finally:
+        root.handlers = handlers
+        t.meter_provider.shutdown(timeout_millis=100)
+
+
+def test_https_endpoint_needs_the_client_folder_and_plain_is_refused_under_require_tls(monkeypatch):
+    monkeypatch.setattr(otel, "_current", None)
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR"):
+        otel.setup("memory", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "https://otel-collector:4318"})
+    with pytest.raises(ValueError, match="SYNAPSE_REQUIRE_TLS"):
+        otel.setup("memory", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318", "SYNAPSE_REQUIRE_TLS": "1"})
+    assert otel._current is None

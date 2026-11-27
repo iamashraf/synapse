@@ -12,7 +12,7 @@ import uuid
 
 import httpx
 import psutil
-from opentelemetry import _logs, metrics, trace
+from opentelemetry import metrics, trace
 from opentelemetry import context as otel_context
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
@@ -174,9 +174,12 @@ _current: Telemetry | None = None
 _lock = threading.Lock()
 
 
-def setup(service: str, env=os.environ) -> Telemetry | None:
+def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Telemetry | None:
     """Once per process. OTEL_SERVICE_NAME (the compose service name) wins over `service`. TLS as for Langfuse: https
-    presents TLS_CLIENT_DIR's certificate; plain http is refused under SYNAPSE_REQUIRE_TLS=1."""
+    presents TLS_CLIENT_DIR's certificate; plain http is refused under SYNAPSE_REQUIRE_TLS=1.
+
+    No global provider is set unless `global_meter` (the agent worker, for livekit's own metrics): FastAPI 0.162 records
+    its own request metrics, spans and exception logs on any global provider, which would double ours and carry the path."""
     global _current
     endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
     if not endpoint:
@@ -191,8 +194,8 @@ def setup(service: str, env=os.environ) -> Telemetry | None:
                       PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=5, **tls),
                                                     export_interval_millis=15000),
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
-        metrics.set_meter_provider(t.meter_provider)  # livekit's own metrics (turn latency, gen_ai.*) use the global one
-        _logs.set_logger_provider(t.logger_provider)
+        if global_meter:
+            metrics.set_meter_provider(t.meter_provider)  # livekit's own metrics (turn latency, gen_ai.*) use the global one
         logging.getLogger().addHandler(t.log_handler())
         _patch_httpx()
         _current = t

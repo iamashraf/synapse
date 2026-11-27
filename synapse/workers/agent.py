@@ -598,7 +598,7 @@ def use_livekit_credentials(env=os.environ) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
-    otel.setup("agent")  # the main process: the memory extractor's calls and the lines job processes forward
+    otel.setup("agent", global_meter=True)  # the main process: the memory extractor's calls and the lines job processes forward
     use_livekit_credentials()
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")

@@ -48,6 +48,9 @@ ALLOWED = [
     ("livekit", "port", "9981", "LiveKit media over TCP: DTLS-SRTP by protocol, loopback-published"),
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
+    ("*", "env", "http://otel-collector:4318", "operators' telemetry, allow-listed attributes only (ADR 0130): the live CA's name constraints have no otel-collector name, so TLS waits for the next CA roll"),
+    ("otel-collector", "port", "8889", "the Prometheus scrape endpoint, loopback-published, allow-listed labels only (ADR 0130)"),
+    ("jaeger", "port", "16686", "the Jaeger query UI and API, loopback-published, allow-listed span attributes only (ADR 0130)"),
 ]
 TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}  # published ports that are TLS listeners when the flag is on
 

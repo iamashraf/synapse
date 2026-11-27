@@ -453,7 +453,7 @@ up() {
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
   done
 
-  mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
+  mkdir -p "$OUT/callstate" "$OUT/memory" "$OUT/otel" "$ROOT/results/providers"
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }

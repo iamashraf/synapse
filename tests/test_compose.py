@@ -175,7 +175,12 @@ def test_tracing_env_on_the_three_tracing_services():
         assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key"
         assert "LANGFUSE_SECRET_KEY" not in e and "langfuse_secret_key" in svc(s)["secrets"]
         assert "offline" in svc(s)["networks"]  # langfuse-web is on offline
-    assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
+    # the only OTEL_ settings are the operators' path (ADR 0130): the endpoint and a service name; none reaches the Langfuse
+    # exporter, which names its own endpoint, headers and service, and nothing turns on a library's own exporter
+    otel = {(n, k, v) for n, s in services().items() for k, v in s.get("environment", {}).items() if k.startswith(("OTEL_", "FASTAPI_OTEL"))}
+    assert {k for _, k, _ in otel} == {"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_SERVICE_NAME"}
+    assert {v for _, k, v in otel if k == "OTEL_EXPORTER_OTLP_ENDPOINT"} == {"http://otel-collector:4318"}
+    assert all(v == n for n, k, v in otel if k == "OTEL_SERVICE_NAME")  # the compose name
     assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")
 
 

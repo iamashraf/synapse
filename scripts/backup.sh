@@ -1,0 +1,93 @@
+#!/bin/sh
+# Nightly backup of the Synapse stores into BACKUP_ROOT/<UTC stamp>/ (0700), then the oldest beyond BACKUP_KEEP are deleted
+# (docs/decisions/0120-backups-and-restore.md, docs/runbooks/backup-restore.md). Prints store names and counts, never content.
+# Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_LANGFUSE=1] [APP_IMAGE=...] scripts/backup.sh
+# Credentials stay out (decision 0110): .secrets, .pki, .env and results/stack/staff_token are never sources. Each store is named
+# below; no parent folder is copied. The audit keys under .secrets/audit are read on the host to verify the chain copies, never copied.
+# Read-only on the stack: volumes are mounted :ro in throwaway containers (--network none); the Langfuse dump (opt-in) runs
+# pg_dump in the running postgres container over its local socket. Never stops, removes or creates a container's volume.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+BR="${BACKUP_ROOT:-$ROOT/results/backups}"
+KEEP="${BACKUP_KEEP:-7}"
+IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
+PY="${PYTHON:-$ROOT/.venv/bin/python}"
+SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
+case "$KEEP" in '' | *[!0-9]* | 0) echo "BACKUP_KEEP must be a whole number of at least 1" >&2; exit 2 ;; esac
+TS="$(date -u +%Y%m%d-%H%M%S)"
+umask 077
+mkdir -p "$BR"; chmod 700 "$BR"
+WORK="$BR/$TS.partial"
+mkdir "$WORK"
+rc=0
+stores=""
+
+# name kind source required-file; kind bind = a host folder, vol = a podman volume (demo-only volumes are optional)
+STORES="memory bind results/stack/memory memory.db
+callstate-data bind results/stack/callstate -
+callstate-state vol synapse_callstate_state state.db
+callstate-audit vol synapse_callstate-audit -
+console vol synapse_console_data console.sqlite3
+knowledge vol synapse_knowledge-data -
+studio vol synapse_studio-data studio.db
+studio-audit vol synapse_studio-audit -
+tools-audit opt synapse_tools-audit -
+retrieval opt synapse_retrieval_cfg -"
+
+note() { stores="$stores${stores:+,}\"$1\":\"$2\""; echo "$1 $2"; }
+
+while read -r name kind src need; do
+  out="$WORK/$name"
+  case "$kind" in
+    bind)
+      if [ ! -d "$ROOT/$src" ]; then note "$name" missing; rc=1; continue; fi
+      "$PY" "$ROOT/scripts/backup_store.py" snapshot "$ROOT/$src" "$out" </dev/null >/dev/null || { note "$name" failed; rc=1; continue; } ;;
+    vol | opt)
+      if ! command podman volume exists "$src" </dev/null 2>/dev/null; then  # never `-v` an absent name: podman would create an empty volume
+        if [ "$kind" = opt ]; then note "$name" absent; else note "$name" missing; rc=1; fi
+        continue
+      fi
+      mkdir -m 700 "$out"
+      command podman run --rm --name "synapse-backup-$name-$TS" --network none --read-only --tmpfs /tmp --user app \
+        -v "$src":/src:ro -v "$out":/out -v "$ROOT/scripts/backup_store.py":/opt/backup_store.py:ro \
+        "$IMG" python /opt/backup_store.py snapshot /src /out </dev/null >/dev/null || { note "$name" failed; rc=1; continue; } ;;
+  esac
+  if [ "$need" != - ] && [ ! -f "$out/$need" ]; then note "$name" missing; rc=1; continue; fi
+  note "$name" ok
+done <<EOF
+$STORES
+EOF
+
+# the chain copies are verified with the keys read in place; the manifest records ok, broken or no_keys (decision 0120)
+audit=""
+for c in callstate studio; do
+  if [ ! -d "$WORK/$c-audit" ]; then r=missing
+  elif [ ! -d "$SECRETS_DIR/audit/$c" ]; then r=no_keys
+  else
+    set +e; "$PY" "$ROOT/scripts/audit_verify.py" verify --log-dir "$WORK/$c-audit" --key-dir "$SECRETS_DIR/audit/$c" </dev/null >/dev/null 2>&1; v=$?; set -e
+    case "$v" in 0) r=ok ;; 2) r=set_aside ;; *) r=broken ;; esac
+  fi
+  audit="$audit${audit:+,}\"$c\":\"$r\""; echo "audit $c $r"
+done
+
+lf=skipped
+if [ "${BACKUP_LANGFUSE:-0}" = 1 ]; then  # shared with sibling project: a read-only dump, Postgres only (ClickHouse and MinIO are not covered)
+  mkdir -m 700 "$WORK/langfuse"
+  if command podman exec synapse-langfuse-postgres-1 pg_dump -U postgres --format=custom postgres </dev/null > "$WORK/langfuse/postgres.dump"; then
+    chmod 600 "$WORK/langfuse/postgres.dump"; lf=ok
+  else lf=failed; rc=1; fi
+  echo "langfuse $lf"
+fi
+
+status=ok; [ "$rc" = 0 ] || status=failed
+printf '{"taken_at":"%s","status":"%s","stores":{%s},"audit":{%s},"langfuse":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$stores" "$audit" "$lf" > "$WORK/manifest.json"
+chmod 600 "$WORK/manifest.json"
+mv "$WORK" "$BR/$TS"
+echo "backup $status: $BR/$TS"
+
+# keep the newest BACKUP_KEEP finished backups; each deleted one held erased text until now (decision 0120)
+ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+  rm -rf "${BR:?}/$old"; echo "pruned $old"
+done
+exit "$rc"

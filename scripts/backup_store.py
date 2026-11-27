@@ -1,0 +1,260 @@
+"""Snapshot one store folder into a backup, or restore a backup into a staging folder with every erasure re-applied.
+`snapshot` is standard library only: scripts/backup.sh runs it inside a throwaway app-image container. Prints counts, never content.
+
+  backup_store.py snapshot SRC OUT
+      SQLite files by VACUUM INTO (a consistent copy with no free pages, so no freed text), other regular files copied.
+  backup_store.py restore BACKUP STAGING [--ledger FILE]... [--no-newer-source]
+      Copies BACKUP into a new STAGING folder and re-applies every forget it can find (decision 0120). Never writes a live store.
+
+Credentials never enter a backup (decision 0110): a source under .secrets or .pki, or named .env, is refused, and inside a store
+those names, key files, the staff token and symlinks are skipped.
+"""
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # restore uses the memory service's Mem0 store (host venv only)
+REFUSED = {".secrets", ".pki", ".env"}
+SKIP_NAMES = {"staff_token"}
+SKIP_SUFFIXES = (".key", ".pem", "-wal", "-shm", "-journal")  # the sidecars: VACUUM INTO already folds in committed WAL pages
+SCRUB = {"console.sqlite3": ("sessions",)}  # sessions hold the csrf value in clear; a restore signs everyone out
+MAGIC = b"SQLite format 3\x00"
+BUSY_MS = 30000
+
+
+def refuse(msg: str):
+    raise SystemExit(f"refused: {msg}")
+
+
+def is_sqlite(p: Path) -> bool:
+    with p.open("rb") as f:
+        return f.read(16) == MAGIC
+
+
+def vacuum_into(src: Path, dst: Path) -> None:
+    c = sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=BUSY_MS / 1000)
+    try:
+        c.execute("VACUUM INTO ?", (str(dst),))
+    finally:
+        c.close()
+    d = sqlite3.connect(dst)
+    try:
+        for table in SCRUB.get(src.name, ()):
+            if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                d.execute(f'DELETE FROM "{table}"')
+                d.commit()
+                d.execute("VACUUM")
+        if d.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise SystemExit(f"backup of {src.name} failed its integrity check")
+    finally:
+        d.close()
+
+
+def snapshot(src: Path, out: Path) -> dict:
+    src = Path(src)
+    if REFUSED & set(src.resolve().parts) or REFUSED & set(src.parts):
+        refuse("a source under .secrets, .pki or .env is never backed up (decision 0110)")
+    out = Path(out)
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    out.chmod(0o700)
+    if any(out.iterdir()):
+        refuse(f"{out} is not empty")
+    n = {"databases": 0, "files": 0, "skipped": 0}
+    for p in sorted(src.rglob("*")):
+        rel = p.relative_to(src)
+        if p.is_symlink() or REFUSED & set(rel.parts) or p.name in SKIP_NAMES or p.name.endswith(SKIP_SUFFIXES):
+            n["skipped"] += 1
+            continue
+        dst = out / rel
+        if p.is_dir():
+            dst.mkdir(mode=0o700, exist_ok=True)
+            continue
+        if not p.is_file():
+            n["skipped"] += 1
+            continue
+        dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if is_sqlite(p):
+            vacuum_into(p, dst)
+            n["databases"] += 1
+        else:
+            shutil.copyfile(p, dst)
+            n["files"] += 1
+        dst.chmod(0o600)
+    return n
+
+
+# --- restore ---
+
+def utc(ts: str) -> datetime:
+    t = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    if t.tzinfo is None:
+        raise ValueError("no zone")
+    return t.astimezone(timezone.utc)
+
+
+FORGETS = {"forget_customer", "forget_call"}  # the memory service's two erasure routes (synapse/memory/app.py erase)
+MEMORY_DB = "memory.db"
+
+
+def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime]]:
+    """Erasures from one source: the memory service's audit.jsonl (a forget line per erasure) or a memory.db (its `erased`
+    tombstone table). A line it cannot read refuses the restore: the skipped line could be the erasure that matters."""
+    lines, forgets = [], {}
+
+    def add(cid, ts):
+        t = utc(ts)
+        forgets[str(cid)] = max(t, forgets.get(str(cid), t))
+    if is_sqlite(path):
+        c = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='erased'").fetchone():
+                for cid, ts in c.execute("SELECT customer_id, ts FROM erased"):
+                    add(cid, ts)
+        finally:
+            c.close()
+        return lines, forgets
+    for i, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            if row.get("action") in FORGETS:
+                add(row["customer_id"], row["ts"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise SystemExit(f"refused: {path}:{i} is not a readable ledger line; fix or remove it, then restore again") from None
+        lines.append(line)
+    return lines, forgets
+
+
+def voice_erasures(state_db: Path) -> dict[str, float]:
+    c = sqlite3.connect(state_db.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='voice_optout'").fetchone():
+            return {}
+        return {cid: at for cid, at in c.execute("SELECT customer_id, at FROM voice_optout WHERE status='erased'")}
+    finally:
+        c.close()
+
+
+def open_rw(path: Path) -> sqlite3.Connection:
+    c = sqlite3.connect(path, isolation_level=None)
+    for pragma in ("secure_delete=ON", "journal_mode=MEMORY", "temp_store=MEMORY"):  # no journal or temp file holds old pages on disk
+        c.execute(f"PRAGMA {pragma}")
+    return c
+
+
+ROWS = ("mem", "checkpoints", "episodes", "jobs")  # every memory.db table keyed by customer and time (docs/runbooks/memory.md)
+
+
+def reapply_memory(mem: Path, forgets: dict[str, datetime]) -> tuple[int, int]:
+    """Each erasure on a restored memory folder: the rows and facts of the customer up to the erasure time (what the customer
+    said after coming back stays), the tombstone kept, then every Mem0 point no map row names deleted (the service's own
+    startup reconcile), then VACUUM of all three files. Returns (rows, facts) removed."""
+    c = open_rw(mem)
+    c.execute("INSERT INTO mem(mem, rank) VALUES('secure-delete', 1)")  # FTS5 drops the terms from its segments too
+    rows = facts = 0
+    for cid, t in forgets.items():
+        ts = t.isoformat(timespec="seconds")
+        for table in ROWS:
+            rows += c.execute(f"DELETE FROM {table} WHERE customer_id=? AND ts<=?", (cid, ts)).rowcount
+        facts += c.execute("DELETE FROM fact_map WHERE customer_id=? AND ts<=?", (cid, ts)).rowcount
+        c.execute("INSERT INTO erased(customer_id, ts) VALUES(?,?) ON CONFLICT(customer_id) DO UPDATE SET ts=excluded.ts "
+                  "WHERE excluded.ts > ts", (cid, ts))
+    left = sum(c.execute(f"SELECT count(*) FROM {table} WHERE customer_id=? AND ts<=?", (cid, t.isoformat(timespec="seconds"))).fetchone()[0]
+               for cid, t in forgets.items() for table in (*ROWS, "fact_map"))
+    mapped = {r[0] for r in c.execute("SELECT mem0_id FROM fact_map")}
+    c.execute("VACUUM")
+    c.close()
+    if left:
+        raise SystemExit(f"restore check failed: {left} erased memory rows remain in {mem.parent}; do not use it")
+    root = mem.parent / "mem0"
+    if (root / "qdrant").is_dir():
+        os.environ["MEM0_DIR"] = str(root)  # read once at mem0 import: its config.json stays in the staged folder
+        from synapse.memory.mem0_store import Mem0Store  # the service's own store: Qdrant's file format is not ours to edit
+        s = Mem0Store(root, embedder=None)  # a delete embeds nothing
+        try:
+            for fid in s.ids() - mapped:
+                s.delete(fid)
+            s.vacuum()
+            if s.ids() - mapped:
+                raise SystemExit(f"restore check failed: unmapped facts remain in {root}; do not use it")
+        finally:
+            s.close()
+    return rows, facts
+
+
+def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_source: bool = False) -> dict:
+    backup, staging = Path(backup), Path(staging)
+    if not (backup / "manifest.json").is_file():
+        refuse(f"{backup} is not a finished backup (no manifest.json)")
+    newer = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file())
+    if not newer and not ledgers and not no_newer_source:
+        refuse("no erasure source newer than this backup (a newer backup or --ledger with the live memory audit.jsonl). "
+               "A forget made since the backup would come back; --no-newer-source accepts that")
+    if staging.exists() and any(staging.iterdir()):
+        refuse(f"{staging} is not empty")
+    lines, forgets = [], {}
+    for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *map(Path, ledgers)]:
+        if f.is_file():
+            got, fg = read_ledger(f)
+            lines += got
+            for cid, t in fg.items():
+                forgets[cid] = max(t, forgets.get(cid, t))
+    voice = {}
+    for p in newer:
+        if (p / "callstate-state" / "state.db").is_file():
+            for cid, at in voice_erasures(p / "callstate-state" / "state.db").items():
+                voice[cid] = max(at, voice.get(cid, at))
+
+    shutil.copytree(backup, staging, dirs_exist_ok=True)
+    staging.chmod(0o700)
+    n = {"erasures": len(set(forgets) | set(voice)), "memory_rows_removed": 0, "facts_removed": 0, "consent_rows_removed": 0}
+    mem = staging / "memory" / MEMORY_DB
+    if mem.is_file():
+        n["memory_rows_removed"], n["facts_removed"] = reapply_memory(mem, forgets)
+    st = staging / "callstate-state" / "state.db"
+    if st.is_file():
+        c = open_rw(st)
+        cut = {cid: t.timestamp() for cid, t in forgets.items()}
+        for cid, at in cut.items():  # the full forget: consent rows and the opt-out row go
+            n["consent_rows_removed"] += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND granted_at<=?", (cid, at)).rowcount
+            c.execute("DELETE FROM voice_optout WHERE customer_id=? AND at<=?", (cid, at))
+        for cid, at in voice.items():  # the voice-only erase: consent rows go, its tombstone stays
+            n["consent_rows_removed"] += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND granted_at<=?", (cid, at)).rowcount
+            c.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES(?, 'erased', ?) ON CONFLICT(customer_id) "
+                      "DO UPDATE SET status='erased', at=excluded.at WHERE excluded.at > at", (cid, at))
+        c.execute("VACUUM")
+        c.close()
+    if lines:  # the restored ledger is the union, so a later restore of this one re-applies the newer forgets too
+        led = staging / "memory" / "audit.jsonl"
+        led.parent.mkdir(mode=0o700, exist_ok=True)
+        uniq = sorted(set(lines), key=lambda s: (json.loads(s).get("ts", ""), s))
+        led.write_text("\n".join(uniq) + "\n")
+        led.chmod(0o600)
+    return n
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("snapshot")
+    s.add_argument("src", type=Path)
+    s.add_argument("out", type=Path)
+    r = sub.add_parser("restore")
+    r.add_argument("backup", type=Path)
+    r.add_argument("staging", type=Path)
+    r.add_argument("--ledger", type=Path, action="append", default=[])
+    r.add_argument("--no-newer-source", action="store_true")
+    a = ap.parse_args(argv)
+    got = snapshot(a.src, a.out) if a.cmd == "snapshot" else restore(a.backup, a.staging, a.ledger, a.no_newer_source)
+    print(json.dumps(got, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

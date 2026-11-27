@@ -45,6 +45,26 @@ The new image reads a plain value with a warning, so an app service rolled back 
 | 12 | langfuse-worker, then langfuse-web (wrapper), after both gates below. langfuse-web is BLOCKED like step 7 | `env $O scripts/stack.sh recreate langfuse-worker`. Then `... recreate langfuse-web`, which refuses (exit 2, nothing stopped) | admin login; an old trace opens (SALT and ENCRYPTION_KEY unchanged); worker healthy |
 | 13 | Remove the secret lines from `.env`. Blocked until steps 7 and 12 are done, and every rotation below with it | see below | `secrets-check` shows `none` for each file; `check_inspect_clean.sh` prints `inspect clean: PASS` |
 
+### Step 9 also brings the system log TTL
+
+Step 9's recreate also mounts `deploy/langfuse-clickhouse-system-log-ttl.xml`: ClickHouse's own `system.*_log` tables keep 7 days. It is config only and needs no step of its own. A `podman restart` does not pick it up (the container keeps its old mounts); only the recreate in the window agreed with sibling project does.
+
+- Each changed table is renamed at its first log flush after the start, not at the start itself (`system.query_log_0` and so on), and a new one is made. The old rows stay on the data volume until the owner drops the `_0` tables by hand. Never drop a Langfuse table.
+- Check after the recreate (the mTLS health check's options). The flush makes every table now; it prints 12.
+
+```sh
+podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SYSTEM FLUSH LOGS; SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
+```
+- It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), not the tables.
+
+### To agree with sibling project: ClickHouse text-log growth
+
+Not changed. The `langfuse_clickhouse_logs` volume was 2.1 GB on 2026-11-27. The pinned image writes `clickhouse-server.log` and `clickhouse-server.err.log` at `trace` level, rotated at 1000M with 10 kept, so the two can reach about 20 GB. A candidate fix is a `<logger><size>100M</size><count>3</count></logger>` element in the same config.d file (checked offline: the merged config shows 100M x 3), applied at the same recreate. It changes what is kept on a Langfuse volume, so it needs sibling project's agreement first.
+
+### For the next planned app rebuild: a stage label on the web stage
+
+Add `LABEL com.synapse.stage=web` under the `FROM ... AS web` line of `deploy/synapse.Dockerfile`, and add that file to `test_every_named_build_stage_carries_a_static_stage_label`. It is not in now: `scripts/app_src_id.sh` hashes that Dockerfile, so the edit makes the live synapse-app image read as stale, and `stack.sh recreate` of callstate, console, memory or agent then refuses until a rebuild and a down/up.
+
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 
 ### Gate before steps 7 and 12: the netns sidecar

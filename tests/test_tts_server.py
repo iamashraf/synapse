@@ -376,3 +376,14 @@ def test_the_handler_reads_the_warm_header(tts, monkeypatch, header, expected):
         r = c.post(f"https://127.0.0.1:{tts.port}/v1/audio/speech", content=SPEECH, headers=header,
                    extensions={"sni_hostname": "tts"})
     assert r.status_code == 200 and seen == [expected]
+
+
+def test_every_copy_source_in_the_tts_dockerfile_is_allowed_by_its_containerignore():
+    root = Path(__file__).parent.parent
+    lines = (root / "deploy/tts/Dockerfile.containerignore").read_text().splitlines()
+    rules = [l for l in lines if l and not l.startswith("#")]
+    assert rules[0] == "*" and all(r.startswith("!") for r in rules[1:])  # deny all, then exact allows
+    allowed = {r[1:] for r in rules[1:]}
+    copies = [l.split()[1:-1] for l in (root / "deploy/tts/Dockerfile").read_text().splitlines() if l.startswith("COPY ") and "--from=" not in l]
+    missing = [s for c in copies for s in c if s not in allowed]
+    assert copies and not missing, f"not in deploy/tts/Dockerfile.containerignore, so the build cannot see them: {missing}"

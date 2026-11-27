@@ -114,7 +114,7 @@ Filled in after the take.
 
 ## Defects fixed on this branch
 
-- A chat that moved to a call could not pass the voice check: the typed chat check kept running after the switch, while the page hides its field during a call. Fixed in `switch_to_voice` (`synapse/workers/agent.py`), `ChatVerifyGate.stop` and `run_verification` (`synapse/workers/verify.py`); see `tests/test_chat_to_voice_verify.py`.
+- A chat that moved to a call could not pass the voice check: the typed chat check kept running after the switch, while the page hides its field during a call. Fixed in `switch_to_voice` (`synapse/workers/agent.py`), `ChatVerifyGate.stop` and `run_verification` (`synapse/workers/verify.py`). A stopped gate never asks again, posts a line or opens the private field, even when a call-state request was on its way at the switch; a typed secret that lands after the switch reaches no gate and no model (`synapse/workers/chat_inbound.py`); and the voice leg withdraws a code sent in the chat (`synapse/callstate/app.py`), so no route can use it. See `tests/test_chat_to_voice_verify.py`.
 - The wall and the call page showed Type "Other" for a chat that became a call. `ChannelPill` now reads "Chat and call".
 
 ## Unverified until the first take

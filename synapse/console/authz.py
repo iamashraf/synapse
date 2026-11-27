@@ -26,7 +26,7 @@ def permissions(roles) -> list[str]:
 def nav(roles) -> list[dict]:
     """The union of what each role is shown, once per entry, grouped in NAV_GROUPS order then table order."""
     held, rs = set(permissions(roles)), set(_roles(roles))
-    rows = [e for e in NAV if e[4] in held and (e[6] is None or rs & set(e[6]))]
+    rows = [e for e in NAV if held & set(e[4] if isinstance(e[4], tuple) else (e[4],)) and (e[6] is None or rs & set(e[6]))]
     rows.sort(key=lambda e: NAV_GROUPS.index(e[2]))
     return [{"id": i, "label": label, "group": group, "path": path, "icon": icon} for i, label, group, icon, _, path, _r in rows]
 

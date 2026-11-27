@@ -528,6 +528,13 @@
         "path": "/lines"
       },
       {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -726,6 +733,13 @@
         "id": "lines",
         "label": "Lines",
         "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
       },
       {
         "group": "People",

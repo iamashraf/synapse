@@ -107,7 +107,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
   // one real connector tool call before the marker, so Verify chain checks a chain this take wrote to. Returns the chain's row count after it
   const chainSetup = async () => {
     const v0 = await verifyNow();
-    if (!['verified', 'empty'].includes(v0.status)) throw new Error(`refused: Verify chain reads "${v0.status}" before the take. Nothing was changed by the chain setup.`);
+    if (!['verified', 'empty'].includes(v0.status)) throw new Error(`refused: Verify chain reads "${v0.status}" before the take. The chain setup changed nothing; this take's practice tool may already exist (writes.json).`);
     const tools = (await (await api('GET', '/tools')).json()).items;
     let t = tools.find((x) => x.connector === CONNECTOR && ['canary', 'active'].includes(x.state)) ?? tools.find((x) => x.name === CHAIN_TOOL);
     if (!t) {
@@ -117,23 +117,44 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       logWrite(`chain setup: create tool ${CHAIN_TOOL} on ${CONNECTOR} (draft)`);
       t = { name: CHAIN_TOOL, connector: CONNECTOR, state: 'draft' };
     }
-    if (t.connector !== CONNECTOR) throw new Error(`refused: the tool ${t.name} is not on ${CONNECTOR}. Nothing was changed.`);
+    if (t.connector !== CONNECTOR) throw new Error(`refused: the tool ${t.name} is not on ${CONNECTOR}. The chain setup changed nothing; this take's practice tool may already exist (writes.json).`);
     for (const [verb, to] of [['approve', 'approved'], ['canary', 'canary']]) {
       if (ORDER.indexOf(t.state) >= ORDER.indexOf(to)) continue;
       expect((await api('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
       logWrite(`chain setup: ${t.name} ${verb}`); t.state = to;
     }
-    // the share is 100 percent for about a minute: refuse while anyone else is on a call, so no other call is offered the tool
-    const live = (await (await api('GET', '/calls?state=live')).json()).items;
-    if (live.length) throw new Error(`refused: ${live.length} call(s) are live on the stack. The chain setup offers a tool to every new call for a minute; wait until none is live. Nothing was changed.`);
+    // the share is 100 percent for about a minute: no other call may be live, checked right before it is raised and again before the chat
+    const noLiveCalls = async (when) => {
+      const r = await api('GET', '/calls?state=live');
+      expect(r.status(), 'read the live calls').toBe(200);
+      const n = (await r.json()).items.length;
+      if (n) throw new Error(`refused ${when}: ${n} call(s) are live on the stack. The chain setup offers a tool to every new call for a minute; wait until none is live. The canary share is ${restore ? 'being put back' : 'unchanged'}; earlier steps are in writes.json.`);
+    };
+    // puts the share back and reads it back: a failure is loud, never only a log line
+    const putBack = async () => {
+      const r = await api('PUT', `/tools/${t.name}/canary`, restore).catch(() => null);
+      const now = await api('GET', `/tools/${t.name}/canary`).then((x) => (x.status() === 200 ? x.json() : null), () => null);
+      const ok = r?.status() === 200 && now?.share === restore.share && JSON.stringify(now?.calls) === JSON.stringify(restore.calls);
+      logWrite(`chain setup: ${t.name} canary share back to ${restore.share}: ${ok ? 'done, read back' : 'FAILED'}`);
+      if (!ok) {
+        console.error(`[j6] the canary share of ${t.name} is NOT back to ${restore.share}. Set it on Tools > ${t.name} > Details, or see the README (chain setup recovery).`);
+        throw new Error(`the canary share of ${t.name} could not be put back to ${restore.share} (README: chain setup recovery)`);
+      }
+    };
     let restore = null, p = null;
     try { // the share is put back in finally, whatever fails after it is raised
       if (t.state === 'canary') { // never activated: offered to calls only for the setup minute, then put back
-        restore = await (await api('GET', `/tools/${t.name}/canary`)).json();
+        const got = await api('GET', `/tools/${t.name}/canary`);
+        expect(got.status(), `read the canary setting of ${t.name}`).toBe(200);
+        const old = await got.json();
+        expect(Number.isInteger(old.share) && Array.isArray(old.calls), 'a canary setting to put back').toBe(true);
+        await noLiveCalls('before the share is raised');
+        restore = { share: old.share, calls: old.calls };
         expect((await api('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
         logWrite(`chain setup: ${t.name} canary share 100 (was ${restore.share})`);
-      }
+      } else await noLiveCalls('before the setup chat'); // an active tool: the share is not touched
       ({ page: p } = await kase.open('setup')); // its own window: not muxed
+      await noLiveCalls('at the start of the setup chat'); // the last check before this chat's own call exists
       await p.goto(CALLER);
       const tab = p.getByRole('tab', { name: 'Chat with us' });
       if (await tab.count()) await tab.click();
@@ -146,12 +167,9 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       expect(v1.status, 'the chain verifies after the setup call').toBe('verified');
       return v1.rows;
     } finally {
-      if (restore) {
-        const back = await api('PUT', `/tools/${t.name}/canary`, restore).catch(() => null);
-        logWrite(`chain setup: ${t.name} canary share back to ${restore.share}: ${back?.status() === 200 ? 'done' : 'FAILED, set it back on Tools'}`);
-      }
       if (p) await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
       if (p) await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
+      if (restore) await putBack(); // last: a failure to put it back throws, after the chat is closed
     }
   };
   const row = s.getByRole('row').filter({ hasText: NAME });

@@ -87,10 +87,18 @@ Verify chain must read "Chain verified." with a call this take made. Only regist
 
 1. Reads Verify chain by API; refuses unless it is `verified` or `empty`.
 2. Finds a tool on connector `demo_crm` in canary or active. Otherwise it creates `branch_lookup` on `demo_crm` and moves it to canary by API. It never activates it.
-3. Refuses if any call is live on the stack (`/api/calls?state=live`). Then sets that tool's canary share to 100 percent, opens a separate customer window (`setup.webm`, not muxed) and asks the assistant, unverified, to look up branch code ABC with that tool (`min_tier` is `unverified`).
-4. Waits until the chain's row count grows and still verifies, then puts the canary share back in a `finally`, whatever failed (accepted by the owner). The result of putting it back is logged in `writes.json`.
+3. Reads the tool's canary setting (refuses unless the read succeeds), checks no call is live on the stack (`/api/calls?state=live`), then sets the share to 100 percent. It checks for live calls again when the setup window opens, and stops if one appeared. It opens a separate customer window (`setup.webm`, not muxed) and asks the assistant, unverified, to look up branch code ABC with that tool (`min_tier` is `unverified`).
+4. Waits until the chain's row count grows and still verifies. In a `finally`, whatever failed, it puts the canary share back and reads it back (accepted by the owner). If the read-back differs, the run prints an error and fails, and `writes.json` says FAILED.
 
-If the model does not call the tool within 2 minutes, the take stops before the marker with "the setup chat made a connector tool call that reached the chain". Each step is logged in `writes.json`.
+If the model does not call the tool within 2 minutes, the take stops before the marker with "the setup chat made a connector tool call that reached the chain". Each step is logged in `writes.json`. A refusal before the share is raised changes nothing in the chain setup, but this take's practice tool may already exist (it is made first).
+
+### Chain setup recovery
+
+A take killed between raising and restoring the share (the alarm, a closed terminal) skips `finally` and leaves the tool at 100 percent, offered to every new call.
+
+1. Read `writes.json`: the line `canary share 100 (was N)` names the tool and its old share, with no "back to" line after it.
+2. On Tools, open that tool's Details. In "Canary allow-list", set "Share of calls (percent)" back to N, keep the call ids, then save. Or `PUT /api/tools/<name>/canary` with `{"share": N, "calls": [...]}` as an admin.
+3. Read it back on the same page before the next take.
 
 ## Owner checklist (chapters 9 and 10)
 

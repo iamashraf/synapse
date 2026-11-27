@@ -101,14 +101,15 @@ FORGETS = {"forget_customer", "forget_call"}  # the memory service's two erasure
 MEMORY_DB = "memory.db"
 
 
-def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime]]:
+def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime], dict[str, datetime]]:
     """Erasures from one source: the memory service's audit.jsonl (a forget line per erasure) or a memory.db (its `erased`
-    tombstone table). A line it cannot read refuses the restore: the skipped line could be the erasure that matters."""
-    lines, forgets = [], {}
+    tombstone table). A line it cannot read refuses the restore: the skipped line could be the erasure that matters.
+    Returns the lines, every memory erasure, and the `forget_customer` ones (the route call-state's full forget uses)."""
+    lines, forgets, staff = [], {}, {}
 
-    def add(cid, ts):
+    def add(cid, ts, into=forgets):
         t = utc(ts)
-        forgets[str(cid)] = max(t, forgets.get(str(cid), t))
+        into[str(cid)] = max(t, into.get(str(cid), t))
     if is_sqlite(path):
         c = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         try:
@@ -117,7 +118,7 @@ def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime]]:
                     add(cid, ts)
         finally:
             c.close()
-        return lines, forgets
+        return lines, forgets, staff
     for i, line in enumerate(path.read_text().splitlines(), 1):
         if not line.strip():
             continue
@@ -125,20 +126,60 @@ def read_ledger(path: Path) -> tuple[list[str], dict[str, datetime]]:
             row = json.loads(line)
             if row.get("action") in FORGETS:
                 add(row["customer_id"], row["ts"])
+                if row["action"] == "forget_customer":
+                    add(row["customer_id"], row["ts"], staff)
         except (ValueError, KeyError, TypeError, AttributeError):
             raise SystemExit(f"refused: {path}:{i} is not a readable ledger line; fix or remove it, then restore again") from None
         lines.append(line)
-    return lines, forgets
+    return lines, forgets, staff
 
 
-def voice_erasures(state_db: Path) -> dict[str, float]:
+def voice_rows(state_db: Path) -> tuple[set, set]:
+    """(voice_consent rows, voice_optout rows) of one state.db, as tuples."""
     c = sqlite3.connect(state_db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='voice_optout'").fetchone():
-            return {}
-        return {cid: at for cid, at in c.execute("SELECT customer_id, at FROM voice_optout WHERE status='erased'")}
+        have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        consent = set(c.execute("SELECT customer_id, call_id, granted_at FROM voice_consent")) if "voice_consent" in have else set()
+        optout = set(c.execute("SELECT customer_id, status, at FROM voice_optout")) if "voice_optout" in have else set()
+        return consent, optout
     finally:
         c.close()
+
+
+def stamp_of(d: Path) -> datetime:
+    return datetime.strptime(d.name, "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)  # backup.sh names a folder by its start, UTC
+
+
+def reapply_voice(st: Path, staff: dict[str, datetime], newer: list[Path]) -> int:
+    """Call-state's voice rows mirror the live voice erasures only, each proved by a newer backup's state.db:
+    - a voice-only erase leaves an `erased` opt-out tombstone there: consent rows up to it go, the tombstone is written;
+    - call-state's full forget writes `forget_customer` to the memory ledger, then deletes the consent and opt-out rows.
+      A row of that customer is removed only when the first backup taken after the forget no longer holds it. A
+      memory-only forget (the call route, or the retention peer on the staff route) leaves the rows in that backup, so they stay.
+    Returns the consent rows removed."""
+    snaps = [(stamp_of(d), *voice_rows(d / "callstate-state" / "state.db")) for d in newer]
+    c = open_rw(st)
+    removed = 0
+    for _, _, optout in snaps:
+        for cid, status, at in optout:
+            if status == "erased":
+                removed += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND granted_at<=?", (cid, at)).rowcount
+                c.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES(?, 'erased', ?) ON CONFLICT(customer_id) "
+                          "DO UPDATE SET status='erased', at=excluded.at WHERE excluded.at > at", (cid, at))
+    for cid, t in staff.items():
+        after = next(((consent, optout) for when, consent, optout in snaps if when > t), None)
+        if after is None:
+            continue  # no backup since the forget: nothing proves the voice step ran
+        consent, optout = after
+        for row in c.execute("SELECT customer_id, call_id, granted_at FROM voice_consent WHERE customer_id=?", (cid,)).fetchall():
+            if row not in consent and row[2] <= t.timestamp():
+                removed += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND call_id IS ? AND granted_at=?", row).rowcount
+        for row in c.execute("SELECT customer_id, status, at FROM voice_optout WHERE customer_id=?", (cid,)).fetchall():
+            if row not in optout and row[2] <= t.timestamp():
+                c.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))
+    c.execute("VACUUM")
+    c.close()
+    return removed
 
 
 def open_rw(path: Path) -> sqlite3.Connection:
@@ -207,38 +248,26 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     final, staging = staging, staging.with_name(staging.name + ".partial")  # renamed only once every step passed
     if staging.exists():
         refuse(f"{staging} is left from a failed restore; delete it first")
-    lines, forgets = [], {}
+    lines, forgets, staff = [], {}, {}
     for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *ledgers]:
         if f.is_file():
-            got, fg = read_ledger(f)
+            got, fg, sf = read_ledger(f)
             lines += got
-            for cid, t in fg.items():
-                forgets[cid] = max(t, forgets.get(cid, t))
-    voice = {}
-    for p in newer:
-        if (p / "callstate-state" / "state.db").is_file():
-            for cid, at in voice_erasures(p / "callstate-state" / "state.db").items():
-                voice[cid] = max(at, voice.get(cid, at))
+            for into, part in ((forgets, fg), (staff, sf)):
+                for cid, t in part.items():
+                    into[cid] = max(t, into.get(cid, t))
+    newer_state = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file()
+                         and (p / "callstate-state" / "state.db").is_file())
 
     shutil.copytree(backup, staging, dirs_exist_ok=True)
     staging.chmod(0o700)
-    n = {"erasures": len(set(forgets) | set(voice)), "memory_rows_removed": 0, "facts_removed": 0, "consent_rows_removed": 0}
+    n = {"erasures": len(forgets), "memory_rows_removed": 0, "facts_removed": 0, "consent_rows_removed": 0}
     mem = staging / "memory" / MEMORY_DB
     if mem.is_file():
         n["memory_rows_removed"], n["facts_removed"] = reapply_memory(mem, forgets)
     st = staging / "callstate-state" / "state.db"
     if st.is_file():
-        c = open_rw(st)
-        cut = {cid: t.timestamp() for cid, t in forgets.items()}
-        for cid, at in cut.items():  # the full forget: consent rows and the opt-out row go
-            n["consent_rows_removed"] += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND granted_at<=?", (cid, at)).rowcount
-            c.execute("DELETE FROM voice_optout WHERE customer_id=? AND at<=?", (cid, at))
-        for cid, at in voice.items():  # the voice-only erase: consent rows go, its tombstone stays
-            n["consent_rows_removed"] += c.execute("DELETE FROM voice_consent WHERE customer_id=? AND granted_at<=?", (cid, at)).rowcount
-            c.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES(?, 'erased', ?) ON CONFLICT(customer_id) "
-                      "DO UPDATE SET status='erased', at=excluded.at WHERE excluded.at > at", (cid, at))
-        c.execute("VACUUM")
-        c.close()
+        n["consent_rows_removed"] = reapply_voice(st, staff, newer_state)
     if lines:  # the restored ledger is the union, so a later restore of this one re-applies the newer forgets too
         led = staging / "memory" / "audit.jsonl"
         led.parent.mkdir(mode=0o700, exist_ok=True)

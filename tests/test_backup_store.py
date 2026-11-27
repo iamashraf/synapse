@@ -171,18 +171,22 @@ def test_restore_reapplies_a_forget_made_after_the_backup(tmp_path, live, ledger
     c, clock, mem, st = live
     plant(c)
     plant(c, "b", "leedsterrier")  # C1002: must survive
+    state_db(st, [], [("C1001", "declined", clock().timestamp())])
     old = take(tmp_path / "backups", "20261101-000000", mem, st)
     assert "memory/mem0/qdrant/collection/facts/storage.sqlite" in scan(old, CANARY)  # what the restore must not bring back
     clock.t += timedelta(days=1)
     assert c.delete("/customers/C1001/memory", headers=STAFF).status_code == 200
     out = tmp_path / "staging"
     got = backup_store.restore(old, out, ledgers=[mem / ledger])
-    assert got == {"erasures": 1, "memory_rows_removed": 1, "facts_removed": 1, "consent_rows_removed": 1}  # the transcript; its job is done
+    assert got == {"erasures": 1, "memory_rows_removed": 1, "facts_removed": 1, "consent_rows_removed": 0}  # the transcript; its job is done
     assert scan(out, CANARY) == []  # mutation: skip reapply_memory, or the Mem0 orphan delete, and the canary stays
     assert "memory/mem0/qdrant/collection/facts/storage.sqlite" in scan(out, "leedsterrier")
     assert mem_rows(out, "SELECT customer_id FROM fact_map") == [("C1002",)]
     assert mem_rows(out, "SELECT customer_id FROM erased") == [("C1001",)]  # the tombstone travels with the restored file
-    assert sqlite3.connect(out / "callstate-state" / "state.db").execute("SELECT customer_id FROM voice_consent").fetchall() == [("C1002",)]
+    # a memory forget alone proves no voice erase (the retention peer uses this route too): the voice rows stay as they were
+    s = sqlite3.connect(out / "callstate-state" / "state.db")
+    assert sorted(s.execute("SELECT customer_id FROM voice_consent").fetchall()) == [("C1001",), ("C1002",)]
+    assert s.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1001", "declined")]
 
 
 def test_restore_keeps_what_a_returning_customer_said_after_the_forget(tmp_path, live):
@@ -199,7 +203,7 @@ def test_restore_keeps_what_a_returning_customer_said_after_the_forget(tmp_path,
     assert got["memory_rows_removed"] == 0 and got["facts_removed"] == 0
     assert scan(tmp_path / "staging", "cameback") and len(mem_rows(tmp_path / "staging", "SELECT 1 FROM fact_map")) == 1
     assert sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db").execute(
-        "SELECT count(*) FROM voice_consent WHERE customer_id='C1001'").fetchone() == (1,)  # the one granted before the forget goes
+        "SELECT count(*) FROM voice_consent WHERE customer_id='C1001'").fetchone() == (2,)  # no newer backup proves a voice erase
 
 
 def test_restore_takes_erasures_from_newer_backups_when_the_live_store_is_gone(tmp_path, live):
@@ -216,12 +220,89 @@ def test_restore_takes_erasures_from_newer_backups_when_the_live_store_is_gone(t
     db.close()
     take(backups, "20261102-000000", mem, st)
     got = backup_store.restore(old, tmp_path / "staging")  # no --ledger: the newer backup is the only source
-    assert got["erasures"] == 2 and got["consent_rows_removed"] == 2 and got["facts_removed"] == 1
+    assert got["erasures"] == 1 and got["consent_rows_removed"] == 1 and got["facts_removed"] == 1
     s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
-    assert s.execute("SELECT count(*) FROM voice_consent").fetchone() == (0,)
+    assert s.execute("SELECT customer_id FROM voice_consent").fetchall() == [("C1001",)]  # the call route forgets memory only
     assert s.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1002", "erased")]
     assert scan(tmp_path / "staging", CANARY) == []
     assert '"forget_call"' in (tmp_path / "staging" / "memory" / "audit.jsonl").read_text()  # the restored ledger is the union
+
+
+def full_forget_in_callstate(st: Path, cid: str) -> None:
+    """What call-state's full forget does after the memory delete: every consent row and the opt-out row go."""
+    db = sqlite3.connect(st)
+    db.execute("DELETE FROM voice_consent WHERE customer_id=?", (cid,))
+    db.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))
+    db.commit()
+    db.close()
+
+
+def test_a_full_forget_proved_by_a_newer_backup_removes_the_voice_rows(tmp_path, live):
+    # mutation: ignoring the newer backup's rows keeps the consent; dropping the proof check removes them on a memory-only forget
+    c, clock, mem, st = live
+    plant(c)
+    state_db(st, [], [("C1001", "declined", clock().timestamp()), ("C1002", "declined", clock().timestamp())])
+    backups = tmp_path / "backups"
+    old = take(backups, "20261101-000000", mem, st)
+    clock.t += timedelta(days=1)
+    c.delete("/customers/C1001/memory", headers=STAFF)
+    full_forget_in_callstate(st, "C1001")
+    take(backups, "20261102-000000", mem, st)
+    got = backup_store.restore(old, tmp_path / "staging")
+    assert got["consent_rows_removed"] == 1
+    s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
+    assert s.execute("SELECT customer_id FROM voice_consent").fetchall() == [("C1002",)]
+    assert s.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1002", "declined")]  # another customer's stays
+
+
+def test_a_memory_only_forget_keeps_consent_and_a_declined_opt_out(tmp_path, live):
+    # the retention peer's forget_customer: memory goes, call-state's rows stay live, so the newer backup still holds them
+    c, clock, mem, st = live
+    plant(c)
+    state_db(st, [], [("C1001", "declined", clock().timestamp())])
+    backups = tmp_path / "backups"
+    old = take(backups, "20261101-000000", mem, st)
+    clock.t += timedelta(days=1)
+    c.delete("/customers/C1001/memory", headers=STAFF)
+    take(backups, "20261102-000000", mem, st)
+    got = backup_store.restore(old, tmp_path / "staging")
+    assert got["consent_rows_removed"] == 0 and got["facts_removed"] == 1
+    s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
+    assert sorted(s.execute("SELECT customer_id FROM voice_consent").fetchall()) == [("C1001",), ("C1002",)]
+    assert s.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1001", "declined")]
+
+
+def test_the_proof_is_the_first_backup_taken_after_the_forget(tmp_path, live):
+    # mutation: reading a backup taken before the forget finds the rows still there and keeps them
+    c, clock, mem, st = live
+    plant(c)
+    backups = tmp_path / "backups"
+    old = take(backups, "20250101-000000", mem, st)
+    take(backups, "20250601-000000", mem, st)  # nothing changed yet; Clock starts 2026-01-01
+    c.delete("/customers/C1001/memory", headers=STAFF)
+    full_forget_in_callstate(st, "C1001")
+    take(backups, "20261102-000000", mem, st)
+    assert backup_store.restore(old, tmp_path / "staging")["consent_rows_removed"] == 1
+
+
+def test_a_call_route_forget_proves_no_voice_erase(tmp_path, live):
+    # the caller's own memory forget, then a re-enrol (the opt-out row goes live, a new consent row comes): not an erasure, so the
+    # restored rows stay. Mutation: treating forget_call as call-state's full forget removes them
+    c, clock, mem, st = live
+    plant(c)
+    state_db(st, [], [("C1001", "declined", clock().timestamp())])
+    backups = tmp_path / "backups"
+    old = take(backups, "20261101-000000", mem, st)
+    clock.t += timedelta(days=1)
+    c.delete("/calls/a/memory", headers=auth("a"))
+    db = sqlite3.connect(st)
+    db.execute("DELETE FROM voice_optout WHERE customer_id='C1001'")
+    db.commit()
+    db.close()
+    take(backups, "20261102-000000", mem, st)
+    backup_store.restore(old, tmp_path / "staging")
+    s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
+    assert s.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1001", "declined")]
 
 
 def test_restore_without_a_newer_erasure_source_is_refused(tmp_path, live):

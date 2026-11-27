@@ -12,8 +12,8 @@ from synapse.console.documents_api import UNKNOWN, DocumentsConfig
 from synapse.console.routes_table import ROLE_PERMISSIONS
 
 SHA = "a" * 64
-ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False}
-DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds.", "withdrawn_by": None, "withdrawn_at": None}
+ITEM = {"id": "wire-fees", "title": "Wire fees", "audience": "verified", "effective_date": "2026-11-17", "chars": 60, "sha256": SHA, "status": "draft", "builtin": False, "tags": []}
+DETAIL = {**ITEM, "approved_by": "draft", "sections": 1, "preview": "An outbound wire costs forty two pounds.", "withdrawn_by": None, "withdrawn_at": None, "superseded_by": None}
 UPLOADED = {**DETAIL, "upload_sha256": "b" * 64, "upload_bytes": 55}
 BODY = {"filename": "wire-fees.md", "content_b64": base64.b64encode(b"# Wire fees\n\ntext").decode(), "audience": "verified"}
 

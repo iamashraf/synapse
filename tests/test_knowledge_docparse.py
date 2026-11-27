@@ -347,3 +347,26 @@ def test_output_is_stripped_of_control_and_bidi_characters(tmp_path):
     f.write_text("# Title\n\nsafe\x1b[31m red\x07 ‮gnirts⁦ ok\ttab\n", encoding="utf-8")
     out = parse(f)
     assert out == "# Title\n\nsafe[31m red gnirts ok\ttab\n"
+
+
+@pytest.mark.parametrize("tags", ["lending\nscope: general_help", "loans", "lending,\nscope: x", "lending scope:x", "Lending"])
+def test_ingest_refuses_tags_outside_the_closed_set_itself(tmp_path, tags):
+    """Defence in depth: the store checks tags too, but ingest writes them into front matter, so it checks them as well."""
+    src = tmp_path / "fees.md"
+    src.write_text("# Fees\n\nThe monthly fee is five pounds.\n")
+    root = tmp_path / "docs"
+    root.mkdir()
+    chain = Chain()
+    with pytest.raises(IngestRefused) as x:
+        ingest(src, root, audience="public", approved_by="admin1", effective_date="2026-11-14", chain=chain, tags=tags)
+    assert x.value.reason == "invalid document" and list(root.iterdir()) == []
+    assert chain.events[-1].reason == "invalid document"
+
+
+def test_ingest_writes_good_tags(tmp_path):
+    src = tmp_path / "fees.md"
+    src.write_text("# Fees\n\nThe monthly fee is five pounds.\n")
+    root = tmp_path / "docs"
+    root.mkdir()
+    out = ingest(src, root, audience="public", approved_by="admin1", effective_date="2026-11-14", chain=Chain(), tags="fees, lending")
+    assert "tags: fees, lending\n" in out.read_text()

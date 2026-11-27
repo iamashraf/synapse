@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, ConfirmDialog, EmptyState, formatDate, formatDateTime, IdText, PageHeader, Panel, Pill, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, Field, formatDate, formatDateTime, href, IdText, PageHeader, Panel, Pill, Select, SkeletonRows, UntrustedText, useParams, useRouter } from '@/ui';
+import { Topics } from './DocumentsListScreen';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
-import { useApprove, useDocument, useReject, useWithdraw, type DocDetail } from './queries';
+import { useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
 import './documents.css';
 
 type Open = 'approve' | 'reject' | 'withdraw' | null;
@@ -24,8 +25,17 @@ function Failure({ error, fallback }: { readonly error: unknown; readonly fallba
   );
 }
 
+const NONE = '';
+
+/** The approved uploads this draft may replace; the bank's own documents are read only. Shown only to someone who may withdraw. */
+function useReplaceable(enabled: boolean) {
+  const list = useDocumentList();
+  return { rows: enabled ? (list.data ?? []).filter((r) => r.status === 'approved' && !r.builtin) : [], failed: enabled && list.isError };
+}
+
 function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void }) {
   const can = useCan();
+  const { navigate } = useRouter();
   const approve = useApprove();
   const reject = useReject();
   const withdraw = useWithdraw();
@@ -33,7 +43,9 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
   const [done, setDone] = useState<Done | null>(null);
   const actionable = d.status === 'draft' && !d.builtin && can('document.approve');
   const withdrawable = d.status === 'approved' && !d.builtin && can('document.withdraw');
-  const close = () => { setOpen(null); approve.reset(); reject.reset(); withdraw.reset(); };
+  const replaceable = useReplaceable(actionable && can('document.withdraw'));
+  const [replaces, setReplaces] = useState(NONE);
+  const close = () => { setOpen(null); setReplaces(NONE); approve.reset(); reject.reset(); withdraw.reset(); };
   return (
     <div className="dc-cols">
       <div className="dc-aside">
@@ -48,11 +60,17 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           <dl className="dc-kv">
             <dt>{m.detail.labels.id}</dt><dd className="mono">{d.id}</dd>
             <dt>{m.detail.labels.audience}</dt><dd><AudiencePill audience={d.audience} /></dd>
+            <dt>{m.detail.labels.topics}</dt><dd><Topics tags={d.tags} /></dd>
             <dt>{m.detail.labels.date}</dt><dd className="mono">{formatDate(d.effective_date, { timeZone: 'UTC' })}</dd>
             <dt>{m.detail.labels.approver}</dt><dd>{d.status === 'draft' ? m.detail.pending : <UntrustedText text={d.approved_by} />}</dd>
             {d.status === 'withdrawn' && <>
               <dt>{m.detail.labels.withdrawnBy}</dt><dd>{d.withdrawn_by === null ? m.detail.notRecorded : <UntrustedText text={d.withdrawn_by} />}</dd>
               <dt>{m.detail.labels.withdrawnOn}</dt><dd className="mono">{d.withdrawn_at === null ? m.detail.notRecorded : formatDateTime(d.withdrawn_at, { timeZone: 'UTC' })}</dd>
+              {d.superseded_by !== null && <>
+                <dt>{m.detail.labels.replacedBy}</dt>
+                <dd><a className="mono" href={href('/knowledge/documents/:doc', { doc: d.superseded_by })}
+                  onClick={(e) => { e.preventDefault(); if (d.superseded_by !== null) navigate(href('/knowledge/documents/:doc', { doc: d.superseded_by })); }}>{d.superseded_by}</a></dd>
+              </>}
             </>}
             <dt>{m.detail.labels.sections}</dt><dd className="mono">{d.sections}</dd>
             <dt>{m.detail.labels.chars}</dt><dd className="mono">{d.chars.toLocaleString('en-GB')}</dd>
@@ -73,14 +91,30 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
       <ConfirmDialog
         open={open === 'approve'}
         title={m.detail.approveTitle}
-        consequence={m.detail.approveConsequence(m.audience[d.audience])}
-        confirmLabel={m.detail.approveConfirm}
+        consequence={replaces === NONE ? m.detail.approveConsequence(m.audience[d.audience]) : m.detail.editionConsequence(m.audience[d.audience], replaces)}
+        confirmLabel={replaces === NONE ? m.detail.approveConfirm : m.detail.editionConfirm}
+        tone={replaces === NONE ? 'default' : 'danger'}
         requireText={d.id}
         busy={approve.isPending}
         problem={approve.error !== null && <Failure error={approve.error} fallback={m.detail.fallback.approve} />}
-        onConfirm={() => { approve.mutate(d.id, { onSuccess: () => { setDone({ title: m.detail.approvedDone, note: m.detail.approvedNote, tone: 'verified' }); close(); } }); }}
+        onConfirm={() => {
+          const old = replaces === NONE ? undefined : replaces;
+          approve.mutate({ id: d.id, supersedes: old }, {
+            onSuccess: () => { setDone({ title: old === undefined ? m.detail.approvedDone : m.detail.editionDone(old), note: m.detail.approvedNote, tone: 'verified' }); close(); },
+            // The edition is in place but the service could not undo or finish cleanly: show the server's notice, as withdraw does.
+            onError: (e) => { if (isApiError(e) && e.code === 'edition_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.approvedDone, tone: 'warning' }); close(); } },
+          });
+        }}
         onCancel={close}
-      />
+      >
+        {replaceable.failed && <Banner tone="warning" title={m.detail.replacesFailed}>{m.detail.replacesFailedBody}</Banner>}
+        {replaceable.rows.length > 0 && (
+          <Field label={m.detail.replaces} hint={m.detail.replacesHint}>
+            {(f) => <Select {...f} value={replaces} onValueChange={setReplaces}
+              options={[{ value: NONE, label: m.detail.replacesNone }, ...replaceable.rows.map((r) => ({ value: r.id, label: r.id }))]} />}
+          </Field>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={open === 'reject'}
         tone="danger"

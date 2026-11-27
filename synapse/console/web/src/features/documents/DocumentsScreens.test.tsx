@@ -5,6 +5,8 @@ import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
 import { MAX_BYTES, precheck } from './DocumentsListScreen';
 import { allDocumentsWire, fixtureControl, resetDocumentsFixtures } from './fixtureApi';
+import { pickOption } from '@/test/pick';
+import { TAGS } from './queries';
 
 const mountList = () => renderApp('/knowledge/documents');
 const mountDetail = (doc: string) => renderApp(`/knowledge/documents/${doc}`);
@@ -30,7 +32,7 @@ describe('documents list', () => {
   it('shows name, audience, status and size, a draft and an approved one', async () => {
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });
-    expect(rows().length).toBe(2);
+    expect(rows().length).toBe(3);
     expect(within(row(1)).getByText('Draft')).toBeTruthy();
     expect(within(row(0)).getByText('Approved')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Documents' })).toBeTruthy();
@@ -43,7 +45,7 @@ describe('documents list', () => {
     await pick('new-policy.md');
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText('Uploaded as a draft.')).toBeTruthy();
-    await waitFor(() => { expect(rows().length).toBe(3); });
+    await waitFor(() => { expect(rows().length).toBe(4); });
   });
 
   it('refuses a bad name in the browser and sends nothing', async () => {
@@ -52,7 +54,7 @@ describe('documents list', () => {
     await pick('Bad Name.md');
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText(/must be lowercase letters/)).toBeTruthy();
-    expect(rows().length).toBe(2);
+    expect(rows().length).toBe(3);
   });
 
   it('shows the server refusal as text and stores nothing', async () => {
@@ -63,7 +65,7 @@ describe('documents list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText('The document was not stored.')).toBeTruthy();
     expect(screen.getByText(/Fixture error/)).toBeTruthy();   // the server's own sentence, shown as inert text
-    expect(rows().length).toBe(2);
+    expect(rows().length).toBe(3);
   });
 
   it('a name that exists is refused by the server', async () => {
@@ -72,7 +74,7 @@ describe('documents list', () => {
     await pick('card-fees.md');
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText('The document was not stored.')).toBeTruthy();
-    expect(rows().length).toBe(2);
+    expect(rows().length).toBe(3);
   });
 
   it('a supervisor is stopped at the route and sees no upload', async () => {
@@ -273,4 +275,91 @@ describe('withdraw', () => {
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Withdraw' }));
   });
+});
+
+describe('topics on upload (K2)', () => {
+  it('sends the picked topics and shows them in the list', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    expect(within(row(2)).getByText('Lending')).toBeTruthy();
+    expect(within(row(0)).getByText('None')).toBeTruthy();
+    const topics = screen.getByRole('group', { name: 'Topics (optional)' });
+    await userEvent.click(within(topics).getByRole('checkbox', { name: 'Mortgages' }));
+    await userEvent.click(within(topics).getByRole('checkbox', { name: 'Lending' }));
+    await pick('home-loans.md');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
+    await screen.findByText('Uploaded as a draft.');
+    await waitFor(() => { expect(rows().length).toBe(4); });
+    expect(within(row(3)).getByText('Lending, Mortgages')).toBeTruthy();
+    expect(within(topics).getByRole<HTMLInputElement>('checkbox', { name: 'Lending' }).checked).toBe(false);   // cleared for the next upload
+  });
+  it('explains which agent finds what', async () => {
+    mountList();
+    expect(await screen.findByText(/products and loans agent only finds documents tagged lending/)).toBeTruthy();
+  });
+});
+
+describe('new edition (K1)', () => {
+  const openApprove = async () => {
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    return screen.findByRole('dialog');
+  };
+  it('approving as a new edition withdraws the old one and links them', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await screen.findByText('Approved. loan-rates-2025 is withdrawn and the knowledge agent now finds this edition.')).toBeTruthy();
+    mountDetail('loan-rates-2025');
+    expect(await screen.findByText('Replaced by')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'wire-fees' }).getAttribute('href')).toBe('/knowledge/documents/wire-fees');
+  });
+  it('a plain approve sends no edition and withdraws nothing', async () => {
+    const dialog = await openApprove();
+    expect(within(dialog).getByText(/It becomes searchable now for Verified callers\. The approval/)).toBeTruthy();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await screen.findByText(/Approved\. The knowledge agent can now find it/);
+    mountDetail('loan-rates-2025');
+    expect(await screen.findByRole('button', { name: 'Withdraw' })).toBeTruthy();
+  });
+  it('the picker offers only approved uploads, never a built-in or a draft', async () => {
+    const dialog = await openApprove();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }));
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nothing, this is a new document', 'loan-rates-2025']);
+  });
+  it('edition needs attention: closes and shows the server notice', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    fixtureControl.scenario = 'needsAttention';
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await screen.findByText('Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.')).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+  });
+  it('an edition refusal keeps the dialog open with the reason', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    fixtureControl.scenario = 'inUse';
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await within(dialog).findByText(/Another document points to this one/)).toBeTruthy();
+  });
+});
+
+it('the topic list is the server tag set', async () => {
+  const spec = (await import('@/api/openapi.json')).default as { components: { schemas: { UploadIn: { properties: { tags: { items: { enum: string[] } } } } } } };
+  expect([...TAGS]).toEqual(spec.components.schemas.UploadIn.properties.tags.items.enum);
+});
+
+it('when the document list fails, the approve dialog says the Replaces picker is unavailable', async () => {
+  fixtureControl.scenario = 'listError';
+  mountDetail('wire-fees');
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText(/could not load the documents this one could replace/i)).toBeTruthy();
+  expect(within(dialog).queryByRole('combobox', { name: 'Replaces (optional)' })).toBeNull();
 });

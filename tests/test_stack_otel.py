@@ -41,7 +41,7 @@ def run(tmp_path, call, approved=False, env=None):
                                   "compose --profile otel up -d", "compose up -d --force-recreate otel-collector agent"])
 def test_unapproved_otel_service_never_reaches_compose(tmp_path, call):
     r, log = run(tmp_path, call)
-    assert r.returncode == 1 and "approve otel-collector and jaeger" in r.stderr and log == ""
+    assert r.returncode == 1 and "otel: telemetry needs otel-collector and jaeger approved" in r.stderr and log == ""
 
 
 def test_a_callers_or_the_env_files_compose_profiles_never_reaches_compose(tmp_path):

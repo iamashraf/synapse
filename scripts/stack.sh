@@ -33,7 +33,7 @@ cd "$ROOT"
 # approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
 otel_gate() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
-    echo "otel: approve otel-collector and jaeger in deploy/manifest.toml first (docs/runbooks/observability.md); nothing started" >&2; exit 1; }
+    echo "otel: telemetry needs otel-collector and jaeger approved in deploy/manifest.toml first (docs/runbooks/observability.md); nothing started or changed" >&2; exit 1; }
 }
 
 compose() {
@@ -395,6 +395,7 @@ check_console_cookies() {
 }
 
 up() {
+  [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first: refuse before Whisper, the VM or any secret is touched
   demo_banner
   [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
@@ -810,6 +811,8 @@ netns_sharers() {
 # Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
+  [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
+  case " $* " in *" otel-collector "* | *" jaeger "*) otel_gate ;; esac
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay
   layered=""
@@ -859,8 +862,6 @@ recreate() {
     echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
     exit 2
   done || exit 2
-  case " $list " in *" otel-collector "* | *" jaeger "*) otel_gate ;; esac  # compose() refuses them too; the precheck says so first
-  [ "${STACK_OTEL:-0}" = 1 ] && otel_gate
   [ "${RECREATE_PRECHECK:-}" = 1 ] && { echo "precheck ok: recreate $list would not be refused"; exit 0; }
   placeholders_for_missing
   [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here

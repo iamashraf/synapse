@@ -1,0 +1,61 @@
+"""stack.sh and the owner's otel image gate (ADR 0130): every compose call that could start otel-collector or jaeger runs
+`verify_manifest.py approved --all` first, and a caller's COMPOSE_PROFILES never reaches compose. Fake podman, nothing runs."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+TEXT = (REPO / "scripts" / "stack.sh").read_text()
+FNS = TEXT[TEXT.index("otel_gate() {"):TEXT.index("demo_banner()")]
+HELD = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved={a}\n[[image]]\nname="jaeger"\nref="y@sha256:2"\napproved={a}\n'
+
+
+def run(tmp_path, call, approved=False, env=None):
+    root = tmp_path / "root"
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
+    (root / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+    py = root / ".venv" / "bin" / "python"
+    py.unlink(missing_ok=True)
+    py.symlink_to(sys.executable)
+    manifest = tmp_path / "m.toml"
+    manifest.write_text(HELD.format(a="true" if approved else "false"))
+    b = tmp_path / "bin"
+    b.mkdir(exist_ok=True)
+    log = tmp_path / "podman.log"
+    (b / "podman").write_text(f'#!/bin/sh\necho "profiles=[$COMPOSE_PROFILES] $*" >> "{log}"\n')
+    (b / "podman").chmod(0o755)
+    e = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "MANIFEST": str(manifest), **(env or {})}
+    script = f'ROOT="{root}"\nOUT="$ROOT/results/stack"\nENV_FILE="$ROOT/.env"\n{FNS}\n{call}\n'
+    r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=e)
+    return r, log.read_text() if log.exists() else ""
+
+
+@pytest.mark.parametrize("call", ["compose up -d otel-collector", "compose up -d --no-deps jaeger",
+                                  "compose --profile otel up -d", "compose up -d --force-recreate otel-collector agent"])
+def test_unapproved_otel_service_never_reaches_compose(tmp_path, call):
+    r, log = run(tmp_path, call)
+    assert r.returncode == 1 and "approve otel-collector and jaeger" in r.stderr and log == ""
+
+
+def test_a_callers_compose_profiles_is_dropped(tmp_path):
+    r, log = run(tmp_path, "compose up -d", env={"COMPOSE_PROFILES": "otel,studio-assistant"})
+    assert r.returncode == 0 and log.startswith("profiles=[] ")
+
+
+def test_other_services_are_not_blocked_by_the_held_images(tmp_path):
+    r, log = run(tmp_path, "compose up -d --no-deps agent callstate")
+    assert r.returncode == 0 and "up -d --no-deps agent callstate" in log
+
+
+def test_once_approved_the_otel_services_start(tmp_path):
+    r, log = run(tmp_path, "compose --profile otel up -d --no-deps jaeger otel-collector", approved=True)
+    assert r.returncode == 0 and "--profile otel up -d --no-deps jaeger otel-collector" in log
+
+
+def test_compose_is_the_only_way_the_script_runs_compose():
+    assert TEXT.count("podman compose") == 1 and "docker-compose" not in TEXT

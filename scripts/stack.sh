@@ -29,7 +29,16 @@ cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
+# The owner's image gate for the otel profile (ADR 0130): otel-collector and jaeger start only once both manifest entries say
+# approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
+otel_gate() {
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
+    echo "otel: approve otel-collector and jaeger in deploy/manifest.toml first (docs/runbooks/observability.md); nothing started" >&2; exit 1; }
+}
+
 compose() {
+  unset COMPOSE_PROFILES  # a caller's profile list would start the held otel services past the gate; profiles are chosen here
+  case " $* " in *" otel-collector "* | *" jaeger "* | *" --profile otel "*) otel_gate ;; esac
   # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
   unset TOOLS_CONNECTORS_FILE
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
@@ -770,7 +779,7 @@ studio() {
 # Additive: the operators' collector and Jaeger (ADR 0130), beside a running stack. Their images need the owner's approval
 # in deploy/manifest.toml (approved = true) first; `up` never starts them.
 otel() {
-  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || { echo "otel: approve the images in deploy/manifest.toml first; nothing started" >&2; exit 1; }
+  otel_gate
   mkdir -p "$OUT/otel"
   compose --profile otel up -d --no-deps jaeger otel-collector
 }

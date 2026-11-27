@@ -41,14 +41,6 @@ def test_every_held_image_runs_only_behind_the_otel_profile():
     assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)  # the owner's flag: never set here
 
 
-def test_stack_sh_otel_checks_approval_before_starting_and_up_never_starts_them():
-    text = (DEPLOY.parent / "scripts" / "stack.sh").read_text()
-    body = text[text.index("\notel() {"):text.index("\n}", text.index("\notel() {"))]
-    assert body.index("verify_manifest.py\" approved --all ||") < body.index("compose --profile otel up")
-    up = text[text.index("\nup() {"):text.index("\n}", text.index("\nup() {"))]
-    assert "--profile otel" not in up and "otel-collector" not in up
-
-
 def test_only_the_scrape_endpoint_and_the_jaeger_ui_are_published_on_loopback():
     assert S["otel-collector"]["ports"] == ["127.0.0.1:8889:8889/tcp"]
     assert S["jaeger"]["ports"] == ["127.0.0.1:16687:16686/tcp"]

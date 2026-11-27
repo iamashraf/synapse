@@ -121,3 +121,12 @@ def test_detail_shows_the_edition_that_replaced_it(env, up):  # noqa: F811
     assert env.admin.get("/api/documents/wire-fees").json()["superseded_by"] == "wire-fees-v2"
     up.routes[("GET", "/documents/wire-fees")] = (200, {**DETAIL, "superseded_by": "../etc"})
     assert env.admin.get("/api/documents/wire-fees").status_code == 503
+
+
+@pytest.mark.parametrize("body", [{**APPROVED, "id": "other-doc"}, {**APPROVED, "status": "draft"}, {**APPROVED, "status": "withdrawn"}])
+@pytest.mark.parametrize("req", [APPROVE, EDITION])
+def test_an_approve_200_for_another_document_or_status_is_outcome_unknown(env, eup, body, req):
+    eup.routes[("POST", "/documents/wire-fees/approve")] = (200, body)
+    r = post(env.admin, AP, req)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and "other-doc" not in r.text
+    assert {(x["outcome"], x["reason"]) for x in rows(env)[1 if req is APPROVE else 2:]} == {("failure", "outcome unknown")}

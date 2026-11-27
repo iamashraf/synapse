@@ -255,6 +255,9 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                 raise ApiError(503, *(EDITION_ROLLBACK_FAILED if rollback_failed else DOWN))
             if resp.status_code == 200:
                 out = done(Detail, resp)
+                if out["id"] != doc_id or out["status"] != "approved":   # as withdraw: never report another document's state as this one's
+                    log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
+                    raise ApiError(503, "outcome_unknown", UNKNOWN)
         except ApiError as e:
             result("failure", {EDITION_ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code) or fail_reason(e))
             raise

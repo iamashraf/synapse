@@ -138,6 +138,18 @@ def test_failed_backups_never_push_out_good_ones(tmp_path):
     assert len([p for p in br.iterdir()]) == 4
 
 
+def test_a_failed_oldest_backup_inside_the_window_does_not_fail_the_run(tmp_path):
+    # set -e: a prune loop whose last test is false would exit 1 after a good backup. Stale .partial runs still go
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    (br / "20250101-000000").mkdir(parents=True)
+    (br / "20250101-000000" / "manifest.json").write_text('{"status":"failed"}')
+    (br / "20250102-000000.partial").mkdir()
+    r = run(root, env, BACKUP_KEEP="3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(p.name for p in br.iterdir())[0] == "20250101-000000" and not (br / "20250102-000000.partial").exists()
+
+
 def test_langfuse_is_dumped_only_when_asked_and_with_no_password_argument(tmp_path):
     root, env = repo(tmp_path)
     run(root, env)

@@ -91,7 +91,7 @@ echo "backup $status: $BR/$TS"
 n=0
 ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | while read -r d; do
   if [ "$n" -ge "$KEEP" ]; then rm -rf "${BR:?}/$d"; echo "pruned $d"; continue; fi
-  grep -q '"status":"ok"' "$BR/$d/manifest.json" 2>/dev/null && n=$((n + 1))
+  if grep -q '"status":"ok"' "$BR/$d/manifest.json" 2>/dev/null; then n=$((n + 1)); fi  # an if: a false && would end set -e here
 done
 ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}[.]partial$' | while read -r d; do rm -rf "${BR:?}/$d"; echo "pruned $d"; done
 exit "$rc"

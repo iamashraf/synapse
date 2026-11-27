@@ -40,9 +40,9 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 |---|---|---|
 | Span | `SPAN_KEYS`, `gen_ai.usage.*`, `synapse.turn.*`, every string through `mask_text` | Call, customer, room and participant ids; URLs; prompts and transcripts; events; status text |
 | Metric | `METRIC_KEYS` labels | Every other label, on every instrument (livekit's `room_id` and `job_id` too) |
-| Log | Body through `mask_text`, query strings cut; `exception.type` | `extra` fields, code paths, exception message and stack trace |
+| Log | Level, logger name, trace and span ids, `exception.type`. For `synapse.*` and `uvicorn.error` only: the format string (never its arguments) through `mask_text`, cut at a `?` and at 160 characters | Every other logger's body (livekit, httpx, libraries), formatted arguments, `extra` fields, code paths, exception message and stack trace |
 
-`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. It does not remove ordinary words, so a library that logs caller speech at INFO would pass it. livekit logs speech as `lk.pii.*` extras, which are dropped.
+`mask_text` withholds PINs, card numbers, keypad runs, secrets and customer ids. Names and free words are kept out by structure, not by masking: only format strings leave, and Synapse code never logs an f-string (`tests/test_otel.py`).
 
 ## When something is wrong
 

@@ -64,7 +64,10 @@ def test_a_service_started_through_serving_exports_all_three_signals(sink, monke
             assert (await c.get("/documents/d1")).status_code == 200
     asyncio.run(go())
     logging.getLogger().setLevel(logging.INFO)
-    logging.getLogger("synapse.e2e").warning("caller pin 4821 at /customers/C12345678/memory?q=hello")
+    canaries = ("C1234", "alice@example.com", "Alice Smith", "call-" + "a" * 32, "4821", "hello")
+    logging.getLogger("synapse.e2e").warning("caller %s %s %s in %s pin %s said %s", *canaries)
+    logging.getLogger("livekit.agents").warning("caller C1234 alice@example.com Alice Smith in call-%s said hello" % ("a" * 32))
+    logging.getLogger("synapse.e2e").warning("lookup at /customers/x/memory?q=Alice Smith alice@example.com")
     logging.getLogger("uvicorn.error").error("Exception in ASGI application")  # uvicorn's own logger, not under root
     assert otel.flush(10)
     assert {"/v1/traces", "/v1/metrics", "/v1/logs"} <= set(got)
@@ -72,7 +75,9 @@ def test_a_service_started_through_serving_exports_all_three_signals(sink, monke
     logs = [r for b in got["/v1/logs"] for rl in ExportLogsServiceRequest.FromString(b).resource_logs
             for sl in rl.scope_logs for r in sl.log_records]
     bodies = [r.body.string_value for r in logs]
-    assert any("caller pin" in b for b in bodies) and not any("4821" in b or "hello" in b for b in bodies)
+    raw = b"".join(got["/v1/logs"])
+    assert not [c for c in canaries if c.encode() in raw], "a canary reached /v1/logs"
+    assert "caller %s %s %s in %s pin %s said %s" in bodies and "lookup at /customers/x/memory?[query withheld]" in bodies
     assert "Exception in ASGI application" in bodies
     assert b"http.server.request.duration" in got["/v1/metrics"][-1]
 

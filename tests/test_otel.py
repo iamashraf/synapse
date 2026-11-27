@@ -213,20 +213,44 @@ def finished_logs(t):
     return t.logs.get_finished_logs()
 
 
-def test_log_lines_are_masked_carry_the_span_ids_and_drop_extras_and_tracebacks(t):
+def test_a_known_loggers_line_keeps_its_format_string_only_with_the_span_ids(t):
     lg = _logger(t)
     with t.tracer.start_as_current_span("req") as span:
         try:
             raise ValueError("caller said 4821")
         except ValueError:
-            lg.exception("GET /customers/C12345678/memory?q=my+pin+is+4821 failed for C12345678, pin 4821",
+            lg.exception("lookup failed for %s at %s", "C12345678", "/customers/C1/memory?q=my pin 4821",
                          extra={"user_text": "my pin is 4821"})
     (r,) = finished_logs(t)
-    body = r.log_record.body
-    assert "4821" not in body and "C12345678" not in body and "my+pin" not in body and "failed for" in body
+    assert r.log_record.body == "lookup failed for %s at %s"
     assert dict(r.log_record.attributes) == {"exception.type": "ValueError"}
     ctx = span.get_span_context()
     assert (r.log_record.trace_id, r.log_record.span_id) == (ctx.trace_id, ctx.span_id)
+
+
+def test_any_other_loggers_line_has_no_body(t):
+    _logger(t, "livekit.agents").warning("user said: hello, I am Alice Smith")
+    (r,) = finished_logs(t)
+    assert r.log_record.body is None and r.log_record.severity_text == "WARN"
+
+
+def test_a_known_body_is_masked_cut_at_the_query_and_short(t):
+    _logger(t).warning("pin 4821 at /calls/x?q=my name is Alice Smith and more " + "x" * 400)
+    (r,) = finished_logs(t)
+    assert r.log_record.body == "pin [number withheld] at /calls/x?[query withheld]"
+    _logger(t, "synapse.long").warning("y" * 400)
+    assert len(finished_logs(t)[-1].log_record.body) == otel.LOG_BODY_MAX
+    assert otel.mask_log("GET /x?q=a b c\nnext line") == "GET /x?[query withheld]\nnext line"
+
+
+def test_synapse_code_never_logs_an_f_string():
+    """The format string is the log body (_TemplateHandler): an f-string would put the caller's data into it."""
+    import re
+    from pathlib import Path
+    call = re.compile(r"\b(?:log|logger|_log|LOG|logging)\.(?:debug|info|warning|error|exception|critical)\(\s*f[\"']")
+    root = Path(otel.__file__).parent
+    hits = [f"{p}:{n}" for p in root.rglob("*.py") for n, line in enumerate(p.read_text().splitlines(), 1) if call.search(line)]
+    assert hits == []
 
 
 def test_a_line_from_another_process_or_the_exporter_itself_is_not_sent(t):

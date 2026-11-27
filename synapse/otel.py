@@ -2,6 +2,7 @@
 
 A second path next to Langfuse (synapse/tracing.py), with a stricter bar: an attribute leaves only when its key is on an
 allow-list here, and every string it keeps is masked as Langfuse content is. Off when the endpoint is unset."""
+import copy
 import gc
 import logging
 import os
@@ -47,11 +48,16 @@ METRIC_KEYS = frozenset({
     "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
     "gen_ai.token.type", "gen_ai.tool.name", "gen_ai.agent.name", "cpu.mode", "cpython.gc.generation"})
 LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: either can quote the caller
+# Loggers whose line keeps a body: the format string only (record.msg, never its arguments), masked and cut to LOG_BODY_MAX.
+# Synapse code logs with %-arguments, never f-strings (tests/test_otel.py), so the format string holds no caller data. Any
+# other logger (livekit, httpx, a library) sends its level, logger name and ids with no body.
+LOG_BODY_LOGGERS = ("synapse", "uvicorn.error")
+LOG_BODY_MAX = 160
 MAX_TEXT = 256  # a longer allowed string value is not an id or a code: dropped
 
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 _QUIET = frozenset({"/healthz", "/api/health", "/"})  # health probes every 5 s: timed, never a span
-_QUERY = re.compile(r"\?[^\s\"']+")
+_QUERY = re.compile(r"\?[^\n]+")  # a query runs to the end of the line: everything after "?" goes
 _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)  # seconds, as the convention advises
 
 
@@ -96,7 +102,7 @@ class MaskLogs(LogRecordProcessor):
     def on_emit(self, log_record) -> None:
         r = log_record.log_record
         try:
-            r.body = mask_log(str(r.body)) if r.body is not None else None
+            r.body = mask_log(str(r.body))[:LOG_BODY_MAX] if r.body else None
             r.attributes = {k: v for k, v in (r.attributes or {}).items() if k in LOG_KEYS}
         except Exception:  # never the raw line
             r.body, r.attributes = "[withheld]", {}
@@ -106,6 +112,17 @@ class MaskLogs(LogRecordProcessor):
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         return True
+
+
+class _TemplateHandler(LoggingHandler):
+    """Hands the SDK a copy of the record whose message is its format string (known loggers) or empty (any other), so a
+    formatted argument never becomes the body. The other handlers see the record unchanged."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        r = copy.copy(record)
+        known = record.name == LOG_BODY_LOGGERS[1] or record.name.split(".")[0] == LOG_BODY_LOGGERS[0]
+        r.msg, r.args = (str(record.msg) if known else ""), None
+        super().emit(r)
 
 
 def _own_record(record: logging.LogRecord) -> bool:
@@ -140,7 +157,7 @@ class Telemetry:
         self.logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
 
     def log_handler(self) -> logging.Handler:
-        h = LoggingHandler(level=logging.INFO, logger_provider=self.logger_provider)
+        h = _TemplateHandler(level=logging.INFO, logger_provider=self.logger_provider)
         h.addFilter(_own_record)
         return h
 

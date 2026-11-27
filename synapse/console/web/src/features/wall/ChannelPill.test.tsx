@@ -6,3 +6,8 @@ it.each(['voice', 'chat', 'fax'])('the %s channel pill is neutral: --human means
   const { container } = render(<ChannelPill channel={channel} />);
   expect(container.querySelector('.pill')?.classList.contains('tone-unverified')).toBe(true);
 });
+
+it.each([['voice', 'Call'], ['chat', 'Chat'], ['chat+voice', 'Chat and call'], ['fax', 'Other']])('the %s channel reads %s', (channel, label) => {
+  const { container } = render(<ChannelPill channel={channel} />);
+  expect(container.querySelector('.pill')?.textContent).toBe(label);
+});

@@ -9,7 +9,7 @@ export const messages = {
   count: (n: number) => `${String(n)} ${n === 1 ? 'call' : 'calls'}`,
   updated: (clock: string) => `Updated ${clock}`,
   lastFresh: (clock: string) => `Last fresh ${clock}`,
-  channels: { voice: 'Call', chat: 'Chat', other: 'Other' },
+  channels: { voice: 'Call', chat: 'Chat', chatVoice: 'Chat and call', other: 'Other' },
   filterLabel: 'Filter calls by state',
   filters: { all: 'All', live: 'Live', ended: 'Ended' },
   columns: { call: 'Call', channel: 'Type', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Time', inStep: 'In step', verification: 'Verification' },

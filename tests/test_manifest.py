@@ -261,13 +261,20 @@ def test_fetch_honours_a_per_entry_limit_end_to_end(tmp_path, monkeypatch):
         srv.server_close()
 
 
-def test_a_profile_entry_is_held_by_its_own_command_and_does_not_block_the_rest(tmp_path):
-    """ADR 0130: the otel images wait for the owner; `stack.sh up` (no profile) still passes, `stack.sh otel` refuses."""
+
+def test_only_the_two_held_images_may_stay_unapproved_and_only_without_all(tmp_path):
+    """ADR 0130: otel-collector and jaeger may wait for the owner without blocking `stack.sh up`; `--all` (stack.sh otel)
+    refuses them. Nothing else has a bypass: not a profile key, not another name, not a [[file]] with a held name."""
     m = tmp_path / "m.toml"
-    m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n[[image]]\nname="c"\nref="y@sha256:2"\nprofile="otel"\napproved=false\n')
+    held = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="jaeger"\nref="y@sha256:2"\napproved=false\n'
+    m.write_text(held)
     assert run(m, "approved").returncode == 0
-    r = run(m, "approved", "--profile", "otel")
-    assert r.returncode == 1 and "not approved: c" in r.stdout
-    assert run(m, "approved", "--profile", "studio").returncode == 0
-    m.write_text('[[image]]\nname="c"\nref="y@sha256:2"\napproved=false\n')  # no profile: blocks everything, as before
-    assert run(m, "approved").returncode == 1 and run(m, "approved", "--profile", "otel").returncode == 1
+    r = run(m, "approved", "--all")
+    assert r.returncode == 1 and "otel-collector" in r.stdout and "jaeger" in r.stdout
+    for extra in ('[[image]]\nname="vllm"\nref="z@sha256:3"\nprofile="otel"\napproved=false\n',
+                  '[[file]]\nname="jaeger"\npath="f"\nsha256="0"\napproved=false\n',
+                  '[[image]]\nname="vllm"\nref="z@sha256:3"\napproved="yes"\n'):
+        m.write_text(held + extra)
+        assert run(m, "approved").returncode == 1, extra
+    m.write_text(held)
+    assert run(m, "approved", "--profile").returncode == 0 and run(m, "approved", "--profile", "otel").returncode == 0  # no flag opens more

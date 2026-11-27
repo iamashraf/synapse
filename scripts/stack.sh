@@ -770,7 +770,7 @@ studio() {
 # Additive: the operators' collector and Jaeger (ADR 0130), beside a running stack. Their images need the owner's approval
 # in deploy/manifest.toml (approved = true) first; `up` never starts them.
 otel() {
-  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --profile otel || { echo "otel: approve the images in deploy/manifest.toml first; nothing started" >&2; exit 1; }
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || { echo "otel: approve the images in deploy/manifest.toml first; nothing started" >&2; exit 1; }
   mkdir -p "$OUT/otel"
   compose --profile otel up -d --no-deps jaeger otel-collector
 }

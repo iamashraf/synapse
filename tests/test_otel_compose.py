@@ -23,19 +23,28 @@ def test_small_and_hardened():
         assert S[n]["environment"]["GOMEMLIMIT"].endswith("MiB"), n
 
 
-def test_digest_pinned_and_held_for_the_owner_behind_their_own_profile():
-    """The owner approves an image (deploy/manifest.toml); until then only `stack.sh otel` refuses, `up` is not blocked."""
-    entries = {i["ref"]: i for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]}
-    for n in NEW:
-        e = entries[S[n]["image"]]
-        assert "@sha256:" in S[n]["image"] and e["profile"] == "otel" and S[n]["profiles"] == ["otel"], n
-        assert e["approved"] is False, n  # the owner's flag: never set here
+def test_every_held_image_runs_only_behind_the_otel_profile():
+    """verify_manifest.HELD may stay unapproved only because its services are provably off for `stack.sh up`: every service
+    of a held image carries exactly profiles [otel], and no other service carries the otel profile."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vm", DEPLOY.parent / "scripts" / "verify_manifest.py")
+    vm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vm)
+    entries = tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]
+    held_refs = {e["ref"] for e in entries if ("image", e["name"]) in vm.HELD}
+    assert len(held_refs) == len(vm.HELD) == 2
+    held_services = {n for n, d in S.items() if d.get("image") in held_refs}
+    assert held_services == set(NEW)
+    assert all(S[n]["profiles"] == ["otel"] for n in held_services)
+    assert {n for n, d in S.items() if "otel" in (d.get("profiles") or [])} == held_services
+    assert all("@sha256:" in S[n]["image"] for n in held_services)
+    assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)  # the owner's flag: never set here
 
 
 def test_stack_sh_otel_checks_approval_before_starting_and_up_never_starts_them():
     text = (DEPLOY.parent / "scripts" / "stack.sh").read_text()
     body = text[text.index("\notel() {"):text.index("\n}", text.index("\notel() {"))]
-    assert body.index("verify_manifest.py\" approved --profile otel ||") < body.index("compose --profile otel up")
+    assert body.index("verify_manifest.py\" approved --all ||") < body.index("compose --profile otel up")
     up = text[text.index("\nup() {"):text.index("\n}", text.index("\nup() {"))]
     assert "--profile otel" not in up and "otel-collector" not in up
 

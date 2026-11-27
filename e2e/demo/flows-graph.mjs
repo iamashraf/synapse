@@ -33,6 +33,26 @@ export const STARTER = {
 
 const clone = (g) => JSON.parse(JSON.stringify(g));
 
+// j7: its own throwaway flow, never a demo_* flow. Seeded by API (the console's New draft button is disabled), then the take adds the
+// Hand to a person step on camera and points the AI step's timeout at it.
+export const J7_FLOW = 'j7_help_line';
+export const J7_STARTER = {
+  schema: 1,
+  flow: J7_FLOW,
+  description: 'Throwaway flow for demo j7 (Build and publish a flow). Bound to a phone number only during a take.',
+  start: 'help',
+  nodes: [agent('help', 'general_help', ['search_knowledge']), { id: 'bye', type: 'end' }],
+  edges: [edge('help', 'timeout', 'bye'), edge('help', 'max_turns', 'bye')],
+};
+// The id the editor gives the first added Hand to a person step (`${type}_${n}`, synapse/console/web/src/features/flows/editor/state.ts).
+export const J7_ADDED = 'escalate_1';
+export function j7EndState() {
+  const g = clone(J7_STARTER);
+  g.nodes.push({ id: J7_ADDED, type: 'escalate', queue: 'general' });
+  g.edges.find((e) => e.from === 'help' && e.event === 'timeout').to = J7_ADDED;
+  return g;
+}
+
 // What the UI edit of each editing demo produces from STARTER. Used to prove offline that the saved draft is valid, and to check the saved result.
 export function endState(demo) {
   const g = clone(STARTER);

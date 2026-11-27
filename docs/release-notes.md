@@ -11,6 +11,7 @@ Owner ruling 2026-11-23: a test call is a real call through the flow's real tool
 | What | Effect | Action |
 |---|---|---|
 | Test calls | `sim.run` (the Caller simulator and `/api/sim/*`) is held only by admin and superuser, the roles that may draft flows. Agents and supervisors lose the Caller simulator page and get 403 `forbidden` on `/api/sim/*` | Tell supervisors and agents who used the simulator; an admin places test calls now |
+| Real-call warning | Every new test call in the Caller simulator asks first ("Place a real test call?"). It is a UI step only, not a server check: the server gate is `sim.run`. Switching a chat to a voice leg is the same, already confirmed call and does not ask again | None |
 | Added steps | The flow editor names an added step `say_1`, not `say-1`, so a flow with an added step can be saved | Rebuild the console image |
 
 ### Rollback

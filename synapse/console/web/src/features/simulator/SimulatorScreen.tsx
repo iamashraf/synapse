@@ -16,7 +16,8 @@ function Forbidden() {
 export default function SimulatorScreen() {
   const query = useLines();
   const raw = useCaller();
-  // Every way to place a call (Start, Call again, New chat, Try again) asks first: a test call is a real call.
+  // Every way to place a new call (Start, Call again, New chat, Try again) asks first: a test call is a real call.
+  // UI only: the server gate is sim.run (admin, superuser). Switching a chat to a voice leg is the same, already confirmed call (CallerViews).
   const [asked, setAsked] = useState<Target | null>(null);
   const c = { ...raw, start: (next: Target) => { setAsked(next); return Promise.resolve(); } };
   const stage = useRef<HTMLDivElement>(null);

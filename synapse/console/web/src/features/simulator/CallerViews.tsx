@@ -301,6 +301,7 @@ export function Live({ c }: { readonly c: Caller }) {
               <div className="col g3">
                 {chat ? (
                   <>
+                    {/* Switch to a call (and its Try again) adds a voice leg to this chat: the same test call, already confirmed in the real-call dialog, so it does not ask again. */}
                     {c.switchError && (
                       <Banner tone="danger" title={ch.stillInChat} action={<Button onClick={() => { void c.switchToCall(); }}>{ch.tryAgain}</Button>}>{ch.switchFailed}</Banner>
                     )}

@@ -695,9 +695,9 @@ def test_every_worker_service_env_has_knowledge_url():
         assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
 
 
-def test_demo_agent_has_mem_limit_2g_and_no_swap_on_top():  # memswap 3g (b5dc6b5a) became 2g: swap on the voice path adds latency
+def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
     agent = demo_doc()["services"]["agent"]
-    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "2g"
+    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
 
 
 # The rendered limits: every file compose() passes for a flag set, merged per key in argument order (a later file wins a scalar).
@@ -725,7 +725,7 @@ def test_every_rendered_service_has_a_memory_limit_and_swap_never_below_it(tmp_p
     assert not [n for n, s in got.items() if "memswap_limit" in s and size(s["memswap_limit"]) < size(s["mem_limit"])]  # podman refuses swap < memory
 
 
-VOICE_NO_SWAP = {("0", "livekit"), ("1", "livekit"), ("1", "tts"), ("1", "agent")}  # base tts 2g and agent 1g record OOMs: they keep swap
+VOICE_NO_SWAP = {("0", "livekit"), ("1", "livekit"), ("1", "tts")}  # base tts 2g and agent 1g record OOMs; the demo agent keeps its 3g until after the demo recording
 
 
 @pytest.mark.parametrize("demo,mtls", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])

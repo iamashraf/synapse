@@ -55,7 +55,15 @@ Step 9's recreate also mounts `deploy/langfuse-clickhouse-system-log-ttl.xml`: C
 ```sh
 podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run/secrets/langfuse_clickhouse_password)" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query "SYSTEM FLUSH LOGS; SELECT count() FROM system.tables WHERE database = '"'"'system'"'"' AND create_table_query LIKE '"'"'%toIntervalDay(7)%'"'"'"'
 ```
-- It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), which the image writes at `trace` level, rotated at 1000M with 10 kept.
+- It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), not the tables.
+
+### To agree with sibling project: ClickHouse text-log growth
+
+Not changed. The `langfuse_clickhouse_logs` volume was 2.1 GB on 2026-11-27. The pinned image writes `clickhouse-server.log` and `clickhouse-server.err.log` at `trace` level, rotated at 1000M with 10 kept, so the two can reach about 20 GB. A candidate fix is a `<logger><size>100M</size><count>3</count></logger>` element in the same config.d file (checked offline: the merged config shows 100M x 3), applied at the same recreate. It changes what is kept on a Langfuse volume, so it needs sibling project's agreement first.
+
+### For the next planned app rebuild: a stage label on the web stage
+
+Add `LABEL com.synapse.stage=web` under the `FROM ... AS web` line of `deploy/synapse.Dockerfile`, and add that file to `test_every_named_build_stage_carries_a_static_stage_label`. It is not in now: `scripts/app_src_id.sh` hashes that Dockerfile, so the edit makes the live synapse-app image read as stale, and `stack.sh recreate` of callstate, console, memory or agent then refuses until a rebuild and a down/up.
 
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 

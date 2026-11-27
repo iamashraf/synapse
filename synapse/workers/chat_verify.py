@@ -123,6 +123,8 @@ class ChatVerifyGate:
             return self._end(V.REFUSED)
         self._post("agent", RETRY[kind])
         await self._client.chat_expect(kind)
+        if self.stopped:  # stopped while the re-ask was on its way: it may have landed after run() closed the field, so close it again
+            await self._client.chat_expect("none")
 
     async def _ask(self, kind: str, say: bool = True) -> None:
         await self._client.chat_expect(kind)  # before the line: only then can the caller's answer be taken as a secret

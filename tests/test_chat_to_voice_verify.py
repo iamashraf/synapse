@@ -31,6 +31,7 @@ class Session:
 
 class VoiceRig(Rig):
     """The Rig with real CallDeps (switch_to_voice needs channel and lines) and a recorder in place of the voice steps."""
+    task = None
 
     async def start(self, run=True):
         await self.start_call()
@@ -291,3 +292,20 @@ async def test_a_gate_stopped_before_it_runs_returns_at_once_and_asks_nothing(r)
     switch_to_voice(Session(), r.deps, SWITCH)
     await asyncio.wait_for(r.gate.run(), 5)  # never waits out its 360 s
     assert ("agent", V.ASK_ID) not in r.posts and r.gate.step is None and "chat_expect" not in r.app.state.calls[r.cid]
+
+
+
+@voice_rig
+async def test_a_switch_while_a_date_re_ask_is_on_its_way_leaves_no_ask_open(r):
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    entered, go = paused(r, "chat_expect", when=lambda kind: kind == "dob")  # the re-ask after an unreadable date
+    typing = asyncio.create_task(r.type("sometime in spring"))
+    await asyncio.wait_for(entered.wait(), 5)
+    switch_to_voice(Session(), r.deps, SWITCH)
+    await asyncio.wait_for(r.task, 5)  # run() closes the field first
+    go.set()
+    await typing  # then the re-ask lands
+    await asyncio.sleep(0.05)
+    assert "chat_expect" not in r.app.state.calls[r.cid] and r.gate.step is None

@@ -2,7 +2,7 @@
 
 > Status: recording pending. The spec and `narration.json` are ready and dry-run against the fixture console. No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. Then they roll back to the old steps and publish that. About 6 minutes (45 lines, 538 words), narrated, one screen. That is over the 5 minute target: the test chat chapter is the one to cut if the take runs long.
+An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. Then they roll back to the old steps and publish that. About 6 minutes (47 lines, 566 words), narrated, one screen. That is over the 5 minute target: the test chat chapter is the one to cut if the take runs long.
 
 A flow is the script the assistant follows on a phone line. Each version is numbered and kept.
 
@@ -32,10 +32,10 @@ Every beat is narrated (`n.show` or `n.point`); bare lines are only the cold ope
 | Chapter | Editor functions used on camera |
 |---|---|
 | Open the flow | Call flows list, Show versions, Open a version, the canvas (step cards, outcome chips) |
-| Add a step | Add step, the "Add a step" list (step kinds in plain words), the dock's Parameters tab, a typed field (Queue) |
+| Add a step | Add step, the "Add a step" list (step kinds in plain words), Tidy (lays out and fits), the dock's Parameters tab, a typed field (Queue) |
 | The editor stops a broken flow | The step's Issues list, Save draft blocked with its reason (hover tooltip), the problem count in the bar |
 | Connect it and save | Select a step on the canvas, the Connections tab, an outcome row's "Goes to", the live check ("No problems"), Save draft, the Draft state pill |
-| Review, then publish | View switch to Changes, the Added mark on the canvas, Publish from Review actions, the publish dialog (what is in it, which phone numbers), gate check results |
+| Review, then publish | View switch to Changes, a change card that finds its step on the canvas, the Added mark, Publish from Review actions, the publish dialog (what is in it, which phone numbers), gate check results |
 | Test it in a chat | Lines: Change the version a number runs; Caller simulator chat (outside the editor) |
 | Roll back | View switch to Versions, the versions table, Roll back and its dialog, Publish from the bar |
 
@@ -49,7 +49,7 @@ Editor functions this demo does not use, and where they are exercised instead:
 | Opening line, Turn limit, Tools checklist | Spec 05 |
 | Compare with an older version | Spec 09 |
 | Reject with a reason | Spec 11 (not updated: it only uses the bar button and dialog, whose names are unchanged) |
-| Search (Ctrl K), List view, Tidy, Return paths, zoom and fit, minimap | None |
+| Search (Ctrl K), List view, Return paths, zoom and fit, minimap | None |
 | Hover toolbar (Duplicate, Delete step, Make start step), Step actions menu | None |
 | Collect options editor, read-only state, the "newer version saved" conflict strip, the leave-without-saving dialog | None |
 
@@ -60,6 +60,15 @@ Editor functions this demo does not use, and where they are exercised instead:
 - A role without `flows.draft` or `flows.publish` (the editor shows "Read only" and hides Publish). Not taken.
 - Reject with a reason, Builder chat drafts, two admins saving at once, the call path on the call detail page.
 - A test-only phone number. None exists on the live stack and none is added. The take binds a public number for about a minute.
+
+## Screen issues seen in the fixture dry run (1280 by 720)
+
+Read from frames at each cue plus 1 s. Not fixed here: they are console layout, not demo code.
+
+- Connections tab: the event select of each outcome row is too narrow, so "Hand off: human" shows as "Ha..." and "H". The take lights only the "Timed out" row, which reads in full.
+- Lines table, Runs column: a long flow name breaks mid-word ("lost_card_l ine"). The live name `j7_help_line` is shorter; unverified. Never lit.
+- Flows list, Flow column: the same mid-word break for long names ("lost_card_li ne"). Not lit.
+- A step added from the "Add a step" list lands below the others, half off the canvas. The take presses Tidy right after, and asserts the step is fully in view.
 
 ## Chapters
 

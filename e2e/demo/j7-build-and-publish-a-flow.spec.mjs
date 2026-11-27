@@ -18,9 +18,10 @@ const ID = 'j7-build-and-publish-a-flow';
 const FLOW = FIXTURES ? 'lost_card_line' : J7_FLOW;
 const HELP = FIXTURES ? 'front' : 'help';
 const QUEUE = FIXTURES ? 'cards' : 'general'; // live: a free text name; fixture: a Select with its own queues
-const LINE = process.env.DEMO_LINE ?? (FIXTURES ? 'branch' : 'general'); // a public number; live `general` is "Branch hours and fees"
+const LINE = process.env.DEMO_LINE ?? (FIXTURES ? 'main' : 'general'); // a public number; live `general` is "Branch hours and fees"
 const QUESTION = 'What are your branch opening hours?';
 const short = (v) => `v${Number(v.slice(1))}`; // formatVersion: v007 -> v7
+const raw = (v) => `v${v.slice(1).padStart(3, '0')}`; // back: v7 -> v007 (the API and the Select values)
 
 test(`${ID} add a step, check, review, publish, test in a chat, roll back`, async ({ kase }) => {
   test.setTimeout(15 * 60 * 1000);
@@ -34,7 +35,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
     a = api(context, await signIn(context, 'demo-admin-sup'));
     W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
     const base = FIXTURES ? { version: 'v005' } : await ensureShape(a, W, J7_STARTER);
-    let label = 'Branch line', usual = { flow: 'branch-hours', version: 'v001' };
+    let label = 'Main line', usual = { flow: 'card-lost', version: 'v002' }; // fixture: a public line on a published version (a Draft cannot be bound back)
     if (!FIXTURES) {
       const line = await getLine(a, LINE);
       expect(line, `line ${LINE}`).toBeTruthy();
@@ -78,6 +79,13 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       const person = page.getByRole('option', { name: 'Add step: Hand to a person' });
       await n.show('pick-person', person, async () => { await clearPointer(page); await person.click(); }, { actAt: 1200 });
       await expect(inspector(page).getByRole('heading', { name: J7_ADDED, level: 3 })).toBeVisible(); // the server's id rule: escalate_1, never escalate-1
+      const tidy = page.getByRole('group', { name: 'Canvas tools' }).getByRole('button', { name: /^Tidy/ });
+      await n.show('tidy', tidy, () => tidy.click(), { actAt: 2600, hold: 1500 }); // an added step lands below the others, half off the canvas; Tidy lays out and fits
+      const added = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${J7_ADDED}, `) });
+      // fixture only: the stand-in lost_card_line is wide, Tidy stops at the 75 percent floor and leaves the start step off the canvas. The live three-step flow fits.
+      if (FIXTURES) for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Zoom out' }).click();
+      await expect(added).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${HELP}, `) })).toBeInViewport({ ratio: 1 });
       const queue = field(page, 'Queue');
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
@@ -132,8 +140,13 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await n.show('changes-tab', changesTab, () => changesTab.click(), { actAt: 2200 });
       const title = page.getByRole('heading', { name: /^Changes from v\d+ to v\d+$/ });
       await expect(title).toBeVisible({ timeout: 15000 });
-      edited = (await title.innerText()).match(/to (v\d+)$/)[1];
-      await n.point('added-card', page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${J7_ADDED},.*added$`) }), { hold: 2000 });
+      edited = raw((await title.innerText()).match(/to (v\d+)$/)[1]);
+      const change = page.getByRole('region', { name: 'Changes' }).getByRole('button', { name: new RegExp(`^Added ${J7_ADDED}\\b`) });
+      await n.show('find-change', change, () => change.click(), { actAt: 2400, hold: 1500 }); // a change card selects its step and centres the canvas on it
+      const addedCard = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${J7_ADDED},.*added$`) });
+      const [box, stage] = [await addedCard.boundingBox(), await page.getByRole('group', { name: 'Flow canvas' }).boundingBox()];
+      expect(box.x >= stage.x && box.x + box.width <= stage.x + stage.width && box.y + box.height <= stage.y + stage.height, 'the added step is fully on the canvas, not under the dock').toBe(true);
+      await n.point('added-card', addedCard, { hold: 2000 });
       const publish = page.getByRole('group', { name: 'Review actions' }).getByRole('button', { name: /^Publish v\d+$/ });
       await n.show('publish', publish, () => publish.click(), { actAt: 1800 });
       const dialog = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
@@ -164,8 +177,10 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(bind.dialog.getByText(/This switches it to a different flow\./)).toBeVisible();
       W.guard();
       W.add({ what: 'UI bind', line: LINE, from: orig ?? null, to: { flow: FLOW, version: edited } });
-      await n.show('switch', bind.confirm, async () => { await clearPointer(page); await bind.confirm.click(); }, { actAt: 3000 });
-      await expect(page.getByText(`${label} updated.`)).toBeVisible({ timeout: 20000 });
+      await n.show('switch', bind.confirm, async () => {
+        await clearPointer(page); await bind.confirm.click();
+        await expect(page.getByText(`${label} updated.`)).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold
+      }, { actAt: 3000 });
       if (!FIXTURES) expect((await getLine(a, LINE)).flow).toBe(J7_FLOW);
 
       await nav(page, 'Caller simulator');
@@ -193,9 +208,11 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
       const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let back;
-      await n.show('restore', change, async () => { await clearPointer(page); back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/); await back.confirm.click(); }, { actAt: 2500 });
-      W.add({ what: 'UI bind (back)', line: LINE, to: usual });
-      await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 });
+      await n.show('restore', change, async () => { await clearPointer(page); back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
+        W.add({ what: 'UI bind (back)', line: LINE, to: usual });
+        await back.confirm.click();
+        await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold
+      }, { actAt: 2500 });
       await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(usual.flow);
     });
 
@@ -203,7 +220,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await chapterCard(page, n, { num: 7, title: 'Roll back' });
       await nav(page, 'Flows');
       await page.getByRole('button', { name: `Show versions of ${FLOW}` }).click();
-      await page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: `Open ${FLOW} ${edited}` }).click();
+      await page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: `Open ${FLOW} ${short(edited)}` }).click();
       await expect(page.getByRole('tablist', { name: 'View' })).toBeVisible({ timeout: 30000 });
       const versionsTab = page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Versions' });
       await n.show('versions-tab', versionsTab, () => versionsTab.click(), { actAt: 2800 });

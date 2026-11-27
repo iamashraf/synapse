@@ -775,20 +775,28 @@ ensure_secrets() {
   echo "ensure-secrets ok"
 }
 
+# "parent sidecar" per service with network_mode: service:<parent>, from every compose file (layered or not)
+netns_sharers() {
+  awk '/^services:/ { in_s = 1; next } /^[^ #]/ { in_s = 0 } in_s && /^  [a-z][a-z-]*:/ { svc = $1; sub(":", "", svc) }
+    in_s && /^    network_mode:/ { v = $0; gsub(/["'"'"' ]/, "", v); sub(/^network_mode:/, "", v); if (v ~ /^service:/) print substr(v, 9), svc }' \
+    "$ROOT"/deploy/compose*.yaml
+}
+
 # Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
 # Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
   # the base file plus the overlays the caller's env layers (the same conditions as compose); livekit-tls and langfuse-tls are always named
   # because rotate's fallback line lists livekit-tls without an overlay
-  known=" livekit-tls langfuse-tls"
+  layered=""
   for f in compose.yaml \
     $([ "${STACK_MTLS:-0}" = 1 ] && echo compose.mtls.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml); do
-    known="$known $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
+    layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
   done
+  known=" livekit-tls langfuse-tls$layered"
   prof=""; list=""
   for s in "$@"; do
     [ -n "$(printf %s "$s" | tr -d ' \t')" ] || { echo "recreate: empty service name; nothing done" >&2; exit 2; }
@@ -796,12 +804,6 @@ recreate() {
     case "$s" in studio | studio-assistant) prof=1 ;; esac
     list="$list $s"
   done
-  # langfuse-tls and livekit-tls share their upstream's network namespace, so each must follow it
-  if [ "${STACK_MTLS:-0}" = 1 ]; then
-    for pair in langfuse-web:langfuse-tls livekit:livekit-tls; do
-      case " $list " in *" ${pair%:*} "*) case " $list " in *" ${pair#*:} "*) ;; *) list="$list ${pair#*:}" ;; esac ;; esac
-    done
-  fi
   # as in up: recreating call-state or a worker onto a newer image alone would leave the others on older code
   case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "*)
     app_image_ids
@@ -810,6 +812,30 @@ recreate() {
       exit 1
     fi ;;
   esac
+  # read-only pre-flight, before any file or container changes: orphans warn, a netns parent with its sidecar refuses
+  ps_ok=1; names="$(command podman ps -a --format '{{.Names}}' 2>/dev/null)" || ps_ok=""
+  [ -n "$names" ] || ps_ok=""
+  for s in $list; do
+    printf '%s\n' "$names" | grep -E "^[0-9a-f]+_synapse-$s-[0-9]+\$" | while read -r o; do
+      echo "warning: orphan container $o (a failed recreate's leftover); not removed, ask the owner" >&2
+    done
+  done
+  netns_sharers | while read -r parent side; do
+    case " $list " in *" $parent "*) ;; *) continue ;; esac
+    # podman refuses because the sidecar container exists, so a sidecar left from an earlier mTLS up counts too
+    case " $layered " in *" $side "*) ;; *)
+      if [ -z "$ps_ok" ]; then  # fail closed: without a container list a leftover sidecar cannot be ruled out
+        echo "recreate: podman ps -a gave no container list, so whether $side (shares $parent's network namespace) exists is unknown. Nothing done." >&2
+        exit 2
+      fi
+      printf '%s\n' "$names" | grep -qx "synapse-$side-1" || continue ;;
+    esac
+    echo "recreate: $side shares $parent's network namespace (network_mode: service:$parent). Podman cannot remove $parent while $side exists," >&2
+    echo "so compose would stop $parent and then fail, leaving it down and an orphan container behind. Nothing done." >&2
+    echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+    exit 2
+  done || exit 2
+  [ "${RECREATE_PRECHECK:-}" = 1 ] && { echo "precheck ok: recreate $list would not be refused"; exit 0; }
   placeholders_for_missing
   [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
@@ -821,7 +847,7 @@ recreate() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE..." >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -840,6 +866,7 @@ case "$cmd" in
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
   recreate) recreate "$@" ;;
+  precheck) RECREATE_PRECHECK=1 recreate "$@" ;;  # recreate's refusals only, nothing written or started (rotate runs it before writing)
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

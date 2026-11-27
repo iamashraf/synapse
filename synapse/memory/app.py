@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import mask_display, screen
-from synapse.memory.secret import read_secret_file
+from synapse.providers.secrets import SecretFileError, secret_from_env
 from synapse.specialists import TIERS, meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
@@ -118,6 +118,21 @@ def _outcome(ep: dict) -> str:  # code-derived from the record, never model text
     return "open" if ep.get("pending") else "resolved" if ep.get("done") else "no action"
 
 
+JOB_TOKEN_MIN = 32  # as the staff token (synapse/callstate/staff_auth.py)
+
+
+def read_job_token() -> str | None:
+    """MEMORY_JOB_TOKEN_FILE through the secrets reader (ADR 0110). Unset, unusable, or shorter than JOB_TOKEN_MIN: None, so
+    the job routes answer 503 and the extractor stays off; calls are unaffected. Logs the variable and why, never a value."""
+    try:
+        token = secret_from_env("MEMORY_JOB_TOKEN", required=False)
+    except SecretFileError as e:
+        log.warning("memory job token unusable: %s", e.why)
+        return None
+    value = token.reveal() if token else ""
+    return value if len(value) >= JOB_TOKEN_MIN else None
+
+
 def text_hash(text: str) -> str:
     """The exact-duplicate key: NFKC, lower case, punctuation stripped, spaces collapsed."""
     t = "".join(c for c in unicodedata.normalize("NFKC", text).lower() if not unicodedata.category(c).startswith("P"))
@@ -199,7 +214,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     lock = threading.RLock()
     staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     if job_token is None:
-        job_token = read_secret_file("MEMORY_JOB_TOKEN")
+        job_token = read_job_token()
     jobs_key = (job_token or "").encode()  # the extraction worker's bearer; none: the job routes answer 503
     _store = []
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

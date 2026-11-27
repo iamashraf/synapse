@@ -90,12 +90,17 @@ def test_no_official_default_secret_remains():
     assert [d for d in OFFICIAL_DEFAULTS if d in text] == []
 
 
-def test_every_secret_is_a_required_variable():
+def test_every_credential_is_a_file_and_every_id_a_required_variable():
+    # ids (key ids, the MinIO user) stay required variables; credentials are NAME_FILE paths under /run/secrets (decision 0110)
     bad = [(s, k) for s in LF for k, v in env(s).items()
            if SECRET_KEYS.search(k) and not re.fullmatch(r"\$\{[A-Z_]+:\?[^}]*\}", str(v))]
     assert bad == []  # this also rules out "postgres" or "clickhouse" as a password
-    assert "${LANGFUSE_POSTGRES_PASSWORD:?" in env("langfuse-web")["DATABASE_URL"]
-    assert "${LANGFUSE_REDIS_AUTH:?" in " ".join(svc("langfuse-redis")["command"])
+    assert [k for s in LF for k in env(s) if SECRET_KEYS.search(k) and not k.endswith(("_KEY_ID", "PUBLIC_KEY", "ROOT_USER"))] == []
+    files = {k: v for s in LF for k, v in env(s).items() if k.endswith("_FILE")}
+    assert files and all(v.startswith("/run/secrets/") for v in files.values())
+    assert "DATABASE_URL" not in env("langfuse-web") and env("langfuse-web")["DATABASE_PASSWORD_FILE"] == "/run/secrets/langfuse_postgres_password"
+    redis = " ".join(svc("langfuse-redis")["command"])
+    assert "--requirepass" not in redis and "/run/secrets/langfuse_redis_auth" in redis  # the password is a config file on /tmp, never argv
 
 
 def test_synapse_services_do_not_depend_on_langfuse():
@@ -121,8 +126,8 @@ def test_health_checks_prove_what_their_names_say():
     assert "os').hostname()+':3030/api/health')" in probe("langfuse-worker")
     # redis: a PONG is required (NOAUTH exits 0), and the password reaches redis-cli through the environment, not argv
     assert svc("langfuse-redis")["healthcheck"]["test"][0] == "CMD-SHELL"
-    assert probe("langfuse-redis") == "redis-cli ping | grep -qx PONG"
-    assert "-a" not in probe("langfuse-redis").split() and env("langfuse-redis")["REDISCLI_AUTH"].startswith("${LANGFUSE_REDIS_AUTH:?")
+    assert probe("langfuse-redis") == 'REDISCLI_AUTH="$$(cat /run/secrets/langfuse_redis_auth)" redis-cli ping | grep -qx PONG'
+    assert "-a" not in probe("langfuse-redis").split() and "environment" not in svc("langfuse-redis")
     # clickhouse: an authenticated query, not /ping (liveness only); credentials come from the environment
     assert "SELECT 1" in probe("langfuse-clickhouse") and "/ping" not in probe("langfuse-clickhouse")
     assert "--password" not in probe("langfuse-clickhouse")
@@ -167,7 +172,8 @@ def test_tracing_env_on_the_three_tracing_services():
     for s in ("callstate", "memory", "agent"):
         e = env(s)
         assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
-        assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY"].startswith("${LANGFUSE_SECRET_KEY:?")
+        assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse_secret_key"
+        assert "LANGFUSE_SECRET_KEY" not in e and "langfuse_secret_key" in svc(s)["secrets"]
         assert "offline" in svc(s)["networks"]  # langfuse-web is on offline
     assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
     assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")
@@ -184,7 +190,11 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
 def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
-    assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert "TEST_RESET_TOKEN" not in e and "TEST_RESET_TOKEN_FILE" not in e and "test_reset_token" not in svc("callstate")["secrets"]
+    test = yaml.safe_load((ROOT / "deploy" / "compose.test.yaml").read_text())["services"]  # the test posture's overlay mounts it
+    assert test == {"callstate": {"environment": {"TEST_RESET_TOKEN_FILE": "/run/secrets/test_reset_token"}, "secrets": ["test_reset_token"]}}
+    stack = (ROOT / "scripts" / "stack.sh").read_text()
+    assert '[ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && set -- -f "$ROOT/deploy/compose.test.yaml" "$@"' in stack
     assert e["TEST_READ_DELAY"] == "${TEST_READ_DELAY:-}"  # empty: no delay
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
 
@@ -714,4 +724,4 @@ def test_memory_job_token_is_a_file_secret_in_memory_and_agent_only():
     assert env("memory")["MEMORY_JOB_TOKEN_FILE"] == env("agent")["MEMORY_JOB_TOKEN_FILE"] == "/run/secrets/memory_job_token"
     assert not any("MEMORY_JOB_TOKEN" in env(n) for n in services())  # never a plain value
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["memory_job_token"]
-    assert top == {"file": "../.secrets/memory/job_token"}
+    assert top == {"file": "${SECRETS_DIR:-../.secrets}/memory/job_token"}

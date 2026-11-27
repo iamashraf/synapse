@@ -33,6 +33,19 @@ def test_endpoint_without_keys_stops_startup():
             make_provider("svc", env={k: v for k, v in KEYS.items() if k != drop})
 
 
+def test_secret_key_from_file_and_plain_refused_under_strict(tmp_path):
+    p = tmp_path / "sk"
+    p.write_text("sk-lf-y\n")
+    p.chmod(0o600)
+    env = {"LANGFUSE_HOST": "http://lf:3000", "LANGFUSE_PUBLIC_KEY": "pk-lf-x", "LANGFUSE_SECRET_KEY_FILE": str(p),
+           "SYNAPSE_REQUIRE_SECRET_FILES": "1"}
+    assert make_provider("svc", env=env) is not None
+    with pytest.raises(ValueError, match="LANGFUSE_SECRET_KEY"):
+        make_provider("svc", env={**KEYS, "SYNAPSE_REQUIRE_SECRET_FILES": "1"})
+    with pytest.raises(ValueError, match="both"):
+        make_provider("svc", env={**env, "LANGFUSE_SECRET_KEY": "sk-lf-y"})
+
+
 def test_exporter_headers_for_v4():
     h = exporter_headers("pk-lf-x", "sk-lf-y")
     assert h["x-langfuse-ingestion-version"] == "4"
@@ -182,3 +195,11 @@ def test_livekit_exports_lk_pii_attributes_when_pii_allowed(livekit_tracer):
     with tracer.start_as_current_span("s", attributes={"lk.pii.x": "v"}):
         pass
     assert exp.get_finished_spans()[0].attributes["lk.pii.x"] == "v"
+
+
+def test_memory_main_refuses_a_plain_credential_under_strict(monkeypatch):
+    from synapse.memory.__main__ import main
+    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-y")
+    with pytest.raises(ValueError, match="LANGFUSE_SECRET_KEY"):
+        main()

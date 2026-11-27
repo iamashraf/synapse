@@ -4,6 +4,7 @@ import threading
 import time
 
 from synapse.memory.app import create_app
+from synapse.providers.secrets import check_secret_env
 from synapse.serving import serve
 from synapse.tls import policies, switch
 from synapse.tls.asgi import Listener
@@ -32,6 +33,7 @@ def _sweep_daily(app) -> None:
 
 
 def main() -> None:
+    check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     listeners = build_listeners()
     app = create_app()
     threading.Thread(target=_sweep_daily, args=(app,), daemon=True, name="memory-retention").start()

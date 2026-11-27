@@ -13,8 +13,7 @@ from opentelemetry import trace
 from pydantic import TypeAdapter, ValidationError
 
 from synapse.guard import mask_display, quote_untrusted
-from synapse.memory.app import FactOp
-from synapse.memory.secret import read_secret_file
+from synapse.memory.app import FactOp, read_job_token
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER
 
@@ -116,7 +115,7 @@ def loop(http, model, stop: threading.Event, idle: float = IDLE, backoff_max: fl
 
 def start(env=os.environ, model=None) -> threading.Thread | None:
     """The extractor thread, or None when it cannot run: no job token file, or the role refused. Calls are unaffected."""
-    token = read_secret_file("MEMORY_JOB_TOKEN")
+    token = read_job_token()
     if not token:
         log.info("memory extraction off: no usable MEMORY_JOB_TOKEN_FILE")
         return None

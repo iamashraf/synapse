@@ -30,7 +30,7 @@ def test_registry_names_are_unique_and_data_tied_rows_carry_a_refusal():
     names = [c.name for c in REGISTRY]
     assert len(names) == len(set(names))
     tied = [c for c in REGISTRY if c.safety == "data-tied"]
-    assert len(tied) == 6
+    assert len(tied) == 9
     assert all(c.refusal for c in tied)
     with pytest.raises(KeyError):
         by_name("nope")
@@ -38,7 +38,7 @@ def test_registry_names_are_unique_and_data_tied_rows_carry_a_refusal():
 
 def test_env_keys_match_stack_sh():
     lf = re.search(r'^LF_KEYS="([^"]*)"', STACK, re.M).group(1).split()
-    assert ENV_KEYS == ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", *lf)
+    assert ENV_KEYS == ("LIVEKIT_API_KEY", *lf)
 
 
 def test_regenerable_matches_stack_sh():
@@ -53,10 +53,18 @@ def test_every_consumer_is_a_compose_service():
 
 
 def test_file_locations_match_compose_secrets():
-    files = [c for c in REGISTRY if c.kind == "file" and c.safety == "roll-safe"]  # dob-pepper lives in compose.demo.yaml
-    assert len(files) == 5
+    files = [c for c in REGISTRY if c.kind == "file" and c.name not in ("dob-pepper", "viewer-password")]  # pepper: compose.demo.yaml; viewer: seeded by stack.sh, not mounted
+    assert len(files) == 17
     for c in files:
-        assert f"../{c.location}" in COMPOSE, c.name
+        rest = c.location.removeprefix(".secrets/")
+        assert f"../{c.location}" in COMPOSE or f"${{SECRETS_DIR:-../.secrets}}/{rest}" in COMPOSE, c.name
+
+
+def test_registry_file_rows_match_stack_sh_secret_files():
+    pairs = re.search(r'^SECRET_FILES="([^"]*)"', STACK, re.M).group(1).split()
+    in_stack = {f".secrets/{p.split('=', 1)[1]}" for p in pairs}
+    in_registry = {c.location for c in REGISTRY if c.kind == "file" and c.location.startswith((".secrets/langfuse/", ".secrets/livekit/", ".secrets/callstate/", ".secrets/memory/"))}
+    assert in_registry == in_stack
 
 
 def test_fake_runner_and_ctx_helpers(tmp_path):

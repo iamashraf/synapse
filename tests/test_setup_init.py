@@ -89,14 +89,13 @@ def test_init_never_prints_a_secret_value(tmp_path):
 def test_init_refuses_a_missing_nonregenerable_key_when_volumes_exist(tmp_path):
     ctx, paths, _, _, _ = world(tmp_path, volumes="synapse_langfuse_pg")
     values = seed_secrets(paths)
-    lines = [ln for ln in paths.env_file.read_text().splitlines() if not ln.startswith("LANGFUSE_SALT=")]
-    paths.env_file.write_text("\n".join(lines) + "\n")
+    (paths.root / ".secrets/langfuse/salt").unlink()
     before = paths.env_file.read_bytes()
     assert go(ctx, "--leaf-hours", "336") == 3
     assert not (paths.pki_dir / "leaf_hours").exists()
     text = ctx.out.getvalue() + ctx.err.getvalue()
     assert "init refused: LANGFUSE_SALT; no Langfuse value was written" in text and HINT not in text and "init stopped" not in text
-    assert paths.env_file.read_bytes() == before
+    assert paths.env_file.read_bytes() == before and not (paths.root / ".secrets/langfuse/salt").exists()
     assert_no_leak(text, values)
 
 

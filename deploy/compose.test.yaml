@@ -1,0 +1,8 @@
+# Test posture only: scripts/stack.sh layers this file when SYNAPSE_TEST_POSTURE=1 (`up --test`), so the product posture never
+# mounts the bank-reset credential (decision 0110). call-state reads it only when SYNAPSE_TEST_POSTURE=1, and refuses to start
+# in that posture without it. The secret itself is declared in compose.yaml.
+services:
+  callstate:
+    environment:
+      TEST_RESET_TOKEN_FILE: /run/secrets/test_reset_token  # POST /test/reset_bank's credential
+    secrets: [test_reset_token]

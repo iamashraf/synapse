@@ -77,6 +77,14 @@ def test_job_routes_answer_503_without_a_token(tmp_path):
     assert TestClient(app).post("/jobs/claim", headers=JOB).status_code == 503
 
 
+def test_a_plain_job_token_is_refused_under_strict_secrets(tmp_path, monkeypatch):
+    monkeypatch.delenv("MEMORY_JOB_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("MEMORY_JOB_TOKEN", "j" * 40)
+    monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert c.post("/jobs/claim", headers={"Authorization": "Bearer " + "j" * 40}).status_code == 503  # fail closed, no crash
+
+
 def test_job_token_is_read_from_its_file(tmp_path, monkeypatch):
     (tmp_path / "jt").write_text("j" * 40 + "\n")
     monkeypatch.setenv("MEMORY_JOB_TOKEN_FILE", str(tmp_path / "jt"))

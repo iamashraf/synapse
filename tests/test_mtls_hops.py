@@ -117,7 +117,8 @@ def test_mutant_a_hop_reverted_to_http_fails(service, key, plain):
 
 def test_mutant_a_store_port_reopened_in_plain_fails():
     s = merged()
-    s["langfuse-redis"]["command"] = [w for w in s["langfuse-redis"]["command"] if w != "--tls-auth-clients"]
+    c = s["langfuse-redis"]["command"]
+    s["langfuse-redis"]["command"] = [*c[:2], c[2].replace("--tls-auth-clients yes", "")]
     assert not _redis_mutual_only(s)
 
 
@@ -125,6 +126,8 @@ def test_mutant_a_store_port_reopened_in_plain_fails():
 
 def _redis_mutual_only(s):
     c = s["langfuse-redis"]["command"]
+    if c[:2] == ["sh", "-c"]:  # decision 0110: the shell writes the password file, then execs redis-server with these flags
+        c = c[2].split("exec redis-server", 1)[1].split()
     return c[c.index("--port") + 1] == "0" and "--tls-port" in c and c[c.index("--tls-auth-clients") + 1] == "yes" if "--tls-auth-clients" in c else False
 
 
@@ -134,7 +137,7 @@ def test_langfuse_stores_are_tls_only():
     for svc in ("langfuse-web", "langfuse-worker"):
         e = s[svc]["environment"]
         assert e["REDIS_TLS_ENABLED"] == "true" and e["REDIS_TLS_CERT_PATH"] and e["REDIS_TLS_KEY_PATH"]
-        assert "sslmode=require" in e["DATABASE_URL"] and "sslaccept=strict" in e["DATABASE_URL"]
+        assert "DATABASE_URL" not in e and "sslmode=require" in e["DATABASE_ARGS"] and "sslaccept=strict" in e["DATABASE_ARGS"]  # appended in-container (0110)
         assert "secure=true" in e["CLICKHOUSE_MIGRATION_URL"] and "skip_verify" not in e["CLICKHOUSE_MIGRATION_URL"]
         assert e["CLICKHOUSE_URL"].startswith("https://") and e["SSL_CERT_FILE"] and e["NODE_EXTRA_CA_CERTS"]
     hba = (DEPLOY / "langfuse-pg_hba.conf").read_text()

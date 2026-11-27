@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from synapse.providers.roles import role_names_valid
+from synapse.providers.secrets import ConfigError  # noqa: F401  defined there so the secret reader imports the stdlib only
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 64 * 1024
@@ -18,10 +19,6 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}")  # fullmatch: a tra
 ENTRY_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
 SECRET_FIELDS = frozenset({"api_key", "apikey", "key", "token", "password", "secret", "authorization",
                            "access_token", "auth_token", "bearer"})
-
-
-class ConfigError(ValueError):
-    """The message names the file, the entry and the field. It never holds a configured value."""
 
 
 class _Strict(BaseModel):

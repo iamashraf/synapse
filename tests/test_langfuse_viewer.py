@@ -20,10 +20,12 @@ case "$*" in
 esac
 """)
     (b / "podman").chmod(0o755)
-    (tmp_path / ".env").write_text(f"LANGFUSE_VIEWER_PASSWORD={PW}\nLANGFUSE_POSTGRES_PASSWORD={PGPW}\n")
+    (tmp_path / "langfuse").mkdir(exist_ok=True)
+    (tmp_path / "langfuse/viewer_password").write_text(PW)
+    (tmp_path / "langfuse/postgres_password").write_text(PGPW)
     text = STACK.read_text()
     body = text[text.index("seed_langfuse_viewer() {"):text.index("ready() {")]
-    r = subprocess.run(["sh", "-c", f'ENV_FILE="{tmp_path}/.env"\n{body}\nseed_langfuse_viewer'], capture_output=True, text=True, timeout=30,
+    r = subprocess.run(["sh", "-c", f'SECRETS_DIR="{tmp_path}"\n{body}\nseed_langfuse_viewer'], capture_output=True, text=True, timeout=30,
                        env={**os.environ, "PATH": f"{b}:{os.environ['PATH']}"})
     return r, (tmp_path / "sql").read_text() if (tmp_path / "sql").exists() else ""
 

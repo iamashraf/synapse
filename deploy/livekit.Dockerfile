@@ -19,6 +19,8 @@
 # version out of this line (see .github/scripts/go-version.sh) so tests and images
 # always run the same runtime.
 FROM golang:1.27.3-alpine3.24@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd AS builder
+# static, so left-over intermediate stages can be found by label later (an ARG value would go stale in the build cache)
+LABEL com.synapse.stage=builder
 
 ARG TARGETPLATFORM
 ARG TARGETARCH

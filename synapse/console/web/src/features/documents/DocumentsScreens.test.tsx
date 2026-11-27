@@ -337,7 +337,7 @@ describe('new edition (K1)', () => {
     fixtureControl.scenario = 'needsAttention';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
-    expect(await screen.findByText('The new edition is approved and the old one withdrawn, but the service needs attention.')).toBeTruthy();
+    expect(await screen.findByText('Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.')).toBeTruthy();
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
   });
   it('an edition refusal keeps the dialog open with the reason', async () => {

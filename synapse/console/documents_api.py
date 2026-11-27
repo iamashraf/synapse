@@ -41,7 +41,7 @@ UNKNOWN = "The result is not known: the service did not answer in time. Check th
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
 # knowledge's 503 `rollback failed`: the withdraw happened but the index could not be rebuilt
 ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
-EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "The new edition is approved and the old one withdrawn, but the service needs attention.")
+EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.")
 # the knowledge service's closed tag set (synapse/knowledge/passages.py DOMAIN_TAGS; a test keeps them equal)
 TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
 Tag = Literal[TAGS]

@@ -457,16 +457,33 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         with index_lock:
             index = rebuild()   # one reference swap: a search in flight keeps the old index
 
+    retry = False   # set by an edition's double fault: the next documents request retries the rebuild once
+
+    def retry_rebuild() -> None:
+        """Off the call path: the console's refresh after the 503 lands here. Under the store lock, so no approve or withdraw interleaves."""
+        nonlocal retry
+        if not retry:
+            return
+        retry = False
+        try:
+            with docstore._lock:
+                reindex()
+            log.warning("index rebuilt after an edition rollback failure")
+        except Exception:
+            log.error("index rebuild retry failed: the edition is live after a restart")
+
     def refused(e: DocRefused) -> JSONResponse:
         code = 404 if e.reason == "not found" else 503 if e.reason in ("write failed", "rollback failed") else 422
         return JSONResponse({"detail": e.reason}, status_code=code)
 
     @app.get("/documents")
     def list_documents():
+        retry_rebuild()
         return {"documents": docstore.list()}
 
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str):
+        retry_rebuild()
         try:
             return docstore.get(doc_id)
         except DocRefused as e:
@@ -484,13 +501,14 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
 
     @app.post("/documents/{doc_id}/approve")
     def approve_document(doc_id: str, body: ApproveBody):
-        nonlocal index
+        nonlocal index, retry
         try:
             out = docstore.approve(doc_id, body.approved_by, reindex, body.supersedes)
         except DocRefused as e:
             if e.reason == "rollback failed":   # the edition is complete on disk but the rebuild failed: stop citing the old one now
                 with index_lock:
                     index = index.without(body.supersedes)
+                retry = True
                 log.error("document edition rollback failed id=%s supersedes=%s", doc_id, body.supersedes)   # both matched to file names by the store
             else:
                 log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text

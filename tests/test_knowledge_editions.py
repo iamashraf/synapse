@@ -133,6 +133,7 @@ def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_and_never_cites_
     assert r.status_code == 503 and r.json() == {"detail": "rollback failed"}
     assert not cited(env, OLD_Q, "wire-fees")   # dropped from the live index at once
     assert cited(env, "monthly fee five pounds", "bank-doc")
+    assert not cited(env, NEW_Q, "wire-fees-v2")   # not live until the index rebuilds
     # on disk the edition is complete: a restart loads the new edition and never the old one
     assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
     assert json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())["superseded_by"] == "wire-fees-v2"
@@ -141,6 +142,33 @@ def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_and_never_cites_
     assert not (env.drafts / "wire-fees-v2.md").exists()
     assert env("GET", "/documents/wire-fees-v2").json()["status"] == "approved"
     assert [d["status"] for d in env("GET", "/documents").json()["documents"] if d["id"] == "wire-fees-v2"] == ["approved"]
+    # the console's refresh (GET /documents) retried the rebuild: the edition is live without a restart
+    assert cited(env, NEW_Q, "wire-fees-v2") and not cited(env, OLD_Q, "wire-fees")
+
+
+def _double_fault(env, monkeypatch):
+    real = os.replace
+    monkeypatch.setattr(docstore.os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError("no")) if Path(b) == env.approved / "wire-fees.md" else real(a, b))
+    env.broken.append(1)
+    assert approve(env).json() == {"detail": "rollback failed"}
+
+
+def test_the_rebuild_is_retried_once_on_the_next_documents_request(env, monkeypatch, caplog):
+    _double_fault(env, monkeypatch)   # broken stays: the retry fails too
+    with caplog.at_level("INFO", logger="synapse.knowledge"):
+        assert env("GET", "/documents").status_code == 200   # the list still answers
+    assert "index rebuild retry failed" in caplog.text
+    env.broken.clear()
+    env("GET", "/documents")
+    assert not cited(env, NEW_Q, "wire-fees-v2")   # once only: a failing rebuild is not hammered on every request
+
+
+def test_a_plain_document_request_never_rebuilds(env, monkeypatch):
+    calls = []
+    env.broken.append(lambda: calls.append(1))   # any rebuild would record a call
+    env("GET", "/documents")
+    env("GET", "/documents/wire-fees")
+    assert calls == []
 
 
 def test_refusals_never_log_the_caller_text(env, caplog):

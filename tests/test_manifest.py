@@ -278,3 +278,18 @@ def test_only_the_two_held_images_may_stay_unapproved_and_only_without_all(tmp_p
         assert run(m, "approved").returncode == 1, extra
     m.write_text(held)
     assert run(m, "approved", "--profile").returncode == 0 and run(m, "approved", "--profile", "otel").returncode == 0  # no flag opens more
+
+
+def test_refs_lists_compose_digest_pins_but_not_an_unapproved_held_image(tmp_path):
+    """setup.sh pulls and stack.sh up requires `refs`: a held image that waits for the owner is neither pulled nor needed."""
+    compose = tmp_path / "compose.yaml"
+    compose.write_text("services:\n  a:\n    image: r/a@sha256:aa\n  otel-collector:\n    image: r/c@sha256:cc\n"
+                       "  jaeger:\n    image: r/j@sha256:jj0\n  b:\n    image: localhost/b:latest\n")
+    m = tmp_path / "m.toml"
+    held = '[[image]]\nname="otel-collector"\nref="r/c@sha256:cc"\napproved={a}\n[[image]]\nname="jaeger"\nref="r/j@sha256:jj0"\napproved=false\n'
+    m.write_text(held.format(a="false"))
+    r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m)}, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.split() == ["r/a@sha256:aa"]
+    m.write_text(held.format(a="true"))  # approved: pulled and required like any other
+    r = subprocess.run([sys.executable, str(SCRIPT), "refs", str(compose)], env={"MANIFEST": str(m)}, capture_output=True, text=True)
+    assert r.stdout.split() == ["r/a@sha256:aa", "r/c@sha256:cc"]

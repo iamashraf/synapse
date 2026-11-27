@@ -7,9 +7,10 @@ With telemetry on, every Synapse service sends spans, metrics and logs to `otel-
 `otel-collector` and `jaeger` sit behind the compose profile `otel`, and the services' collector address lives in `deploy/compose.otel.yaml`. `scripts/stack.sh up` layers neither, so by default nothing exports and nothing waits for a flush.
 
 1. The owner reviews the two `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
-2. The owner sets `approved = true` on both and commits.
-3. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: the overlay and the profile are layered, the two services start and the app services are recreated with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming `otel-collector` or `jaeger`, and a caller's `COMPOSE_PROFILES` is ignored.
-4. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
+2. The owner sets `approved = true` on both and commits. Until then `scripts/setup.sh` does not pull them and `stack.sh up` does not need them (`verify_manifest.py refs`).
+3. If the VM lacks them, `scripts/setup.sh` now pulls both by digest.
+4. `scripts/stack.sh otel` runs `up` with `STACK_OTEL=1`: the overlay and the profile are layered, the two services start and the app services are recreated with the collector's address. It refuses while either entry is unapproved (`verify_manifest.py approved --all`). So does any other compose call naming `otel-collector` or `jaeger`, and a caller's `COMPOSE_PROFILES` is ignored.
+5. Keep `STACK_OTEL=1` on later `up` and `recreate` calls. Without it the services are recreated with telemetry off.
 
 ## Endpoints
 

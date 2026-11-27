@@ -73,3 +73,29 @@ def test_stack_otel_layers_the_overlay_and_the_profile_only_after_the_gate(tmp_p
     assert r.returncode == 0 and "/deploy/compose.otel.yaml --profile otel up -d" in log
     r, log = run(tmp_path / "c", "compose up -d", approved=True)
     assert r.returncode == 0 and "compose.otel.yaml" not in log and "--profile otel" not in log  # off by default
+
+
+@pytest.mark.parametrize("script, start", [("setup.sh", "for ref in $("), ("stack.sh", "  refs=\"$(")])
+def test_the_image_loops_skip_an_unapproved_held_image(tmp_path, script, start):
+    """setup.sh never pulls, and stack.sh up never needs, otel-collector or jaeger before the owner approves them."""
+    text = (REPO / "scripts" / script).read_text()
+    i = text.index(start)
+    loop = text[i:text.index("done", i) + 4]
+    root = tmp_path / "root"
+    (root / "scripts").mkdir(parents=True)
+    (root / "deploy").mkdir()
+    shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
+    shutil.copy(REPO / "deploy" / "compose.yaml", root / "deploy")
+    (root / ".venv" / "bin").mkdir(parents=True)
+    (root / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    b = tmp_path / "bin"
+    b.mkdir()
+    log = tmp_path / "podman.log"
+    (b / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 0\n')
+    (b / "podman").chmod(0o755)
+    env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "MANIFEST": str(REPO / "deploy" / "manifest.toml")}
+    r = subprocess.run(["sh", "-c", f'ROOT="{root}"\n{loop}\n'], capture_output=True, text=True, timeout=30, env=env)
+    assert r.returncode == 0, r.stderr
+    seen = log.read_text()
+    assert "langfuse/langfuse@sha256" in seen  # the loop ran over the other pinned images
+    assert "opentelemetry-collector" not in seen and "jaegertracing" not in seen

@@ -462,7 +462,9 @@ up() {
     "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
   fi
   # the Langfuse images are pinned by digest in compose and pulled by scripts/setup.sh (pull_policy: never)
-  for ref in $(sed -n 's/^    image: \(.*@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/deploy/compose.yaml"); do
+  # an unapproved held otel image is neither pulled nor needed (verify_manifest.py refs); under STACK_OTEL the gate ran first
+  refs="$("$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" refs "$ROOT/deploy/compose.yaml")" || { echo "manifest: cannot list the pinned images" >&2; exit 1; }
+  for ref in $refs; do
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
   done
 

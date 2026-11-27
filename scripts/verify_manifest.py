@@ -1,6 +1,7 @@
 """Check deploy/manifest.toml: recorded SHA-256 of fetched files, and that every entry is approved."""
 import hashlib
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -45,10 +46,20 @@ def load() -> dict:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in {"files", "approved"}:
-        print("usage: verify_manifest.py files [--strict] | approved [--all]")
+    if not argv or argv[0] not in {"files", "approved", "refs"}:
+        print("usage: verify_manifest.py files [--strict] | approved [--all] | refs COMPOSE_FILE")
         return 2
     manifest = load()
+    if argv[0] == "refs":
+        # the digest-pinned images of a compose file that setup.sh pulls and stack.sh up needs: all but a HELD image the owner
+        # has not approved yet (only `stack.sh otel` needs those, after the approval)
+        waiting = {e.get("ref") for e in manifest.get("image", []) if ("image", e.get("name")) in HELD and e.get("approved") is not True}
+        if len(argv) != 2:
+            print("usage: verify_manifest.py refs COMPOSE_FILE")
+            return 2
+        text = Path(argv[1]).read_text()
+        print("\n".join(r for r in re.findall(r"^    image: (\S+@sha256:[0-9a-f]+)$", text, re.M) if r not in waiting))
+        return 0
     if unknown := [k for k in manifest if k not in KINDS]:
         print("\n".join(f"unknown table: {k}" for k in unknown))
         return 1

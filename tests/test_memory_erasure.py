@@ -216,3 +216,14 @@ def test_an_exact_restatement_resets_expiry(env):
     assert job["facts"] == []
     assert result(c, job, [{"op": "add", "text": "prefers email"}]).json() == {"applied": 0, "dropped": 1}
     assert c.app.state.sweep() == 0 and [f["text"] for f in facts(c)] == ["Prefers email"]
+
+
+def test_a_transcript_saved_after_a_staff_forget_queues_no_job_and_no_episode(env):
+    """The forget fence (1 hour): the forgotten call's own hang-up save lands after the erase; nothing may be extracted from it."""
+    c, _, _, data = env
+    assert c.delete("/customers/C1001/memory", headers=STAFF).status_code == 200
+    end_call(c, text=f"caller: my dog is {CANARY}")
+    assert claim(c).json() == {}
+    with sqlite3.connect(data / "m.db") as db:
+        assert db.execute("SELECT count(*) FROM episodes").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)

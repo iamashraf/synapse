@@ -62,7 +62,7 @@
   {"id": "sup-step-freeze", "text": "Then freeze confirm waited for the customer's yes.", "caption": "freeze_confirm: waits for yes"},
   {"id": "sup-transcript", "text": "Below that is the transcript, with both sides of the call.", "caption": "The transcript: both sides"},
   {"id": "sup-withheld", "text": "In the frozen reply, the kard number is withheld.", "caption": "Card number withheld"},
-  {"id": "sup-back", "text": "Back on the wall, the supervisor clicks the second call.", "caption": "Open the second call"},
+  {"id": "sup-back", "text": "Next, the second call: the one verified on the keypad.", "caption": "The second call"},
   {"id": "sup-verified-2", "text": "Here the tier is strong verified. The PIN did that, not the voice.", "caption": "Verification: strong_verified"},
   {"id": "sup-refused", "text": "Refused attempts lists each Voice match that failed, with its time.", "caption": "Refused attempts: voice match"},
   {"id": "limits", "text": "The record shown is the call page. The end kard lists what is not shown.", "caption": "Record shown: the call page"},

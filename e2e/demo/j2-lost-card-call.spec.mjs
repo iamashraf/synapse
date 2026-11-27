@@ -27,7 +27,7 @@ const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.
 const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // the only enrolled caller (C2001); not Cy Demo, which j1 uses
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`; // the enrolled synthetic voice
 const STRANGER = process.env.DEMO_WAVS_STRANGER ?? `${ARTIFACTS}/wav-voice-stranger`; // a second synthetic voice, never enrolled
-const LINES = ['lost', 'id', 'freeze', 'yes-freeze', 'bye'], LINES_STRANGER = ['lost', 'id', 'done'];
+const LINES = ['lost', 'id', 'freeze', 'yes-freeze', 'bye'], LINES_STRANGER = ['lost', 'id', 'done', 'bye'];
 const IDLE_MS = Number(process.env.DEMO_IDLE_MS ?? 25000); // a line is started only if it ends before this much quiet. The one reminder prompt is waited out below, so this is a safety margin only
 const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -110,7 +110,7 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
     point: async (id, ...a) => { await room(id); return nc.point(id, ...a); },
     say: async (id, o) => { await room(id, 600); return nc.say(id, o); },
   };
-  let callId = '', callId2 = '';
+  let callId = '', callId2 = '', callId3 = '';
   const transcriptOf = async (cid) => (await getJson(sup.context, CONSOLE, `/api/calls/${cid}`)).transcript;
   const transcript = () => transcriptOf(callId);
   const agentText = (t, from) => t.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ');
@@ -282,10 +282,11 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await expect(status.getByText('Not yet verified'), 'a new session starts unverified').toBeVisible({ timeout: 30000 });
       const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });
       const before = await liveIds(sup.context, CONSOLE);
-      await nc.show('call-2', together(lineLabel, callBtn), async () => { await lineRadio.check(); await clearPointer(page); await callBtn.click(); }, { actAt: 3500, hold: 200 }); // the click comes at the end of the line: the greeting must not start under the voice
+      let clicked = 0;
+      await nc.show('call-2', together(lineLabel, callBtn), async () => { await lineRadio.check(); await clearPointer(page); clicked = Date.now(); await callBtn.click(); }, { actAt: 3500, hold: 200 }); // the click comes at the end of the line: the greeting must not start under the voice
       await expect(callPanel.getByText('On a call').first()).toBeVisible({ timeout: 60000 });
       callId2 = await newLiveCall(sup.context, CONSOLE, before);
-      await waitAgentTurn(page, 0); // the fixed greeting, then quiet
+      await waitAgentTurn(page, clicked); // this call's greeting, then quiet (lastLoud still holds call 1's last word)
       await call.say('say-lost-2');
       const m1 = (await transcriptOf(callId2)).length;
       const end1 = await speak('lost', STRANGER);
@@ -297,11 +298,13 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       const pad = page.getByRole('group', { name: 'Enter your PIN on this keypad' });
       // three tries (call-state MAX_VOICE_ATTEMPTS): the same ID in a voice that is not enrolled; tagged "id", muted in the published audio
       const tries = ['say-id-2', 'no-match', 'no-match-2'];
-      for (const line of tries) {
+      for (const [i, line] of tries.entries()) {
         await call.say(line);
+        const mt = (await transcriptOf(callId2)).length;
         const endId = await speak('id', STRANGER);
         await nc.clearCaption();
         await listen(endId, `id (stranger, ${line})`);
+        if (i < tries.length - 1) await said(/didn't match/i, mt, `try ${i + 1}: the voice did not match (not a misheard ID, which the next line would misstate)`, callId2);
         if (await pad.isVisible()) break;
       }
       await said(/couldn't verify you by voice/i, m1, 'the voice check gave up after three tries', callId2);
@@ -335,6 +338,9 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await kase.shot(page, '05-pin-verified');
       await centre(status);
       await call.point('pin-ok', status, { hold: 2500 });
+      await call.say('say-bye'); // the call closes on a goodbye, not on whatever the assistant goes on to say
+      const endBye2 = await speak('bye', STRANGER);
+      await listen(endBye2, 'bye (stranger)');
       const end = callPanel.getByRole('button', { name: 'End call', exact: true });
       await centre(end);
       await call.show('end-call-2', end, async () => { await clearPointer(page); await end.click(); }, { actAt: 1300, hold: 300 });
@@ -342,8 +348,8 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await pause(page, 1500);
     });
 
-    // A7 on its own line: chat_to_call_line has no verify tool, so no identity check runs. A chat that started its check keeps the chat gate after the
-    // switch (workers/agent.py switch_to_voice leaves deps.chat_gate set), so a lost-card chat cannot move to a voice check today: see the README
+    // A7 on its own line: chat_to_call_line has no verify tool, so no identity check runs. Read from code, not reproduced: every chat call gets the chat
+    // gate and switch_to_voice (workers/agent.py) leaves it set, so a chat that moves to a call cannot pass the voice check today: see the README
     await test.step('6 start in chat, then call', async () => {
       await chapterCard(page, nc, { num: nextChap(), title: 'Start in chat, then call', subtitle: 'A third call, on the line Chat to call' }, { ms: 2400 });
       const skip = callPanel.getByRole('button', { name: 'Skip', exact: true });
@@ -357,7 +363,7 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       const before = await liveIds(sup.context, CONSOLE);
       await nc.show('chat-q', msg, async () => { await msg.click(); await msg.pressSequentially('What are your branch opening hours?', { delay: 50 }); }, { actAt: 1500, hold: 600 });
       await page.keyboard.press('Enter');
-      const callId3 = await newLiveCall(sup.context, CONSOLE, before); // the chat's call record: the call that follows keeps it
+      callId3 = await newLiveCall(sup.context, CONSOLE, before); // the chat's call record: the call that follows keeps it
       const w0 = await nc.say('wait-chat', { wait: false });
       await expect(bots.first(), 'the assistant answers in the chat').toBeVisible({ timeout: 120000 });
       for (let seen = -1; ;) { // typing dots gone and no new message for 1 s
@@ -380,7 +386,7 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await quiet();
       await kase.shot(page, '06-chat-to-call');
       await centre(kept);
-      await call.point('kept', together(kept, chat.locator('.msg').last()), { hold: 2500 }); // the banner and the kept chat beside it
+      await call.point('kept', kept, { hold: 2500 }); // the typed chat stays on screen beside it
       await call.say('say-bye');
       const endBye = await speak('bye');
       await listen(endBye, 'bye');
@@ -399,11 +405,11 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await chapterCard(s, ns, { num: nextChap(), title: 'Supervisor view', subtitle: 'Check the record. A different seat.' }, { ms: 2400 });
       const ended = s.getByRole('button', { name: 'Ended', exact: true });
       await ns.show('sup-ended', ended, () => ended.click(), { actAt: 2500, hold: 1500, pad: 1 }); // pad 1: the Live button beside it stays clear
-      const rows = s.getByTestId('wall-row');
-      const row1 = rows.filter({ hasText: 'voice_verified' }).first(), row2 = rows.filter({ hasText: 'strong_verified' }).first(), row3 = rows.filter({ hasText: 'Not verified' }).first();
-      await expect(row1, 'the first call is on the wall, voice verified').toBeVisible({ timeout: 60000 });
-      await expect(row2, 'the second call is on the wall, strong verified').toBeVisible({ timeout: 60000 });
-      await expect(row3, 'the chat that became a call is on the wall, not verified').toBeVisible({ timeout: 60000 });
+      const rowOf = (cid) => s.locator(`[data-testid=wall-row][data-call-id="${cid}"]`);
+      const row1 = rowOf(callId), row2 = rowOf(callId2), row3 = rowOf(callId3);
+      for (const [r, what] of [[row1, 'the first call'], [row2, 'the second call'], [row3, 'the chat that became a call']]) await expect(r, `${what} is on the wall`).toBeVisible({ timeout: 60000 });
+      await expect.soft(row1, 'call 1 shows its tier').toContainText('voice_verified');
+      await expect.soft(row2, 'call 2 shows its tier').toContainText('strong_verified');
       await kase.shot(s, '07-wall-ended');
       await ns.point('sup-rows', together(row3, row2, row1), { hold: 2500, pad: 2 });
       await ns.point('sup-row', row1, { hold: 1500 });
@@ -445,9 +451,10 @@ test(`${ID} lost card by phone: voice verify, freeze, rate, keypad fallback, cha
       await frozenTurn.evaluate((el) => el.scrollIntoView({ block: 'center' })); // the whole turn in view: never lit mid-turn
       await ns.point('sup-withheld', frozenTurn, { hold: 3000 });
 
-      const back = s.getByRole('link', { name: 'Wall', exact: true });
-      await back.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await ns.show('sup-back', back, async () => { await clearPointer(s); await back.click(); await rows.filter({ hasText: 'strong_verified' }).first().click(); }, { actAt: 2600, hold: 1200 });
+      // a cut, not the wall: the wall lists ended calls only while it stays open, and the call page was opened from it
+      await card(s, { title: 'The second call', subtitle: 'The one verified on the keypad', tag: 'Demo data' }, { n: ns, say: 'sup-back' });
+      await s.goto(`${CONSOLE}/wall/${callId2}`);
+      await mark(s);
       await expect(s.getByTestId('call-detail-turn').first(), 'the second call\'s transcript is shown').toBeVisible({ timeout: 30000 });
       const log2 = await callLog.innerText();
       for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(squash(log2), `the ${what} is not in the second transcript`).not.toContain(squash(v));

@@ -1,6 +1,6 @@
 # j2: Lost card by phone
 
-> Status: not recorded yet. The spec and `narration.json` are ready. Nothing in it can run offline: every chapter needs the live caller page, the voice pipeline and a microphone stand-in. Times and the video link are filled in after the first accepted take.
+> Status: not recorded yet. The spec and `narration.json` are ready. The spec has no fixture branch: chapters 1 to 6 need the live caller page, the voice pipeline and a microphone stand-in, and chapter 7 needs their three call ids. Chapter 7's selectors were checked against the fixture console with a one-off script (not committed). Times and the video link are filled in after the first accepted take. Expect the first take to be a rehearsal: chapters 5 and 6 come after the freeze and have never run.
 
 A customer phones the help page about a lost debit card. The assistant recognises them by voice, reads the freeze back and freezes the card on a yes. The customer rates the call. A second call says the same customer ID in a voice that is not enrolled: after three misses the assistant opens the PIN keypad. A third call starts in chat and moves to a call. A supervisor then checks the records. About 6.5 minutes (68 lines, about 250 s of narration plus the calls), narrated, two seats.
 
@@ -20,15 +20,15 @@ That is over the 4 minute target with every j2 feature in it. It stays one demo;
 | 2 Prove who you are | Customer | The assistant asks for the customer ID by voice; the customer says it (muted); "We have confirmed it is you" heard; no keypad | A5 |
 | 3 Freeze the card | Customer | "Partly verified" and "we also need your date of birth" lit while the narrator names the demo setting; the hand-off; the read-back (digits muted); the yes; "frozen" (digits muted) | A3, A5 |
 | 4 End the call and rate it | Customer | End call, "How was this call?", 5 Excellent, Send feedback, "Thank you. Your feedback is sent." | A10 |
-| 5 When the voice does not match | Customer | Start a new call; a second synthetic voice says the same ID (muted) three times; "That didn't match" twice, then the keypad; Customer ID and last 4 digits as dots, the PIN as a digit count; Send PIN; "We have confirmed it is you" | A6 |
+| 5 When the voice does not match | Customer | Start a new call; a second synthetic voice says the same ID (muted) three times; "That didn't match" twice, then the keypad; Customer ID and last 4 digits as dots, the PIN as a digit count; Send PIN; "We have confirmed it is you"; the caller's thanks | A6 |
 | 6 Start in chat, then call | Customer | Skip the rating; line "Chat to call"; a typed question and the typed answer; Call instead; "Your chat is kept. You will not need to repeat yourself." beside the kept chat; the caller's spoken thanks | A7 |
-| 7 Supervisor view | Supervisor | Live wall, Ended: three rows with their tiers; call 1: Verification voice_verified, LLM cost, Account actions (freeze read back, confirmed, frozen, each Done), the Path (`handoff_lost_card`, `freeze_confirm`), the transcript from its first turn, the frozen reply with the card number withheld; call 2: Verification strong_verified, Refused attempts listing each failed Voice match | D2, D3, A5, A6 |
+| 7 Supervisor view | Supervisor | Live wall, Ended: three rows with their tiers (call 3's Type reads "Other", see Defects found); call 1: Verification voice_verified, LLM cost, Account actions (freeze read back, confirmed, frozen, each Done), the Path (`handoff_lost_card`, `freeze_confirm`), the transcript from its first turn, the frozen reply with the card number withheld; a cut to call 2's page: Verification strong_verified, Refused attempts listing each failed Voice match | D2, D3, A5, A6 |
 
-The spec asserts: the voice match with no keypad, the "Partly verified" pill, the read-back before the yes and "frozen" after it (by turn order), `freeze:yes` on the path, the feedback thanks, the keypad open after three voice tries, strong_verified after the PIN, the chat-to-call record as `chat+voice` (soft), the three wall tiers, the three freeze rows Done, at least one refused Voice match on call 2, and no customer ID, PIN or last 4 digits in either transcript.
+The spec asserts: the voice match with no keypad, the "Partly verified" pill, the read-back before the yes and "frozen" after it (by turn order), `freeze:yes` on the path, the feedback thanks, "didn't match" after the first two voice tries, the keypad open after the third, strong_verified after the PIN, the chat-to-call record as `chat+voice` (soft), the three calls on the wall by call id (their tiers soft), the three freeze rows Done, at least one refused Voice match on call 2, and no customer ID, PIN or last 4 digits in either transcript.
 
 ## What it does not show
 
-- A lost-card chat moved to a call. That path does not work today (see Defects found), so chapter 6 uses the line Chat to call, which asks for no identity check.
+- A lost-card chat moved to a call. Read from code, that path cannot pass the voice check today (see Defects found), so chapter 6 uses the line Chat to call, which asks for no identity check.
 - A stranger without the PIN. The keypad is shown passing with the right PIN; `j6` covers refusals.
 - A recorded or cloned voice. There is no check for one: a recording of the enrolled voice would pass.
 - Real-world voice accuracy. Both voices are synthetic (Kokoro `am_michael`, enrolled beforehand with `scripts/demo_voice_enrol.sh`, and `am_adam`, never enrolled). This proves the pipeline, not accuracy on real phone lines.
@@ -68,7 +68,7 @@ Synapse Bank, the customer (Ana Demo, C2001) and the account are fictional. A "D
 - The Lost or stolen card line on a `lost_card_line` version with `freeze_confirm`, and the Chat to call line on `chat_to_call_line` (v005 and v002 on the live stack, uncommitted in `flows/entrypoints.json`).
 - Two caller WAV sets, made once per reseed (the ID line holds the reseeded ID):
   - `PKI_DIR=<main repo>/.pki/live/agent-client scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice` (needs `lost`, `id`, `freeze`, `yes-freeze`, `bye`)
-  - `PKI_DIR=<main repo>/.pki/live/agent-client VOICE=am_adam scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice-stranger` (needs `lost`, `id`, `done`)
+  - `PKI_DIR=<main repo>/.pki/live/agent-client VOICE=am_adam scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice-stranger` (needs `lost`, `id`, `done`, `bye`)
 - `scripts/demo_voice_enrol.sh check $DEMO_OUT/wav-voice $DEMO_OUT/wav-voice-stranger` prints four `pass` lines.
 - The roster user `demo-sup-1` (supervisor); narration clips from `scripts/demo_narration.sh j2-lost-card-call`.
 - Nobody else calling while the wall is open: the spec reads new live ids and the Ended rows by tier.
@@ -100,7 +100,7 @@ From a git worktree, set `DEMO_CALLERS` and `DEMO_ROSTER` to the main checkout's
 
 ## Timing notes
 
-The confirm step waits 120 s for the yes (`lost_card_line` v005 `freeze_confirm`). After the voice match the assistant goes on by itself about 6 s later; the spec reads what it said and picks the matching lines (`readback-early` or `handoff`, `ask-card`, `ask-freeze`). Each wait on the assistant is covered by a short wait line that clears as soon as the assistant speaks. The longest stretch without the narrator is the assistant's keypad instructions after the third miss, about 15 s of its own speech. Nothing is trimmed; trims, if any, are listed here after the take.
+The confirm step waits 120 s for the yes (`lost_card_line` v005 `freeze_confirm`). After the voice match the assistant goes on by itself about 6 s later; the spec reads what it said and picks the matching lines (`readback-early` or `handoff`, `ask-card`, `ask-freeze`). Each wait on the assistant is covered by a short wait line that clears as soon as the assistant speaks. The longest stretch without the narrator is the assistant's keypad instructions after the third miss, about 15 s of its own speech. After the PIN, the assistant may go on by itself (a hand-off, a word about the frozen card, possibly card digits) before the caller's thanks: that stretch is not narrated, and any digits in it are muted. Nothing is trimmed; trims, if any, are listed here after the take.
 
 ## Chapters
 
@@ -118,9 +118,11 @@ Filled in after the take.
 
 ## Defects found
 
-- A chat that has begun its identity check cannot move to a voice check. `switch_to_voice` (`synapse/workers/agent.py`) leaves `deps.chat_gate` set, so after Call instead the verify tool still runs the typed chat check (`synapse/workers/verify.py`), while the page hides the private field during a call. The gate's own docstring says chat+voice keeps the voice steps. Not fixed here: it is in the verification path and needs a test. Chapter 6 avoids it with the line Chat to call.
-- The call page and the wall show Type "Other" for a chat that became a call: `ChannelPill` knows `voice` and `chat`, not `chat+voice`. Call 3's wall row shows it in chapter 7. It is not lit or named.
+Both read from code, not reproduced on the live stack.
+
+- A chat call that moves to a call cannot pass the voice check. The worker makes the chat gate for every chat call (`synapse/workers/agent.py`, `deps.chat_gate = chat_verify_gate(...)`), and `switch_to_voice` leaves it set. So after Call instead, the verify tool still runs the typed chat check (`synapse/workers/verify.py`), while the page hides the private field during a call. The gate's docstring says chat+voice keeps the voice steps, and no test covers the switch. Not fixed here: it is in the verification path. Chapter 6 avoids it with the line Chat to call, whose flow has no verify tool.
+- The call page and the wall show Type "Other" for a chat that became a call: `ChannelPill` knows `voice` and `chat`, not `chat+voice`. Call 3's wall row is lit with the others in chapter 7 ("Each row shows how the caller was verified"); the narration does not name the type.
 
 ## Unverified until the first take
 
-Everything: no part of this spec has run against the current product. Read from code only: the voice-leg switch on Chat to call and whether the assistant speaks on it, the keypad opening by itself after the third miss (the spec presses Enter PIN in a narrated beat if not), "Start a new call" and Skip starting a clean session, the feedback group's name, three Ended rows told apart by tier text, the LLM cost total on an ended call (the line is skipped if none), Refused attempts rows for the failed voice matches, and the page at its own size with no zoom.
+Everything: no part of this spec has run against the current product. Read from code only: the voice-leg switch on Chat to call and whether the assistant speaks on it, the keypad opening by itself after the third miss (the spec presses Enter PIN in a narrated beat if not), "Start a new call" and Skip starting a clean session, the feedback group's name, the wall row's `data-call-id` matching the ids the spec reads from the live list, the LLM cost total on an ended call (the line is skipped if none), Refused attempts rows for the failed voice matches, and the page at its own size with no zoom.

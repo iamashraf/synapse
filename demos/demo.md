@@ -198,7 +198,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | Id | Demo | Planned folder | Status | Features |
 |---|---|---|---|---|
 | j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Spec, narration and README ready (supervisor chapter dry-run on fixtures, about 4 min); not recorded | A1 to A3, B1, B2, D1 to D3 (Refused attempts empty here), F2 |
-| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Spec, narration and README ready (live only, no dry run, about 6.5 min); not recorded | A3 (freeze), A4 to A7, A10, D2, D3 (a refused voice match). A7 runs on the line Chat to call: a lost-card chat cannot move to a voice check today (see the j2 README) |
+| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Spec, narration and README ready (live only, no dry run, about 6.5 min); not recorded | A3 (freeze), A4 to A7, A10, D2, D3 (a refused voice match). A7 runs on the line Chat to call: read from code, a chat that moves to a call cannot pass the voice check today (see the j2 README) |
 | j3 | A person takes over | `demos/j3-person-takes-over/` | Not recorded yet | A8, B3, C1 to C7 |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |

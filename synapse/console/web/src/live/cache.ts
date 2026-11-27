@@ -138,28 +138,6 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
     case 'line.bound':
       void queryClient.invalidateQueries({ queryKey: [endpoints.lines.key] });
       return;
-    case 'queue.counts':
-      queryClient.setQueryData(apiQuery(endpoints.queue).queryKey, (current) =>
-        current
-          ? {
-              queues: current.queues.map((queue) =>
-                queue.id === event.queue ? { ...queue, waiting: event.waiting } : queue,
-              ),
-            }
-          : current,
-      );
-      return;
-    case 'presence':
-      queryClient.setQueryData(apiQuery(endpoints.team).queryKey, (current) =>
-        current
-          ? {
-              members: current.members.map((member) =>
-                member.id === event.userId ? { ...member, presence: event.presence } : member,
-              ),
-            }
-          : current,
-      );
-      return;
     case 'reset':
       stateOf(queryClient).pendingCuts.clear();
       // shortcut: REST items carry `truncated` but not `seq` yet, so after a refetch a persisted mark still shows, but a later live cut cannot match a REST line without seq; drop this when the server sends seq.
@@ -167,6 +145,8 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     case 'offer':
     case 'banner':
+    case 'queue.counts':
+    case 'presence':
       // Not cached: screens that care subscribe with useLiveEvents.
       return;
   }

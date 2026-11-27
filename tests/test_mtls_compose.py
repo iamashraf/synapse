@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "9e2b4518783f235f1209498aa0f874bdf6eb643d71e4ffb104e257302353f69b",
+    "deploy/compose.yaml": "e78a1fe45def1a8328e5021f65052bb4b103266d4fb28ff5b3993a9c5e829343",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -278,8 +278,9 @@ def check_demo_mtls(r):
     assert cu["CUSTOMER_CALLSTATE_URL"] == "https://callstate:8800"
     ca = cu["SSL_CERT_FILE"]
     assert any(_tgt(v) == ca and v.endswith(":ro") and "/live/" in v and v.split(":ro")[0].endswith("/ca.crt") for v in r["customer"]["volumes"]), "CA mount"
-    # exactly its own data and the CA certificate: no key folder, no second certificate, nothing else
-    assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", ca]), "customer mounts"
+    # exactly its own data, the CA certificate and the read-only peer token (ADR 0097): no key folder, no second certificate, nothing else
+    assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", ca, "/run/demo/customer_peer_token"]), "customer mounts"
+    assert any(_tgt(v) == "/run/demo/customer_peer_token" and v.endswith(":ro") for v in r["customer"]["volumes"]), "peer token read-only"
     assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []
     # the caller page's chat verify and demo phone exist only with these flags (demo layer); the mTLS overlay must not drop them
     assert r["agent"]["environment"].get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker builds the chat gate from it

@@ -174,6 +174,36 @@ def _weight(item: str) -> int:
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
+def _normalise(text: str) -> str:
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space
+    return "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
+                   for c in text)
+
+
+# "card" and "code" are weak cues: only a run right after them, past a closed list of linking words, is a secret
+# ("card ending 4821", "code is 482913"); "my card was charged 2500" is not.
+_NEAR_CUE = re.compile(rf"(?i)(?<![a-z])(?:card|code)(?:[\s:#=,.\-]+(?:number|no|ending|ends|in|is|was|are|with|digits|last))*"
+                       rf"[\s:#=,.\-]+(?P<run>{_ITEM}(?:{_SEP}{_ITEM})*)")
+
+
+def chat_secret(text: str) -> bool:
+    """True when a chat message plausibly carries a secret, so the chat refuses it (ADR 0092). Narrower than `redact_keypad`,
+    which still masks every 4+ digit run in what is stored and shown. Refused: a run of 12 or more digits (a card, Luhn not
+    checked; after "+" a phone number up to 15), a message that is only a 4 to 8 digit code, a run of 3 or more anywhere in a
+    message that names a secret (pin, cvv, otp, password, ...) or a birth (born, dob, ...), 4 or more right after "card" or
+    "code", and a dated year that is not 2011 to 2099. Number words count as `redact_keypad` counts them. English words only."""
+    text = _normalise(text)
+    weight = lambda run: sum(_weight(i.group()) for i in _ITEM_RE.finditer(run))  # noqa: E731
+    phone = lambda m, n: text[max(0, m.start() - 1):m.start()] == "+" and n <= 15  # noqa: E731
+    bare = text.strip(" \t\n.,!?")
+    return (any(n >= 12 and not phone(m, n) for m in _RUN.finditer(text) for n in [weight(m.group())])
+            or (bool(_RUN.fullmatch(bare)) and 4 <= weight(bare) <= 8)
+            or (bool(_CUE.search(text) or _BIRTH.search(text)) and any(weight(m.group()) >= 3 for m in _CUED_RUN.finditer(text)))
+            or any(weight(m["run"]) >= 4 for m in _NEAR_CUE.finditer(text))
+            or any(m["y"] and not _DATE_YEAR.fullmatch(m["y"].strip(" ,.-'")) for m in _DATE.finditer(text)))
+
+
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
@@ -192,10 +222,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
-    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
-    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space
-    text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
-                   for c in text)
+    text = _normalise(text)
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
 

@@ -1,7 +1,7 @@
 import {
   parseAcceptHandoff, parseAgentPresenceAck, parseHeartbeat, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
-  parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
+  parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
@@ -47,18 +47,15 @@ export const endpoints = {
   login: endpoint<'/api/login', ReturnType<typeof parseLoginResult>, LoginBody>('login', 'POST', '/api/login', parseLoginResult),
   logout: endpoint('logout', 'POST', '/api/logout', nothing),
   me: endpoint('me', 'GET', '/api/me', parseMe),
-  myStats: endpoint('myStats', 'GET', '/api/me/stats', parseMyStats),
   setMyPresence: endpoint<'/api/me/presence', PresenceAck, { readonly presence: 'ready' | 'not_ready' }>(
     'setMyPresence',
     'PUT',
     '/api/me/presence',
     parsePresenceAck,
   ),
-  queue: endpoint('queue', 'GET', '/api/queue', parseQueueList),
   calls: endpoint('calls', 'GET', '/api/calls', parseCallList, 'state=live'),
   call: endpoint('call', 'GET', '/api/calls/{id}', parseCallDetail),
   health: endpoint('health', 'GET', '/api/health', parseHealth),
-  team: endpoint('team', 'GET', '/api/team', parseTeam),
   catalogue: endpoint('catalogue', 'GET', '/api/catalogue', parseCatalogue),
   flows: endpoint('flows', 'GET', '/api/flows', parseFlowList),
   flowVersion: endpoint('flowVersion', 'GET', '/api/flows/{name}/versions/{version}', parseFlowVersion),
@@ -108,6 +105,7 @@ export const endpoints = {
   ),
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
+  takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
   agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
   agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
@@ -150,10 +148,7 @@ export const routeCatalogue: readonly Route[] = [
  * contract does not have. Feature code outside those must not call them (endpoints.test.ts).
  */
 export const foundationRoutes: readonly Route[] = [
-  contractRoute('GET', '/api/me/stats'),
   contractRoute('PUT', '/api/me/presence'),
-  contractRoute('GET', '/api/queue'),
-  contractRoute('GET', '/api/team'),
   contractRoute('GET', '/api/health'),
   // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
   contractRoute('PUT', '/api/agent/presence'),
@@ -171,11 +166,12 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/agent/aside'),
 ];
 
-/** Supervisor listen-in and whisper (gateway agent_api.py, permission calls.monitor). Only features/monitor may call them. */
+/** Supervisor listen-in, whisper (permission calls.monitor) and take-over (calls.take_over), gateway agent_api.py. Only features/monitor may call them. */
 export const monitorRoutes: readonly Route[] = [
   contractRoute('POST', '/api/calls/{id}/monitor'),
   contractRoute('DELETE', '/api/calls/{id}/monitor'),
   contractRoute('POST', '/api/calls/{id}/monitor/renew'),
+  contractRoute('POST', '/api/calls/{id}/take-over'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

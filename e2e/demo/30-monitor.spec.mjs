@@ -118,8 +118,8 @@ test(`${ID} monitor: listen in and whisper on a live call`, async ({ kase }) => 
   } finally {
     n.write();
     if (await stop.isVisible().catch(() => false)) await stop.click().catch(() => {}); // the lease would end it within 90 s anyway
-    if (called) { // end the call the staff way: End call, wrap-up, then Offline
-      const end = desk.getByRole('button', { name: 'End call' });
+    if (called) { // end the call the staff way: Hand back to AI, wrap-up, then Offline
+      const end = desk.getByRole('button', { name: 'Hand back to AI' });
       if (await end.isVisible().catch(() => false)) {
         await end.click().catch(() => {});
         await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});

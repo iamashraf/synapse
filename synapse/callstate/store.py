@@ -101,6 +101,9 @@ class Store:
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_ts ON chat_inbound(ts)")  # the retention purge reads by age
+        # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
+        # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention
+        self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
         self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
@@ -222,6 +225,7 @@ class Store:
     def delete_call(self, call_id: str) -> None:
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
+        self.conn.execute("DELETE FROM call_tries WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
 
     def call_ids(self) -> list[str]:
@@ -233,6 +237,13 @@ class Store:
         self.conn.execute("PRAGMA secure_delete=ON")
         with self.tx():
             return self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff_of(now, days),)).rowcount
+
+    def purge_old_tries(self, now: datetime, days: int = 30) -> int:
+        """Retention for call_tries, which has no time of its own: a try goes once its call started before the cutoff, or its call is gone."""
+        self.conn.execute("PRAGMA secure_delete=ON")
+        with self.tx():
+            return self.conn.execute("DELETE FROM call_tries WHERE call_id NOT IN (SELECT id FROM calls WHERE created_at >= ?)",
+                                     ((now - timedelta(days=days)).timestamp(),)).rowcount
 
     def purge_chat_text(self, now: datetime, days: int = 30, call_ids: list[str] | None = None) -> dict:
         """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of

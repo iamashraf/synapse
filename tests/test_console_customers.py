@@ -31,9 +31,10 @@ class Fake(FakeCallState):
             return self.answer
         return {**self.locks.get(customer_id, {"pin_locked": False, "dob_locked": False}), "customer_id": customer_id}  # unmasked on purpose
 
-    async def unlock(self, customer_id, kind):
+    async def unlock(self, customer_id, kind, user=None):
         self._go(("unlock", kind))
         self.unlocks.append((customer_id, kind))
+        self.users = [*getattr(self, "users", []), user]
         if self.raise_ is not None:
             raise self.raise_
         if self.answer is not None:
@@ -339,3 +340,31 @@ def test_no_id_in_any_log_record_through_the_real_client(tmp_path, caplog, reque
         unlock(e.sup, {**OK, "confirm_customer_id": "C4822"})
     assert all(CID not in r.getMessage() and PIN not in r.getMessage() and "C4822" not in r.getMessage() for r in caplog.records)
     assert CID not in caplog.text
+
+
+# ---- separation of duties (ADR 0081): call-state refuses a supervisor who handled the customer's call ---------------
+def test_the_console_names_its_supervisor_to_call_state(tmp_path):
+    seen = []
+
+    def handler(req):
+        seen.append(req.headers.get("X-Staff-User"))
+        return httpx.Response(200, json={"unlocked": True})
+    e = real(tmp_path, handler)
+    assert unlock(e.sup).status_code == 200
+    assert seen == ["sam"]
+
+
+def test_a_supervisor_who_handled_the_customers_call_is_refused_with_a_fixed_line(tmp_path):
+    e = real(tmp_path, answer(403, {"error": {"code": "separation_of_duties", "message": f"planted {CID}"}}))
+    r = unlock(e.sup)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "separation_of_duties")
+    assert r.json()["error"]["message"] == "You handled a call of this customer, so another supervisor must unlock it."
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("refused", "own_call_unlock")]
+    clean(e, r)
+
+
+def test_a_separation_lookup_call_state_cannot_make_is_down_and_nothing_was_done(tmp_path):
+    e = real(tmp_path, answer(503, {"error": {"code": "unavailable", "message": "State is not available."}}))
+    r = unlock(e.sup)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+    assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("failure", "call_state_unavailable")]

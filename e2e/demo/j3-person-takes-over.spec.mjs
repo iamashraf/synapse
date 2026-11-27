@@ -1,5 +1,5 @@
 // Demo j3: a person takes over, narrated, one seat (the agent desk). The staff member goes Ready, declines one chat offer, accepts the next chat
-// (transcript, reply, End call, wrap-up), then takes a phone call (Accept, Join audio, the two people talk, wrap-up) and goes Offline. Storyboard: demos/j3-person-takes-over/README.md.
+// (transcript, reply, Hand back to AI, wrap-up), then takes a phone call (Accept, Join audio, the two people talk, wrap-up) and goes Offline. Storyboard: demos/j3-person-takes-over/README.md.
 // Proof moments: the offer card (summary, the "not verified" badge), no offer and Ready still pressed after Decline, "Sent.", the wrap-up, "You are on the call.".
 // The customers are three offscreen browser contexts (declined, customer, caller): asserted, never narrated. The narrated mux plays each seat once, in marker order, so the desk is the only seat.
 // No persona and no verification: the "Talk to a person" chat topic and phone line have no bank tools, so nothing private is typed, shown or spoken (no mute ranges).
@@ -74,7 +74,7 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
   const quiet = () => desk.waitForFunction(() => { const q = window.__mix.quietMs(); return q === -1 || q >= 1500; }, null, { polling: 150, timeout: 60000 });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
   const saveBtn = desk.getByRole('button', { name: 'Save wrap-up' });
-  const endBtn = desk.getByRole('button', { name: 'End call', exact: true });
+  const endBtn = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
 
   let saved = 0;
   try {

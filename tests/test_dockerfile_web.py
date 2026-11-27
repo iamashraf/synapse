@@ -3,6 +3,8 @@ and .containerignore keeps the git-ignored prebuilt dist/node_modules out of the
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = "synapse/console/web"
 NODE = re.compile(r"^FROM (docker\.io/library/node:\S+@sha256:[0-9a-f]{64}) AS web$", re.M)
@@ -64,3 +66,13 @@ def test_demo_build_passes_the_demo_phone_arg():
     sh = (ROOT / "scripts/build_images.sh").read_text()
     assert '"${STACK_DEMO:-0}" = 1' in sh and "--build-arg VITE_DEMO_PHONE=1" in sh
     assert re.search(r"^ARG VITE_DEMO_PHONE$", (ROOT / "deploy/synapse.Dockerfile").read_text(), re.M)
+
+
+@pytest.mark.parametrize("path", ["deploy/tts/Dockerfile", "deploy/livekit.Dockerfile"])
+def test_every_named_build_stage_carries_a_static_stage_label(path):
+    """Left-over intermediate stages can be found later with `--filter label=com.synapse.stage`. A static value: an ARG one goes stale in the cache."""
+    stages = re.split(r"(?m)^FROM ", (ROOT / path).read_text())[1:]
+    named = [(m.group(1), s) for s in stages if (m := re.match(r"\S+ AS (\S+)\n", s))]
+    assert named
+    for name, body in named:
+        assert re.search(rf"(?m)^LABEL com\.synapse\.stage={re.escape(name)}$", body), f"{path}: stage {name} has no LABEL com.synapse.stage={name}"

@@ -675,6 +675,14 @@ def test_logs_carry_call_id_and_status_never_text_and_the_record_links_the_eid(t
     assert h.knowledge.records[0]["escalation_eid"] == "e" * 32 and "answer_id" not in h.escalations()[0]["attachment"]
 
 
+def test_a_capped_escalation_with_no_eid_speaks_the_cap_line_and_links_nothing(tmp_path):
+    answer = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}  # ADR 0097
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, answer)); h.run(U); h.run("yes")
+    h.close()
+    assert h.assistant_texts()[-1] == ESCALATION["escalation_limit"] and h.deps.mode == "active"
+    assert h.knowledge.records[0]["escalation_eid"] is None
+
+
 def test_failed_escalation_leaves_the_record_unlinked(tmp_path):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, fail=True)); h.run(U); h.run("yes")
     h.close()

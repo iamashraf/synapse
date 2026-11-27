@@ -74,3 +74,62 @@ def test_alerts_are_capped_at_50_newest_first(w):
     out = mon(w)
     assert len(out["alerts"]) == 50 and out["truncated"] is True
     assert out["alerts"][0]["raised_at"] >= out["alerts"][-1]["raised_at"]
+
+
+# ---- the team tiles' windows (CC-13, ADR 0093) ----------------------------------------------------------------------
+from dataclasses import replace  # noqa: E402
+
+from synapse.escalation.store import EscalationStore  # noqa: E402
+
+DAY = 2_000_000_000.0 - 2_000_000_000.0 % 86400  # UTC midnight before the World's clock
+
+
+def esc(w, n, **kw):
+    """One escalation row with its times set by hand: queued `ago` seconds before now, and the rest relative to that."""
+    store = w.app.state.escalation.store
+    base = store.open_escalation_of(CALL)
+    if base is None:
+        base = queue_one(w)
+        store.put(replace(base, state="returned", queued_at=0.0))  # the template row itself lies outside every window
+    q = w.t - kw.pop("ago")
+    at = {k: (None if v is None else q + v) for k, v in kw.items() if k in ("accepted", "live", "ended")}
+    return replace(base, eid=f"e{n}", call_id=f"{n:032x}", state=kw.get("state", "closed"), queued_at=q,
+                   accepted_at=at.get("accepted"), live_at=at.get("live"), ended_at=at.get("ended"))
+
+
+def test_windows_are_null_when_nothing_was_offered(w):
+    m = mon(w)["metrics"]
+    assert m["hour"] is None and m["today"] is None  # an empty window is no data, never zeros
+
+
+def test_windows_count_service_level_speed_handle_time_and_returns(w):
+    w.t = DAY + 10 * 3600  # 10:00 UTC
+    rows = [esc(w, 1, ago=7200, accepted=10, live=12, ended=112),          # today, answered in target (30 s), 100 s live
+            esc(w, 2, ago=10800, accepted=50, live=52, ended=352),         # today, answered late, 300 s live
+            esc(w, 3, ago=300, state="returned"),                          # this hour, timed out: returned unanswered
+            esc(w, 4, ago=120, accepted=20, live=21, state="live"),        # this hour, live now, in target
+            esc(w, 5, ago=60, state="queued"),                             # this hour, still waiting, past target: a miss
+            esc(w, 6, ago=25, state="queued"),                             # this hour, waiting, under target: not counted yet
+            esc(w, 7, ago=11 * 3600)]                                      # yesterday: in neither window
+    for r in rows:
+        w.app.state.escalation.store.put(r)
+    hour, today = mon(w)["metrics"]["hour"], mon(w)["metrics"]["today"]
+    assert hour["service_level"] == round(1 / 3, 4) and hour["asa_seconds"] == 20  # rows 3, 4, 5; only 4 answered
+    assert today["service_level"] == 0.4 and today["asa_seconds"] == 27  # rows 1..5: 1 and 4 in target; ASA (10+50+20)/3
+    assert today["handle_seconds"] == 200 and hour["handle_seconds"] is None  # ended live time only; a today-only measure
+    assert today["returned_to_ai"] == 1 and hour["returned_to_ai"] is None
+    for win in (hour, today):
+        assert win["escalation_rate"] is None and win["containment_rate"] is None and win["consults"] is None
+
+
+def test_a_window_with_offers_but_no_answer_has_no_speed(w):
+    w.t += 7200
+    w.app.state.escalation.store.put(esc(w, 8, ago=100, state="returned"))
+    hour = mon(w)["metrics"]["hour"]
+    assert hour["service_level"] == 0.0 and hour["asa_seconds"] is None  # 0 of 1 is a real 0; no answer is no ASA
+
+
+def test_the_window_read_is_bounded_by_time(w):
+    store = w.app.state.escalation.store
+    plan = " ".join(str(r[3]) for r in store.conn.execute("EXPLAIN QUERY PLAN SELECT * FROM escalations WHERE queued_at >= 0"))
+    assert "esc_queued_at" in plan and isinstance(store, EscalationStore)

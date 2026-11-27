@@ -27,6 +27,8 @@ services:
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:
     restart: "no"
+    cpus: 0.25
+    mem_limit: 128m  # a one-shot JSON write
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -69,6 +71,10 @@ services:
       DOB_PEPPER_FILE: /run/demo/dob_pepper  # chat verify (date of birth) needs a pepper; unreadable file = call-state refuses to start (fail closed)
       VOICEPRINT_SEED: /run/demo/voiceprint/voiceprints.sealed  # demo voice enrolment (scripts/demo_voice_enrol.sh, C2001 only, synthetic voice); absent file = nobody enrolled
       VOICEPRINT_KEY_FILE: /run/demo/voiceprint-key/key  # its key, mode 600, in the read-only mount; a bad key or seal logs "voiceprint seed refused" and nobody is enrolled. SYNAPSE_VOICE_ENROL stays off
+      CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # only a POST /calls carrying it may name a peer (ADR 0097); unreadable = peer header ignored
+      # every demo caller reaches the gateway from loopback (and Podman may rewrite the source too), so one peer is everyone: sized like MAX_CALLS_PER_CLIENT
+      MAX_CALLS_PER_PEER: "12"
+      ESCALATIONS_PER_PEER_HOUR: "60"
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
@@ -81,6 +87,7 @@ services:
       - ../.secrets/demo/voiceprint:/run/demo/voiceprint
       # the key in its own folder, read-only: the container can never change or replace it
       - ../.secrets/demo/voiceprint-key:/run/demo/voiceprint-key:ro
+      - ../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro  # made by scripts/stack.sh ensure_demo_pepper, mode 600
   memory:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table
@@ -108,10 +115,12 @@ services:
   tts:
     cpus: 2  # Kokoro synthesis is CPU-bound; a second core cuts per-utterance latency (compose.yaml: 1)
     mem_limit: 8g  # OOMKilled repeatedly at 4g (long lines + concurrency; 2.5 GB seen live); VM has 36 GiB (compose.yaml: 2g)
+    memswap_limit: 8g  # = mem_limit: the default would allow 8g of swap on the voice path
   langfuse-clickhouse:
     mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
   # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).
-  # Holds no secret, no provider key, no providers.toml: it only calls call-state's customer routes, whose limits are call-state's.
+  # Holds one secret, the peer token it shares with call-state (ADR 0097), and no provider key or providers.toml: it only calls call-state's
+  # customer routes, whose limits are call-state's.
   customer:
     restart: unless-stopped
     read_only: true
@@ -132,8 +141,10 @@ services:
       CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
       CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
       CUSTOMER_DEMO_PHONE: "1"  # the gateway serves the demo phone; demo layer only
+      CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # names the browser's address to call-state's per-peer caps; a bad file stops startup
     volumes:
       - customer_data:/data/customer
+      - ../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro
     ports:
       - "127.0.0.1:8901:8901/tcp"
     depends_on:

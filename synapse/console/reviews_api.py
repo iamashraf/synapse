@@ -151,6 +151,8 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             d = CallDetail.model_validate({**row, "can": [], "trace_ref": None, "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                           context={"call_id": cid}).model_dump()
             d["ended_at"] = _stamp_ok(row.get("ended_at")) or d["step_entered_at"] or d["started_at"]
+            h = row.get("handled_by")  # call-state's record of every owner of the call's escalations (by user name)
+            d["handled"] = who.user.name in h if isinstance(h, list) else None  # None: not known, so never scorable here
             return d
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "reviews_upstream_failed", "call_id": cid, "error_type": type(e).__name__}))
@@ -186,7 +188,8 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         if not CALL_ID.fullmatch(cid):
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
-        can = authorize(who.user, "reviews.score").allowed
+        role = authorize(who.user, "reviews.score").allowed
+        can = role and d["handled"] is False  # separation of duties (ADR 0081): someone else scores a call you handled
         acts = []
         if authorize(who.user, "calls.watch").allowed:  # the actions panel's gate; a failure leaves the review without them
             try:
@@ -199,7 +202,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         out = {"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
                "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
                "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": None,
-               **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role"}
+               **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role" if not role else "own_call"}
         return Review.model_validate(out).model_dump()
 
     @r.put("/reviews/{cid}/score")
@@ -209,7 +212,12 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         if sorted(s.item for s in body.scores) != sorted(ITEMS):
             raise ApiError(422, "invalid_request", "Score each of the five items once.")
-        await ended_call(request, who, cid, "reviews.score")
+        handled = (await ended_call(request, who, cid, "reviews.score"))["handled"]
+        if handled is None:  # call-state did not say who handled it (an older one): fail closed as a down, not as a refusal
+            raise _down(request, who, cid, "down", "reviews.score")
+        if handled:
+            audit(ctx, who.user.id, "reviews.score", res, "refused", "own_call_score")
+            raise ApiError(403, "own_call", "You handled this call, so someone else must score it.")
         card = [{"item": s.item, "score": s.score, "comment": mask_capped(s.comment.strip())} for s in sorted(body.scores, key=lambda s: ITEMS.index(s.item))]
         audit(ctx, who.user.id, "reviews.score", res, "attempt", "ok")
         now = clock()

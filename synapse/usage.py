@@ -10,6 +10,7 @@ from typing import Any
 
 from livekit.agents.metrics import LLMMetrics
 
+from synapse import otel
 from synapse.evals.client import MODEL
 
 
@@ -100,10 +101,13 @@ class UsageLedger:
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
 
-    def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
+    def record_sdk(self, agent: str, usage: Any, model: str = MODEL, seconds: float | None = None) -> None:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
+        # every SDK call passes here once (record_counts re-tallies, record_llm_metrics is livekit's, which emits its own)
+        otel.genai(model, g("input_tokens") + g("cache_read_input_tokens") + g("cache_creation_input_tokens"),
+                   g("output_tokens"), seconds)
 
     def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
         """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""

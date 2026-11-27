@@ -323,3 +323,20 @@ def test_secrets_check_fails_on_a_wide_folder(tmp_path):
     (tmp_path / ".secrets" / "langfuse").chmod(0o755)
     r = run(tmp_path, fn=f'ROOT="{STACK.parents[1]}"; secrets_check')
     assert r.returncode == 1 and re.search(r"^langfuse +folder mode 755", r.stdout, re.M)
+
+
+def test_secrets_check_reports_the_demo_peer_token_mode_and_fails_when_wide(tmp_path):
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    assert run(tmp_path).returncode == 0
+    check = f'ROOT="{STACK.parents[1]}"; secrets_check'
+    assert "customer_peer_token" not in run(tmp_path, fn=check).stdout  # absent outside the demo: nothing to report
+    t = tmp_path / ".secrets" / "demo" / "customer_peer_token"
+    t.parent.mkdir(mode=0o700)
+    t.write_text("a" * 48 + "\n")
+    t.chmod(0o600)
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 0 and re.search(r"^demo/customer_peer_token +mode 600", r.stdout, re.M), r.stdout
+    t.chmod(0o644)
+    r = run(tmp_path, fn=check)
+    assert r.returncode == 1 and re.search(r"^demo/customer_peer_token +mode 644", r.stdout, re.M)
+    assert "a" * 48 not in r.stdout + r.stderr  # the value is never printed

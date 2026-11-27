@@ -412,8 +412,9 @@ def test_reset_clears_stale_c200x_state_only(world):
         for t, cols in stale.items():
             for cid in ("C2002", "C1001"):
                 c.execute(f"INSERT INTO {t}{cols} VALUES(?,?,?)", (cid, "x", 1.0))
+        c.executemany("INSERT INTO call_tries(customer_id, call_id) VALUES(?, 'x')", [("C2002",), ("C1001",)])
     real_run(db, out, reset=True)
-    for t in stale:
+    for t in (*stale, "call_tries"):
         assert [r[0] for r in rows(db, f"SELECT customer_id FROM {t}")] == ["C1001"], t
 
 

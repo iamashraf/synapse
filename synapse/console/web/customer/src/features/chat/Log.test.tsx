@@ -11,9 +11,9 @@ describe('a person line in the chat log', () => {
     render(<Log state={withPerson(null)} />);
     expect(screen.getByText('A person')).toBeTruthy();
   });
-  it('says the name when it is known', () => {
-    render(<Log state={withPerson('Sam')} />);
-    expect(screen.getByText('Sam, a person')).toBeTruthy();
+  it('says "A person" with a joined name too: the frames carry no name, so a name is only the fallback', () => {
+    render(<Log state={withPerson('A colleague')} />);
+    expect(screen.getByText('A person')).toBeTruthy();
   });
   it('shows a person frame from the stream as "A person"', () => {
     const [event] = mapFrame('message', JSON.stringify({ seq: 0, role: 'person', text: 'hello there', ts: 'x' }));

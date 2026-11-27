@@ -32,7 +32,7 @@ function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<Acc
   const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
   const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ title: string; body: string } | undefined>();
-  // Leaving the call screen (End call, wrap-up, navigating away) leaves the room.
+  // Leaving the call screen (Hand back to AI, wrap-up, navigating away) leaves the room.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;

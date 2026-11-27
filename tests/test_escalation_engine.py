@@ -8,7 +8,7 @@ import pytest
 
 from synapse.audit import reasons
 from synapse.escalation import machine
-from synapse.escalation.engine import MOVE_REASON, EscalationEngine, EscalationRefused
+from synapse.escalation.engine import _LATE_SAVE_S, MOVE_REASON, EscalationEngine, EscalationRefused
 from synapse.escalation.model import EscalationEvent, MediaUnavailable, Queue, State
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 
@@ -806,7 +806,7 @@ def test_a_take_over_by_someone_with_no_presence_row_puts_them_on_call_and_into_
     env.eng.hand_back(CALL)
     assert env.store.presence("sup").state == "wrap_up"
     env.eng.wrapup_saved("sup", "resolved")
-    assert env.store.presence("sup").state == "ready"
+    assert env.store.presence("sup").state == "offline"  # a taker goes back offline, never into offers (ADR 0098)
 
 
 def test_facts_name_the_open_row(env):
@@ -1230,3 +1230,283 @@ def test_wrap_up_saved_with_no_disposition_keeps_the_transferred_outcome(env):
     env.eng.transfer("ann", eid, "spec")
     env.eng.wrapup_saved("ann")
     assert env.store.presence("ann").state == "ready" and env.store.get(eid).outcome == "transferred"
+
+
+# a save after the wrap-up ran out (ADR 0090)
+def expired(env, user="u1", call=CALL):
+    """A live call handed back, then the wrap-up left to run out: the agent is ready again, the form still open."""
+    eid = to_live(env, user, call)
+    env.eng.hand_back(call)
+    beat_to(env, 120, user)
+    assert env.store.presence(user).state == "ready"
+    return eid
+
+
+def test_a_save_after_the_wrap_up_ran_out_records_the_disposition_and_leaves_presence_alone(env):
+    eid = expired(env)
+    env.sign_in("u1", "not_ready", "break")  # the agent moved on by hand: the save must not undo it
+    before = env.store.presence("u1")
+    assert env.eng.wrapup_saved("u1", "callback_needed") == ("not_ready", eid)
+    assert env.store.get(eid).outcome == "callback_needed"
+    after = env.store.presence("u1")
+    assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
+
+
+@pytest.mark.parametrize("leave", ["tick", "hand"])
+@pytest.mark.parametrize("late", [0, 1])
+def test_a_late_save_is_refused_once_the_bound_has_passed(env, leave, late):
+    """The bound runs from the latest the wrap-up could run out: the call's end plus two wrap-up times (one extension)."""
+    eid = to_live(env)
+    env.eng.hand_back(CALL)
+    if leave == "tick":
+        beat_to(env, 120)
+    else:
+        env.sign_in("u1")  # the header toggle
+    e = env.store.get(eid)
+    env.t = e.ended_at + 2 * e.snapshot.wrapup_s + _LATE_SAVE_S + late
+    if late:
+        with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+            env.eng.wrapup_saved("u1", "resolved")
+        assert env.store.get(eid).outcome == "handed_back"
+    else:
+        assert env.eng.wrapup_saved("u1", "resolved") == ("ready", eid)
+
+
+def test_the_mark_survives_a_restart(env):
+    eid = expired(env)
+    env.conn.close()
+    env.open()
+    assert env.eng.wrapup_saved("u1", "resolved") == ("ready", eid) and env.store.get(eid).outcome == "resolved"
+
+
+def test_a_late_save_counts_once(env):
+    eid = expired(env)
+    env.eng.wrapup_saved("u1", "resolved")
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(eid).outcome == "resolved"
+
+
+def test_a_late_save_is_refused_once_another_call_is_accepted(env):
+    eid = expired(env)
+    env.trigger(CALL2)
+    env.eng.tick()
+    env.eng.accept("u1", env.store.open_escalation_of(CALL2).eid)  # connecting: accept sets no presence
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "resolved")
+    assert env.store.get(eid).outcome == "handed_back"
+
+
+def test_a_late_save_never_reaches_a_call_before_the_one_that_was_wrapped_up(env):
+    first = expired(env)
+    second = to_live(env, call=CALL2)
+    env.t += 1
+    env.eng.hand_back(CALL2)
+    env.eng.wrapup_saved("u1", "resolved")  # the second wrap-up, saved in time
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert (env.store.get(first).outcome, env.store.get(second).outcome) == ("handed_back", "resolved")
+
+
+@pytest.mark.parametrize("saved_in_time", [False, True])
+def test_after_a_take_over_a_late_save_never_reaches_the_previous_call(env, saved_in_time):
+    first = expired(env)
+    to_live(env, call=CALL2)
+    env.sign_in("u2")
+    env.eng.take_over(CALL2, "u2")  # u1 goes to wrap-up but owns no row of this call
+    if saved_in_time:
+        env.eng.wrapup_saved("u1", "resolved")
+    else:
+        beat_to(env, 120)
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(first).outcome == "handed_back"
+
+
+@pytest.mark.parametrize("to", [("ready", None), ("not_ready", "break")])
+def test_leaving_wrap_up_by_hand_still_lets_the_form_save(env, to):
+    eid = to_live(env)
+    env.eng.hand_back(CALL)
+    env.sign_in("u1", *to)  # the desk header toggle while the form is open
+    before = env.store.presence("u1")
+    assert env.eng.wrapup_saved("u1", "callback_needed") == (to[0], eid)
+    assert env.store.get(eid).outcome == "callback_needed"
+    after = env.store.presence("u1")
+    assert (after.state, after.reason, after.since) == (before.state, before.reason, before.since)
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")  # once
+
+
+def test_a_hand_move_that_is_not_out_of_wrap_up_keeps_no_mark(env):
+    expired(env)
+    env.eng.wrapup_saved("u1", "resolved")  # the late save used the mark
+    env.sign_in("u1", "not_ready", "break")  # ready to not_ready: no wrap-up was left
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+
+
+@pytest.mark.parametrize("leave", ["tick", "hand"])
+def test_a_supervisor_take_over_then_a_late_save_never_changes_the_agents_earlier_call(env, leave):
+    first = to_live(env)
+    env.eng.hand_back(CALL)
+    env.eng.wrapup_saved("u1", "resolved")  # A's earlier call, saved in time
+    env.t += 1  # a real clock moves between two calls; the wrap-up rule is ended_at >= since
+    to_live(env, call=CALL2)
+    env.eng.take_over(CALL2, "sup")  # a supervisor with no desk presence becomes the call's person
+    assert env.store.presence("u1").state == "wrap_up"
+    if leave == "tick":
+        beat_to(env, 120)
+    else:
+        env.sign_in("u1")
+    assert env.store.presence("u1").state != "wrap_up"
+    with pytest.raises(EscalationRefused, match="not_in_wrap_up"):
+        env.eng.wrapup_saved("u1", "no_answer")
+    assert env.store.get(first).outcome == "resolved"
+    assert env.store.presence("u1").wrapup_expired is None
+
+
+def test_a_late_save_keeps_the_transferred_rule(env):
+    eid = to_live(env)
+    with env.store.tx():
+        env.store.put_queues([*env.store.queues(), Queue("spec", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)],
+                             env.store.queue_map())
+    env.sign_in("u2")
+    env.eng.transfer("u1", eid, "spec")
+    beat_to(env, 120)
+    assert env.store.presence("u1").state != "wrap_up"
+    with pytest.raises(EscalationRefused, match="invalid_disposition"):
+        env.eng.wrapup_saved("u1", "resolved")
+    env.eng.wrapup_saved("u1", "transferred")
+    assert env.store.get(eid).outcome == "transferred"
+
+
+# CC-05 the supervisor take-over route (ADR 0098)
+def test_a_take_over_names_the_taker_and_their_team_and_refreshes_a_stale_row(env):
+    to_live(env)
+    env.sign_in("sup", "offline")
+    env.t += 3600  # an old row: no beat for an hour
+    env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+    p = env.store.presence("sup")
+    assert (p.state, p.display_name, p.team, p.last_heartbeat, p.left_at) == ("on_call", "Sue", "Cards", env.t, None)
+
+
+def test_a_take_over_mints_the_takers_token_before_the_move_and_revokes_it_when_the_move_fails(env):
+    to_live(env)
+    env.eng.take_over(CALL, "sup")
+    assert ("mint", CALL, "sup") in env.hooks.log
+    env.hooks.log.clear()
+    with pytest.raises(EscalationRefused):
+        env.eng.take_over(CALL, "sup")  # now the owner: refused, nothing minted
+    assert env.hooks.log == []
+
+
+def test_a_take_over_with_no_media_changes_nothing(tmp_path):
+    env = Env(tmp_path / "e.db", hooks=Hooks(fail_mint=True))
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()
+    env.hooks.fail_mint = False
+    env.eng.accept("u1", env.row().eid)
+    env.eng.track_seen(CALL)
+    env.hooks.fail_mint = True
+    with pytest.raises(MediaUnavailable):
+        env.eng.take_over(CALL, "sup")
+    assert env.row().owner == "u1" and env.store.presence("sup") is None
+
+
+@pytest.mark.parametrize("state", ["reserved", "on_call", "wrap_up"])
+def test_a_busy_taker_is_refused_before_the_call_is_looked_at(env, state):
+    to_live(env)
+    to_live(env, "u2", CALL2)
+    if state == "wrap_up":
+        env.eng.hand_back(CALL2)
+    elif state == "reserved":
+        env.eng.hand_back(CALL2)
+        env.eng.wrapup_saved("u2", "resolved")
+        env.trigger(CALL3)
+        env.eng.tick()
+    assert env.store.presence("u2").state == state
+    for call in (CALL, "f" * 32):  # a live call and no call at all: the same refusal
+        with pytest.raises(EscalationRefused, match="taker_busy"):
+            env.eng.take_over(call, "u2")
+    assert env.row().owner == "u1"
+
+
+def test_a_refused_take_over_leaves_no_presence_row(env):
+    for call in ("f" * 32, CALL):  # no escalation; then a queued one (not live)
+        with pytest.raises(EscalationRefused):
+            env.eng.take_over(call, "sup")
+        env.sign_in("u1", "not_ready", "break")
+        env.trigger()
+    assert env.store.presence("sup") is None
+
+
+def test_a_taker_wrap_up_returns_them_offline_not_ready_for_offers(env):
+    eid = to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 1
+    env.eng.hand_back(CALL)
+    assert env.eng.wrapup_saved("sup", "resolved") == ("offline", eid)
+    assert env.store.presence("sup").state == "offline"
+
+
+def test_a_taker_wrap_up_that_runs_out_also_returns_them_offline(env):
+    to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 1
+    env.eng.call_ended(CALL)
+    beat_to(env, 200, "sup")
+    assert env.store.presence("sup").state == "offline"
+
+
+def test_a_transfer_after_a_take_over_does_not_carry_the_mark_to_the_next_person(env):
+    live_with_spec(env)
+    env.eng.take_over(CALL, "sup")
+    assert env.row().attachment.get("taken_over") is True
+    env.eng.transfer("sup", env.row().eid, "spec")
+    assert env.row().qid == "spec" and "taken_over" not in env.row().attachment
+
+
+def test_a_chat_taker_who_beats_keeps_the_call_past_the_ttl(env):
+    eid = chat_live(env)
+    env.eng.leaving("u1")  # the agent's page went away: the chat grace started
+    env.eng.take_over(CALL, "sup")
+    beat_to(env, 120, "sup")
+    assert (env.store.get(eid).state, env.store.get(eid).owner) == ("live", "sup")
+
+
+def test_a_chat_taker_who_never_beats_loses_the_call_to_the_ai(env):
+    eid = chat_live(env)
+    env.eng.take_over(CALL, "sup")
+    for _ in range(12):
+        env.t += 10
+        env.eng.tick()
+    assert (env.store.get(eid).state, env.store.get(eid).outcome) == ("returned", "media_lost")
+
+
+def test_a_voice_taker_who_never_joins_the_room_hands_the_call_back_to_the_ai(env):
+    eid = to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 25
+    env.eng.tick()
+    assert (env.store.get(eid).state, env.store.get(eid).outcome) == ("returned", "media_lost")
+
+
+def test_a_voice_taker_who_joins_keeps_the_call(env):
+    eid = to_live(env)
+    env.eng.take_over(CALL, "sup")
+    env.t += 5
+    env.eng.media_ok(CALL)  # the room saw agent-human-sup
+    env.t += 60
+    env.eng.tick()
+    assert env.store.get(eid).state == "live"
+
+
+def test_a_take_over_whose_move_fails_revokes_the_token_and_writes_nothing(env):
+    to_live(env)
+    env.sink.fail_on = "escalation"  # the move's event write fails inside the transaction
+    with pytest.raises(EscalationUnavailable):
+        env.eng.take_over(CALL, "sup", display_name="Sue", team="Cards")
+    env.sink.fail_on = None
+    assert env.hooks.log[-2:] == [("mint", CALL, "sup"), ("revoke", CALL, "sup")]
+    assert env.row().owner == "u1" and env.store.presence("sup") is None and env.store.presence("u1").state == "on_call"

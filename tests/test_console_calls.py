@@ -92,7 +92,9 @@ def test_an_agent_reads_only_a_call_it_owns_and_the_owner_is_never_returned(tmp_
     r = env.agent.get(f"/api/calls/{CALL}")
     assert r.status_code == 200 and "owner" not in r.json() and '"ann"' not in r.text  # quoted: "channel" contains ann
     env.cs.calls[CALL]["owner"] = "bob"
-    assert "owner" not in env.sup.get(f"/api/calls/{CALL}").json()  # a supervisor reads any call
+    env.cs.calls[CALL]["handled_by"] = ["bob", "zed"]  # internal to the separation of duties: never forwarded either
+    r = env.sup.get(f"/api/calls/{CALL}")
+    assert "owner" not in r.json() and "handled_by" not in r.text and '"zed"' not in r.text  # a supervisor reads any call
 
 
 def test_detail_shape_and_trace_ref(tmp_path):

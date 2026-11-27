@@ -373,7 +373,7 @@ describe('desk load states', () => {
     await screen.findByText('The agent desk is not available');
   });
   it('keeps the desk closed to a role without desk.handle', async () => {
-    setFixtureUser('supervisor');
+    setFixtureUser('admin');
     renderApp('/desk');
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull(); });
     expect(screen.queryByText(/status did not change/)).toBeNull();
@@ -411,7 +411,7 @@ describe('desk accept, reply and wrap-up', () => {
     await waitFor(() => { expect((box as HTMLTextAreaElement).value).toBe(''); });
     expect(await screen.findByText('On its way to the caller.')).toBeTruthy();
     expect(screen.queryByText('Sent.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('button', { name: 'Save wrap-up' });
     const banner = (await screen.findByText('Your last reply did not reach the caller.')).closest('.alert');
     expect(banner?.getAttribute('role')).toBe('alert');
@@ -450,19 +450,40 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('ends the call from the desk, lands in wrap-up, and saves', async () => {
+  it('a save after the wrap-up ran out shows the presence the server answers, not Ready', async () => {
+    serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'not_ready', disposition: 'resolved' }) : undefined));
     const user = await acceptChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('You are away');
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps the wrap-up form open when the header toggle leaves wrap-up, and saves it', async () => {
+    const user = await acceptChat();
+    serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'offline', disposition: 'callback_needed' })
+      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined)); // the server moves a wrap-up by hand (ADR 0090)
+    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Offline' }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true'); });
+    await pickOption(user, screen.getByRole('combobox', { name: 'How did it end' }), 'callback_needed');
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('You are offline');
+  });
+
+  it('hands the call back to the AI from the desk, lands in wrap-up, and saves', async () => {
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('button', { name: 'Save wrap-up' });
     await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
     await screen.findByText('Offers');
   });
 
-  it('stays on the call and says so when ending is refused', async () => {
+  it('stays on the call and says so when the hand-back is refused', async () => {
     serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
     const user = await acceptChat();
-    await user.click(screen.getByRole('button', { name: 'End call' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('The call was not ended.');
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call was not handed back.');
     expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
   });
 

@@ -5,6 +5,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -520,6 +521,8 @@ def test_stack_sh_makes_the_demo_pepper_only_in_the_demo_once_mode_600_and_print
     assert f.read_text().strip() == text
     assert (tmp_path / ".secrets/demo/voiceprint").stat().st_mode & 0o777 == 0o700  # the folder compose mounts, empty = nobody enrolled
     assert (tmp_path / ".secrets/demo/voiceprint-key").stat().st_mode & 0o777 == 0o700  # the key folder, mounted on its own read-only; empty starts fine
+    peer = tmp_path / ".secrets/demo/customer_peer_token"
+    assert len(peer.read_text().strip()) == 48 and peer.stat().st_mode & 0o777 == 0o600 and peer.read_text() != f.read_text()
     assert "ensure_demo_pepper" in stack_fn("up") and "ensure_demo_pepper" in stack_fn("recreate")
 
 
@@ -552,7 +555,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
     assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro", DEMO_PEPPER_MOUNT,
-                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT])  # nothing else: no console db, no audit volume
+                                            DEMO_VOICEPRINT_MOUNT, DEMO_VOICEPRINT_KEY_MOUNT, PEER_TOKEN_MOUNT])  # nothing else: no console db, no audit volume
     assert [v for v in cs["volumes"] if not str(v).endswith(":ro")] == [DEMO_VOICEPRINT_MOUNT]  # the voiceprint store is the one writable mount
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
 
@@ -560,7 +563,8 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
 # demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
 DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
                "knowledge": {"mem_limit": "1g"},
-               "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"}}  # the last two are new mock-connector services
+               "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"},  # the last two are new mock-connector services
+               "retrieval-seed": {"cpus": 0.25, "mem_limit": "128m"}}
 
 
 def test_demo_overlay_sets_exactly_the_three_resource_limits_on_customer_tts_and_clickhouse():
@@ -587,12 +591,23 @@ def test_customer_service_is_demo_only_loopback_8901_and_hardened():
     assert d["depends_on"] == {"callstate": {"condition": "service_healthy"}} and "healthcheck" in d
 
 
-def test_customer_service_has_no_secret_key_or_provider_file():
+PEER_TOKEN_MOUNT = "../.secrets/demo/customer_peer_token:/run/demo/customer_peer_token:ro"
+
+
+def test_customer_service_has_only_the_peer_token_and_no_provider_file():
     d = demo_customer()
     assert not d.get("secrets") and not d.get("env_file")  # no staff token, no key file
-    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR",
-                                     "CUSTOMER_INSECURE_LOOPBACK_COOKIES", "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE"}  # mutant: a key env
-    assert not [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v]  # mutant: providers.toml mounted
+    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR", "CUSTOMER_INSECURE_LOOPBACK_COOKIES",
+                                     "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE", "CUSTOMER_PEER_TOKEN_FILE"}  # mutant: a key env
+    assert [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v] == [PEER_TOKEN_MOUNT]  # mutant: providers.toml mounted
+
+
+def test_the_peer_token_is_one_read_only_file_on_callstate_and_customer_only():
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert [n for n, d in demo.items() if "customer_peer_token" in str(d)] == ["callstate", "customer"]
+    for n in ("callstate", "customer"):
+        assert demo[n]["environment"]["CUSTOMER_PEER_TOKEN_FILE"] == "/run/demo/customer_peer_token" and PEER_TOKEN_MOUNT in demo[n]["volumes"]
+    assert "customer_peer_token" not in (ROOT / "deploy" / "compose.yaml").read_text()
 
 
 def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
@@ -698,6 +713,50 @@ def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
     assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
 
 
+# The rendered limits: every file compose() passes for a flag set, merged per key in argument order (a later file wins a scalar).
+def rendered_limits(tmp_path, demo: str, mtls: str) -> dict:
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STACK_DEMO": demo, "STACK_MTLS": mtls, "STUDIO_USE_ANT_LOGIN": "1", "SYNAPSE_TEST_POSTURE": "1"}
+    args = subprocess.run(["bash", "-c", f"ROOT={ROOT} ENV_FILE=/x\n{stack_fn('compose')}\ncompose up"], env=env, capture_output=True, text=True, check=True).stdout.split()
+    got: dict = {}
+    for f in [a for a in args if a.endswith(".yaml")]:
+        for name, s in yaml.safe_load(Path(f).read_text())["services"].items():
+            got.setdefault(name, {}).update({k: v for k, v in s.items() if k in ("cpus", "mem_limit", "memswap_limit")})
+    return got
+
+
+def size(v: str) -> int:
+    return int(v[:-1]) * {"m": 1, "g": 1024}[v[-1]]
+
+
+@pytest.mark.parametrize("demo,mtls", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])
+def test_every_rendered_service_has_a_memory_limit_and_swap_never_below_it(tmp_path, demo, mtls):
+    got = rendered_limits(tmp_path, demo, mtls)
+    assert not [n for n, s in got.items() if "mem_limit" not in s or "cpus" not in s]
+    assert not [n for n, s in got.items() if "memswap_limit" in s and size(s["memswap_limit"]) < size(s["mem_limit"])]  # podman refuses swap < memory
+
+
+VOICE_NO_SWAP = {("0", "livekit"), ("1", "livekit"), ("1", "tts")}  # base tts 2g and agent 1g record OOMs; the demo agent keeps its 3g until after the demo recording
+
+
+@pytest.mark.parametrize("demo,mtls", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])
+def test_voice_path_has_no_swap_where_no_oom_is_recorded(tmp_path, demo, mtls):
+    got = rendered_limits(tmp_path, demo, mtls)
+    for d, n in VOICE_NO_SWAP:
+        if d == demo:
+            assert got[n]["memswap_limit"] == got[n]["mem_limit"], n
+    if demo == "0":
+        assert "memswap_limit" not in got["tts"] and "memswap_limit" not in got["agent"]
+
+
+def test_tls_sidecars_have_small_limits_without_swap():
+    over = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
+    for n in ("livekit-tls", "langfuse-tls"):
+        assert (over[n]["mem_limit"], over[n]["memswap_limit"], over[n]["cpus"]) == ("128m", "128m", 0.25), n  # 45 MB seen live
+
+
 def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():  # mutants: no mount; rw mount; env path differs from the mount
     a = demo_doc()["services"]["agent"]
     path = a["environment"]["VOICEPRINT_MODEL"]
@@ -725,3 +784,19 @@ def test_memory_job_token_is_a_file_secret_in_memory_and_agent_only():
     assert not any("MEMORY_JOB_TOKEN" in env(n) for n in services())  # never a plain value
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["memory_job_token"]
     assert top == {"file": "${SECRETS_DIR:-../.secrets}/memory/job_token"}
+
+
+# ClickHouse's own system log tables keep 7 days (the pinned image keeps them forever). Checked on a throwaway boot of the pinned image
+# on 2026-11-27: each table below came up with TTL event_date + toIntervalDay(7), the old one renamed to <name>_0.
+CH_TTL_TABLES = {"query_log", "query_thread_log", "query_views_log", "query_metric_log", "trace_log", "text_log", "metric_log",
+                 "asynchronous_metric_log", "error_log", "part_log", "processors_profile_log", "background_schedule_pool_log"}
+
+
+def test_clickhouse_system_logs_keep_seven_days():
+    import xml.etree.ElementTree as ET
+    root = ET.parse(ROOT / "deploy" / "langfuse-clickhouse-system-log-ttl.xml").getroot()
+    assert root.tag == "clickhouse" and {e.tag for e in root} == CH_TTL_TABLES and len(root) == len(CH_TTL_TABLES)
+    for e in root:  # only the TTL: a database, table or engine element here would move or rebuild the table
+        assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag
+    assert "./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro" in svc("langfuse-clickhouse")["volumes"]
+    assert svc("langfuse-clickhouse")["volumes"][:2] == ["langfuse_clickhouse_data:/var/lib/clickhouse", "langfuse_clickhouse_logs:/var/log/clickhouse-server"]

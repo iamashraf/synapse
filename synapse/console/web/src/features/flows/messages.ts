@@ -76,7 +76,6 @@ export const messages = {
       first: 'This is the first published version of this flow.',
     },
     resultTitle: (version: string) => `Published ${version}`,
-    reloadPendingTitle: 'Published, call-state has not reloaded yet',
     noChecks: 'No gate checks were returned.',
     checksLabel: 'Gate checks',
     passed: 'Passed',

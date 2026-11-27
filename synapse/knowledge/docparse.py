@@ -169,7 +169,7 @@ def _parse(path: Path, data: bytes) -> str:
     return text
 
 
-def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_date: str, chain) -> Path:
+def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_date: str, chain, tags: str = "") -> Path:
     """Write root/<stem>.md for the loader. Nothing is written unless the whole file parsed and passes the loader's own checks."""
     src, root = Path(src), Path(root)
     sha = None   # set once the bytes are read; an oversize file is never read, so its row has none
@@ -187,10 +187,13 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
             passages.check_name(src)   # the loader's own rule, before anything is written
         except ValueError:
             raise IngestRefused("invalid name") from None
+        if any(t not in passages.DOMAIN_TAGS for t in (tags.split(", ") if tags else [])):   # exactly "a, b" from the closed set: no newline can add a key
+            raise IngestRefused("invalid document")
         if dest.exists():
             raise IngestRefused("already exists")
         body = _parse(src, data)
-        tmp.write_text(f"---\naudience: {audience}\napproved_by: {approved_by}\neffective_date: {effective_date}\n---\n{body}\n", encoding="utf-8")
+        tag_line = f"tags: {tags}\n" if tags else ""
+        tmp.write_text(f"---\naudience: {audience}\napproved_by: {approved_by}\neffective_date: {effective_date}\n{tag_line}---\n{body}\n", encoding="utf-8")
         try:
             passages._parse(tmp)   # the loader's own checks: front matter values, one title
         except ValueError:

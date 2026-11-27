@@ -170,6 +170,7 @@ describe('gateway codes', () => {
     [400, undefined, 'bad_request'],
     [503, undefined, 'unavailable'],
     [429, 'rate', 'rate'],
+    [429, 'too_many_calls', 'too_many_calls'],
     [500, 'something_else', 'unavailable'],
   ])('status %i with error %s maps to %s', async (status, error, code) => {
     const { transport } = make({ 'POST /customer/chat/messages': () => json(status, error === undefined ? {} : { error }) });
@@ -227,16 +228,24 @@ describe('frames', () => {
     expect(frame('state', { state: 'ai', verification: 'voice_verified', expect: 'code' })).toEqual([
       { type: 'verification', tier: 'voice_verified' },
       { type: 'expect', kind: 'code' },
+      { type: 'agent', state: 'left' }, // 'ai': the assistant has the chat
     ]);
-    expect(frame('state', { state: 'ai', verification: 'strong_verified' })).toEqual([{ type: 'verification', tier: 'strong_verified' }]);
-    expect(frame('state', { state: 'ai', expect: 'none' })).toEqual([{ type: 'expect', kind: null }]);
+    expect(frame('state', { state: 'ai', verification: 'strong_verified' })).toEqual([{ type: 'verification', tier: 'strong_verified' }, { type: 'agent', state: 'left' }]);
+    expect(frame('state', { state: 'ai', expect: 'none' })).toEqual([{ type: 'expect', kind: null }, { type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'queued', queue_position: 2, eta_minutes: 1 })).toEqual([{ type: 'queue', position: 2, etaMinutes: 1 }]);
-    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'Sam' }]);
+    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]); // a name in the frame is never shown (ADR 0091)
     expect(frame('state', { state: 'ended', reason: 'hangup' })).toEqual([{ type: 'ended' }]);
+  });
+  it('maps the escalation states call-state sends: queued without a position, a person with no name, back to the assistant', () => {
+    expect(frame('state', { state: 'queued', channel: 'chat', verification: 'unverified' })).toEqual([{ type: 'queue' }]);
+    expect(frame('state', { state: 'person_joined', channel: 'chat' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]);
+    expect(frame('state', { state: 'person_left', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]);
+    expect(frame('state', { state: 'ai', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]); // a queue that timed out clears
+    expect(frame('state', { state: 'voice_leg', channel: 'chat+voice' })).toEqual([{ type: 'agent', state: 'left' }]); // the same with a voice leg
   });
   it('ignores junk and unknown tiers', () => {
     expect(mapFrame('message', 'not json')).toEqual([]);
-    expect(frame('state', { state: 'ai', verification: 'god_mode' })).toEqual([]);
+    expect(frame('state', { state: 'ai', verification: 'god_mode' })).toEqual([{ type: 'agent', state: 'left' }]); // no verification event
     expect(frame('message', { seq: 'x', role: 'assistant', text: 'a' })).toEqual([]);
     expect(frame('other', {})).toEqual([]);
   });

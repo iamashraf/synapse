@@ -17,12 +17,12 @@ Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "a
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]
 NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "connection_lost"]
 Mode = Literal["active", "waiting", "passive"]
-LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred"]
+LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit"]
 
 # The wrap-up disposition: the one closed list, stored in the escalation outcome. Track 5e imports it.
 DISPOSITIONS = ("resolved", "callback_needed", "transferred", "no_answer")
 SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
-LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred")
+LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit")
 OPEN_STATES = frozenset({"queued", "offered", "connecting", "live"})
 FINAL_STATES = frozenset({"unstaffed", "returned", "closed"})
 
@@ -107,13 +107,14 @@ class Presence:
     wrapup_extended: bool
     left_at: float | None = None  # a desk page said it was closing; a beat from another page clears it
     left_pages: tuple[str, ...] = ()  # the ids of the pages that left (newest 8): their late beats do not count
+    wrapup_expired: str | None = None  # the eid whose wrap-up ran out unsaved: a late save may still record its disposition (ADR 0090)
 
 
 @dataclass(frozen=True)
 class Directive:
     call_id: str
     seq: int
-    eid: str
+    eid: str | None  # None: an escalation_limit line, said with no row
     key: str  # a LineKey, or person_say
     ts: float
     text: str | None = None  # chat text of a person_say; already masked

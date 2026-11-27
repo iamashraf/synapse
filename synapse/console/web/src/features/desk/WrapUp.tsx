@@ -12,7 +12,8 @@ const order = ['resolved', 'callback_needed', 'no_answer'] as const;
 interface WrapUpProps {
   /** The call was moved to another queue: the outcome is fixed, so the picker is replaced by a line. */
   readonly transferred?: { readonly name: string };
-  readonly onSaved: () => void;
+  /** The server's presence state after the save: ready, or what a save after the wrap-up ran out left as it was. */
+  readonly onSaved: (state: string) => void;
   readonly onBack: () => void;
 }
 
@@ -23,7 +24,7 @@ export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
   useEffect(() => { saveRef.current?.focus(); }, []); // the call view is gone: keep focus on the page, at the way forward
   const save = useMutation({
     mutationFn: (disposition: Disposition) => request(endpoints.agentWrapup, { body: { disposition } }),
-    onSuccess: onSaved,
+    onSuccess: (ack) => { onSaved(ack.state); },
   });
   const lost = usePendingReplies().at(-1);
   const notYet = save.isError && isApiError(save.error) && save.error.status === 409;

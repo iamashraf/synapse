@@ -80,9 +80,13 @@ def test_prefix_and_tool_keys_take_numbers_or_short_codes_only(t):
     with t.tracer.start_as_current_span("x") as span:
         span.set_attributes({"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card",
                              "synapse.turn.text": "my name is Alice Smith", "gen_ai.usage.note": "C1234 said hi",
-                             "gen_ai.tool.name.x": "Alice", "synapse.turn.list": ["a", "b"]})
+                             "gen_ai.tool.name.x": "Alice", "synapse.turn.list": ["a", "b"], "synapse.turn.word": "alice",
+                             "synapse.turn.role.x": "user", "gen_ai.usage.kind": "input", "synapse.turn.llm_errors": ["503"]})
     (s,) = exported(t)
     assert dict(s.attributes) == {"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card"}
+    with t.tracer.start_as_current_span("y") as span:
+        span.set_attribute("synapse.turn.role", "alice")  # not a role: dropped
+    assert dict(exported(t)[-1].attributes) == {}
 
 
 def test_allowed_text_is_still_masked(t):

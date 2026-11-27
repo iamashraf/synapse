@@ -42,9 +42,11 @@ SPAN_KEYS = frozenset({
     "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.tool.name", "synapse.tool.outcome",
     "synapse.tool.latency_s", "synapse.handoff.from", "synapse.handoff.to"})
 SPAN_PREFIXES = ("gen_ai.usage.", "synapse.turn.")
-# keys matched by prefix, and tool names: a number, or a short lower-case code (a role, a status), never other text
+# keys matched by prefix take numbers only, except the turn's role, from livekit's closed set (common.log_turn_metrics writes
+# item.role, timings, counts and JSON text, which is dropped). Tool names: a short lower-case code.
+TURN_ROLES = frozenset({"user", "assistant", "system", "developer"})
 ENUM_KEYS = frozenset({"gen_ai.tool.name", "synapse.tool.name"})
-_ENUM = re.compile(r"[a-z][a-z0-9_.-]{0,39}")
+_ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Metric attributes, for every instrument in the process (ours, livekit's, any library's): the rest are dropped by a view.
 METRIC_KEYS = frozenset({
     "http.request.method", "http.route", "http.response.status_code", "error.type", "server.address", "server.port",
@@ -67,8 +69,12 @@ _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.
 def _allowed(key: str, value) -> bool:
     if not (key in SPAN_KEYS or key.startswith(SPAN_PREFIXES)):
         return False
-    if key in ENUM_KEYS or key.startswith(SPAN_PREFIXES):
-        return isinstance(value, int | float) or (isinstance(value, str) and bool(_ENUM.fullmatch(value)))
+    if key == "synapse.turn.role":
+        return value in TURN_ROLES
+    if key.startswith(SPAN_PREFIXES):
+        return isinstance(value, int | float)
+    if key in ENUM_KEYS:
+        return isinstance(value, str) and bool(_ENUM.fullmatch(value))
     return not isinstance(value, str) or len(value) <= MAX_TEXT
 
 

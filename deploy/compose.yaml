@@ -16,9 +16,15 @@ x-hardened: &hardened
 x-langfuse-env: &langfuse-env
   # one host everywhere: the page is published and printed on 127.0.0.1, and a login cookie does not cross hosts
   NEXTAUTH_URL: http://127.0.0.1:3000
-  DATABASE_URL: postgresql://postgres:${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}@langfuse-postgres:5432/postgres
-  SALT: ${LANGFUSE_SALT:?LANGFUSE_SALT missing from .env; run scripts/stack.sh up}
-  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?LANGFUSE_ENCRYPTION_KEY missing from .env; run scripts/stack.sh up}
+  # Credentials are files under /run/secrets (the secrets block); deploy/secret-env.sh exports each NAME_FILE as NAME inside the
+  # container, so no value is in `podman inspect`. The image's entrypoint builds DATABASE_URL from the DATABASE_* parts.
+  DATABASE_HOST: langfuse-postgres
+  DATABASE_PORT: "5432"
+  DATABASE_USERNAME: postgres
+  DATABASE_NAME: postgres
+  DATABASE_PASSWORD_FILE: /run/secrets/langfuse_postgres_password
+  SALT_FILE: /run/secrets/langfuse_salt
+  ENCRYPTION_KEY_FILE: /run/secrets/langfuse_encryption_key
   # no usage telemetry (eu.posthog.com); the web update check to langfuse.com cannot be switched off and fails on the offline network
   TELEMETRY_ENABLED: "false"
   NEXT_TELEMETRY_DISABLED: "1"
@@ -26,30 +32,35 @@ x-langfuse-env: &langfuse-env
   CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
   CLICKHOUSE_URL: http://langfuse-clickhouse:8123
   CLICKHOUSE_USER: clickhouse
-  CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?LANGFUSE_CLICKHOUSE_PASSWORD missing from .env; run scripts/stack.sh up}
+  CLICKHOUSE_PASSWORD_FILE: /run/secrets/langfuse_clickhouse_password
   CLICKHOUSE_CLUSTER_ENABLED: "false"
   # one MinIO key pair serves the three S3 uses; media upload is not used, so its endpoint is the internal one
   LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
   LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
   LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
-  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY_FILE: /run/secrets/langfuse_minio_password
   LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
   LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
   LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
   LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
   LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
   LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
-  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY_FILE: /run/secrets/langfuse_minio_password
   LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
   LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
   LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
   REDIS_HOST: langfuse-redis
   REDIS_PORT: "6379"
-  REDIS_AUTH: ${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}
+  REDIS_AUTH_FILE: /run/secrets/langfuse_redis_auth
 
 # the two Langfuse apps wait for the four stores; the images set USER 1001
 x-langfuse-app: &langfuse-app
   <<: *hardened
+  # the images read no NAME_FILE: the wrapper (FALLBACK) exports them, then runs the image's own entrypoint (restated in command)
+  entrypoint: ["/bin/sh", "/synapse/secret-env.sh"]
+  volumes:
+    - ./secret-env.sh:/synapse/secret-env.sh:ro
+  secrets: [langfuse_postgres_password, langfuse_salt, langfuse_encryption_key, langfuse_clickhouse_password, langfuse_minio_password, langfuse_redis_auth]
   depends_on: &langfuse-stores
     langfuse-postgres: {condition: service_healthy}
     langfuse-minio: {condition: service_healthy}
@@ -57,8 +68,8 @@ x-langfuse-app: &langfuse-app
     langfuse-clickhouse: {condition: service_healthy}
 
 x-secrets: &livekit-secrets
-  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env; run scripts/stack.sh up}
-  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET missing from .env; run scripts/stack.sh up}
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env; run scripts/stack.sh up}  # the key id: config
+  LIVEKIT_API_SECRET_FILE: /run/secrets/livekit_api_secret
 
 # No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
 # write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
@@ -67,13 +78,14 @@ x-secrets: &livekit-secrets
 x-tracing: &tracing
   LANGFUSE_HOST: http://langfuse-web:3000
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
-  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?LANGFUSE_SECRET_KEY missing from .env; run scripts/stack.sh up}
+  LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
 
 x-worker: &worker
   <<: *hardened
   image: localhost/synapse-app:latest
   # egress for Anthropic's API and host.containers.internal (Whisper); not restricted to those destinations
   networks: [offline, egress]
+  secrets: [livekit_api_secret, langfuse_secret_key]
   # longer than DRAIN_TIMEOUT so a worker finishes its call before it is killed
   stop_grace_period: 130s
   volumes:
@@ -96,6 +108,7 @@ x-worker-env: &worker-env
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
   WORKER_HOST: 0.0.0.0
+  SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
   DRAIN_TIMEOUT: "120"
   # onnxruntime (Silero VAD) otherwise sends 1DS telemetry to events.data.microsoft.com
   ORT_DISABLE_TELEMETRY: "1"
@@ -109,9 +122,9 @@ services:
     mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-livekit:latest
-    command: ["--config", "/etc/livekit.yaml"]
-    environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET missing from .env}"
+    # the key file holds "<key id>: <secret>"; LiveKit refuses one that group or other can read (the bind shows 600)
+    command: ["--config", "/etc/livekit.yaml", "--key-file", "/run/secrets/livekit_keys"]
+    secrets: [livekit_keys]
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
     ports:
@@ -152,6 +165,7 @@ services:
     environment:
       <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       MEMORY_URL: http://memory:8801  # the forget route deletes a customer's memory here; the staff token goes with it
       LIVEKIT_URL: http://livekit:9980
       LIVEKIT_WS_URL: ws://call.localhost:9980
@@ -175,13 +189,13 @@ services:
       AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       TEST_READ_DELAY: ${TEST_READ_DELAY:-}  # seconds a bank read answers late; only with SYNAPSE_TEST_POSTURE=1 (measuring the filler), else refused
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
-      TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
+      # that route's credential, TEST_RESET_TOKEN_FILE, is mounted by compose.test.yaml in the test posture only
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
       FLOWS_ROOT: /flows  # the declared call flows, read once and checked; call-state is the only service that sees them
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
-    secrets: [staff_token]
+    secrets: [staff_token, livekit_api_secret, langfuse_secret_key]
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
@@ -215,6 +229,7 @@ services:
     environment:
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
       CONSOLE_CALLSTATE_URL: http://callstate:8800
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
@@ -253,11 +268,12 @@ services:
     environment:
       <<: *tracing
       MEMORY_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
-    secrets: [staff_token]
+    secrets: [staff_token, langfuse_secret_key]
     volumes:
       - ../results/stack/memory:/data
     depends_on:
@@ -278,6 +294,7 @@ services:
     command: ["python", "-m", "synapse.knowledge"]
     environment:
       KNOWLEDGE_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       KNOWLEDGE_PORT: "8802"
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
@@ -359,6 +376,7 @@ services:
     command: ["python", "-m", "synapse.studio"]
     environment:
       STUDIO_HOST: 0.0.0.0
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"  # every credential here is a NAME_FILE: a plain one stops the start (decision 0110)
       STUDIO_PORT: "8804"
       STUDIO_DB: /data/studio.db
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
@@ -425,7 +443,7 @@ services:
     networks: [offline, lfdata]
     environment:
       <<: *langfuse-env
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?LANGFUSE_NEXTAUTH_SECRET missing from .env; run scripts/stack.sh up}
+      NEXTAUTH_SECRET_FILE: /run/secrets/langfuse_nextauth_secret
       # Next.js binds to $HOSTNAME, which is the container's name, so it listens on one network's address only, and which network is eth0
       # changes between starts: the published port and the other services then reach a closed address. 0.0.0.0 listens on both.
       HOSTNAME: 0.0.0.0
@@ -437,10 +455,13 @@ services:
       LANGFUSE_INIT_PROJECT_ID: synapse
       LANGFUSE_INIT_PROJECT_NAME: synapse
       LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
-      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?LANGFUSE_SECRET_KEY missing from .env; run scripts/stack.sh up}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
       LANGFUSE_INIT_USER_EMAIL: admin@synapse.local
       LANGFUSE_INIT_USER_NAME: admin
-      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:?LANGFUSE_ADMIN_PASSWORD missing from .env; run scripts/stack.sh up}
+      LANGFUSE_INIT_USER_PASSWORD_FILE: /run/secrets/langfuse_admin_password
+    secrets: [langfuse_postgres_password, langfuse_salt, langfuse_encryption_key, langfuse_clickhouse_password, langfuse_minio_password, langfuse_redis_auth,
+              langfuse_nextauth_secret, langfuse_secret_key, langfuse_admin_password]  # the shared six (x-langfuse-app) plus the web's own
+    command: ["dumb-init", "--", "./web/entrypoint.sh", "node", "./web/server.js", "--keepAliveTimeout", "110000"]  # the image's entrypoint and CMD
     ports:
       - "127.0.0.1:3000:3000/tcp"
     healthcheck:
@@ -460,6 +481,7 @@ services:
     environment:
       <<: *langfuse-env
       NODE_OPTIONS: --max-old-space-size=576  # 75% of mem_limit
+    command: ["dumb-init", "--", "./worker/entrypoint.sh", "node", "worker/dist/index.js"]  # the image's entrypoint and CMD
     depends_on:
       <<: *langfuse-stores
       langfuse-web: {condition: service_healthy}
@@ -482,10 +504,11 @@ services:
     environment:
       PGDATA: /var/lib/postgresql/data
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}
+      POSTGRES_PASSWORD_FILE: /run/secrets/langfuse_postgres_password  # the image's entrypoint reads it (first initialisation only)
       POSTGRES_DB: postgres
       TZ: UTC
       PGTZ: UTC
+    secrets: [langfuse_postgres_password]
     volumes:
       # mounted one level up: the image has no data folder, so a volume there would belong to root, and uid 70 could not write it
       - langfuse_postgres_data:/var/lib/postgresql
@@ -505,15 +528,18 @@ services:
     environment:
       CLICKHOUSE_DB: default
       CLICKHOUSE_USER: clickhouse
-      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?LANGFUSE_CLICKHOUSE_PASSWORD missing from .env; run scripts/stack.sh up}
+      CLICKHOUSE_PASSWORD_FILE: /run/secrets/langfuse_clickhouse_password  # the image's entrypoint reads it
+    secrets: [langfuse_clickhouse_password]
+    # the entrypoint skips a _FILE that is not a regular file and would set an empty password: refuse to start instead
+    entrypoint: ["sh", "-c", "[ -f /run/secrets/langfuse_clickhouse_password ] && [ -s /run/secrets/langfuse_clickhouse_password ] || { echo 'langfuse_clickhouse_password is missing or empty' >&2; exit 1; }; exec /entrypoint.sh"]
     # the entrypoint writes users.d/default-user.xml; only that folder is writable, the rest of the root filesystem is read-only
     tmpfs: [/tmp, /etc/clickhouse-server/users.d]
     volumes:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
     healthcheck:
-      # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment); /ping is liveness only
-      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' | grep -qx 1"]
+      # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment, set from the file for this probe only); /ping is liveness only
+      test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/langfuse_clickhouse_password)\" clickhouse-client --query 'SELECT 1' | grep -qx 1"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -527,11 +553,12 @@ services:
     networks: [lfdata]
     user: "65532:65532"
     entrypoint: sh
-    # create the 'langfuse' bucket before starting the service
-    command: ["-c", "mkdir -p /data/langfuse && minio server --address ':9000' --console-address ':9001' /data"]
+    # create the 'langfuse' bucket, then start the service with the root password read from its file (FALLBACK: MinIO's own
+    # MINIO_ROOT_PASSWORD_FILE support is untested on this image). The value is in minio's environment only, never in inspect.
+    command: ["-c", "mkdir -p /data/langfuse && MINIO_ROOT_PASSWORD=\"$$(cat /run/secrets/langfuse_minio_password)\" && [ -n \"$$MINIO_ROOT_PASSWORD\" ] && export MINIO_ROOT_PASSWORD && exec minio server --address ':9000' --console-address ':9001' /data"]
     environment:
-      MINIO_ROOT_USER: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
-      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+      MINIO_ROOT_USER: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}  # the access key id: config
+    secrets: [langfuse_minio_password]
     volumes:
       - langfuse_minio_data:/data
     healthcheck:
@@ -548,14 +575,14 @@ services:
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"
-    environment:
-      REDISCLI_AUTH: ${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}
-    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}", "--maxmemory-policy", "noeviction"]
+    secrets: [langfuse_redis_auth]
+    # the password goes into a config file on the /tmp tmpfs (never an argument), then redis-server replaces the shell (PID 1, clean SIGTERM)
+    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory-policy noeviction"]
     volumes:
       - langfuse_redis_data:/data
     healthcheck:
-      # redis-cli authenticates from REDISCLI_AUTH, so the password is not on the probe's command line; a NOAUTH reply must not pass
-      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      # redis-cli authenticates from REDISCLI_AUTH (set from the file for this probe only), never the command line; a NOAUTH reply must not pass
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/langfuse_redis_auth)\" redis-cli ping | grep -qx PONG"]
       interval: 3s
       timeout: 10s
       retries: 10
@@ -573,6 +600,32 @@ secrets:
   # made by scripts/stack.sh (ensure_knowledge_write_token); mounted into knowledge and console only, never the same file as the read token
   knowledge_write_token:
     file: ../.secrets/knowledge/write_token
+  # credentials that were env values (docs/decisions/0110-secrets-as-files.md): mode-600 files made by scripts/stack.sh ensure-secrets,
+  # values migrated from .env unchanged. SECRETS_DIR is absolute when stack.sh runs compose; the default is relative to this file.
+  livekit_api_secret:
+    file: ${SECRETS_DIR:-../.secrets}/livekit/api_secret
+  livekit_keys:  # "<key id>: <secret>", derived from the two by ensure-secrets
+    file: ${SECRETS_DIR:-../.secrets}/livekit/keys
+  test_reset_token:  # mounted by compose.test.yaml (test posture only)
+    file: ${SECRETS_DIR:-../.secrets}/callstate/test_reset_token
+  langfuse_secret_key:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/secret_key
+  langfuse_nextauth_secret:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/nextauth_secret
+  langfuse_salt:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/salt
+  langfuse_encryption_key:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/encryption_key
+  langfuse_postgres_password:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/postgres_password
+  langfuse_clickhouse_password:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/clickhouse_password
+  langfuse_minio_password:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/minio_password
+  langfuse_redis_auth:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/redis_auth
+  langfuse_admin_password:
+    file: ${SECRETS_DIR:-../.secrets}/langfuse/admin_password
 
 volumes:
   fixed_audio:

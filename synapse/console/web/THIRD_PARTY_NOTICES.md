@@ -17,3 +17,10 @@ Files shipped in the console and customer builds that are not ours.
 | `IBMPlexSans-Medium.woff2` | @ibm/plex-sans 1.1.0 | `5660f8a658f8bb50dbc005232f885eadffd2bc1c235c4f6fbb63469d1f9cde6d` |
 | `IBMPlexSans-Regular.woff2` | @ibm/plex-sans 1.1.0 | `ba711a3085ff9f27440b6b9c4550cfc47c97bf36591d5da958b975bb3add8c1a` |
 | `IBMPlexSans-SemiBold.woff2` | @ibm/plex-sans 1.1.0 | `f78048030eab62e860efa39a0df79e2e5581bf122eb95b9bc42c0b8a4988d205` |
+
+## JavaScript packages in the console build
+
+The console and customer builds each write `THIRD_PARTY_LICENSES.txt` (vite plugin `thirdPartyLicences.ts`): every package the build bundles, plus its lockfile dependencies (some packages inline theirs), with version, licence name and the licence text from the package. `scripts/check-dist.mjs` and `scripts/check-dist-customer.mjs` fail a build without it.
+
+- Base UI (`@base-ui/react` 1.9.0, published 2026-10-09, MIT, ADR 0084) and its dependencies `@base-ui/utils` 0.5.0, `@floating-ui/core` 1.8.0, `@floating-ui/dom` 1.8.0, `@floating-ui/react-dom` 2.1.9, `@floating-ui/utils` 0.2.12 and `reselect` 5.3.0, all MIT.
+

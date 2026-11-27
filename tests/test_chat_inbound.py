@@ -302,7 +302,8 @@ def test_a_turn_whose_interrupt_raises_does_not_end_the_reader(tmp_path, monkeyp
         await h._settle_after_stop()
     h.runner.run(go())
     assert r.cursor == 2 and "freeze my debit card" in posted  # the next turn was still fed
-    assert "chat inbound 1 failed: RuntimeError" in caplog.text and "SECRET" not in caplog.text
+    text = caplog.text.replace("LIVEKIT_API_SECRET", "")  # the plain-env transition warning names the variable, never a value
+    assert "chat inbound 1 failed: RuntimeError" in text and "SECRET" not in text
 
 
 @pytest.mark.parametrize("how", ["raises", "lost"])

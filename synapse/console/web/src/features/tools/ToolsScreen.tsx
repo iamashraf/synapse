@@ -159,7 +159,7 @@ function GroundPanel({ log }: { readonly log: (t: string) => void }) {
     <Panel title={g.title}>
       <form className="tools-form" onSubmit={(e) => { e.preventDefault(); check.mutate(); }}>
         <p className="tools-note">{g.intro}</p>
-        <Field label={g.kind}>{(c) => <Select {...c} value={kind} onChange={(e) => { setKind(e.target.value === 'agent' ? 'agent' : 'tool'); }}><option value="tool">{g.tool}</option><option value="agent">{g.agent}</option></Select>}</Field>
+        <Field label={g.kind}>{(c) => <Select {...c} value={kind} options={[{ value: 'tool', label: g.tool }, { value: 'agent', label: g.agent }]} onValueChange={(v) => { setKind(v === 'agent' ? 'agent' : 'tool'); }} />}</Field>
         <Field label={g.name}>{(c) => <Input {...c} value={name} maxLength={40} required onChange={(e) => { setName(e.target.value); }} />}</Field>
         {kind === 'tool'
           ? <Field label={g.connector} hint={g.connectorHint}>{(c) => <Input {...c} value={connector} maxLength={40} onChange={(e) => { setConnector(e.target.value); }} />}</Field>

@@ -18,7 +18,7 @@ def _lf(key: str) -> str:
     return (
         f"{key} cannot be generated again: Langfuse applies its store and login values only on first initialisation, "
         "and a new SALT or ENCRYPTION_KEY makes the stored data unreadable. "
-        "The only safe path: put the original value back in .env from a copy. "
+        "The only safe path: put the original value back (its file under .secrets/, or its .env line for an id) from a copy. "
         "If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value."
     )
 
@@ -38,42 +38,39 @@ _FILES = (
     ("studio-token", ".secrets/studio/token", ("studio", "studio-assistant")),
 )
 
+# Credentials that were .env values are files since decision 0110 (scripts/stack.sh SECRET_FILES; a test pins the two lists).
 REGISTRY: tuple[SecretClass, ...] = (
     *(SecretClass(n, "file", loc, "roll-safe", cons, 24) for n, loc, cons in _FILES),
-    SecretClass("test-reset-token", "env", "TEST_RESET_TOKEN", "roll-safe", (), 24, optional=True),
-    # hex_bytes and prefix describe the secret only; the key is API + 16 hex (stack.sh make_env)
-    SecretClass("livekit", "env", "LIVEKIT_API_KEY,LIVEKIT_API_SECRET", "roll-safe", ("livekit", "callstate", "agent"), 32, prefix="API"),
-    SecretClass("nextauth", "env", "LANGFUSE_NEXTAUTH_SECRET", "roll-safe", ("langfuse-web",), 32),
-    SecretClass("redis-auth", "env", "LANGFUSE_REDIS_AUTH", "roll-safe", ("langfuse-redis", "langfuse-web", "langfuse-worker"), 24),
-    SecretClass("viewer-password", "env", "LANGFUSE_VIEWER_PASSWORD", "roll-safe", (), 24),
+    SecretClass("test-reset-token", "file", ".secrets/callstate/test_reset_token", "roll-safe", (), 24),
+    # the secret only; recreate re-derives .secrets/livekit/keys (LiveKit's --key-file) from it and the key id
+    SecretClass("livekit", "file", ".secrets/livekit/api_secret", "roll-safe", ("livekit", "callstate", "agent"), 32),
+    # the key id (API + 16 hex, stack.sh make_env) is config in .env, not a credential
+    SecretClass("livekit-key-id", "env", "LIVEKIT_API_KEY", "roll-safe", ("livekit", "callstate", "agent"), prefix="API"),
+    SecretClass("nextauth", "file", ".secrets/langfuse/nextauth_secret", "roll-safe", ("langfuse-web",), 32),
+    SecretClass("redis-auth", "file", ".secrets/langfuse/redis_auth", "roll-safe", ("langfuse-redis", "langfuse-web", "langfuse-worker"), 24),
+    SecretClass("viewer-password", "file", ".secrets/langfuse/viewer_password", "roll-safe", (), 24),
     SecretClass("audit-callstate", "audit", ".secrets/audit/callstate", "add-only", ("callstate",)),
     SecretClass("audit-studio", "audit", ".secrets/audit/studio", "add-only", ("studio",)),
     SecretClass("ca", "pki", ".pki", "roll-safe"),
     SecretClass("leaf", "pki", ".pki", "roll-safe"),
     SecretClass("dob-pepper", "file", ".secrets/demo/dob_pepper", "data-tied", ("callstate",), refusal=_PEPPER),
-    SecretClass("langfuse-salt", "env", "LANGFUSE_SALT", "data-tied", refusal=_LF_DEFAULT),
-    SecretClass("langfuse-encryption-key", "env", "LANGFUSE_ENCRYPTION_KEY", "data-tied", refusal=_LF_DEFAULT),
-    SecretClass(
-        "langfuse-store-passwords", "env",
-        "LANGFUSE_POSTGRES_PASSWORD,LANGFUSE_CLICKHOUSE_PASSWORD,LANGFUSE_MINIO_USER,LANGFUSE_MINIO_PASSWORD",
-        "data-tied", refusal=_LF_DEFAULT,
-    ),
-    SecretClass("langfuse-admin-password", "env", "LANGFUSE_ADMIN_PASSWORD", "data-tied", refusal=_LF_DEFAULT),
-    SecretClass("langfuse-project-keys", "env", "LANGFUSE_PUBLIC_KEY,LANGFUSE_SECRET_KEY", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-salt", "file", ".secrets/langfuse/salt", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-encryption-key", "file", ".secrets/langfuse/encryption_key", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-postgres-password", "file", ".secrets/langfuse/postgres_password", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-clickhouse-password", "file", ".secrets/langfuse/clickhouse_password", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-minio-password", "file", ".secrets/langfuse/minio_password", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-admin-password", "file", ".secrets/langfuse/admin_password", "data-tied", refusal=_LF_DEFAULT),
+    SecretClass("langfuse-project-secret-key", "file", ".secrets/langfuse/secret_key", "data-tied", refusal=_LF_DEFAULT),
+    # ids, not credentials, in .env: the project's public key and the MinIO user (both fixed at Langfuse's first start)
+    SecretClass("langfuse-ids", "env", "LANGFUSE_PUBLIC_KEY,LANGFUSE_MINIO_USER", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("ant-login", "external", "ant_dir", "external"),
     SecretClass("console-users", "external", "", "external"),
 )
 
 _BY_NAME = {c.name: c for c in REGISTRY}
 
-# order matches LF_KEYS in scripts/stack.sh (a test pins it)
-ENV_KEYS: tuple[str, ...] = (
-    "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET",
-    "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_NEXTAUTH_SECRET", "LANGFUSE_SALT",
-    "LANGFUSE_ENCRYPTION_KEY", "LANGFUSE_POSTGRES_PASSWORD", "LANGFUSE_CLICKHOUSE_PASSWORD",
-    "LANGFUSE_REDIS_AUTH", "LANGFUSE_MINIO_USER", "LANGFUSE_MINIO_PASSWORD",
-    "LANGFUSE_ADMIN_PASSWORD", "LANGFUSE_VIEWER_PASSWORD",
-)
+# the ids that stay in .env; order matches LIVEKIT_API_KEY then LF_KEYS in scripts/stack.sh (a test pins it)
+ENV_KEYS: tuple[str, ...] = ("LIVEKIT_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_MINIO_USER")
 LF_REGENERABLE = {"LANGFUSE_NEXTAUTH_SECRET", "LANGFUSE_REDIS_AUTH", "LANGFUSE_VIEWER_PASSWORD"}
 
 

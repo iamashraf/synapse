@@ -12,8 +12,14 @@ PIDFILE="$OUT/stt.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
-# Secrets for Langfuse, generated into .env when absent. LIVEKIT_API_KEY and LIVEKIT_API_SECRET come from make_env.
-LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD LANGFUSE_VIEWER_PASSWORD"
+# Ids (not credentials) that stay in .env: the LiveKit key id (make_env), the Langfuse public key and MinIO user, generated when absent.
+LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
+# Credentials are files (docs/decisions/0110-secrets-as-files.md): NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
+# ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
+# at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
+SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token"
+SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
+export SECRETS_DIR  # absolute: compose resolves the secrets block's file sources from it
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
@@ -30,6 +36,8 @@ compose() {
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
+  # the test posture (`up --test`) only: mounts call-state's bank-reset token; a recreate or plain up runs without it
+  [ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && set -- -f "$ROOT/deploy/compose.test.yaml" "$@"
   # demo only, opt in: the studio assistant uses the host `ant` login (read-only mount) instead of its own key file
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.studio-ant-login.yaml" "$@"
   command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
@@ -142,13 +150,12 @@ report() {
 }
 
 make_env() {
-  # generate first, write only when both values are present, so a failed openssl leaves no .env
+  # the LiveKit key id only; its secret is a file (ensure_secret_files). A failed openssl leaves no .env
   key="$(openssl rand -hex 8)" || key=""
-  secret="$(openssl rand -hex 32)" || secret=""
-  if [ "${#key}" -ne 16 ] || [ "${#secret}" -ne 64 ]; then
-    echo "could not generate the LiveKit key and secret (openssl failed); .env not written" >&2; exit 1
+  if [ "${#key}" -ne 16 ]; then
+    echo "could not generate the LiveKit key id (openssl failed); .env not written" >&2; exit 1
   fi
-  (umask 077; printf 'LIVEKIT_API_KEY=API%s\nLIVEKIT_API_SECRET=%s\n' "$key" "$secret" > "$ENV_FILE.tmp")
+  (umask 077; printf 'LIVEKIT_API_KEY=API%s\n' "$key" > "$ENV_FILE.tmp")
   mv "$ENV_FILE.tmp" "$ENV_FILE"
   echo "created .env (mode 600)"
 }
@@ -160,6 +167,7 @@ lf_value() {
     LANGFUSE_SECRET_KEY) pre="sk-lf-"; n=16 ;;
     LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_SALT | LANGFUSE_ENCRYPTION_KEY) pre=""; n=32 ;;
     LANGFUSE_MINIO_USER) pre=""; n=12 ;;
+    LIVEKIT_API_SECRET) pre=""; n=32 ;;
     *) pre=""; n=24 ;;
   esac
   h="$(openssl rand -hex "$n")" || h=""
@@ -179,9 +187,9 @@ lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH |
 
 lf_refuse() {
   cat >&2 <<MSG
-$1 is missing or empty in .env, and Langfuse data already exists (podman volumes synapse_langfuse_*).
+$1 is missing or empty (in .env, or its file under $SECRETS_DIR), and Langfuse data already exists (podman volumes synapse_langfuse_*).
 It cannot be generated again: the store and login values apply only on first initialisation, and a new SALT or
-ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back in .env from a copy.
+ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back (its .env line or its file) from a copy.
 If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
 MSG
   exit "${SYNAPSE_REFUSE_RC:-1}"  # ensure-secrets sets 3 (refused); up keeps 1
@@ -190,9 +198,7 @@ MSG
 # Creates .env if absent, then appends every missing Langfuse key (mode 600, existing lines untouched). Prints names, never values.
 ensure_env() {
   [ -f "$ENV_FILE" ] || make_env
-  for k in LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
-    grep -q "^$k=." "$ENV_FILE" || { echo "$k is missing or empty in .env. It is stored nowhere else, so set both LIVEKIT_API_KEY (API plus 16 hex digits) and LIVEKIT_API_SECRET (64 hex digits) by hand, as make_env does." >&2; exit 1; }
-  done
+  grep -q "^LIVEKIT_API_KEY=." "$ENV_FILE" || { echo "LIVEKIT_API_KEY is missing or empty in .env. Set it by hand (API plus 16 hex digits), as make_env does." >&2; exit 1; }
   new=""; added=""
   for k in $LF_KEYS; do
     grep -q "^$k=" "$ENV_FILE" && continue
@@ -215,19 +221,73 @@ ensure_env() {
     fi
     lf_refuse "$k"
   done
+  ensure_secret_files
 }
 
-# up --test only: the secret for call-state's POST /test/reset_bank, generated into .env when absent (mode 600). Never printed.
-ensure_test_token() {
-  if grep -q "^TEST_RESET_TOKEN=." "$ENV_FILE"; then return 0; fi
-  if grep -q "^TEST_RESET_TOKEN=" "$ENV_FILE"; then
-    echo "TEST_RESET_TOKEN is empty in .env; delete the line and run scripts/stack.sh up --test to generate it" >&2; exit 1
-  fi
-  v="$(openssl rand -hex 24)" || { echo "could not generate TEST_RESET_TOKEN (openssl failed); .env not changed" >&2; exit 1; }
-  chmod 600 "$ENV_FILE"
-  [ -z "$(tail -c1 "$ENV_FILE")" ] || (umask 077; printf '\n' >> "$ENV_FILE")
-  (umask 077; printf 'TEST_RESET_TOKEN=%s\n' "$v" >> "$ENV_FILE")
-  echo "added to .env (mode 600): TEST_RESET_TOKEN"
+# one .env line's value, the way compose reads it: one pair of matching outer quotes removed. Empty when absent.
+env_line_value() {
+  v="$(sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1)"
+  case "$v" in \"*\" | \'*\') v="${v#?}"; v="${v%?}" ;; esac
+  printf '%s' "$v"
+}
+
+# Every credential file of SECRET_FILES. Present: kept as is (mode set to 600). Absent: the .env line's value when there is one
+# (the migration: same value, so the stores and volumes keep working), else a new value, except a data-tied Langfuse value beside
+# existing Langfuse data (lf_refuse). Written without a trailing newline under umask 077, never overwritten, never printed.
+# write_secret FILE VALUE: a fresh mktemp file (mode 600, O_EXCL, so no stale tmp or symlink is reused) renamed over FILE.
+write_secret() {
+  t="$(umask 077; mktemp "$(dirname "$1")/.tmp.XXXXXX")" || { echo "could not create a temporary file beside $1" >&2; exit 1; }
+  printf '%s' "$2" > "$t" && mv "$t" "$1" || { rm -f "$t"; echo "could not write $1" >&2; exit 1; }
+}
+
+ensure_secret_files() {
+  for pair in $SECRET_FILES; do
+    k="${pair%%=*}"; f="$SECRETS_DIR/${pair#*=}"
+    mkdir -p -m 700 "$SECRETS_DIR" "$(dirname "$f")"
+    chmod 700 "$SECRETS_DIR" "$(dirname "$f")"  # mkdir -m leaves an existing folder as it was
+    if [ -f "$f" ]; then
+      [ -s "$f" ] || { echo "$f is empty; delete it and run scripts/stack.sh ensure-secrets (a data-tied value needs the original put back)" >&2; exit 1; }
+      chmod 600 "$f"; continue
+    fi
+    v="$(env_line_value "$k")"; how="migrated from .env"
+    if [ -z "$v" ]; then
+      case "$k" in LANGFUSE_*) lf_regenerable "$k" || ! lf_volumes_exist || lf_refuse "$k" ;; esac
+      case "$k" in TEST_RESET_TOKEN) v="$(openssl rand -hex 24)" || v="" ;; *) v="$(lf_value "$k")" || v="" ;; esac
+      [ -n "$v" ] || { echo "could not generate $k (openssl failed); nothing written" >&2; exit 1; }
+      how="generated"
+    fi
+    write_secret "$f" "$v"
+    echo "${pair#*=}: $how (mode 600)"
+  done
+  # LiveKit's --key-file: "<key id>: <secret>", rewritten only when the two parts changed (a rotation)
+  key="$(env_line_value LIVEKIT_API_KEY)"
+  [ -n "$key" ] || { echo "LIVEKIT_API_KEY is missing or empty in .env; livekit/keys not derived" >&2; exit 1; }
+  f="$SECRETS_DIR/livekit/keys"
+  v="$(printf '%s: %s' "$key" "$(cat "$SECRETS_DIR/livekit/api_secret")")"
+  if [ ! -f "$f" ] || [ "$(cat "$f")" != "$v" ]; then write_secret "$f" "$v"; echo "livekit/keys: derived (mode 600)"; fi
+}
+
+# secrets-check: names, modes and states only, never a value. Exit 1 when a file is missing or wider than 600, or compose carries an inline credential.
+secrets_check() {
+  rc=0
+  for pair in $SECRET_FILES "LIVEKIT_KEYS=livekit/keys"; do
+    k="${pair%%=*}"; f="$SECRETS_DIR/${pair#*=}"
+    if [ ! -f "$f" ]; then printf '%-30s %s\n' "${pair#*=}" "MISSING"; rc=1; continue; fi
+    mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+    [ "$mode" = 600 ] || rc=1
+    line=none
+    if grep -q "^$k=" "$ENV_FILE" 2>/dev/null; then
+      if [ "$(env_line_value "$k")" = "$(cat "$f")" ]; then line="same as .env (remove the line at rollout step 13)"; else line="DIFFERS from .env"; rc=1; fi
+    fi
+    printf '%-30s mode %s  %s\n' "${pair#*=}" "$mode" "$line"
+  done
+  for d in "$SECRETS_DIR" $(for pair in $SECRET_FILES; do dirname "$SECRETS_DIR/${pair#*=}"; done | sort -u); do
+    [ -d "$d" ] || continue
+    m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
+    [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
+  done
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/check_compose_secrets.py" || rc=1
+  return "$rc"
 }
 
 # The MAC key of call-state's hash-chained audit log: one 32-byte key, created once, owner-only, git-ignored (.secrets/),
@@ -241,7 +301,7 @@ ensure_audit_key() {
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
-  for k in LIVEKIT_API_KEY LIVEKIT_API_SECRET $LF_KEYS; do
+  for k in LIVEKIT_API_KEY $LF_KEYS; do  # ids only: compose renders without the secret files (a down never reads them)
     grep -q "^$k=." "$ENV_FILE" 2>/dev/null || export "$k=unused-placeholder"
   done
 }
@@ -354,8 +414,8 @@ up() {
   ensure_tools_audit_key  # demo only: the tool-call chain key
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
-    --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
-    "") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;
+    --test) export SYNAPSE_TEST_POSTURE=1 ;;  # its token file is made by ensure_env, mounted always, read only in this posture
+    "") export SYNAPSE_TEST_POSTURE= ;;
     *) usage ;;
   esac
   if report >/dev/null; then
@@ -442,23 +502,23 @@ up() {
 # login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs from its pnpm store; a bare require fails there), shown to
 # neither the log nor the process list. Safe to rerun: it only inserts or refreshes this one user (viewer@synapse.local).
 seed_langfuse_viewer() {
-  pw="$(sed -n 's/^LANGFUSE_VIEWER_PASSWORD=//p' "$ENV_FILE" | head -1)"
+  pw="$(cat "$SECRETS_DIR/langfuse/viewer_password" 2>/dev/null)" || pw=""
   [ -n "$pw" ] || return 0
   h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
   case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
   # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
   printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
     "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
-    | PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
+    | PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
     || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }
-  echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in .env (LANGFUSE_VIEWER_PASSWORD)"
+  echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in $SECRETS_DIR/langfuse/viewer_password"
 }
 
 ready() {
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
-    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)"
+    echo "Langfuse login: admin@synapse.local, password in $SECRETS_DIR/langfuse/admin_password"
     seed_langfuse_viewer
     echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
@@ -558,7 +618,7 @@ remove_volumes() {
 confirm_wipe_instance() {
   [ -t 0 ] || { echo "refusing --wipe-langfuse-instance: stdin is not a terminal; nothing changed" >&2; exit 2; }
   echo "This deletes the whole Langfuse instance: every organization, project and trace, not only Synapse's."
-  t="$(PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" 2>/dev/null | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
+  t="$(PGPASSWORD="$(cat "$SECRETS_DIR/langfuse/postgres_password" 2>/dev/null)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -At -U postgres -d postgres -c "SELECT o.name || ' / ' || p.name FROM projects p JOIN organizations o ON o.id = p.org_id ORDER BY 1" 2>/dev/null)" \
     && { echo "organization / project present:"; printf '%s\n' "$t" | sed 's/^/  /'; } \
     || echo "Langfuse is not reachable, so the tenants cannot be listed"
   printf 'Type WIPE-ALL-TENANTS to continue: '
@@ -759,16 +819,17 @@ recreate() {
     fi ;;
   esac
   placeholders_for_missing
+  [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
   ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
-  export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
+  export SYNAPSE_TEST_POSTURE= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
   set -- $list
   if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | recreate SERVICE..." >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -785,6 +846,7 @@ case "$cmd" in
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
+  secrets-check) secrets_check ;;
   recreate) recreate "$@" ;;
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;

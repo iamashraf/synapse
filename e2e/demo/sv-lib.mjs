@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fixtureRunOk } from './narrate.mjs';
-import { expect } from './lib.mjs';
+import { expect, pickOptionByLabel } from './lib.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const origin = (consoleUrl) => new URL(consoleUrl).origin;
@@ -67,7 +67,7 @@ export async function leaveOffline(page) {
 }
 export async function setAway(page) {
   await presenceBtn(page, 'Away').click();
-  await page.getByLabel('Reason').selectOption({ label: 'Break' });
+  await pickOptionByLabel(page, page.getByLabel('Reason'), 'Break');
   await page.getByRole('button', { name: 'Go away', exact: true }).click();
 }
 

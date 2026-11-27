@@ -9,6 +9,7 @@ import { parseFlowGraph } from '@/api/schemas';
 import { Inspector, type InspectorEdit, type InspectorTab } from './Inspector';
 import { StepList } from './StepList';
 import { useFlowEditor } from './useFlowEditor';
+import { pickOption } from '@/test/pick';
 
 const found = fixtureFlowVersion('card-lost', 'v002');
 if (!found) throw new Error('no fixture');
@@ -60,19 +61,31 @@ function Harness({ graph = cardLost, catalogue = fixtureCatalogue, reason, start
   );
 }
 const graphOut = () => parseFlowGraph(JSON.parse(screen.getByTestId('graph').textContent));
+/** The custom-event option has a NUL in its value, which no selector can match, so it is picked by its label. */
+const pickLabel = async (trigger: HTMLElement, name: string) => {
+  const user = userEvent.setup();
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name }));
+};
+const optionLabels = async (trigger: HTMLElement) => {
+  await userEvent.click(trigger);
+  const labels = within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
+  await userEvent.keyboard('{Escape}');
+  return labels;
+};
 const panel = (name = 'Step settings') => screen.getByRole('complementary', { name });
 const node = (id: string) => graphOut().nodes.find((n) => n.id === id);
 
 describe('Inspector fields', () => {
-  it('renders a control per catalogue kind and a read-only JSON for the rest', () => {
+  it('renders a control per catalogue kind and a read-only JSON for the rest', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
     const p = within(panel());
-    expect(p.getByRole<HTMLSelectElement>('combobox', { name: 'Line' }).value).toBe('HELLO');
+    expect(p.getByRole('combobox', { name: 'Line' }).textContent).toBe('Hello');
     const timeout = p.getByRole<HTMLInputElement>('textbox', { name: 'Time limit (seconds)' });
     expect(timeout.inputMode).toBe('numeric');
     expect(p.getByText('Between 5 and 120.')).toBeTruthy();
     expect(p.getByRole('checkbox', { name: 'Required' })).toBeTruthy();
-    expect(within(p.getByRole('combobox', { name: 'mood' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['(none)', 'calm', 'brisk']);
+    expect(await optionLabels(p.getByRole('combobox', { name: 'mood' }))).toEqual(['(none)', 'calm', 'brisk']);
     expect(p.queryByRole('textbox', { name: 'lines' })).toBeNull();
     expect(p.queryByText('{"a":"x"}')).toBeNull();
     expect(p.getByRole<HTMLInputElement>('textbox', { name: 'odd' }).value).toBe('{"deep":[1]}');
@@ -126,7 +139,7 @@ describe('Inspector fields', () => {
     expect(within(panel()).getByText('At most 5 characters.')).toBeTruthy();
     await userEvent.click(within(panel()).getByRole('checkbox', { name: 'Required' }));
     expect(node('greet')).toMatchObject({ required: true });
-    await userEvent.selectOptions(within(panel()).getByRole('combobox', { name: 'mood' }), 'brisk');
+    await pickOption(userEvent.setup(), within(panel()).getByRole('combobox', { name: 'mood' }), 'brisk');
     expect(node('greet')).toMatchObject({ mood: 'brisk' });
   });
 });
@@ -330,7 +343,7 @@ describe('Inspector header and tabs', () => {
     expect(p.getByText('Confirm')).toBeTruthy();
     expect(p.queryByRole('button', { name: 'Make start step' })).toBeNull();
     await userEvent.click(p.getByRole('button', { name: 'Step actions' }));
-    const menu = within(p.getByRole('menu', { name: 'Step actions' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Step actions' }));
     expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Make start step', 'Delete step']);
     await userEvent.keyboard('{Escape}');
     expect(p.queryByRole('menu')).toBeNull();
@@ -358,13 +371,13 @@ describe('Inspector header and tabs', () => {
   it('deletes the step, not the edge, when an edge is the selection', async () => {
     render(<Harness graph={lostCardV5} start={{ kind: 'edge', id: 'freeze_confirm:no:lost_card' }} />);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));
-    await userEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Delete step' }));
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete step' }));
     expect(graphOut().nodes.some((n) => n.id === 'freeze_confirm')).toBe(false);
   });
 
   it('makes another step the start from the menu, and disables the start step actions with a reason', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
-    const menuOf = async () => { await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' })); return within(screen.getByRole('menu')); };
+    const menuOf = async () => { await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' })); return within(await screen.findByRole('menu')); };
     let menu = await menuOf();
     const del = menu.getByRole('menuitem', { name: 'Delete step' });
     expect(del.getAttribute('aria-disabled')).toBe('true');
@@ -382,7 +395,7 @@ describe('Inspector header and tabs', () => {
   it('shows the same reason on both actions when read only, and clicks change nothing', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} reason="No permission" start={{ kind: 'node', id: 'greet' }} />);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Step actions' }));
-    const menu = within(screen.getByRole('menu'));
+    const menu = within(await screen.findByRole('menu'));
     for (const name of ['Make start step', 'Delete step']) {
       expect(menu.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(menu.getByRole('menuitem', { name }));
@@ -401,10 +414,10 @@ describe('Inspector connections', () => {
     const p = await open();
     expect(p.getAllByRole('group', { name: /^(yes|no|unclear|failed|timeout) to / })).toHaveLength(5);
     const no = within(p.getByRole('group', { name: 'no to lost_card' }));
-    expect(no.getByRole<HTMLSelectElement>('combobox', { name: 'Event' }).selectedOptions[0]?.textContent).toBe('No');
+    expect(no.getByRole('combobox', { name: 'Event' }).textContent).toBe('No');
     expect(no.getByText('no', { selector: '.flows-key' }).getAttribute('aria-hidden')).toBe('true');
-    expect(no.getByRole<HTMLSelectElement>('combobox', { name: 'Goes to' }).value).toBe('lost_card');
-    expect(no.getByRole<HTMLSelectElement>('combobox', { name: 'Says' }).value).toBe('FREEZE_NOT_CONFIRMED');
+    expect(no.getByRole('combobox', { name: 'Goes to' }).textContent).toBe('lost_card');
+    expect(no.getByRole('combobox', { name: 'Says' }).textContent).toBe('Freeze not confirmed');
     expect(no.getByText("Okay, I haven't frozen anything. What would you like to do?")).toBeTruthy();
     expect(no.getByRole('button', { name: 'Delete edge no to lost_card' })).toBeTruthy();
   });
@@ -413,7 +426,7 @@ describe('Inspector connections', () => {
     render(<Harness graph={lostCardV5} start={freeze} />);
     const p = await open();
     const goes = within(p.getByRole('group', { name: 'no to lost_card' })).getByRole('combobox', { name: 'Goes to' });
-    await userEvent.selectOptions(goes, 'human');
+    await pickOption(userEvent.setup(), goes, 'human');
     expect(graphOut().edges.find((e) => e.from === 'freeze_confirm' && e.event === 'no')).toMatchObject({ to: 'human' });
     expect(document.activeElement).toBe(goes);
   });
@@ -421,9 +434,9 @@ describe('Inspector connections', () => {
   it('limits the event to the catalogue events of the step type, and refuses one that is taken', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'edge', id: 'greet:ok:bye' }} />);
     const p = within(panel());
-    const select = within(p.getByRole('group', { name: 'ok to bye' })).getByRole<HTMLSelectElement>('combobox', { name: 'Event' });
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Done', 'Timed out', 'Other event']);
-    await userEvent.selectOptions(select, 'timeout');
+    const select = within(p.getByRole('group', { name: 'ok to bye' })).getByRole('combobox', { name: 'Event' });
+    expect(await optionLabels(select)).toEqual(['Done', 'Timed out', 'Other event']);
+    await pickOption(userEvent.setup(), select, 'timeout');
     expect(graphOut().edges[0]).toMatchObject({ event: 'timeout' });
     expect(document.activeElement).toBe(select);
   });
@@ -431,7 +444,7 @@ describe('Inspector connections', () => {
   it('takes a prefixed event as an input that must keep the prefix', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'edge', id: 'greet:choice_a:bye' }} />);
     const row = within(within(panel()).getByRole('group', { name: 'choice_a to bye' }));
-    await userEvent.selectOptions(row.getByRole('combobox', { name: 'Event' }), 'Other event');
+    await pickLabel(row.getByRole('combobox', { name: 'Event' }), 'Other event');
     const input = row.getByRole('textbox', { name: 'Other event' });
     expect(row.getByText('Starts with choice_')).toBeTruthy();
     await userEvent.clear(input);
@@ -448,7 +461,7 @@ describe('Inspector connections', () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'edge', id: 'greet:choice_a:bye' }} />);
     const row = within(within(panel()).getByRole('group', { name: 'choice_a to bye' }));
     expect(row.getAllByText(/<b>Welcome<\/b> to the bank/).length).toBeGreaterThan(0);
-    await userEvent.selectOptions(row.getByRole('combobox', { name: 'Says' }), 'Nothing');
+    await pickOption(userEvent.setup(), row.getByRole('combobox', { name: 'Says' }), '');
     expect(graphOut().edges[1]?.line).toBeUndefined();
   });
 
@@ -483,8 +496,8 @@ describe('Inspector connections', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     const form = screen.getByRole('form', { name: 'Connect this step' });
     expect(document.activeElement).toBe(within(form).getByRole('combobox', { name: 'Target step' }));
-    expect(within(within(form).getByRole('combobox', { name: 'Event' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Timed out', 'Other event']);
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Target step' }), 'bye');
+    expect(await optionLabels(within(form).getByRole('combobox', { name: 'Event' }))).toEqual(['Timed out', 'Other event']);
+    await pickOption(userEvent.setup(), within(form).getByRole('combobox', { name: 'Target step' }), 'bye');
     await userEvent.click(within(form).getByRole('button', { name: 'Add connection' }));
     expect(connect).toHaveBeenCalledWith('greet', 'bye', 'timeout');
   });
@@ -495,7 +508,7 @@ describe('Inspector connections', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     const form = within(screen.getByRole('form', { name: 'Connect this step' }));
     expect(form.getByText('timeout', { selector: '.flows-key' }).getAttribute('aria-hidden')).toBe('true');
-    await userEvent.selectOptions(form.getByRole('combobox', { name: 'Event' }), 'Other event');
+    await pickLabel(form.getByRole('combobox', { name: 'Event' }), 'Other event');
     expect(form.getByRole('button', { name: 'Add connection' }).getAttribute('aria-disabled')).toBe('true');
     expect(form.getByText('Type the event first.')).toBeTruthy();
   });
@@ -513,7 +526,7 @@ describe('Inspector connections', () => {
   it('does not carry a deleted row draft into the row that takes its place', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} start={{ kind: 'node', id: 'greet' }} />);
     const p = await open();
-    await userEvent.selectOptions(within(p.getByRole('group', { name: 'ok to bye' })).getByRole('combobox', { name: 'Event' }), 'Other event');
+    await pickLabel(within(p.getByRole('group', { name: 'ok to bye' })).getByRole('combobox', { name: 'Event' }), 'Other event');
     expect(p.getByRole('textbox', { name: 'Other event' })).toBeTruthy();
     await userEvent.click(p.getByRole('button', { name: 'Delete edge ok to bye' }));
     expect(within(panel()).queryByRole('textbox', { name: 'Other event' })).toBeNull();
@@ -523,7 +536,7 @@ describe('Inspector connections', () => {
     const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} pendingTarget="bye" />);
     const form = screen.getByRole('form', { name: 'Connect this step' });
-    expect(within(form).getByRole<HTMLSelectElement>('combobox', { name: 'Target step' }).value).toBe('bye');
+    expect(within(form).getByRole('combobox', { name: 'Target step' }).textContent).toBe('bye');
     expect(document.activeElement).toBe(within(form).getByRole('combobox', { name: 'Event' }));
   });
 

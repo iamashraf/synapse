@@ -30,6 +30,23 @@ sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN wrapup_expired;'
 
 The `esc_queued_at` and `esc_call_id` indexes can stay.
 
+## Secure delete for forgotten text (branch `fix/memory-secure-delete`)
+
+A forget answered 200 and left zero rows, but the deleted text was still readable in `memory.db`: SQLite left it on freed pages and FTS5 in its index segments. Deletes now zero the text (ADR 0076).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Memory first start | One time: the FTS5 `secure-delete` option, FTS5 `rebuild`, then `VACUUM` of `memory.db` (`MEMORY_DB`). It runs before the routes serve, so the start is slower by about the time to copy the file. It needs free disk about the size of the file. It logs `memory store cleared: <pages> ...` (counts only) and writes `meta.freed_text_cleared`, so later starts skip it. | None. If the log says `memory store clear not done (...)` on every start, see the ADR 0076 limits for the manual step. |
+| SQLite version | The FTS5 `secure-delete` option needs SQLite 3.42 or later. Checked on the host (3.53, 3.54). Not checked in the image (`python:3.14-slim-trixie`). | Before rollout: `podman run --rm <image> python -c 'import sqlite3; print(sqlite3.sqlite_version)'` must print 3.42 or later. |
+| Call-state database | `state.db` turns on `secure_delete` when it opens, not first at the daily chat purge. Deletes and blanking updates (a forget's summary blank, the escalation directive purge) now zero their text even before any purge has run. | None. Text freed before the upgrade can stay on free pages. To clear it: with call-state stopped, `sqlite3 <STATE_DB> VACUUM`. |
+| Knowledge answer log | `answers.db` deletes with `secure_delete`, so the 90-day purge zeroes the question and spoken text. | None. Text from purges before the upgrade: with the knowledge service stopped, `sqlite3 <KNOWLEDGE_DB> VACUUM`. |
+
+### Rollback
+
+The previous build opens the new `memory.db` unchanged and ignores the `meta` table. The FTS5 option is stored in the database, so it stays on. The previous build does not set `secure_delete`, so its forgets leave text on freed pages again. Back on this build, the marker skips the clear: delete the `meta` row (`sqlite3 <MEMORY_DB> "DELETE FROM meta WHERE key='freed_text_cleared'"`) before starting it.
+
 ## Flow fixes (branch `fix/flow-fixes`)
 
 ### Upgrade

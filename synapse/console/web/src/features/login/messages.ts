@@ -6,6 +6,7 @@ export const messages = {
   usernameHint: 'Your staff id.',
   usernameRequired: 'Enter your username.',
   clearRecent: 'Clear recent usernames',
+  recentUsernames: 'Recent usernames',
   password: 'Password',
   passwordRequired: 'Enter your password.',
   submit: 'Sign in',

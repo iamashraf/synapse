@@ -202,9 +202,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       >
         <Field label={m.presence.reasonLabel}>
           {(control) => (
-            <Select {...control} value={reason} onChange={(e) => { setReason(e.target.value as AwayReason); }}>
-              {awayReasons.map((r) => <option key={r} value={r}>{m.presence.reasons[r]}</option>)}
-            </Select>
+            <Select {...control} value={reason} options={awayReasons.map((r) => ({ value: r, label: m.presence.reasons[r] }))} onValueChange={(v) => { setReason(v as AwayReason); }} />
           )}
         </Field>
       </ConfirmDialog>

@@ -15,9 +15,18 @@ export { ROLES };
 // No roster and no login: signIn() does nothing and useRole() picks the role in the page. Docs: demos/narration-kit.md
 export const FIXTURES = process.env.DEMO_FIXTURES === '1';
 const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'admin+supervisor' };
+// A ui/ Select is a Base UI combobox: click the trigger, then the option in the portaled list (lookup on the page, not in the trigger). Mirrors synapse/console/web/pw/pick.mjs.
+async function pickIn(page, trigger, option) {
+  await trigger.click();
+  await option.click();
+  await option.waitFor({ state: 'hidden' }); // a closed Select keeps its list mounted, hidden
+}
+export const pickOption = (page, trigger, value) => pickIn(page, trigger, page.locator(`[role="listbox"]:visible [role="option"][data-value="${value}"]`));
+export const pickOptionByLabel = (page, trigger, label) => pickIn(page, trigger, page.getByRole('option', { name: label, exact: true }));
+export const pickOptionByIndex = (page, trigger, index) => pickIn(page, trigger, page.getByRole('option').nth(index));
 // Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user via the RoleSwitcher's "Fixture user" select.
 export async function useRole(page, role) {
-  if (FIXTURES) await page.getByLabel('Fixture user').selectOption(FIXTURE_ROLE[role] ?? role);
+  if (FIXTURES) await pickOption(page, page.getByRole('combobox', { name: 'Fixture user' }), FIXTURE_ROLE[role] ?? role);
 }
 // secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;

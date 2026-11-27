@@ -99,7 +99,7 @@ describe('publish, reject and compare', () => {
   it('waits for unsaved edits before publishing', async () => {
     await open('admin', '/flows/card-lost?version=v003');
     await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
     expect(screen.getByRole('button', { name: 'Publish v3' }).getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -144,7 +144,7 @@ describe('publish, reject and compare', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Changes' }));
     const dock = await screen.findByRole('region', { name: 'Changes' });
     expect(await within(dock).findByRole('heading', { name: 'Changes from v2 to v3' })).toBeTruthy();
-    expect(within(dock).getByRole<HTMLSelectElement>('combobox', { name: 'Compare with' }).value).toBe('v002');
+    expect(within(dock).getByRole('combobox', { name: 'Compare with' }).textContent).toBe('v2');
     expect(await within(dock).findByText(/Hi, this is the cards line/)).toBeTruthy();
   });
 });

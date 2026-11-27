@@ -17,6 +17,7 @@ data/console/
 flows/.lock
 secrets/
 synapse/console/web/dist-customer/
+synapse/console/web/dist-csp/
 
 # Playwright traces embed session cookies and csrf tokens
 *-trace.zip

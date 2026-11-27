@@ -141,9 +141,7 @@ export function ChangeList({ flow, from, to, versions, onFrom, onPick, foot }: C
       {others.length > 0 && (
         <Field label={m.compare}>
           {(control) => (
-            <Select {...control} value={from} onChange={(event) => { onFrom(event.target.value); }}>
-              {others.map((v) => <option key={v.version} value={v.version}>{formatVersion(v.version)}</option>)}
-            </Select>
+            <Select {...control} value={from} options={others.map((v) => ({ value: v.version, label: formatVersion(v.version) }))} onValueChange={onFrom} />
           )}
         </Field>
       )}

@@ -18,7 +18,7 @@ CUSTOMER = "customer"  # demo+mtls only: file-mounts the CA, so a CA rotation ne
 
 
 def new_value(cls: SecretClass, key: str | None = None) -> str:
-    if key == "LIVEKIT_API_KEY":  # the key is API + 16 hex; the registry row describes the secret
+    if key == "LIVEKIT_API_KEY":  # the key id is API + 16 hex
         return cls.prefix + secrets.token_hex(8)
     return secrets.token_hex(cls.hex_bytes)
 
@@ -250,6 +250,6 @@ def run(args, ctx: Ctx) -> int:
     print(f"rotated {c.name}: {where}", file=ctx.out)
     if not c.consumers:  # nothing reads it from a running container
         print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
-               "test-reset-token": "no service was recreated: the value takes effect at the next `scripts/stack.sh up --test`"}[c.name], file=ctx.out)
+               "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`"}[c.name], file=ctx.out)
         return 0
     return _apply_recreate(ctx, c)

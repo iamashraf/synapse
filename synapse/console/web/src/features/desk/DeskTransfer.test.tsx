@@ -76,7 +76,8 @@ describe('transfer on the desk', () => {
     const { user } = await takeChat();
     await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     const select = await screen.findByRole('combobox', { name: 'How did it end' });
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Resolved', 'Callback needed', 'No answer']);
+    await user.click(select);
+    expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Resolved', 'Callback needed', 'No answer']);
   });
 
   it('puts focus on Save wrap-up after a transfer and after a hand-back', async () => {

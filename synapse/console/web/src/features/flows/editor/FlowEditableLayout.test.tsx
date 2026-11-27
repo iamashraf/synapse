@@ -115,7 +115,7 @@ describe('what a save sends', () => {
   };
   const addSay = async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Add step: Say' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Add step: Say' }));
   };
 
   it('a draft save carries the layout', async () => {

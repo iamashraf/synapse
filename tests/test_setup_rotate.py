@@ -87,32 +87,36 @@ def test_rotate_staff_token_writes_new_value_mode_600_and_recreates_consumers(tm
     assert_no_leak(text(ctx), values | {new.strip()})
 
 
-def test_rotate_env_class_replaces_only_that_line(tmp_path):
+def test_rotate_file_class_replaces_only_that_file(tmp_path):
     ctx, paths, runner, values = world(tmp_path)
-    before = paths.env_file.read_text().splitlines(keepends=True)
+    f = paths.root / ".secrets/langfuse/redis_auth"
+    env_before = paths.env_file.read_bytes()
+    others = {p: p.read_bytes() for p in (paths.root / ".secrets").rglob("*") if p.is_file() and p != f}
     assert go(ctx, "redis-auth", "--yes") == 0
-    after = paths.env_file.read_text().splitlines(keepends=True)
-    assert len(after) == len(before) and stat.S_IMODE(paths.env_file.stat().st_mode) == 0o600
-    diff = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
-    assert len(diff) == 1 and after[diff[0]].startswith("LANGFUSE_REDIS_AUTH=") and after[diff[0]].endswith("\n")
-    assert re.fullmatch(r"LANGFUSE_REDIS_AUTH=[0-9a-f]{48}\n", after[diff[0]])
+    assert re.fullmatch(r"[0-9a-f]{48}\n", f.read_text()) and stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert paths.env_file.read_bytes() == env_before  # no credential in .env
+    assert {p: p.read_bytes() for p in others} == others
     assert "stack.sh recreate langfuse-redis langfuse-web langfuse-worker" in " ".join(calls(runner))
 
 
-def test_rotate_env_class_keeps_a_missing_trailing_newline(tmp_path):
+def test_rotate_viewer_password_writes_its_file_and_says_to_reseed(tmp_path):
     ctx, paths, _, _ = world(tmp_path)
-    paths.env_file.write_text("A=1\nLANGFUSE_VIEWER_PASSWORD=old")
+    f = paths.root / ".secrets/langfuse/viewer_password"
     assert go(ctx, "viewer-password", "--yes") == 0
-    assert re.fullmatch(r"A=1\nLANGFUSE_VIEWER_PASSWORD=[0-9a-f]{48}", paths.env_file.read_text())
+    assert re.fullmatch(r"[0-9a-f]{48}\n", f.read_text())
     assert "run scripts/stack.sh up to re-seed the viewer login" in text(ctx)
 
 
-def test_rotate_livekit_replaces_both_lines_with_the_right_formats(tmp_path):
+def test_rotate_livekit_replaces_the_secret_file_and_the_key_id_line_with_the_right_formats(tmp_path):
     ctx, paths, _, _ = world(tmp_path)
+    env_before = paths.env_file.read_text()
     assert go(ctx, "livekit", "--yes") == 0
+    assert re.fullmatch(r"[0-9a-f]{64}\n", (paths.root / ".secrets/livekit/api_secret").read_text())
+    assert paths.env_file.read_text() == env_before  # the secret alone: the key id is its own class
+    assert go(ctx, "livekit-key-id", "--yes") == 0
     kv = dict(line.split("=", 1) for line in paths.env_file.read_text().splitlines())
-    assert re.fullmatch(r"API[0-9a-f]{16}", kv["LIVEKIT_API_KEY"]) and re.fullmatch(r"[0-9a-f]{64}", kv["LIVEKIT_API_SECRET"])
-    assert re.fullmatch(r"API[0-9a-f]{16}", new_value(by_name("livekit"), "LIVEKIT_API_KEY"))
+    assert re.fullmatch(r"API[0-9a-f]{16}", kv["LIVEKIT_API_KEY"])
+    assert re.fullmatch(r"API[0-9a-f]{16}", new_value(by_name("livekit-key-id"), "LIVEKIT_API_KEY"))
 
 
 def test_a_failed_recreate_exits_1_with_the_retry_command(tmp_path, monkeypatch):

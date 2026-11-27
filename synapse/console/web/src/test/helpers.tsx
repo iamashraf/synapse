@@ -3,7 +3,7 @@ import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { App } from '@/app/App';
 import type { SourceFactory } from '@/live';
-import { RouterProvider, ToastProvider } from '@/ui';
+import { PrimitivesProvider, RouterProvider, ToastProvider } from '@/ui';
 
 /** A query client for tests: no retries, no cache between tests. */
 export function testQueryClient(): QueryClient {
@@ -22,10 +22,12 @@ export const idleSource = { addEventListener: () => undefined, close: () => unde
 /** For component tests that need a router, toasts and a query client but not the session. */
 export function renderWithProviders(ui: ReactElement) {
   return render(
-    <QueryClientProvider client={testQueryClient()}>
-      <RouterProvider>
-        <ToastProvider>{ui}</ToastProvider>
-      </RouterProvider>
-    </QueryClientProvider>,
+    <PrimitivesProvider>
+      <QueryClientProvider client={testQueryClient()}>
+        <RouterProvider>
+          <ToastProvider>{ui}</ToastProvider>
+        </RouterProvider>
+      </QueryClientProvider>
+    </PrimitivesProvider>,
   );
 }

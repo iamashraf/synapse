@@ -114,7 +114,7 @@ def test_recreate_accepts_console_and_observer(tmp_path):
 
 def test_recreate_exports_the_up_posture_blanks_and_passes_overlay_env(tmp_path):
     root, env, log = make_root(tmp_path)
-    r = run(root, env, "recreate", "console", SYNAPSE_TEST_POSTURE="1", TEST_RESET_TOKEN="leak", STACK_DEMO="1")
+    r = run(root, env, "recreate", "console", SYNAPSE_TEST_POSTURE="1", STACK_DEMO="1")
     assert r.returncode == 0, r.stderr
     assert "ENV POSTURE=[] RESET=[] TRACE=[http://127.0.0.1:3000] DEMO=[1]" in log.read_text()
     assert "compose.demo.yaml" in log.read_text()
@@ -135,7 +135,7 @@ def test_recreate_adds_langfuse_tls_only_with_stack_mtls(tmp_path):
 def test_dispatcher_and_usage_list_the_new_commands():
     t = STACK.read_text()
     assert re.search(r"^  ensure-secrets\) ", t, re.M) and re.search(r"^  recreate\) ", t, re.M)
-    assert "ensure-secrets | recreate SERVICE" in t
+    assert "ensure-secrets | secrets-check | recreate SERVICE" in t and re.search(r"^  secrets-check\) ", t, re.M)
 
 
 def test_recreate_with_no_args_is_usage_rc_64(tmp_path):

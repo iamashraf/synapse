@@ -1,0 +1,10 @@
+/* The ui/Select trigger: an .in control with the chosen label and a chevron (a lock when read-only). Tokens only. */
+.sel { display: inline-flex; align-items: center; gap: var(--s-2); text-align: left; cursor: pointer; }
+.sel-val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel .ic { color: var(--text-2); }
+.sel:hover:not([data-disabled], [aria-disabled="true"]) { background: var(--bg-hover); }
+.sel[data-popup-open] { border-color: var(--accent); }
+.sel[data-disabled] { border-style: dashed; color: var(--text-3); cursor: not-allowed; }
+.sel[aria-disabled="true"] { cursor: not-allowed; }
+.item-check { visibility: hidden; }
+.item[data-selected] .item-check { visibility: visible; }

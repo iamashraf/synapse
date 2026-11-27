@@ -64,7 +64,7 @@ def seed_secrets(paths: Paths) -> set[str]:
             write(paths.root / c.location, val(c.name) + "\n")
         elif c.kind == "audit":
             write(paths.root / c.location / "audit-key-1.key", val(c.name) + "\n")
-    lines = [f"{k}={val(k)}" for k in (*ENV_KEYS, "TEST_RESET_TOKEN")]
+    lines = [f"{k}={val(k)}" for k in ENV_KEYS]
     write(paths.env_file, "\n".join(lines) + "\n")
     return values
 

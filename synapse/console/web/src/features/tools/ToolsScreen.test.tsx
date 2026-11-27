@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 import openapi from '@/api/openapi.json';
 import { fixtureControl, resetToolsFixture } from './fixtureApi';
 
@@ -149,8 +150,8 @@ describe('tools page: lifecycle buttons', () => {
 });
 
 describe('tools page: ground check', () => {
-  const run = async (name: string, policy: string, kind = 'Tool') => {
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Kind' }), kind);
+  const run = async (name: string, policy: string, kind = 'tool') => {
+    await pickOption(userEvent.setup(), await screen.findByRole('combobox', { name: 'Kind' }), kind);
     await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), name);
     await userEvent.type(screen.getByRole('textbox', { name: /Policy text/ }), policy);

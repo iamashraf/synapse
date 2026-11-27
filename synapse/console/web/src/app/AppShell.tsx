@@ -166,7 +166,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
                     <span>{entry.label}</span>
                   </Link>
                 );
-                return rail ? <Tooltip key={entry.id} text={entry.label}>{link}</Tooltip> : <Fragment key={entry.id}>{link}</Fragment>;
+                return rail ? <Tooltip key={entry.id} text={entry.label} side="right" className="tip-rail">{link}</Tooltip> : <Fragment key={entry.id}>{link}</Fragment>;
               })}
             </div>
           ))}
@@ -187,5 +187,5 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
 
 /** The notifications slot: a bell. Offers and consults will fill it in (spec 4.1). */
 export function NotificationsBell() {
-  return <IconButton icon="bell" label="Notifications" />;
+  return <IconButton icon="bell" label="Notifications" tipSide="left" />;
 }

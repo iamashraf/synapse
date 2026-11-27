@@ -32,6 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.providers.secrets import secret_from_env
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
@@ -701,7 +702,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
                guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
                otp_sender: CodeSender | None = None) -> FastAPI:
-    lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
+    lk_key = os.environ.get("LIVEKIT_API_KEY")  # the key id: config, not a credential
+    lk_secret = (lk := secret_from_env("LIVEKIT_API_SECRET", required=False)) and lk.reveal()
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
     if len(lk_secret) < 32:
@@ -772,7 +774,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
-    reset_token = os.environ.get("TEST_RESET_TOKEN", "")
+    reset_token = ((rt := secret_from_env("TEST_RESET_TOKEN", required=False)) and rt.reveal() or "") if test_posture else ""
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
     # test posture only: a bank read (list_cards, balance, transactions) answers this many seconds late, so the slow-tool filler

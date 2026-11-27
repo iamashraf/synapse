@@ -10,7 +10,7 @@
 // Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/j3-person-takes-over $DEMO_OUT/j3-person-takes-over/agent.webm demos/j3-person-takes-over/j3-person-takes-over-demo.mp4 --call $DEMO_OUT/j3-person-takes-over/call-audio-staff.webm
 // UNVERIFIED until a live take: the chat accept, reply and wrap-up (old demo 38 was never recorded). The voice handoff (old 03) and the decline (old 39) passed live.
 import { existsSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { narrator, loadLines, loadDurations } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -151,7 +151,7 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
       await expect(chat.locator('.msg.agent .b').last(), 'the customer got the reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated: the customer's screen is not shown
       await n.show('end-chat', endBtn, async () => { await clearPointer(desk); await endBtn.click(); }, { actAt: 2200, hold: 800 });
       await expect(saveBtn).toBeVisible({ timeout: 30000 });
-      await n.show('wrapup', wrapUp, () => wrapUp.selectOption('resolved'), { actAt: 2000, hold: 1500 });
+      await n.show('wrapup', wrapUp, () => pickOption(desk, wrapUp, 'resolved'), { actAt: 2000, hold: 1500 });
       await kase.shot(desk, '04-wrap-up');
       await n.show('save', saveBtn, async () => { await clearPointer(desk); await saveBtn.click(); }, { actAt: 600, hold: 800 });
       await expect(empty).toBeVisible({ timeout: 30000 });
@@ -202,7 +202,7 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
       await quiet();
       await n.show('end-call', endBtn, async () => { await clearPointer(desk); await endBtn.click(); }, { actAt: 2200, hold: 800 });
       await expect(saveBtn).toBeVisible({ timeout: 30000 });
-      await n.show('wrap-call', wrapUp, async () => { await wrapUp.selectOption('resolved'); await pause(desk, 900); await clearPointer(desk); await saveBtn.click(); }, { actAt: 1600, hold: 800 });
+      await n.show('wrap-call', wrapUp, async () => { await pickOption(desk, wrapUp, 'resolved'); await pause(desk, 900); await clearPointer(desk); await saveBtn.click(); }, { actAt: 1600, hold: 800 });
       await expect(empty).toBeVisible({ timeout: 30000 });
       logWrite(kase.dir, 'one phone call taken and wrapped up as resolved');
     });
@@ -230,7 +230,7 @@ test(`${ID} a person takes over: Ready, decline, take a chat, take a call, Offli
     // status changes are refused during a call or wrap-up: finish them first
     await endBtn.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
     if (await saveBtn.isVisible().catch(() => false)) {
-      await wrapUp.selectOption('resolved').catch(() => {});
+      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
       await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
       await expect(empty).toBeVisible({ timeout: 15000 }).catch(() => {});
     }

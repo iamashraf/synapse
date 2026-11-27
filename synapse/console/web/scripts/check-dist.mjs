@@ -1,6 +1,7 @@
 // Fails the build if fixture data reached dist/. Usage: node scripts/check-dist.mjs [dir]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 /* global console, process */
@@ -33,6 +34,26 @@ export function fontLicenceProblems(files) {
   return files.some((f) => f.replaceAll('\\', '/').endsWith('assets/IBM-Plex-LICENSE.txt')) ? [] : ['font files ship without assets/IBM-Plex-LICENSE.txt'];
 }
 
+/**
+ * Bundle budget for what the browser loads before the first screen: the entry script plus every chunk index.html
+ * modulepreloads, gzip level 9 each, summed (ADR 0084). The entry alone hides shared chunks such as ui-*.js.
+ * Baseline before Base UI: 107,488 B (main fb9c25fa; entry 77,331 B). With Base UI: 149,153 B (+41.7 KB: Tooltip and Popover;
+ * the route-only wrappers stay out through package.json sideEffects, and sign-in loads its combobox lazily).
+ * Raise the ceiling only in a reviewed change that says why.
+ */
+export const INITIAL_GZIP_BASELINE = 107_488;
+export const INITIAL_GZIP_CEILING = 152_000;
+
+/** Pure: the module entry and the modulepreloaded chunks named in the built index.html, e.g. ["assets/index-abc.js", ...]. */
+export function initialScripts(html) {
+  return [...html.matchAll(/<(?:script[^>]*type="module"[^>]*src|link[^>]*rel="modulepreload"[^>]*href)="\/?([^"]+\.js)"/g)].map((m) => m[1]);
+}
+
+/** Pure: a problem when the gzipped initial load is over the ceiling. */
+export function budgetProblems(bytes, ceiling = INITIAL_GZIP_CEILING) {
+  return bytes > ceiling ? [`initial load is ${bytes} B gzip, over the ${ceiling} B ceiling`] : [];
+}
+
 /** Reads every file under dir. */
 export function readDist(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -55,6 +76,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Fonts: ${fontProblems.join('; ')}`);
     process.exit(1);
   }
+  if (!existsSync(join(dir, 'THIRD_PARTY_LICENSES.txt'))) {
+    console.error('dist/THIRD_PARTY_LICENSES.txt is missing (vite plugin thirdPartyLicences)');
+    process.exit(1);
+  }
   const headerFile = join(dir, 'csp-header.txt');
   if (!existsSync(headerFile)) {
     console.error('dist/csp-header.txt is missing (run scripts/write-csp.mjs)');
@@ -69,5 +94,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`CSP header and meta differ:\n${drift.join('\n')}`);
     process.exit(1);
   }
-  console.log('check-dist: no fixture data in the build');
+  const initial = initialScripts(readFileSync(join(dir, 'index.html'), 'utf8'));
+  if (initial.length === 0) {
+    console.error('index.html has no module entry script');
+    process.exit(1);
+  }
+  const bytes = initial.reduce((sum, file) => sum + gzipSync(readFileSync(join(dir, file)), { level: 9 }).length, 0);
+  const over = budgetProblems(bytes);
+  if (over.length > 0) {
+    console.error(`Bundle budget: ${over.join('; ')}`);
+    process.exit(1);
+  }
+  console.log(`check-dist: no fixture data in the build; initial load ${bytes} B gzip in ${initial.length} files (ceiling ${INITIAL_GZIP_CEILING}, baseline ${INITIAL_GZIP_BASELINE})`);
 }

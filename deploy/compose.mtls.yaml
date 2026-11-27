@@ -14,7 +14,8 @@ x-trace-tls: &trace-tls  # spans go to langfuse-tls's mTLS listener; the client 
 x-langfuse-tls-env: &langfuse-tls-env  # web and worker: TLS to the four stores, trusting the local CA (the same values 0074 spiked)
   # Prisma's sslaccept=strict makes it check the chain and the name (without it any certificate passes); no Postgres client certificate
   NEXTAUTH_URL: https://127.0.0.1:3000  # the page is served over TLS by langfuse-tls
-  DATABASE_URL: postgresql://postgres:${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}@langfuse-postgres:5432/postgres?sslmode=require&sslaccept=strict&sslcert=/run/synapse/tls/client/ca.crt
+  # the image's entrypoint appends these to the DATABASE_URL it builds from the base file's DATABASE_* parts and the password file
+  DATABASE_ARGS: sslmode=require&sslaccept=strict&sslcert=/run/synapse/tls/client/ca.crt
   # the migration script appends "?username=...": x-pad (dropped by golang-migrate) swallows that "?"; secure=true verifies against SSL_CERT_FILE
   CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9440?secure=true&username=clickhouse&x-pad=
   CLICKHOUSE_URL: https://langfuse-clickhouse:8443
@@ -237,23 +238,22 @@ services:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-clickhouse-server:/run/synapse/tls/server:ro
     healthcheck:
       # an authenticated query over native TLS (clickhouse-client reads its CA from the same config file)
-      test: ["CMD-SHELL", "clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query 'SELECT 1' | grep -qx 1"]
+      test: ["CMD-SHELL", "CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/langfuse_clickhouse_password)\" clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query 'SELECT 1' | grep -qx 1"]
 
   langfuse-minio:
     # MinIO wants public.crt, private.key and CAs/ in its certs folder: links to the mounted files (a renewal shows through them)
-    command: ["-c", "mkdir -p /data/langfuse /tmp/tls/certs/CAs && ln -sf /run/synapse/tls/server/tls.crt /tmp/tls/certs/public.crt && ln -sf /run/synapse/tls/server/tls.key /tmp/tls/certs/private.key && ln -sf /run/synapse/tls/server/ca.crt /tmp/tls/certs/CAs/ca.crt && exec minio server --certs-dir /tmp/tls/certs --address ':9000' --console-address ':9001' /data"]
+    command: ["-c", "mkdir -p /data/langfuse /tmp/tls/certs/CAs && ln -sf /run/synapse/tls/server/tls.crt /tmp/tls/certs/public.crt && ln -sf /run/synapse/tls/server/tls.key /tmp/tls/certs/private.key && ln -sf /run/synapse/tls/server/ca.crt /tmp/tls/certs/CAs/ca.crt && MINIO_ROOT_PASSWORD=\"$$(cat /run/secrets/langfuse_minio_password)\" && [ -n \"$$MINIO_ROOT_PASSWORD\" ] && export MINIO_ROOT_PASSWORD && exec minio server --certs-dir /tmp/tls/certs --address ':9000' --console-address ':9001' /data"]
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-minio-server:/run/synapse/tls/server:ro
     healthcheck:
       test: ["CMD-SHELL", "MC_HOST_lf=https://langfuse-minio:9000 mc --config-dir /tmp/tls ready lf"]
 
   langfuse-redis:
-    # mutual TLS only: the plain port is off, every client presents a certificate from the local CA
-    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}", "--maxmemory-policy", "noeviction",
-              "--port", "0", "--tls-port", "6379", "--tls-cert-file", "/run/synapse/tls/server/tls.crt", "--tls-key-file", "/run/synapse/tls/server/tls.key",
-              "--tls-ca-cert-file", "/run/synapse/tls/server/ca.crt", "--tls-auth-clients", "yes"]
+    # mutual TLS only: the plain port is off, every client presents a certificate from the local CA. The password as in the base file:
+    # a config file on /tmp, never an argument.
+    command: ["sh", "-c", "umask 077 && p=\"$$(cat /run/secrets/langfuse_redis_auth)\" && [ -n \"$$p\" ] && printf 'requirepass %s\\n' \"$$p\" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --maxmemory-policy noeviction --port 0 --tls-port 6379 --tls-cert-file /run/synapse/tls/server/tls.crt --tls-key-file /run/synapse/tls/server/tls.key --tls-ca-cert-file /run/synapse/tls/server/ca.crt --tls-auth-clients yes"]
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-client:/run/synapse/tls/client:ro
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli --tls --sni langfuse-redis -h langfuse-redis --cacert /run/synapse/tls/server/ca.crt --cert /run/synapse/tls/client/tls.crt --key /run/synapse/tls/client/tls.key ping | grep -qx PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/langfuse_redis_auth)\" redis-cli --tls --sni langfuse-redis -h langfuse-redis --cacert /run/synapse/tls/server/ca.crt --cert /run/synapse/tls/client/tls.crt --key /run/synapse/tls/client/tls.key ping | grep -qx PONG"]

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Catalogue, FlowGraph } from '@/api';
-import { Dialog, DialogBody, Icon, stepTypeLabel } from '@/ui';
+import { Autocomplete, Dialog, DialogBody, stepTypeLabel } from '@/ui';
 import { edgeIds } from '../canvas';
 import { messages } from '../messages';
 import { eventLabel } from './labels';
@@ -29,7 +29,6 @@ export function StepSearch({ open, onClose, graph, catalogue, onPick }: Props) {
 
 function Body({ graph, catalogue, onPick }: Pick<Props, 'graph' | 'catalogue' | 'onPick'>) {
   const [text, setText] = useState('');
-  const [at, setAt] = useState(0);
   const keys = edgeIds(graph);
   const entries = rowsOf(graph).flatMap((row) => {
     if (row.selection.kind === 'node') {
@@ -42,38 +41,23 @@ function Body({ graph, catalogue, onPick }: Pick<Props, 'graph' | 'catalogue' | 
   });
   const needle = text.trim().toLowerCase();
   const shown = needle === '' ? entries : entries.filter((e) => e.haystack.toLowerCase().includes(needle));
-  const current = Math.min(at, shown.length - 1);
   return (
     <DialogBody>
-      <div className="flows-flyout-search">
-        <Icon name="search" size="sm" />
-        <input
-          autoFocus
-          type="search"
-          className="in"
-          aria-label={m.field}
-          aria-describedby="flows-search-hint"
-          value={text}
-          onChange={(event) => { setText(event.target.value); setAt(0); }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') setAt(Math.min(current + 1, shown.length - 1));
-            else if (event.key === 'ArrowUp') setAt(Math.max(current - 1, 0));
-            else if (event.key === 'Enter') { const pick = shown[current]; if (pick) onPick(pick.selection); }
-            else return;
-            event.preventDefault();
-          }}
-        />
-      </div>
+      <Autocomplete
+        icon="search"
+        inline
+        autoFocus
+        type="search"
+        aria-label={m.field}
+        aria-describedby="flows-search-hint"
+        value={text}
+        onValueChange={setText}
+        items={shown.map((e) => ({ id: `${e.selection.kind}:${e.selection.id}`, label: e.label }))}
+        listLabel={m.results}
+        emptyText={m.noMatch}
+        onPick={(item) => { const pick = shown.find((e) => `${e.selection.kind}:${e.selection.id}` === item.id); if (pick) onPick(pick.selection); }}
+      />
       <p className="hint" id="flows-search-hint">{m.hint}</p>
-      {shown.length === 0 ? <p className="hint">{m.noMatch}</p> : (
-        <ul className="flows-search-list" aria-label={m.results}>
-          {shown.map((e, i) => (
-            <li key={`${e.selection.kind}:${e.selection.id}`}>
-              <button type="button" className={`flows-flyout-item${i === current ? ' is-current' : ''}`} aria-current={i === current} onClick={() => { onPick(e.selection); }}>{e.label}</button>
-            </li>
-          ))}
-        </ul>
-      )}
     </DialogBody>
   );
 }

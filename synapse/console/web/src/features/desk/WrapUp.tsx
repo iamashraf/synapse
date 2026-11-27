@@ -38,9 +38,7 @@ export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
         {transferred ? <p data-testid={deskTestIds.wrapupTransferred}><b>{m.wrapup.transferredTo(transferred.name)}</b></p> : (
           <Field label={m.wrapup.disposition}>
             {(control) => (
-              <Select {...control} value={value} onChange={(e) => { setValue(e.target.value as Disposition); }}>
-                {order.map((d) => <option key={d} value={d}>{m.wrapup.options[d]}</option>)}
-              </Select>
+              <Select {...control} value={value} options={order.map((d) => ({ value: d, label: m.wrapup.options[d] }))} onValueChange={(v) => { setValue(v as Disposition); }} />
             )}
           </Field>
         )}

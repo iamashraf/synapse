@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { TabBar } from './TabBar';
+import { TabBar } from './Tabs';
 
 function Harness() {
   const [value, setValue] = useState<'a' | 'b' | 'c'>('a');

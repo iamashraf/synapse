@@ -5,6 +5,7 @@ import { endpoints, request, setTransport, type Scenario } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
 
 const scenarioFor = (path: RegExp, scenario: Scenario) => { setTransport((req) => fixtureTransport(path.test(req.url) ? { ...req, scenario } : req)); };
 const rowOf = async (name: string) => {
@@ -45,9 +46,9 @@ describe('phone numbers page', () => {
     const dialog = await change('Main line');
     expect(within(dialog).getByText(/Main line runs card-lost v2 now/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' }).getAttribute('aria-disabled')).toBe('true');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     expect(within(dialog).getByText(/Main line will run card-lost v3 instead of card-lost v2/)).toBeTruthy();
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Roll back to card-lost v1' }));
     expect(await screen.findByText('Main line updated.')).toBeTruthy();
     await waitFor(() => { expect(within(screen.getByRole('table', { name: 'Phone numbers list' })).getByText('card-lost v1')).toBeTruthy(); });
@@ -96,7 +97,7 @@ describe('phone numbers page', () => {
     setFixtureUser('admin');
     renderApp('/lines');
     const dialog = await change('Main line');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
     expect(within(dialog).getByText(/earlier version of the same flow/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Roll back to card-lost v1' })).toBeTruthy();
   });
@@ -107,7 +108,7 @@ describe('phone numbers page', () => {
     const dialog = await change('Main line');
     // someone else binds it first
     await request(endpoints.bindLine, { params: { id: 'main' }, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v002' } } });
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
     expect(await within(dialog).findByText(/Someone changed this phone number first/)).toBeTruthy();
     await waitFor(() => { expect(within(dialog).getByText(/Main line runs card-lost v1 now/)).toBeTruthy(); });
@@ -117,13 +118,13 @@ describe('phone numbers page', () => {
     setFixtureUser('admin');
     renderApp('/lines');
     const dialog = await change('Main line');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     setTransport((req) => fixtureTransport(req.url.endsWith('/bind') ? { ...req, scenario: 'flows_busy' } : req));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
     expect(await within(dialog).findByText(/Someone else is changing the flows/)).toBeTruthy();
     expect(within(dialog).queryByText(/Someone changed this phone number first/)).toBeNull();
     expect(within(dialog).queryByText(/Not changed. The server refused/)).toBeNull();
-    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v003');
+    expect(within(dialog).getByRole('combobox', { name: 'Version' }).textContent).toContain('v3');
     expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' })).toBeTruthy();
   });
 
@@ -131,8 +132,8 @@ describe('phone numbers page', () => {
     setFixtureUser('admin');
     renderApp('/lines');
     const dialog = await change('Main line');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Flow' }), 'dispute-intake');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v002');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Flow' }), 'dispute-intake');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v002');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to dispute-intake v2' }));
     expect(await within(dialog).findByText('This version is still a draft. Publish it first.')).toBeTruthy();
     expect(within(dialog).getByText('This version has not passed the gate checks.')).toBeTruthy();
@@ -143,7 +144,7 @@ describe('phone numbers page', () => {
     setFixtureUser('admin');
     renderApp('/lines');
     const dialog = await change('Main line');
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     setTransport((req) => fixtureTransport(req.url.endsWith("/bind") ? { ...req, scenario: 'unavailable' } : req));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
     expect(await within(dialog).findByText(/Phone numbers are not available/)).toBeTruthy();
@@ -199,10 +200,20 @@ describe('phone numbers page', () => {
     });
     renderApp('/lines');
     const dialog = await change('Main line');
-    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' }).value).toBe('card-lost');
-    expect(within(dialog).getByRole('option', { name: 'card-lost (not in the list)' })).toBeTruthy();
-    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
-    expect(within(dialog).getByRole('option', { name: 'v2 (not in the list, current)' })).toBeTruthy();
+    const flowBox = within(dialog).getByRole('combobox', { name: 'Flow' });
+    const versionBox = within(dialog).getByRole('combobox', { name: 'Version' });
+    expect(flowBox.textContent).toContain('card-lost (not in the list)');
+    expect(versionBox.textContent).toContain('v2 (not in the list, current)');
+    await userEvent.click(flowBox);
+    const flowOption = await screen.findByRole('option', { name: 'card-lost (not in the list)' });
+    expect(flowOption.getAttribute('data-value')).toBe('card-lost');
+    expect(flowOption.getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(versionBox);
+    const versionOption = await screen.findByRole('option', { name: 'v2 (not in the list, current)' });
+    expect(versionOption.getAttribute('data-value')).toBe('v002');
+    expect(versionOption.getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{Escape}');
   });
 
   it('restores the current version when the unlisted flow is picked again', async () => {
@@ -215,11 +226,13 @@ describe('phone numbers page', () => {
     });
     renderApp('/lines');
     const dialog = await change('Main line');
-    const flow = within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' });
-    const other = Array.from(flow.options).find((o) => o.value !== 'card-lost')?.value ?? '';
-    await userEvent.selectOptions(flow, other);
-    await userEvent.selectOptions(flow, 'card-lost');
-    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
+    const flow = within(dialog).getByRole('combobox', { name: 'Flow' });
+    await userEvent.click(flow);
+    const other = (await screen.findAllByRole('option')).map((o) => o.getAttribute('data-value') ?? '').find((v) => v !== 'card-lost') ?? '';
+    await userEvent.keyboard('{Escape}');
+    await pickOption(userEvent.setup(), flow, other);
+    await pickOption(userEvent.setup(), flow, 'card-lost');
+    expect(within(dialog).getByRole('combobox', { name: 'Version' }).textContent).toContain('v2');
     expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' })).toBeTruthy();
   });
 });

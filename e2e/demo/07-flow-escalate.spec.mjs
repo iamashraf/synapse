@@ -3,7 +3,7 @@
 // Product difference from the plan: a step cannot be added and saved yet (the editor's new step ids like escalate-1 are refused by the server), so the escalate step comes from the seeded starter and the demo re-points an edge to it.
 // Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1.
 // Output: $DEMO_OUT/07-flow-escalate/. See demos/07-flow-escalate/README.md.
-import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, saveDraft, FLOW } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
@@ -40,8 +40,8 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
     await page.getByRole('treeitem', { name: /^help, / }).click();
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     const form = page.getByRole('form', { name: 'Connect this step' });
-    await form.getByLabel('Target step').selectOption('human');
-    await form.getByLabel('Event').selectOption('timeout');
+    await pickOption(page, form.getByLabel('Target step'), 'human');
+    await pickOption(page, form.getByLabel('Event'), 'timeout');
     await form.getByRole('button', { name: 'Add connection' }).click();
     await expect(page.getByText('Edge added: help to human')).toBeAttached();
     await connecting.done();

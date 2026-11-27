@@ -2,7 +2,7 @@
 // Demo 09: compare two versions of a live flow (Compare with). Read only: no writes, no model calls. Role: admin.
 // Picks at run time the flow with the most versions and the newest older version whose steps or connections differ from the newest one.
 // Refuses without DEMO_CONFIRM=1 (a fixture run against a local dev server may skip it). Output: $DEMO_OUT/09-flow-diff/. See demos/09-flow-diff/README.md.
-import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption, pickOptionByIndex } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { api, newest, getVersion } from './flows-lib.mjs';
 import { pickFlowWithVersions, sameShape } from './flows-graph.mjs';
@@ -34,16 +34,19 @@ test(`${ID} compare two versions of a flow`, async ({ kase }) => {
     await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible();
     await n.marker();
     await n.say('intro');
+    // "Compare with" lives in the Changes view since the flow editor redesign: switch to it first.
+    await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Changes' }).click();
     const compare = page.getByLabel('Compare with');
     await expect(compare).toBeVisible();
     await n.say('pick');
-    await (older ? compare.selectOption(older) : compare.selectOption({ index: 1 }));
+    await (older ? pickOption(page, compare, older) : pickOptionByIndex(page, compare, 1));
     const title = page.getByRole('heading', { name: /^Changes from v\d+ to v\d+$/ });
     await expect(title).toBeVisible();
     await title.scrollIntoViewIfNeeded();
     await n.say('result');
     await n.say('fields');
-    await compare.selectOption('');
+    // There is no "compare with nothing" option (ChangeList lists only older versions): leaving the comparison is the View tabs' Editor.
+    await page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Editor' }).click();
     await expect(title).toHaveCount(0);
     await n.say('outro');
   } finally {

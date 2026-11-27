@@ -2,6 +2,14 @@
 
 Every Synapse service sends spans, metrics and logs to `otel-collector` (ADR 0130). This path is for operators and on-call tools. Langfuse keeps its own path and its own masking (ADR 0013).
 
+## Start it: the owner's approval first
+
+`otel-collector` and `jaeger` sit behind the compose profile `otel`. `scripts/stack.sh up` never starts them, so the rest of the stack runs without them. Until they run, every service's export fails and is dropped; calls are unaffected.
+
+1. The owner reviews the two `[[image]]` entries `otel-collector` and `jaeger` in `deploy/manifest.toml` (source, digest, build date).
+2. The owner sets `approved = true` on both and commits.
+3. `scripts/stack.sh otel` starts both beside the running stack. It refuses while either entry is unapproved (`verify_manifest.py approved --profile otel`).
+
 ## Endpoints
 
 | What | Where | Notes |
@@ -39,4 +47,12 @@ Each signal passes an allow-list in `synapse/otel.py`. A key that is not listed 
 
 - **No data.** Check `OTEL_EXPORTER_OTLP_ENDPOINT` in the service (`podman exec <c> env | grep OTEL`) and that `otel-collector` runs. It has no health check: read `podman logs synapse-otel-collector-1`.
 - **A new attribute is missing.** It is not on the allow-list. Add the key in `synapse/otel.py` only if it can never hold text or an id, with a test in `tests/test_otel.py`.
+- **Stop it.** `podman stop synapse-otel-collector-1 synapse-jaeger-1`. Nothing else depends on them.
 - **Turn it off.** Remove `OTEL_EXPORTER_OTLP_ENDPOINT` from `x-otel` in `deploy/compose.yaml` and recreate the services. Langfuse is unaffected.
+
+## Decisions in force (2026-11-27)
+
+- Jaeger stays the operators' span store. Langfuse is not fed from the collector.
+- Call ids stay off the collector path: a Jaeger span cannot be matched to a Langfuse session.
+- No queryable log store for now. Logs stay in the rotating files.
+- **Next CA roll checklist:** add an `otel-collector` identity (server, DNS `otel-collector`) to `synapse/pki/spec.py` before `new-ca`. Then serve the collector over mTLS and drop its plain-hop entry from `tests/test_mtls_hops.py`.

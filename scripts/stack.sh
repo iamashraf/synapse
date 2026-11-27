@@ -453,7 +453,7 @@ up() {
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
   done
 
-  mkdir -p "$OUT/callstate" "$OUT/memory" "$OUT/otel" "$ROOT/results/providers"
+  mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }
@@ -767,6 +767,14 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
+# Additive: the operators' collector and Jaeger (ADR 0130), beside a running stack. Their images need the owner's approval
+# in deploy/manifest.toml (approved = true) first; `up` never starts them.
+otel() {
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --profile otel || { echo "otel: approve the images in deploy/manifest.toml first; nothing started" >&2; exit 1; }
+  mkdir -p "$OUT/otel"
+  compose --profile otel up -d --no-deps jaeger otel-collector
+}
+
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
 ensure_secrets() {
   ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
@@ -821,7 +829,7 @@ recreate() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE..." >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | otel | ensure-secrets | secrets-check | recreate SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -837,6 +845,7 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
+  otel) otel ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
   recreate) recreate "$@" ;;

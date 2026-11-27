@@ -436,10 +436,11 @@ services:
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
 
   # Operators' telemetry (ADR 0130). The collector takes OTLP/HTTP on 4318 from the offline network (plain: no CA-permitted name
-  # yet, see the ADR) and publishes only its Prometheus scrape endpoint, on loopback. No service waits for it: an export that
-  # fails is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
+  # yet, see the ADR) and publishes only its Prometheus scrape endpoint, on loopback. No service waits for it: while it is not
+  # running every export fails and is dropped. The image is distroless (no shell, no probe tool), so it has no health check.
   otel-collector:
     <<: *hardened
+    profiles: [otel]  # `stack.sh otel` starts it once the owner approves its image (deploy/manifest.toml); `up` never does
     cpus: 0.25
     mem_limit: 256m
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
@@ -459,6 +460,7 @@ services:
   # spans from the collector only, in memory (a restart loses them; Langfuse stays the trace record). The query UI and API on loopback.
   jaeger:
     <<: *hardened
+    profiles: [otel]
     cpus: 0.25
     mem_limit: 384m
     image: quay.io/jaegertracing/jaeger@sha256:ede4864215be4cd85bd8c3129a2fea6c5713c5653c7282c429dba123014bc68b

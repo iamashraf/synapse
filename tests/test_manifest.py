@@ -259,3 +259,15 @@ def test_fetch_honours_a_per_entry_limit_end_to_end(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_profile_entry_is_held_by_its_own_command_and_does_not_block_the_rest(tmp_path):
+    """ADR 0130: the otel images wait for the owner; `stack.sh up` (no profile) still passes, `stack.sh otel` refuses."""
+    m = tmp_path / "m.toml"
+    m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n[[image]]\nname="c"\nref="y@sha256:2"\nprofile="otel"\napproved=false\n')
+    assert run(m, "approved").returncode == 0
+    r = run(m, "approved", "--profile", "otel")
+    assert r.returncode == 1 and "not approved: c" in r.stdout
+    assert run(m, "approved", "--profile", "studio").returncode == 0
+    m.write_text('[[image]]\nname="c"\nref="y@sha256:2"\napproved=false\n')  # no profile: blocks everything, as before
+    assert run(m, "approved").returncode == 1 and run(m, "approved", "--profile", "otel").returncode == 1

@@ -43,14 +43,17 @@ def load() -> dict:
 
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in {"files", "approved"}:
-        print("usage: verify_manifest.py files [--strict] | approved")
+        print("usage: verify_manifest.py files [--strict] | approved [--profile NAME]")
         return 2
     manifest = load()
     if unknown := [k for k in manifest if k not in KINDS]:
         print("\n".join(f"unknown table: {k}" for k in unknown))
         return 1
     if argv[0] == "approved":
-        bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, []) if not e.get("approved")]
+        # an entry with a compose profile is checked by the command that starts that profile, never skipped by it
+        profile = argv[argv.index("--profile") + 1] if "--profile" in argv[1:-1] else None
+        bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, [])
+               if not e.get("approved") and e.get("profile") in (None, profile)]
         bad and print("\n".join(bad))
         return 1 if bad else 0
     strict = "--strict" in argv[1:]

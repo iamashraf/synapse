@@ -23,10 +23,21 @@ def test_small_and_hardened():
         assert S[n]["environment"]["GOMEMLIMIT"].endswith("MiB"), n
 
 
-def test_digest_pinned_and_in_the_manifest():
-    refs = {i["ref"]: i["approved"] for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]}
+def test_digest_pinned_and_held_for_the_owner_behind_their_own_profile():
+    """The owner approves an image (deploy/manifest.toml); until then only `stack.sh otel` refuses, `up` is not blocked."""
+    entries = {i["ref"]: i for i in tomllib.loads((DEPLOY / "manifest.toml").read_text())["image"]}
     for n in NEW:
-        assert "@sha256:" in S[n]["image"] and refs.get(S[n]["image"]) is True, n
+        e = entries[S[n]["image"]]
+        assert "@sha256:" in S[n]["image"] and e["profile"] == "otel" and S[n]["profiles"] == ["otel"], n
+        assert e["approved"] is False, n  # the owner's flag: never set here
+
+
+def test_stack_sh_otel_checks_approval_before_starting_and_up_never_starts_them():
+    text = (DEPLOY.parent / "scripts" / "stack.sh").read_text()
+    body = text[text.index("\notel() {"):text.index("\n}", text.index("\notel() {"))]
+    assert body.index("verify_manifest.py\" approved --profile otel ||") < body.index("compose --profile otel up")
+    up = text[text.index("\nup() {"):text.index("\n}", text.index("\nup() {"))]
+    assert "--profile otel" not in up and "otel-collector" not in up
 
 
 def test_only_the_scrape_endpoint_and_the_jaeger_ui_are_published_on_loopback():

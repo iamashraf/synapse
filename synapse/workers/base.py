@@ -81,6 +81,7 @@ class CallDeps:
     expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
     expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
+    ended: asyncio.Event = field(default_factory=asyncio.Event)  # set when the job shuts down or the room disconnects (agent.py): waits stop
     recall_task: Any = None  # the call's one recall fetch (ADR 0100), started when the record first shows the recall tier
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 

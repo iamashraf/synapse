@@ -143,6 +143,9 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
         return
     deps.channel = "chat+voice"
     deps.lines = lines.for_channel(deps.channel)
+    gate, deps.chat_gate = deps.chat_gate, None  # chat+voice keeps the voice steps (chat_verify_gate): verify_caller runs them from here
+    if gate is not None:
+        gate.stop()  # a typed check still waiting ends now (the page hides its field on a call); the voice steps take over
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
 
@@ -295,6 +298,7 @@ async def entrypoint(ctx: JobContext):
             await agent.flush_answer()
 
     async def finish():
+        deps.ended.set()  # a verify step waiting for the voice-leg caller stops now (verify.py)
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         await expect_input(deps, "")  # the call is over: leave no PIN pad asked for
         async with AsyncExitStack() as after:  # runs last-pushed first
@@ -364,6 +368,7 @@ async def entrypoint(ctx: JobContext):
     def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
         if p.identity == f"caller-{call_id}" and p.sid != client.caller_sid:  # on a chat call: the voice leg's joiner
             report(p.sid)
+    ctx.room.on("disconnected", lambda *_: deps.ended.set())  # the room is gone: a verify step waiting for the voice-leg caller stops
     if caller is None:  # a voice leg's caller already in the room when this worker connected: no event comes for it
         for p in list(ctx.room.remote_participants.values()):
             joined(p)

@@ -33,6 +33,7 @@ class ChatReader:
                  item_wait: float = ITEM_WAIT, gate=None):
         self._source, self._session, self._post, self.cursor, self._item_wait = source, session, post, cursor, item_wait
         self._gate = gate  # the chat verification gate (workers/chat_verify.py), when one runs
+        self._kind_of = gate.kind_of if gate is not None else None  # kept after the gate is dropped: a late typed secret is still never a model turn
         self._seen: set[int] = set()  # fed but not confirmed (the item never showed): never fed twice
 
     async def run(self) -> None:
@@ -56,6 +57,11 @@ class ChatReader:
         if eid <= self.cursor or eid in self._seen:
             return
         self._seen.add(eid)
+        if self._gate is not None and self._gate.stopped:
+            self._gate = None  # the chat moved to a call (ChatVerifyGate.stop): from here a typed secret reaches no gate
+        if self._gate is None and self._kind_of is not None and self._kind_of(ev):
+            log.info("chat inbound %s: a typed secret after the switch to a call is dropped", eid)  # the id only
+            return await self._advance(eid)
         if self._gate is not None and self._gate.kind_of(ev):  # a typed ID, date of birth or code: no model message, no history, no turn
             if (r := screen(str(ev.get("raw") or ev["text"]))).flagged:  # screened like any turn; only the class enum is posted, never the text
                 await self._gate._client.guard_flag(r.kind)

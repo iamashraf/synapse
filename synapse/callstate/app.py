@@ -2636,6 +2636,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if c["state"] == "ended":
                     raise HTTPException(409, "call ended")
                 was, c["channel"] = c["channel"], "chat+voice"
+                if was == "chat" and bank.execute("UPDATE otp SET used=1 WHERE call_id=? AND used=0", (call_id,)).rowcount:
+                    kill_code(call_id)  # a chat code no longer counts once the call has a voice leg: the call verifies by voice or keypad
                 for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
                     l.setdefault("channel", "chat")
                 out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}

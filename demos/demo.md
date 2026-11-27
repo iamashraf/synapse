@@ -80,13 +80,13 @@ Entry is the customer page.
 
 | Feature | Gist | Steps | Demo (not recorded yet) | Needs | Source |
 |---|---|---|---|---|---|
-| A1 Chat | Chat with the AI on a line | Pick "Block a card now", type the problem | [j1](#recordings) | None | `customer/features/chat/ChatPanel.tsx` |
+| A1 Chat | Chat with the AI on a line | In Chat with us, pick the topic "Lost or stolen card" or type the problem | [j1](#recordings) | None | `customer/features/chat/ChatPanel.tsx` |
 | A2 Chat verification | ID and birth date in a private field, then a one-time code | Enter C2001's values, type the code from the demo phone panel | [j1](#recordings) | Caller file | `workers/chat_verify.py`, ADR 0079 |
 | A3 Freeze and replace a card | The AI acts only after a yes that code checks | Ask to freeze, say yes; ask for a replacement, say yes | [j1](#recordings), [j2](#recordings) | Reset after | `workers/lost_card.py`, ADR 0005 |
 | A4 Voice call | The same lines by voice, local speech | Press Call us, allow the mic, talk | [j2](#recordings) | Mic or demo WAVs | `customer/features/call/CallPanel.tsx`, ADR 0009 |
 | A5 Voice authentication | The spoken ID is matched to a voiceprint | Say C2001's ID. The agent says "confirmed it is you"; the page shows "Partly verified" | [j2](#recordings) | C2001 enrolled | `workers/verify.py`, ADR 0006 |
 | A6 Keypad fallback | The PIN is typed, never spoken | Fail the voice check, type the PIN | [j2](#recordings) | Caller file | `customer/features/call/Controls.tsx`, ADR 0004 |
-| A7 Chat to call | Switch to a call, keep the details | On "Start in chat, move to a call", press Call instead | [j2](#recordings) | Mic or WAVs | `flows/chat_to_call_line/` |
+| A7 Chat to call | Switch to a call, keep the details; a check not finished in the chat goes on by voice, then the keypad | In a chat, press Call instead (any line; j2 uses Lost or stolen card) | [j2](#recordings) | Mic or WAVs | `flows/chat_to_call_line/` |
 | A8 Ask for a person | The AI hands over; the page shows the queue place | On "Speak to a person", say "I want a person" | [j3](#recordings) | An agent Ready | `workers/human.py` |
 | A9 Everyday requests | Balance, dispute, replace card, products, loans, general help | Ask for branch hours, a balance, a dispute | [j9](#recordings) | Caller file | `specialists.py`, `workers/front_door.py` |
 | A10 Feedback | Rating and comment | End the call, rate, send | [j2](#recordings) | None | `customer/features/call/Feedback.tsx` |
@@ -154,7 +154,7 @@ All rows need a supervisor login.
 | Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
 |---|---|---|---|---|---|---|
 | F1 Stranger refused | "That didn't match", with no hint the account exists | Try made-up id C9876 three times | Customer chat | [j6](#recordings) | None | `workers/lines.py` |
-| F2 Masked values | PINs, card numbers and ids show as the last 4 | Read any transcript | `/wall/:cid` | [j1](#recordings), [j6](#recordings) | Supervisor | `guard/masks.py` |
+| F2 Masked values | Transcripts and the call page show PINs and card numbers, last 4 included, as `[number withheld]` and customer ids as `[customer]`; the chat shows typed secrets as `[customer ID withheld]`, `[date of birth withheld]`, `[code withheld]`. The assistant's speech keeps a card's last 4 as words ("ending one two three four") | Read any transcript | `/wall/:cid` | [j1](#recordings), [j2](#recordings), [j6](#recordings) | Supervisor | `guard/__init__.py`: `mask_display` (transcripts, call page), `mask_speech` (the voice); `mask_output` stars digits for storage (`****1234`); `console/masking.py` |
 | F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | [j6](#recordings) | Admin | `features/agents/` |
 | F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolsScreen.tsx` |
 | F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | [j6](#recordings) | Admin | spec 21 |
@@ -199,8 +199,8 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 
 | Id | Demo | Planned folder | Status | Features |
 |---|---|---|---|---|
-| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Not recorded yet | A1 to A3, B1, B2, D1 to D3, F2 |
-| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Not recorded yet | A3 to A7, A10, D2 |
+| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Spec, narration and README ready (supervisor chapter dry-run on fixtures, about 4 min); not recorded | A1 to A3, B1, B2, D1 to D3 (Refused attempts empty here), F2 |
+| j2 | Lost card by phone | `demos/j2-lost-card-call/` | Spec, narration and README ready (live only, about 6 min); not recorded | A1 (chat start), A3 (freeze), A4 to A7, A10, D2, D3 (a refused voice match), F2 |
 | j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (fixture dry run, both seats); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: the route mounts the desk screen; no handled-calls list (not built) |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Spec, narration and README ready (fixture dry run); not recorded | D1, D2, D4 to D9, D11, team metrics (service level, speed of answer), supervisor take-over and hand-back, separation of duties on a score. Not the escalation caps or `memory.extract` (no console screen) |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Spec, narration and README ready (fixture dry run, about 6 min); not recorded | E1 to E8 |
@@ -210,7 +210,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2). j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`. j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

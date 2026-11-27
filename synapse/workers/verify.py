@@ -18,6 +18,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
 from synapse import specialists
+from synapse.callstate.limits import env_setting
 from synapse.guard import screen
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
@@ -384,23 +385,56 @@ def build_verification(deps: "CallDeps", *, strong: bool, voice: bool = True) ->
     return group
 
 
+JOIN_WAIT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a chat+voice call waits for the voice leg's caller: the same bound as a dispatched call (agent.py)
+JOIN_POLL, JOIN_POLL_MAX = 0.25, 1.0  # first pause, then doubling to 1 s: each read writes one call-state audit row
+
+
+def _not_joined(e: Exception) -> bool:
+    """call-state's 409 for a chat+voice call whose voice-leg caller has not joined yet (check_caller)."""
+    r = getattr(e, "response", None)
+    try:
+        return r is not None and r.status_code == 409 and r.json().get("detail") == "caller not joined"
+    except Exception:
+        return False
+
+
 async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) -> str:
     """Run the steps the caller still needs, then report the tier call-state holds."""
     need = "strong_verified" if level == "strong" else "voice_verified"
 
+    loop = asyncio.get_running_loop()
+    joined_by: float | None = None  # set at the first "caller not joined": time spent in the chat check before the switch does not count
+
     async def tier() -> str | None:
-        try:
-            return (await deps.client.get_record())["tier"]
-        except Exception as e:
-            log.warning("could not read the call record: %s", type(e).__name__)
-            return None
+        nonlocal joined_by
+        pause = JOIN_POLL
+        while True:
+            try:
+                return (await deps.client.get_record())["tier"]
+            except Exception as e:
+                # chat+voice: call-state takes the voice leg and the worker switches before the caller joins, and until then it
+                # refuses the read (409 caller not joined). Wait for the join, bounded; on timeout or the end of the call the
+                # steps are skipped (keypad, or nothing for an ended call).
+                if deps.channel == "chat+voice" and _not_joined(e) and not deps.ended.is_set():
+                    joined_by = joined_by if joined_by is not None else loop.time() + JOIN_WAIT
+                    if loop.time() < joined_by:
+                        try:
+                            await asyncio.wait_for(deps.ended.wait(), min(pause, joined_by - loop.time()))
+                        except TimeoutError:
+                            pass
+                        pause = min(pause * 2, JOIN_POLL_MAX)
+                        continue
+                log.warning("could not read the call record: %s", type(e).__name__)
+                return None
 
     have = await tier()
     if have is not None and not specialists.tier_ok(have, "verify", need):
         try:
             if deps.chat_gate is not None:  # a typed chat call: the gate takes the answers, no model turn
                 await deps.chat_gate.run()
-            else:
+                if deps.chat_gate is None:  # the chat moved to a call during the check (switch_to_voice dropped the gate)
+                    have = await tier()
+            if deps.chat_gate is None and have is not None and not specialists.tier_ok(have, "verify", need):  # voice and chat+voice
                 await build_verification(deps, strong=level == "strong", voice=not specialists.meets_tier(have, "voice_verified"))
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
@@ -412,6 +446,8 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
         return f"verified: {have}"
     if deps.chat_gate is not None:
         return _NOT_VERIFIED
+    if deps.ended.is_set():  # the call is over: nothing is published to it
+        return _NOT_VERIFIED_VOICE
     deps.expect_need = need
     await expect_input(deps, "")  # a re-ask (a wrong PIN) toggles the attribute so the page opens the pad again; the page ignores the gap
     await expect_input(deps, "pin")  # the reply below sends the caller to the keypad: open the page's PIN pad

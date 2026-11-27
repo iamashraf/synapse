@@ -777,3 +777,24 @@ def test_a_staff_read_during_another_route_s_write_never_errors(tmp_path, mem, s
     stop.set()
     w.join()
     assert errors == []
+
+
+def test_a_forget_on_a_live_call_clears_the_recall_and_leaves_no_text_in_state_db(env_strong, tmp_path):
+    """ADR 0100: record.recall follows the summary's fence, and its bytes leave state.db with the forget."""
+    e = env_strong
+    canary = "zanzibarquokka"
+    put = lambda: e.c.put(f"/calls/{e.id}/recall", json={"items": [f"Fact: Has a dog called {canary}"]}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["recall"]
+    dbs = [p for p in tmp_path.rglob("*.db") if canary.encode() in p.read_bytes()]
+    assert dbs  # present before: a clean scan after means something
+    assert forget(e).json() == {"done": True}
+    assert record(e)["recall"] == [] and put().status_code == 409
+    assert [p for p in dbs if canary.encode() in p.read_bytes()] == []
+
+
+def test_a_staff_forget_clears_the_recall_of_a_live_call(env_strong, tmp_path, mem):
+    e = env_strong
+    put = lambda c=e.c: c.put(f"/calls/{e.id}/recall", json={"items": ["Fact: Prefers email"]}, headers=e.auth)  # noqa: E731
+    assert put().status_code == 204 and record(e)["recall"]
+    assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    assert record(e)["recall"] == [] and put().status_code == 409

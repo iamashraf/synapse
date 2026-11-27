@@ -5,8 +5,9 @@ from typing import Literal
 from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from synapse.callmemory import SUMMARY_MAX
+from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
 from synapse.guard import screen
+from synapse.specialists import meets_tier, min_tier
 
 from .ctx import Ctx
 from .transcript import add_line, mark_truncated, mask, update_line
@@ -43,6 +44,11 @@ class UpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=2000)
     final: bool
+
+
+class RecallBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[str] = Field(max_length=RECALL_ITEMS)  # the memory service's recall pack as lines; masked, screened, cut here
 
 
 class SummaryBody(BaseModel):
@@ -185,6 +191,25 @@ def router(ctx: Ctx) -> APIRouter:
             if not text.strip() or screen(text).flagged:  # a blank one would erase the summary it replaces
                 raise HTTPException(422, "summary refused")
             call["record"].summary = text[:SUMMARY_MAX]  # cut after masking: a half number cannot leak
+        return Response(status_code=204)
+
+    @r.put("/calls/{call_id}/recall", status_code=204)
+    def recall(call_id: str, body: RecallBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.recall_write")):
+        """Memory of earlier calls, fetched once when the caller reached the recall tier, so every agent after a handoff or a
+        resume reads the same lines (ADR 0100). Stored data, never instructions: each line is masked and cut, a flagged line
+        is dropped. The same clears and fence as the summary."""
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if call.get("summary_off"):  # forgotten on this call: the same fence as the summary
+                raise HTTPException(409, "summary off")
+            if call.get("guard_locked") or not meets_tier(call["record"].tier, min_tier("memory.recall")):
+                raise HTTPException(403, "caller not verified")
+            secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
+            lines = [mask(x[:4 * RECALL_ITEM_MAX], secrets, call_id=call_id)[:RECALL_ITEM_MAX] for x in body.items]
+            call["record"].recall = [x for x in lines if x.strip() and not screen(x).flagged]
         return Response(status_code=204)
 
     return r

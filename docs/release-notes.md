@@ -2,6 +2,28 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Memory v1: episodes and facts, Mem0 behind our gate (branch `feat/memory`)
+
+After each call the memory service keeps an episode (intent, done, pending, outcome, summary) and the agent worker proposes facts about the verified customer. Mem0 stores and searches the facts; the memory service decides what lands (ADR 0100). Runbook: `docs/runbooks/memory.md`.
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| New tables in `memory.db` | `episodes`, `fact_map`, `jobs`, `erased` are created at first start. Existing rows are untouched. | None. |
+| New files beside `memory.db` | `mem0/` under the memory volume: Mem0's `history.db`, `config.json`, and Qdrant's `qdrant/` folder. Created on the first fact, not at start. | Back up and restore `mem0/` with `memory.db`, never one without the other (the startup reconcile deletes points no map row names). |
+| protobuf 6.33.6 | The app image moves from protobuf 7.36.2 to 6.33.6 for Mem0 (ADR 0101). The tts image is unchanged. | Rebuild the image. Before rollout: one live browser call with its Langfuse trace, and the mTLS stack healthy. |
+| Memory container cap | `mem_limit` 512m to 1g: Mem0 and the embedder measured 454-457 MB on the host. | None. Check RSS under the cgroup after the first calls (runbook). |
+| Embedder mount | `../models/bge-small-en-v1.5` mounted read-only into `memory` (`MEMORY_MODEL_DIR`), as `knowledge` has it. Never fetched at run time (`HF_HUB_OFFLINE=1`). | `scripts/fetch_models.py` before the first start, if `models/` is missing. |
+| Job token secret | New file secret `memory_job_token` (`MEMORY_JOB_TOKEN_FILE`), read by `memory` and `agent`. Missing or under 32 characters: the job routes answer 503 and no facts are made; calls are unaffected. | `scripts/stack.sh ensure-secrets` (and `up`) creates it: `MEMORY_JOB_TOKEN=memory/job_token` in `SECRET_FILES`, under `SECRETS_DIR` (ADR 0110). Read through `secret_from_env`: a plain `MEMORY_JOB_TOKEN` is refused under `SYNAPSE_REQUIRE_SECRET_FILES=1` (the routes answer 503, nothing crashes). |
+| New provider role | `memory.extract` in `deploy/providers.toml` (agent mode, 20 s, 1 retry): one model call per ended call, off every call path. | None. If the registry refuses the role at start, the extractor logs `memory extraction off: role memory.extract refused` and jobs stay queued; calls are unaffected (only the front door's voice role stops a worker). |
+| Telemetry | `MEM0_TELEMETRY=False` is set by compose and enforced in code: the service refuses to start if Mem0's flag is on. The network stays `offline`. | None. |
+| Retention sweep | At startup and every 24 hours: facts 90 days past their last write are deleted, one audit row `memory.retention {count}`. The erasure tombstone is never swept (ADR 0102). | None. |
+
+### Rollback
+
+The previous build ignores the four new tables and the `mem0/` folder. Facts made on this build stay on disk, unserved, until this build runs again or the folder is deleted. To roll back and drop them: stop `memory`, delete `<memory volume>/mem0/`, then `sqlite3 <MEMORY_DB> "DELETE FROM fact_map; DELETE FROM jobs; VACUUM"`. Keep `erased`: it stops a restored job writing an erased customer back.
+
 ## Secure delete for forgotten text (branch `fix/memory-secure-delete`)
 
 A forget answered 200 and left zero rows, but the deleted text was still readable in `memory.db`: SQLite left it on freed pages and FTS5 in its index segments. Deletes now zero the text (ADR 0076).

@@ -8,7 +8,7 @@ import { loadLines, lineSeconds } from '../demo/narrate.mjs';
 
 const IDS = ['j1-lost-card-chat', 'j3-person-takes-over', 'j4-supervisor-shift', 'j5-answers-from-documents', 'j6-ai-limits-and-record'];
 const CALLER_SPECS = [];
-const MAX_S = { 'j3-person-takes-over': 360, 'j4-supervisor-shift': 480 }; // spoken seconds: j3 and j4 cover every feature demo.md assigns them (owner rule), so they run past 3 minutes
+const MAX_S = { 'j3-person-takes-over': 360, 'j4-supervisor-shift': 480, 'j5-answers-from-documents': 360, 'j6-ai-limits-and-record': 360 }; // spoken seconds: the story demos cover every feature demo.md assigns them (owner rule), so they run past 3 minutes
 
 test('guard: DEMO_CONFIRM, or a local fixture run for console-only specs', () => {
   assert.equal(guardOk({ fixtures: false, consoleUrl: 'http://127.0.0.1:8900', confirm: undefined }), false);
@@ -29,7 +29,7 @@ test('begin writes an empty writes.json and a log call appends', () => {
 });
 
 for (const id of IDS) {
-  test(`${id}: narration is plain, 1 to 3 minutes (j3, j4: up to 6 and 8), and the spec matches the folder`, () => {
+  test(`${id}: narration is plain, 1 to 3 minutes (story demos: up to 6 or 8), and the spec matches the folder`, () => {
     const lines = loadLines(id);
     const text = lines.map((l) => l.text).join(' ');
     const secs = lines.reduce((t, l) => t + lineSeconds(l), 0);

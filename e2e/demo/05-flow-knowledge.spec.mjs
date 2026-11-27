@@ -5,7 +5,7 @@
 // Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/05-flow-knowledge/. See demos/05-flow-knowledge/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid, noProblems } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '05-flow-knowledge';
@@ -46,7 +46,7 @@ test(`${ID} edit an AI step and save a draft`, async ({ kase }) => {
     await expect(panel.getByText(/^\d+ of \d+$/)).toBeVisible();
     await n.say('tools');
     await expect(page.getByText('Unsaved changes')).toBeVisible();
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     const saving = await n.say('save', { wait: false });
     W.guard();
     await saveDraft(page);

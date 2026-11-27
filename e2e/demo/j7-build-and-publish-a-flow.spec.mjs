@@ -11,7 +11,7 @@ import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { demoTag, clearPointer, typeSlow } from './ui.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, field, saveButton, getLine, restoreLine, changeLine, nav } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, field, saveButton, getLine, restoreLine, changeLine, nav, noProblems } from './flows-lib.mjs';
 import { J7_FLOW, J7_STARTER, J7_ADDED, j7EndState, sameShape } from './flows-graph.mjs';
 
 const ID = 'j7-build-and-publish-a-flow';
@@ -63,7 +63,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       await n.show('versions', toggle, async () => { await toggle.click(); await clearPointer(page); await link.click(); }, { actAt: 2200 }); // released first: the page changes on the click
       const canvas = page.getByRole('group', { name: 'Flow canvas' });
       await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible({ timeout: 30000 });
-      await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
       await n.point('canvas', canvas, { hold: 1500 });
       await n.point('help-step', canvas.getByRole('button', { name: new RegExp(`^${HELP}, `) }), { hold: 1200 });
     });
@@ -108,7 +108,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back`, asyn
       const goesTo = row.getByRole('combobox', { name: 'Goes to', exact: true });
       await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED), { actAt: 2000 });
       await expect(connection(page, 'timeout', J7_ADDED)).toBeVisible();
-      const none = page.getByText('No problems', { exact: true });
+      const none = noProblems(page);
       await expect(none).toBeVisible({ timeout: 15000 });
       await n.point('no-problems', none, { hold: 2000 });
       const save = saveButton(page);

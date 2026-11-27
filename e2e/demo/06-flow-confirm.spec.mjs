@@ -6,7 +6,7 @@
 // Starts from the starter shape (seeds a draft by API when the newest version differs; flows/ backup and writes.json first). Leaves one new Draft. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/06-flow-confirm/. See demos/06-flow-confirm/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, saveButton, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, saveButton, FLOW, DEMO_FLOW, sid, noProblems } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '06-flow-confirm';
@@ -26,7 +26,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     await useRole(page, 'admin');
     await expect(page.getByRole('button', { name: `Show versions of ${DEMO_FLOW}` })).toBeVisible();
     await openLatest(page);
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await n.marker();
     await n.say('intro');
     const card = sid('card');
@@ -63,7 +63,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     const undoing = await n.say('undo', { wait: false });
     for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Undo, Ctrl+Z' }).click();
     await expect(saveButton(page)).toHaveAccessibleDescription('No changes to save.'); // the Save reason is a tooltip now, linked by aria-describedby
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await undoing.done();
     await selectStep(page, 'freeze_confirm');
     await stepTab(page, 'Connections');
@@ -74,7 +74,7 @@ test(`${ID} confirm then action, and the check that guards a state change`, asyn
     await pickOption(page, says, LINE);
     await expect(says).toContainText(LINE_LABEL);
     await editing.done();
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     const saving = await n.say('save', { wait: false });
     W.guard();
     await saveDraft(page);

@@ -5,7 +5,7 @@
 // Output: $DEMO_OUT/07-flow-escalate/. See demos/07-flow-escalate/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, ensureShape, getFlow, newest, getVersion, openLatest, selectStep, stepTab, connection, inspector, field, saveDraft, FLOW, DEMO_FLOW, sid, noProblems } from './flows-lib.mjs';
 import { endState, sameShape } from './flows-graph.mjs';
 
 const ID = '07-flow-escalate';
@@ -23,7 +23,7 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
     await useRole(page, 'admin');
     await expect(page.getByRole('button', { name: `Show versions of ${DEMO_FLOW}` })).toBeVisible();
     await openLatest(page);
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await n.marker();
     await n.say('intro');
     const help = sid('help');
@@ -36,7 +36,7 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
     await stepTab(page, 'Connections');
     const deleting = await n.say('delete', { wait: false });
     await inspector(page).getByRole('button', { name: 'Delete edge timeout to bye' }).click();
-    await expect(page.getByRole('button', { name: /^\d+ problems?$/ })).toBeVisible({ timeout: 15000 });
+    if (!FIXTURES) await expect(page.getByRole('button', { name: /^\d+ problems?$/ })).toBeVisible({ timeout: 15000 }); // a missing timeout target is a server check (event_missing); the fixture validator does not run it
     await deleting.done();
     const connecting = await n.say('connect', { wait: false });
     await inspector(page).getByRole('button', { name: 'Add connection', exact: true }).click();
@@ -47,7 +47,7 @@ test(`${ID} send a timeout to a person and save a draft`, async ({ kase }) => {
     await expect(page.getByText(`Edge added: ${help} to human`)).toBeAttached();
     await expect(connection(page, 'timeout', 'human')).toBeVisible();
     await connecting.done();
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await n.say('check');
     const saving = await n.say('save', { wait: false });
     W.guard();

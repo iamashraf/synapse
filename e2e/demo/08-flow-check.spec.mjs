@@ -4,7 +4,7 @@
 // The edit is undone in the page and never saved, so no cleanup is needed. Refuses without DEMO_CONFIRM=1. Output: $DEMO_OUT/08-flow-check/. See demos/08-flow-check/README.md.
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
-import { api, writes, getFlow, ensureShape, openLatest, selectStep, stepTab, inspector, saveButton, DEMO_FLOW, sid } from './flows-lib.mjs';
+import { api, writes, getFlow, ensureShape, openLatest, selectStep, stepTab, inspector, saveButton, DEMO_FLOW, sid, noProblems } from './flows-lib.mjs';
 
 const ID = '08-flow-check';
 
@@ -20,7 +20,7 @@ test(`${ID} live validation in the flow editor`, async ({ kase }) => {
     await useRole(page, 'admin');
     await expect(page.getByRole('button', { name: `Show versions of ${DEMO_FLOW}` })).toBeVisible();
     await openLatest(page);
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await n.marker();
     await n.say('intro');
     const help = sid('help');
@@ -30,21 +30,26 @@ test(`${ID} live validation in the flow editor`, async ({ kase }) => {
     const breaking = await n.say('break', { wait: false });
     await edge.click();
     await breaking.done();
+    // a missing timeout target is a server check (event_missing): the fixture validator does not run it, so a fixture run only drives the clicks
     const pill = page.getByRole('button', { name: /^\d+ problems?$/ });
-    await expect(pill).toBeVisible({ timeout: 15000 });
-    await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
-    await expect(saveButton(page)).toHaveAccessibleDescription(/^Fix \d+ errors? before saving\.$/); // the Save reason is a tooltip now
+    if (!FIXTURES) {
+      await expect(pill).toBeVisible({ timeout: 15000 });
+      await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
+      await expect(saveButton(page)).toHaveAccessibleDescription(/^Fix \d+ errors? before saving\.$/); // the Save reason is a tooltip now
+    }
     await n.say('problems');
-    await pill.click(); // the Problems list opens at the top of the dock; each row jumps to its step
-    await expect(page.getByRole('button', { name: `Go to ${help}` }).first()).toBeVisible();
-    await stepTab(page, 'Parameters');
-    await expect(inspector(page).getByText('Error', { exact: true }).first()).toBeVisible();
-    await expect(inspector(page).getByText(/needs a target for timeout/).first()).toBeVisible();
+    if (!FIXTURES) {
+      await pill.click(); // the Problems list opens at the top of the dock; each row jumps to its step
+      await expect(page.getByRole('button', { name: `Go to ${help}` }).first()).toBeVisible();
+      await stepTab(page, 'Parameters');
+      await expect(inspector(page).getByText('Error', { exact: true }).first()).toBeVisible();
+      await expect(inspector(page).getByText(/needs a target for timeout/).first()).toBeVisible();
+    }
     await n.say('step');
     const fixing = await n.say('fix', { wait: false });
     await page.getByRole('button', { name: 'Undo, Ctrl+Z' }).click();
     await fixing.done();
-    await expect(page.getByText('No problems', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     await expect(saveButton(page)).toHaveAccessibleDescription('No changes to save.');
     await n.say('ok');
     await n.say('outro');

@@ -107,6 +107,8 @@ export const connection = (page, event, to) => inspector(page).getByRole('group'
 export const inspector = (page) => page.getByRole('complementary', { name: 'Step settings' });
 // A step field by its friendly label. Not getByLabel: the label also holds the raw key (aria-hidden), e.g. "Opening line" + "entry_line".
 export const field = (page, name) => inspector(page).getByRole('combobox', { name, exact: true }).or(inspector(page).getByRole('textbox', { name, exact: true }));
+// The live check's pill in the editor bar (scoped: a caption may say the same words).
+export const noProblems = (page) => page.getByRole('toolbar', { name: 'Flow' }).getByText('No problems', { exact: true });
 export const saveButton = (page) => page.getByRole('button', { name: 'Save draft' });
 // Press Save draft (it stays aria-disabled until there is a change and no errors) and wait for the toast.
 export async function saveDraft(page) {

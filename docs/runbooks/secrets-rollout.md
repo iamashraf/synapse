@@ -8,6 +8,7 @@ This runbook moves the live stack's credentials from environment values to files
 - Use the overlays the stack runs with. Today that is `O="STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1"`.
 - Recreate with `env $O scripts/stack.sh recreate <service>`. It runs `compose up -d --no-deps --force-recreate` on that service only.
 - `recreate` refuses `livekit` and `langfuse-web` with exit 2 and changes nothing. Their sidecars (`livekit-tls`, `langfuse-tls`) share the parent's network namespace (`network_mode: service:`). Podman will not remove a parent while its sidecar exists, so a recreate would stop the parent and then fail. In a live deploy this caused a 65 s LiveKit outage and left an orphan `<hash>_synapse-livekit-1`. A sidecar on its own recreates fine.
+- `scripts/stack.sh precheck <service>...` runs the same refusals and changes nothing. `synapse rotate` runs it before writing a new value. If `podman ps -a` gives no list, both refuse a netns parent (fail closed).
 - `recreate` warns about any orphan `<hash>_synapse-<service>-N` container. It never removes one. Ask the owner.
 - Verify each step three ways: the service is healthy (`scripts/stack.sh status`), its feature works, and `scripts/check_inspect_clean.sh` prints `PASS <container>`. The script prints names and PASS/FAIL only.
 - No `scripts/stack.sh up` (or `down`) until step 13 is done: `up` recreates services on the new wiring all at once. The certificate renewer only runs `podman restart`, which keeps each container's old wiring.
@@ -91,10 +92,10 @@ Moving is not rotating. Every value below was readable through `podman inspect` 
 
 | When | Secret | How |
 |---|---|---|
-| Owner window (blocked under mTLS) | LiveKit secret (and key id) | `scripts/synapse rotate livekit --yes` (`livekit-key-id` for the id). Under mTLS its `recreate livekit callstate agent` refuses after the new value is written, so no container changes. Rotate keeps no copy of the old value, so the running services stay on it until the gate passes. Do not restart them before then: a restart reads the new file |
+| Owner window (blocked under mTLS) | LiveKit secret (and key id) | `scripts/synapse rotate livekit --yes` (`livekit-key-id` for the id). Under mTLS it refuses before writing (exit 1, nothing written, nothing restarted) until the livekit order is proven live (gate before steps 7 and 12) |
 | Any time | `TEST_RESET_TOKEN` | `scripts/synapse rotate test-reset-token --yes` |
-| Sibling project window | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; it recreates the shared langfuse-web, and Langfuse logins sign in again. Blocked under mTLS like step 12 |
-| Sibling project window | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates the shared redis, web and worker. Blocked under mTLS like step 12 |
+| Sibling project window | `LANGFUSE_NEXTAUTH_SECRET` | `scripts/synapse rotate nextauth --yes`; it recreates the shared langfuse-web, and Langfuse logins sign in again. Under mTLS it refuses before writing until the langfuse-web order is proven live |
+| Sibling project window | `LANGFUSE_REDIS_AUTH` | `scripts/synapse rotate redis-auth --yes`; it recreates the shared redis, web and worker. Under mTLS it refuses before writing until the langfuse-web order is proven live |
 | Sibling project window | Langfuse project key pair | the procedure below |
 | Sibling project window | `LANGFUSE_ADMIN_PASSWORD` | change it in the Langfuse UI, then write the new value to `.secrets/langfuse/admin_password` |
 | Sibling project window | postgres and ClickHouse passwords | the store procedure below |

@@ -813,7 +813,8 @@ recreate() {
     fi ;;
   esac
   # read-only pre-flight, before any file or container changes: orphans warn, a netns parent with its sidecar refuses
-  names="$(command podman ps -a --format '{{.Names}}' 2>/dev/null || true)"
+  ps_ok=1; names="$(command podman ps -a --format '{{.Names}}' 2>/dev/null)" || ps_ok=""
+  [ -n "$names" ] || ps_ok=""
   for s in $list; do
     printf '%s\n' "$names" | grep -E "^[0-9a-f]+_synapse-$s-[0-9]+\$" | while read -r o; do
       echo "warning: orphan container $o (a failed recreate's leftover); not removed, ask the owner" >&2
@@ -822,12 +823,19 @@ recreate() {
   netns_sharers | while read -r parent side; do
     case " $list " in *" $parent "*) ;; *) continue ;; esac
     # podman refuses because the sidecar container exists, so a sidecar left from an earlier mTLS up counts too
-    case " $layered " in *" $side "*) ;; *) printf '%s\n' "$names" | grep -qx "synapse-$side-1" || continue ;; esac
+    case " $layered " in *" $side "*) ;; *)
+      if [ -z "$ps_ok" ]; then  # fail closed: without a container list a leftover sidecar cannot be ruled out
+        echo "recreate: podman ps -a gave no container list, so whether $side (shares $parent's network namespace) exists is unknown. Nothing done." >&2
+        exit 2
+      fi
+      printf '%s\n' "$names" | grep -qx "synapse-$side-1" || continue ;;
+    esac
     echo "recreate: $side shares $parent's network namespace (network_mode: service:$parent). Podman cannot remove $parent while $side exists," >&2
     echo "so compose would stop $parent and then fail, leaving it down and an orphan container behind. Nothing done." >&2
     echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
     exit 2
   done || exit 2
+  [ "${RECREATE_PRECHECK:-}" = 1 ] && { echo "precheck ok: recreate $list would not be refused"; exit 0; }
   placeholders_for_missing
   [ -f "$ENV_FILE" ] && ensure_secret_files  # compose mounts these files; a rotation's new LiveKit secret re-derives livekit/keys here
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
@@ -839,7 +847,7 @@ recreate() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE..." >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -858,6 +866,7 @@ case "$cmd" in
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
   recreate) recreate "$@" ;;
+  precheck) RECREATE_PRECHECK=1 recreate "$@" ;;  # recreate's refusals only, nothing written or started (rotate runs it before writing)
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

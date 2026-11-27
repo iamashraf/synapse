@@ -121,7 +121,8 @@ def test_recreate_exports_the_up_posture_blanks_and_passes_overlay_env(tmp_path)
 
 
 def test_recreate_of_langfuse_web_refuses_under_stack_mtls_and_the_sidecar_alone_passes(tmp_path):
-    root, env, log = make_root(tmp_path)
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-langfuse-web-1"])
     assert run(root, env, "recreate", "langfuse-web").returncode == 0
     assert "langfuse-tls" not in log.read_text()
     log.unlink()
@@ -201,7 +202,8 @@ def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo
 
 
 def test_recreate_of_livekit_passes_without_stack_mtls_and_refuses_with_it(tmp_path):
-    root, env, log = make_root(tmp_path)
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-livekit-1"])
     assert run(root, env, "recreate", "livekit").returncode == 0
     assert "livekit-tls" not in log.read_text()
     log.unlink()
@@ -220,7 +222,8 @@ def podman_like(tmp_path, names):
         '[ "$1 $2" = "image inspect" ] && { echo src1; exit 0; }\n'
         f'echo "$*" >> "{log}"\n'
         f'[ "$1 $2" = "ps -a" ] && {{ printf "%s\\n" {" ".join(names)}; exit 0; }}\n'
-        'echo "Error: container has dependent containers which must be removed before it" >&2; exit 125\n')
+        + ('echo "Error: container has dependent containers which must be removed before it" >&2; exit 125\n'
+           if any(n.endswith("-tls-1") for n in names) else 'exit 0\n'))
     return log
 
 
@@ -275,3 +278,58 @@ def test_recreate_rejects_an_empty_service_name_before_any_podman_call(tmp_path)
         r = run(root, env, "recreate", *args)
         assert r.returncode == 2 and "empty service name; nothing done" in r.stderr, args
     assert not log.exists()
+
+
+def test_recreate_fails_closed_when_podman_ps_gives_no_list(tmp_path):
+    root, env, log = make_root(tmp_path)  # the plain fake prints nothing for ps
+    r = run(root, env, "recreate", "livekit")
+    assert r.returncode == 2 and "podman ps -a gave no container list" in r.stderr and "livekit-tls" in r.stderr
+    assert "up -d" not in log.read_text()
+    (tmp_path / "bin" / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 125\n')  # podman errors
+    r = run(root, env, "recreate", "langfuse-web")
+    assert r.returncode == 2 and "podman ps -a gave no container list" in r.stderr
+    assert "up -d" not in log.read_text()
+    assert run(root, env, "recreate", "langfuse-redis").returncode != 2  # not a netns parent: no list needed
+
+
+def test_precheck_runs_the_refusals_and_writes_nothing(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-livekit-1", "synapse-livekit-tls-1"])
+    r = run(root, env, "precheck", "livekit", "callstate", "agent")
+    assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr
+    r = run(root, env, "precheck", "callstate", "agent")
+    assert r.returncode == 0 and "precheck ok" in r.stdout
+    assert all(c == "ps -a --format {{.Names}}" for c in log.read_text().splitlines())
+    assert not (root / ".secrets").exists()
+
+
+def _rotate(root, name):
+    from synapse.setup import cli
+    from synapse.setup.ctx import real_runner
+    from tests.setup_helpers import make_ctx
+    ctx, _ = make_ctx(root, run=real_runner)
+    return cli.main(["rotate", name, "--yes"], ctx), ctx.err.getvalue()
+
+
+def _secret(root, rel, value):
+    f = root / ".secrets" / rel
+    f.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    f.write_text(value)
+    f.chmod(0o600)
+    return f
+
+
+def test_rotate_of_a_netns_parent_refuses_before_writing_the_value(tmp_path, monkeypatch):
+    root, env, _ = make_root(tmp_path)
+    log = podman_like(tmp_path, ["synapse-livekit-1", "synapse-livekit-tls-1", "synapse-langfuse-web-1", "synapse-langfuse-tls-1"])
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("STACK_MTLS", "1")
+    for k in ("STACK_DEMO", "STUDIO_USE_ANT_LOGIN"):
+        monkeypatch.delenv(k, raising=False)
+    for name, rel, side in (("livekit", "livekit/api_secret", "livekit-tls"), ("nextauth", "langfuse/nextauth_secret", "langfuse-tls"),
+                            ("redis-auth", "langfuse/redis_auth", "langfuse-tls")):
+        f = _secret(root, rel, "old-value-NOT-A-SECRET\n")
+        rc, err = _rotate(root, name)
+        assert rc == 1 and f"{side} shares" in err and "nothing written, nothing restarted" in err, (name, err)
+        assert f.read_text() == "old-value-NOT-A-SECRET\n", name
+    assert not re.search(r"\b(up|stop|rm|restart|compose)\b", log.read_text())

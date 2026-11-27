@@ -234,6 +234,13 @@ def run(args, ctx: Ctx) -> int:
         return 1
     if c.consumers and _refuse_posture(ctx, c, args):
         return 3
+    if c.consumers and podman_ok(ctx):  # recreate's refusals (a netns parent, a stale image) come before the new value is written
+        r = _sh(ctx, *stack_argv(ctx.paths, "precheck", *c.consumers), step="stack.sh precheck")
+        if r.rc != 0:
+            if r.stdout.strip():
+                print(r.stdout.rstrip(), file=ctx.err)
+            print(f"{c.name} was not rotated: nothing written, nothing restarted", file=ctx.err)
+            return 1
     if c.kind == "file":
         _write_file(root / c.location, new_value(c) + "\n")
     elif c.kind == "env":

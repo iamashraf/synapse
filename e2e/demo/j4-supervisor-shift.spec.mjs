@@ -1,12 +1,12 @@
-// Demo j4: a supervisor's shift, narrated, two seats, one person (demo-sup-1). Seat 1, the supervisor's console, loaded once: Team (the service
+// Demo j4: a supervisor's shift, narrated, one seat (demo-sup-1), the console loaded once: Team (the service
 // level and speed of answer tiles, an agent turns Not ready), Queue and agents (a chat waits for a person), Alerts (Long wait, Open call), Take over
 // that chat and hand it back from the supervisor's own desk, the Live wall (a phone call arrives), Listen in and Whisper on it, Quality (the chat
-// taken over cannot be scored by its taker; the phone call is scored), Customer locks (lift a date-of-birth lock). Seat 2, the same supervisor on
-// Settings, which has no link in the supervisor's nav: Call routing switched and switched back. Storyboard and owner steps: demos/j4-supervisor-shift/README.md.
+// taken over cannot be scored by its taker; the phone call is scored), Customer locks (lift a date-of-birth lock), then
+// Settings from the nav: Call routing switched and switched back. Storyboard and owner steps: demos/j4-supervisor-shift/README.md.
 // Offscreen, asserted, never narrated: the agent desk (demo-agent-1: Away, then Ready, accepts the chat that is then taken over, accepts the call
 // and ends it with a wrap-up), the chat customer and the caller. After the take-over the agent's desk is not told (ADR 0098 point 7): the spec
 // reloads it offscreen. The supervisor page carries the audio mixer: it records what the supervisor hears and is the microphone for Talk.
-// One page load for seat 1: every move is a click on the Main nav, a link or a router navigation (the take-over's jump to the desk).
+// One page load: every move is a click on the Main nav, a link or a router navigation (the take-over's jump to the desk).
 // Nobody on a call is verified, so nothing private is typed or spoken. Call ids are cut to dots plus 4 characters, customer ids to C plus dots
 // plus 2 digits, as they enter the DOM; the Customer ID fields are blurred.
 // Writes for good: one quality score (no delete). Also: a take-over, a routing switch and back (restored again in `finally`), one lock lifted.
@@ -140,7 +140,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
   };
 
-  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null, settingsSeat = null;
+  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null;
   try {
     // preflight: the story needs an empty stack (every new row, alert and offer is this take's) and a locked customer
     if (!FIXTURES) {
@@ -508,28 +508,13 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.point('locks-done', done.locator('xpath=ancestor::*[@role="status" or @role="alert" or contains(@class,"banner")][1]'), { hold: 2500 });
     });
 
-    // seat 1 ends here: its audio is saved and its context closed, so its video is not played on through seat 2
-    if (!FIXTURES) { saved = await saveCallAudio(s, kase.dir, 'call-audio-sup'); expect(saved, 'the supervisor audio was recorded').toBeGreaterThan(10000); }
-    await context.close();
-
-    // seat 2: the same supervisor on Settings. There is no nav link to it for a supervisor, so the page opens by its address (a page load)
-    settingsSeat = await kase.open('settings', { initScript: COVER + MASK_IDS });
-    const p = settingsSeat.page;
-    p.setDefaultTimeout(30000);
-    const n2 = narrator(kase, lines, { page: p, seat: 'settings', ...opts });
-    if (!FIXTURES) csrf = await signIn(settingsSeat.context, 'supervisor');
-    await p.goto(`${CONSOLE}/settings`);
-    await p.evaluate(() => document.getElementById('demo-card')?.remove()); // no mixer on this seat: the cover only hid the load
-    await useRole(p, 'supervisor');
+    const p = s, n2 = n; // Settings is in the supervisor's nav: the same seat and page load
     const routingPanel = p.getByRole('region', { name: 'Call routing' }).or(p.locator('.panel').filter({ has: p.getByRole('heading', { name: 'Call routing' }) })).first();
-    await expect(routingPanel).toBeVisible({ timeout: 30000 });
-    await p.evaluate(() => { document.body.style.paddingBottom = '64px'; });
-    await demoTag(p);
-    await n2.marker();
 
     await test.step('call routing', async () => {
-      await chapterCard(p, n2, { num: ++ch, title: 'Call routing', subtitle: 'The same supervisor, on Settings' }, { ms: 2400 });
-      await n2.point('routing-open', p.getByRole('heading', { name: 'Settings', level: 1 }), { hold: 1200 });
+      await chapterCard(p, n2, { num: ++ch, title: 'Call routing', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
+      await go('routing-open', nav('Settings'));
+      await expect(routingPanel).toBeVisible({ timeout: 30000 });
       await routingPanel.scrollIntoViewIfNeeded();
       await n2.point('routing-panel', routingPanel, { hold: 1500 });
       const current = FIXTURES ? 0 : routing.mode; // the fixture starts at Round robin
@@ -546,7 +531,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n2.show('routing-confirm', yes, async () => { await clearPointer(p); await yes.click(); }, { actAt: 3500, hold: 600 });
       const done = p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
       await expect(done).toBeVisible({ timeout: 15000 });
-      if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
+      if (!FIXTURES) { expect((await api('/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
       await kase.shot(p, '11-routing');
       await n2.point('routing-done', done, { hold: 2000 });
       const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[current].replace(/[,]/g, '.')}`) });
@@ -555,13 +540,14 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
         await expect(p.locator('main').getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
       }, { actAt: 1500, hold: 1500 });
-      if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
+      if (!FIXTURES) { expect((await api('/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
     });
 
     await test.step('close: what this does not show', async () => {
       const tail = { title: 'What this does not show', subtitle: 'The agent\'s and the customers\' screens. The agent\'s desk is not told of a take-over. A guard lock alert. An AI quality verdict. Escalation limits. The voices are synthetic.', tag: 'Demo data' };
       await card(p, tail, { n: n2, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
       await pause(p, 800);
+      if (!FIXTURES) { saved = await saveCallAudio(s, kase.dir, 'call-audio-sup'); expect(saved, 'the supervisor audio was recorded').toBeGreaterThan(10000); } // last: the mux lays the narrator over this track, so it must span the whole seat
     });
   } finally {
     writeCueLog(kase.dir, log);

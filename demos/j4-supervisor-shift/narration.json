@@ -72,7 +72,7 @@
   {"id": "locks-confirm", "text": "The IDs match, so Unlock is on. The supervisor confirms.", "caption": "Confirm"},
   {"id": "locks-done", "text": "The page says Unlocked. The customer can try their date of birth again.", "caption": "Unlocked."},
 
-  {"id": "routing-open", "text": "Last, Settings. It has no link in the supervisor's menu yet, so it opens by its address.", "caption": "Settings"},
+  {"id": "routing-open", "text": "Last, the supervisor opens Settings, where Call routing lives.", "caption": "Settings"},
   {"id": "routing-panel", "text": "Call routing decides which ready person gets the next call.", "caption": "Call routing"},
   {"id": "routing-pick", "text": "The supervisor picks another Routing mode and presses Change routing mode.", "caption": "Change routing mode"},
   {"id": "routing-confirm", "text": "The dialog says the change applies to the next call handed to staff. The supervisor confirms.", "caption": "It applies to the next call"},

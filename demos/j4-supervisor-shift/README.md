@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. The spec and `narration.json` are ready; a dry run against the fixture console passes end to end (4.4 min at slowMo 50). No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 748 words), narrated, one person on two screens in turn: the console, then Settings.
+A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 748 words), narrated, one screen: the supervisor's console, loaded once.
 
 ## Who it is for
 
@@ -20,8 +20,8 @@ A supervisor works through one shift. They read the team's service level and spe
 | 5 Listen in and whisper | Console | "You are listening. Nobody can hear you.", the agent and the caller heard, "Whisper is open. Your microphone is off until you press Talk.", "You are talking to the agent only." and the whisper heard, "Call ended" | D4 |
 | 6 Score a call | Console | "No AI verdict exists yet. Your score is the record.", the chat taken over showing "You handled this call, so someone else must score it" and no Save score, then the phone call scored on five items, Save score, "Scored by" | D8, separation of duties (score) |
 | 7 Lift a lock | Console | Customer locks: the blurred Customer ID, Check, "Date of birth: Locked", Unlock, the ID typed again (blurred), Unlock, "Unlocked." | D9, separation of duties (the unlock is allowed: this supervisor never handled the customer) |
-| 8 Call routing | Settings | "Call routing", a new Routing mode, "Change routing mode?" with "It applies to the next call handed to staff.", "Routing mode is now Rules." (or Round robin), then switched back | D11 |
-| Close | Settings | The end card "What this does not show" | |
+| 8 Call routing | Console (Settings, from the nav) | "Call routing", a new Routing mode, "Change routing mode?" with "It applies to the next call handed to staff.", "Routing mode is now Rules." (or Round robin), then switched back | D11 |
+| Close | Console | The end card "What this does not show" | |
 
 The spec asserts each claim the narration makes, and through the API: the counts, the queued row, the alert for this take's chat, the jump to the desk without a page load, the customer receiving the supervisor's reply, the call row, each monitor status line, that the supervisor heard the call, Call ended, that the reviews opened are this take's chat and call, the lock before and after, and the routing mode after each switch. It also asserts, without narrating, the desk's whisper banner, that the agent heard the whisper and the caller did not.
 
@@ -31,10 +31,10 @@ ADR 0098 point 7: the previous agent's desk page is not told of a take-over. It 
 
 ## What it does not show
 
-- The agent's and the customers' screens. The mux plays each seat once.
+- The agent's and the customers' screens. The video is the supervisor's screen only.
 - A guard lock alert ("Locked by the guard") and an AI quality verdict: neither exists in this take. The page says no verdict exists.
 - A refused unlock. The unlock is allowed because this supervisor never handled the customer's calls.
-- The escalation limits (ADR 0097, no trigger exempt): they have no console screen. A capped caller reads "I can't ask the team again just now, so I'll keep helping you myself." Showing it needs over 60 escalations from one gateway peer in an hour, or a lower `ESCALATIONS_PER_PEER_HOUR` on the stack.
+- The escalation limits (ADR 0097, no trigger exempt): they have no console screen. A capped caller reads "I can't ask the team again just now, so I'll keep helping you myself." Left to the docs by owner ruling; the caps are unit-tested in `tests/test_peer_caps_routes.py`.
 - The memory block (`memory.extract`, ADR 0100): a post-call extractor with no console screen.
 - Barge-in. It is not built.
 
@@ -44,7 +44,7 @@ ADR 0098 point 7: the previous agent's desk page is not told of a take-over. It 
 2. Sign `demo-agent-1` and `demo-sup-1` out of the console everywhere else. No other agent Ready on any team.
 3. No live call, nobody waiting, and no open alert. The spec checks all three and refuses otherwise.
 4. Queue `general` open with its seeded target (30 s) and maximum wait (180 s).
-5. A date-of-birth lock on the demo customer Bo Demo: run `e2e/demo/j4-lock-prep.spec.mjs` (below). The spec refuses without it. Each take lifts the lock, so prep again before the next take.
+5. A date-of-birth lock on the demo customer Bo Demo: run `e2e/demo/j4-lock-prep.spec.mjs` (below). The spec refuses without it. Each take lifts the lock, a rehearsal too, so prep again before every take (owner accepted 2026-11-27).
 6. Clips and voices made (see Reproduce). Make the person WAVs again if `sup-whisper.wav` is missing.
 7. First a rehearsal without `DEMO_SCORE` (see "The quality score").
 
@@ -72,7 +72,7 @@ Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on
 
 Filled in after the take. Known waits, each covered by a line: the chat reaching the queue (`queue-empty`), the Long wait alert 30 s after queueing (six beats on the Queue page cover it), the agent accepting before the take-over (`takeover-wait`), the phone call reaching the agent (`wall-wait`, `wait-join`). A wait that outlasts its line clears the caption. `scripts/check_demo_gaps.mjs` lists every narration-free stretch over 3 s; copy them here.
 
-Length: about 7 minutes, over the strategy's 5 minute target, with every assigned feature covered. At about 10 KB per second the MP4 may pass the 4 MB cap in `scripts/check_demo_assets.py`. See the open decisions.
+Length: about 7 minutes, over the strategy's 5 minute target, with every assigned feature covered. It stays one demo (owner ruling). At about 10 KB per second the MP4 may pass 4 MB: the commit that adds the MP4 raises the cap for j4 only to 6 MB in `scripts/check_demo_assets.py`, with its guard test. The cap is not changed before then.
 
 ## Reproduce
 
@@ -87,8 +87,7 @@ DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md \
 # the recorded take: run the lock prep again, then the same command with DEMO_SCORE=1
 cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j4-supervisor-shift
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/j4-supervisor-shift demos/j4-supervisor-shift/j4-supervisor-shift-demo.mp4 \
-  --seat supervisor=$DEMO_OUT/j4-supervisor-shift/supervisor.webm,$DEMO_OUT/j4-supervisor-shift/call-audio-sup.webm \
-  --seat settings=$DEMO_OUT/j4-supervisor-shift/settings.webm
+  --seat supervisor=$DEMO_OUT/j4-supervisor-shift/supervisor.webm,$DEMO_OUT/j4-supervisor-shift/call-audio-sup.webm
 python3 scripts/check_demo_assets.py
 ```
 
@@ -109,7 +108,7 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Defects found
 
-- Settings has no nav link for a supervisor. The supervisor role holds `routing.mode` and `/settings` is always allowed (`app/RouteOutlet.tsx`), but the supervisor nav (`api/nav-by-roles.json`) has no Settings entry and the profile menu has none either. The take opens it by its address on a second seat, and the narration says so.
+- Fixed on this branch: Settings had no nav link for a supervisor, though the role holds `routing.mode` (Call routing). The nav entry now shows for `users.manage` or `routing.mode` (`synapse/console/routes_table.py`), so the take reaches Settings from the nav on the same page load.
 
 ## Docs rule
 

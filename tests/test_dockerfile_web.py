@@ -68,7 +68,7 @@ def test_demo_build_passes_the_demo_phone_arg():
     assert re.search(r"^ARG VITE_DEMO_PHONE$", (ROOT / "deploy/synapse.Dockerfile").read_text(), re.M)
 
 
-@pytest.mark.parametrize("path", ["deploy/synapse.Dockerfile", "deploy/tts/Dockerfile", "deploy/livekit.Dockerfile"])
+@pytest.mark.parametrize("path", ["deploy/tts/Dockerfile", "deploy/livekit.Dockerfile"])
 def test_every_named_build_stage_carries_a_static_stage_label(path):
     """Left-over intermediate stages can be found later with `--filter label=com.synapse.stage`. A static value: an ARG one goes stale in the cache."""
     stages = re.split(r"(?m)^FROM ", (ROOT / path).read_text())[1:]

@@ -141,6 +141,22 @@ def paused(r, name, when=lambda *a: True):
     return entered, go
 
 
+def leg_ok(r):
+    """The test dispatcher can set room metadata, so call-state's voice-leg route runs as in production."""
+    import test_voice_callstate
+    r.mp.setattr(test_voice_callstate.NoDispatch, "set_room_metadata", lambda self, room, meta: None, raising=False)
+
+
+def voice_leg(r):
+    return r.http.post(f"/calls/{r.cid}/voice-leg", headers={"X-Keypad-Token": r.call["keypad_token"]})
+
+
+async def join(r, sid="PA_leg"):
+    """The voice leg's caller joins: the worker's participant_connected handler sets the sid, then reports it."""
+    r.client.caller_sid = sid
+    await r.client.caller_joined(sid)
+
+
 def asked_after(r, n, line):
     return ("agent", line) in r.posts[n:]
 
@@ -224,8 +240,7 @@ async def test_a_tier_earned_while_the_switch_lands_skips_the_voice_steps(r):
 
 @voice_rig
 async def test_the_voice_leg_withdraws_a_code_sent_in_the_chat(r):
-    import test_voice_callstate
-    r.mp.setattr(test_voice_callstate.NoDispatch, "set_room_metadata", lambda self, room, meta: None, raising=False)
+    leg_ok(r)
     await r.start()
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
@@ -233,8 +248,7 @@ async def test_the_voice_leg_withdraws_a_code_sent_in_the_chat(r):
     await r.asked(V.ASK_CODE)
     code = r.code()
     assert code
-    leg = await r.http.post(f"/calls/{r.cid}/voice-leg", headers={"X-Keypad-Token": r.call["keypad_token"]})
-    assert leg.status_code == 200
+    assert (await voice_leg(r)).status_code == 200
     assert r.app.state.otp_outbox.get(r.cid) is None  # the demo phone stops showing it
     live = r.app.state.bank.execute("SELECT COUNT(*) FROM otp WHERE call_id=? AND used=0", (r.cid,)).fetchone()[0]
     assert live == 0  # no route can consume it any more, whoever holds it
@@ -294,7 +308,6 @@ async def test_a_gate_stopped_before_it_runs_returns_at_once_and_asks_nothing(r)
     assert ("agent", V.ASK_ID) not in r.posts and r.gate.step is None and "chat_expect" not in r.app.state.calls[r.cid]
 
 
-
 @voice_rig
 async def test_a_switch_while_a_date_re_ask_is_on_its_way_leaves_no_ask_open(r):
     await r.start()
@@ -309,3 +322,47 @@ async def test_a_switch_while_a_date_re_ask_is_on_its_way_leaves_no_ask_open(r):
     await typing  # then the re-ask lands
     await asyncio.sleep(0.05)
     assert "chat_expect" not in r.app.state.calls[r.cid] and r.gate.step is None
+
+
+# --- production order: call-state takes the voice leg, the worker switches, then the caller joins -------------------------------------------------
+
+@voice_rig
+async def test_in_production_order_the_voice_steps_run_once_the_caller_joins(r):
+    leg_ok(r)
+    await r.start()
+    await r.type("my id is C1001")
+    await r.asked(V.ASK_DOB)
+    assert (await voice_leg(r)).status_code == 200  # call-state: chat+voice, no caller bound yet
+    switch_to_voice(Session(), r.deps, SWITCH)
+    await asyncio.sleep(0.3)
+    assert not r.task.done() and r.voice_steps == []  # waiting for the caller, not falling to the keypad
+    await join(r)
+    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE  # the stand-in steps verify nobody
+    assert r.voice_steps == [{"strong": True, "voice": True}]  # the voiceprint step ran, after the join
+    assert r.tier() == "unverified" and r.expects == ["pin"]
+
+
+@voice_rig
+async def test_in_production_order_a_switch_before_the_check_also_waits_for_the_caller(r):
+    leg_ok(r)
+    await r.start(run=False)
+    assert (await voice_leg(r)).status_code == 200
+    switch_to_voice(Session(), r.deps, SWITCH)
+    task = asyncio.create_task(verify_mod.run_verification(r.deps, "strong"))
+    await asyncio.sleep(0.3)
+    await join(r)
+    assert await asyncio.wait_for(task, 5) == verify_mod._NOT_VERIFIED_VOICE
+    assert r.voice_steps == [{"strong": True, "voice": True}]
+
+
+@voice_rig
+async def test_a_caller_who_never_joins_gets_the_keypad_within_the_bound_and_no_tier(r):
+    leg_ok(r)
+    r.mp.setattr(verify_mod, "JOIN_WAIT", 0.5)
+    await r.start()
+    assert (await voice_leg(r)).status_code == 200
+    switch_to_voice(Session(), r.deps, SWITCH)
+    t0 = asyncio.get_running_loop().time()
+    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE  # fails closed: the keypad
+    assert asyncio.get_running_loop().time() - t0 < 3  # no hang past the bound
+    assert r.voice_steps == [] and r.tier() == "unverified"

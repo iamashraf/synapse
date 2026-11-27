@@ -18,6 +18,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
 from synapse import specialists
+from synapse.callstate.limits import env_setting
 from synapse.guard import screen
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
@@ -384,16 +385,37 @@ def build_verification(deps: "CallDeps", *, strong: bool, voice: bool = True) ->
     return group
 
 
+JOIN_WAIT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a chat+voice call waits for the voice leg's caller: the same bound as a dispatched call (agent.py)
+JOIN_POLL = 0.25
+
+
+def _not_joined(e: Exception) -> bool:
+    """call-state's 409 for a chat+voice call whose voice-leg caller has not joined yet (check_caller)."""
+    r = getattr(e, "response", None)
+    try:
+        return r is not None and r.status_code == 409 and r.json().get("detail") == "caller not joined"
+    except Exception:
+        return False
+
+
 async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) -> str:
     """Run the steps the caller still needs, then report the tier call-state holds."""
     need = "strong_verified" if level == "strong" else "voice_verified"
 
+    joined_by = asyncio.get_running_loop().time() + JOIN_WAIT
+
     async def tier() -> str | None:
-        try:
-            return (await deps.client.get_record())["tier"]
-        except Exception as e:
-            log.warning("could not read the call record: %s", type(e).__name__)
-            return None
+        while True:
+            try:
+                return (await deps.client.get_record())["tier"]
+            except Exception as e:
+                # chat+voice: call-state takes the voice leg and the worker switches before the caller joins, and until then it
+                # refuses the read (409 caller not joined). Wait for the join, bounded; on timeout the steps are skipped (keypad).
+                if deps.channel == "chat+voice" and _not_joined(e) and asyncio.get_running_loop().time() < joined_by:
+                    await asyncio.sleep(JOIN_POLL)
+                    continue
+                log.warning("could not read the call record: %s", type(e).__name__)
+                return None
 
     have = await tier()
     if have is not None and not specialists.tier_ok(have, "verify", need):

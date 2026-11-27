@@ -296,6 +296,7 @@ describe('topics on upload (K2)', () => {
   it('explains which agent finds what', async () => {
     mountList();
     expect(await screen.findByText(/products and loans agent only finds documents tagged lending/)).toBeTruthy();
+    expect(screen.getByText(/general help agent finds every approved document, tagged or not\./)).toBeTruthy(); // tagging never hides a document from general help
   });
 });
 

@@ -162,8 +162,8 @@ test('captionTop moves the caption to the other edge only when it overlaps the l
   assert.equal(captionTop(cap, { x: 600, y: 0, width: 100, height: 720 }, vp), null, 'both edges overlap: leave it');
 });
 
-for (const id of ['j3-person-takes-over', 'j4-supervisor-shift', 'j7-build-and-publish-a-flow']) {
-  test(`${id} narration: every line is 20 words or fewer, and every line the spec speaks exists and is used`, async () => {
+for (const id of ['j3-person-takes-over', 'j4-supervisor-shift', 'j5-answers-from-documents', 'j6-ai-limits-and-record', 'j7-build-and-publish-a-flow']) {
+  test(`${id.split('-')[0]} narration: every line is 20 words or fewer, and every line the spec speaks exists and is used`, async () => {
     const { readFileSync } = await import('node:fs');
     const { loadLines } = await import('../demo/narrate.mjs');
     const lines = loadLines(id);

@@ -16,7 +16,7 @@ export const messages = {
     audience: 'Who may hear it',
     audiences: { verified: 'Verified callers only', public: 'Everyone' },
     topics: 'Topics (optional)',
-    topicsHint: 'The products and loans agent only finds documents tagged lending, mortgages, savings or cards. Untagged documents reach the general help agent only.',
+    topicsHint: 'The products and loans agent only finds documents tagged lending, mortgages, savings or cards. The general help agent finds every approved document, tagged or not.',
     submit: 'Upload as draft',
     busy: 'Uploading',
     pickFirst: 'Choose a file first.',

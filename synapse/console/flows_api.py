@@ -3,7 +3,8 @@
 Every state change writes its console audit rows (closed reason codes, `flow@version`, no graph or layout content)
 and calls the store with actor `u<user id>` and channel `console`. The seams a later task fills in are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
-call-state took it, and `reload()` after a publish. The default `adopt` refuses (a bind is never 200 without call-state); the others default to doing nothing.
+call-state took it. The default `adopt` refuses (a bind is never 200 without call-state); `publish_event` defaults to doing nothing.
+A publish needs no push to call-state: it re-checks the flow set's stamp at each call start and adopts a change itself.
 """
 import json
 import logging
@@ -60,7 +61,6 @@ class FlowsConfig:
     prompts_root: Path = PROMPTS_ROOT
     publish_event: Callable[[str, dict], None] = lambda kind, payload: None
     adopt: Callable[[str, str], AdoptResult] = _adopt_refused
-    reload: Callable[[], None] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)  # the store assumes one writer at a time
 
 
@@ -188,7 +188,6 @@ class GateOut(_Out):
 class PublishOut(_Out):
     state: Literal["active"]
     gate: GateOut
-    reload: Literal["pending"] | None = None  # set when the version is active but call-state has not picked it up
 
 
 class RejectOut(_Out):
@@ -578,12 +577,6 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
                 checks = []
             out = {"state": "active", "gate": {"ok": True, "checks": checks}}
-            if cfg.reload is not None:
-                try:
-                    cfg.reload()
-                except Exception as e:  # the publish stays recorded and is reported as done; call-state is behind
-                    log.error(json.dumps({"event": "reload_failed", "error_type": type(e).__name__}))
-                    out["reload"] = "pending"
         _emit(cfg, "flow.published", {"flow": name, "version": version, "sha256": v.sha256})
         return out
 

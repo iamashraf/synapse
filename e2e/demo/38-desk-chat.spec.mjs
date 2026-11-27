@@ -56,7 +56,7 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
     if (caller) await expect(caller.locator('.msg.agent .b').last(), 'the caller sees the staff reply').toHaveText(REPLY, { timeout: 30000 });
     await n.say('reply');
 
-    await desk.getByRole('button', { name: 'End call', exact: true }).click();
+    await desk.getByRole('button', { name: 'Hand back to AI', exact: true }).click();
     await expect(desk.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 30000 });
     await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved');
     await n.say('end');
@@ -68,7 +68,7 @@ test(`${ID} desk chat: offer, accept, reply, wrap-up`, async ({ kase }) => {
     n.write();
     if (caller) await endCallerChat(caller);
     // status changes are refused during a call or wrap-up: finish them first
-    await desk.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
+    await desk.getByRole('button', { name: 'Hand back to AI', exact: true }).click({ timeout: 2000 }).catch(() => {});
     if (await desk.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
       await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
       await desk.getByRole('button', { name: 'Save wrap-up' }).click({ timeout: 5000 }).catch(() => {});

@@ -118,6 +118,21 @@ describe('team screen: metrics', () => {
     expect(fixtureControl.calls).toBe(before);
   });
 
+  it('renders the windows call-state computes: rates and consults it does not count read as no data', async () => {
+    const counted = { ...nulls, service_level: 1 / 3, asa_seconds: 20 };
+    fixtureControl.payload = { ...teamWire(), metrics: { hour: counted, today: { ...counted, handle_seconds: 200, returned_to_ai: 1 } } };
+    const user = userEvent.setup();
+    await open();
+    await screen.findAllByTestId(teamTestIds.agent);
+    expect(tile('service_level').textContent).toContain('33%');
+    expect(tile('handle_seconds').textContent).toContain('03:20');
+    expect(tile('returned_to_ai').textContent).toContain('1');
+    expect(tile('escalation_rate').textContent).toContain('No ended-call count yet');
+    await user.click(screen.getByRole('button', { name: 'Hour' }));
+    expect(tile('asa_seconds').textContent).toContain('00:20');
+    expect(tile('handle_seconds').textContent).toContain('Today only: 03:20');
+  });
+
   it('a null metric shows a dash with a reason and an accessible name, never 0', async () => {
     fixtureControl.payload = withMetrics(nulls, nulls);
     await open();

@@ -80,7 +80,7 @@ describe('shell', () => {
   });
 
   it('never sends a heartbeat for a role without desk.handle', async () => {
-    setFixtureUser('supervisor');
+    setFixtureUser('admin');
     const spy = vi.fn(fixtureTransport);
     setTransport(spy);
     renderApp('/calls');
@@ -221,7 +221,8 @@ describe('fixture user switcher', () => {
     await pickOption(userEvent.setup(), switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
-    expect(navLinks()).not.toContain('Desk');
+    expect(navLinks()).toContain('Desk'); // a supervisor works a call they take over at the desk (ADR 0098)
+    expect(navLinks()).not.toContain('My calls');
   });
 });
 

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import synapse.callstate.app as cs_app
 from synapse.callstate.app import create_app
+from synapse.guard import redact_keypad
 
 ORIGIN = "http://127.0.0.1:8800"
 CARD = "4111111111111111"
@@ -96,6 +97,68 @@ def test_pin_or_card_refused_before_storage_and_relay(env, text):
     for bad in ("4821", CARD, "four eight two one"):
         assert bad not in audit and bad not in r.text
     assert '"reason": "pin_or_card"' in audit
+
+
+# ADR 0092: only what is plausibly a secret is refused. Each line is one case; the right column says why.
+REFUSED = [
+    ("4111 1111 1111 1111 12/26 123", "card, expiry and cvv in one run"),
+    ("4111-1111-1111-1111", "card with dashes"),
+    ("four one one one one one one one one one one one one one one one", "card in number words"),
+    ("411111111111", "12 digits: card-like (Maestro), Luhn not checked"),
+    ("my card ending 4821", "card next to 4 digits"),
+    ("card number: 4821 9930", "card next to a run"),
+    ("the code is 482913", "code next to 6 digits"),
+    ("code: four eight two one", "code next to spoken digits"),
+    ("482913", "only a 6-digit code"),
+    ("4821.", "only a 4-digit code"),
+    ("double four eight two", "only a spoken 4-digit code"),
+    ("12345678", "only an 8-digit code"),
+    ("my cvv is 123", "cvv next to 3 digits"),
+    ("otp 4821", "otp"),
+    ("password 1234 thanks", "password"),
+    ("4821 is my pin", "pin after the digits"),
+    ("\uff14\uff18\uff12\uff11", "fullwidth digits, normalised first"),
+    ("4\u200b8\u200b2\u200b1", "zero-width spaces, removed first"),
+    ("14 March 1988", "a date of birth"),
+    ("born on the fourteenth of March eighty eight", "a spoken date of birth"),
+    ("my date of birth is 14/03/1988", "a numeric date of birth"),
+    ("dob 14-03-88", "a short date of birth"),
+    ("born 14 March 2015", "a child's date of birth: a recent year is still a birth"),
+    ("+4111 1111 1111 1111", "a card with a plus in front: the phone exemption stops at 15 digits"),
+    ("my pin is four thousand eight hundred and twenty one", "a pin in hundreds and thousands"),
+]
+PASSED = [
+    ("my order number is 12345", "order number"),
+    ("I moved here in 2024", "a year"),
+    ("I paid 1500 pounds", "an amount"),
+    ("my card was charged 2500 yesterday", "card, but the number is an amount"),
+    ("the area I live in has 30000 people", "a count"),
+    ("call me on +44 7700 900123", "a phone number with a country code"),
+    ("07700 900123", "a phone number alone: 11 digits, not a card or a code"),
+    ("123", "3 digits alone"),
+    ("press 1 please", "a menu key"),
+    ("effective 1 January 2026", "an effective date"),
+    ("I tried my pin 3 times", "pin, but 1 digit"),
+    ("it's 482913", "a code with a word before it and no cue: passes, stored masked (ADR 0092 costs)"),
+]
+
+
+@pytest.mark.parametrize("text,why", REFUSED)
+def test_a_plausible_secret_is_refused(env, text, why):
+    c, _, call, _ = env
+    r = say(c, call, text)
+    assert r.status_code == 422 and r.json()["detail"] == cs_app.CHAT_LINES["pin_or_card"], why
+    assert stored(c, call) == []
+
+
+@pytest.mark.parametrize("text,why", PASSED)
+def test_an_ordinary_number_passes_and_is_stored_masked(env, text, why):
+    c, _, call, _ = env
+    r = say(c, call, text)
+    assert r.status_code == 200, why
+    [row] = stored(c, call)
+    assert row == redact_keypad(row, bare=False)  # the stored line is the masked line: ADR 0042 holds
+    assert not any(d in row for d in ("12345", "2024", "1500", "2500", "30000", "900123"))
 
 
 def test_rate_limit_five_in_ten_seconds(env):

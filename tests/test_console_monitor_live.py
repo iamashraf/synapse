@@ -104,13 +104,11 @@ def test_audit_start_and_stop_rows_hold_no_token_and_the_token_is_not_logged(s, 
     assert JWT not in json.dumps(s.env.audit.rows) and JWT not in caplog.text and SECRET not in caplog.text
 
 
-def test_aside_is_the_agents_and_only_the_agents(s):
+def test_aside_is_the_desks_only(s):
     s.answer = lambda req: httpx.Response(200, json={"aside": None})
     assert s.env.agent.get("/api/agent/aside", headers=s.env.agent.h).json() == {"aside": None}
     assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and "x-staff-role" not in s.seen[0][2]
-    for who in ("sup", "admin"):
-        c = getattr(s.env, who)
-        assert c.get("/api/agent/aside", headers=c.h).status_code == 403
+    assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403  # a supervisor holds desk.handle (ADR 0098)
     assert len(s.seen) == 1
 
 

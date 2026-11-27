@@ -97,7 +97,7 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
             entries, used = [], set()
             db.execute(f"DELETE FROM cards WHERE customer_id IN ({marks})", IDS)
             db.execute(f"DELETE FROM customers WHERE id IN ({marks})", IDS)
-            for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout", "card_orders"):  # stale state must not attach to the re-seeded person; only C2001..C2003
+            for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout", "card_orders", "call_tries"):  # stale state must not attach to the re-seeded person; only C2001..C2003
                 if t in tables:
                     db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", IDS)
             for cid, label, dob, cards in _plan():

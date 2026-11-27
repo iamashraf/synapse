@@ -39,6 +39,8 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.staff_auth import read_token
+from synapse.providers.config import ConfigError
+from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
 from synapse.guard import cue_state
 from synapse.guard.floor import Profile as GuardProfile
@@ -72,7 +74,7 @@ from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKE
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
-from synapse.guard import mask_display, redact_keypad
+from synapse.guard import chat_secret, mask_display
 from synapse.flow.graphview import graph_view
 from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
@@ -104,7 +106,7 @@ FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{
                "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
 
-REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
+REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "peer_cap": "too many live calls", "concurrent_cap": "all lines are busy"}
 # a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
 HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
         "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (401, VERIFY_FAILED)}  # a locked id reads as a wrong PIN: no account oracle
@@ -330,6 +332,14 @@ def _insert_seed(db: sqlite3.Connection):
 
 class SidRequired(HTTPException):
     """A worker request on a voice or chat+voice call carried no participant sid. The answer has a code a worker can match."""
+
+
+class NotFound(HTTPException):
+    """The plain 404 a caller route gives for a call it cannot serve; its chain outcome row says the registered "not found"."""
+    audit_reason = "not found"
+
+    def __init__(self):
+        super().__init__(404)
 
 
 class Reverify(HTTPException):
@@ -597,6 +607,7 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
+                store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
             except Exception:
                 failed += 1
             try:
@@ -740,6 +751,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
+    per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer (ADR 0097)
+    escalations_per_hour = env_setting("ESCALATIONS_PER_PEER_HOUR", "10", int, 1)  # new escalations per peer per hour; sized for a shared (NAT) address
+    escalations_global = env_setting("ESCALATIONS_GLOBAL_HOUR", "120", int, 1)  # new escalations per hour across everyone: the ceiling
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
     connector_cap = env_setting("CONNECTOR_MAX_CALLS", "5", int, 1)  # connector tool calls one call may make
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
@@ -776,7 +790,28 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             read_delay = math.nan
         if not test_posture or not 0 < read_delay <= 10:
             raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
-    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl,
+                                             max_per_peer=per_peer, escalations_per_hour=escalations_per_hour,
+                                             escalations_global_hour=escalations_global)
+    # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
+    # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart (ADR 0097)
+    peer_want = None
+    if peer_file := os.environ.get("CUSTOMER_PEER_TOKEN_FILE", ""):
+        try:
+            peer_want = read_secret_file(peer_file, entry="CUSTOMER_PEER_TOKEN_FILE").reveal().encode()
+        except ConfigError as e:
+            log.warning("peer keys ignored: CUSTOMER_PEER_TOKEN_FILE %s", getattr(e, "why", "cannot be read"))
+        if peer_want is not None and len(peer_want) < 32:
+            peer_want = None
+            log.warning("peer keys ignored: CUSTOMER_PEER_TOKEN_FILE is shorter than 32 characters")
+    peer_salt = secrets.token_bytes(32)  # per process: a peer key means nothing outside this process and is never stored
+
+    def peer_key(request):
+        """The keyed hash of the gateway's client, or None (header absent, token wrong or unset): then today's key alone."""
+        tok, peer = request.headers.get("x-synapse-peer-token", ""), request.headers.get("x-synapse-peer", "")
+        if peer_want is None or not 1 <= len(peer) <= 64 or len(tok) > 256 or not hmac.compare_digest(tok.encode(), peer_want):
+            return None
+        return hmac.new(peer_salt, peer.encode(), hashlib.sha256).hexdigest()
 
     lister = lister or LiveKitRoomLister(lk_key, lk_secret)
 
@@ -875,6 +910,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
+    app.state.limiter = limiter  # exposed for tests
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
@@ -1136,8 +1172,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                 call_id=call_id, customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:  # an act that answered but did not finish sets act_failed to say why
-            failed = request.scope.get("state", {}).get("act_failed")
-            decider.outcome(request, subject, action, ok=not failed, reason=failed or "", call_id=call_id, customer=customer,
+            state = request.scope.get("state", {})  # act_reason: a finished act's registered reason (a capped escalate)
+            failed = state.get("act_failed")
+            decider.outcome(request, subject, action, ok=not failed, reason=failed or state.get("act_reason", ""), call_id=call_id, customer=customer,
                             resource_ref=resource_ref)
 
     def worker_gate(action, lapse=False, attrs=None):
@@ -1185,6 +1222,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    call_id=call_id, customer=call["customer_id"])
             if not d.allow:
                 deny(d, authed=audience is not None)
+            with recorded(request, subject, action, call_id, call["customer_id"]) as armed:  # a state-changing act's outcome row
+                armed.on = True
+                yield
         return Depends(gate)
 
     def refuse_oversize(call_id, size, authorization):
@@ -1285,7 +1325,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 cid = secrets.token_hex(16)
             reap()
             # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-            refusal = limiter.admit(client, clock(), cid)
+            refusal = limiter.admit(client, clock(), cid, peer=peer_key(request))
         subject = subject_of(request, None)
         res = Resource("call", attrs={"origin_ok": origin_ok, "admit_refusal": refusal.reason if refusal else None})
         d = None
@@ -1451,6 +1491,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         audit(call, "verify", "refused", "already verified")
                     elif d.reason == "account locked":
                         audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                        tried(call_id, known)
                         _burn_scrypt()
                         keypad_miss("account locked")
                     deny(d)
@@ -1472,6 +1513,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
                     bank.execute("UPDATE customers SET failures=failures+1, pin_failure_at=? WHERE id=?", (wall_clock(), body.customer_id))
+                    tried(call_id, known)
                     keypad_miss("id verified")
                     bad_credentials()
                 bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL, voice_failures=0, voice_failure_at=NULL WHERE id=?",
@@ -1487,6 +1529,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
         decider.outcome(request, subject, "call.verify", ok=True, call_id=call_id, customer=body.customer_id)
         return {"state": "verified"}
+
+    def tried(call_id, cid):
+        if cid:  # a known id only: an unknown one is probe text
+            bank.execute("INSERT OR IGNORE INTO call_tries VALUES(?,?)", (call_id, cid))
 
     def pin_failures(count, last_at):
         """Wrong PINs that still count: all of them lapse PIN_LOCK_DECAY after the last one. A try while locked checks no PIN
@@ -1603,6 +1649,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         now = time.time()
         known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() is not None
         bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid if known else None, call_id, now))  # a typed unknown id is never stored
+        tried(call_id, cid if known else None)
         audit(call, "chat_verify_start", "refused", REASON_NO_MATCH)
         if known and not dob_locked(cid) and dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
             bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
@@ -1842,6 +1889,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
             revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
             bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
+            bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed (ADR 0081)
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
         return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 
@@ -1869,12 +1917,37 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
         return {"id": None, "customer_id": None}, "unknown"
 
+    def not_own_customer(request, customer_id, user, action):
+        """Separation of duties (ADR 0081): the console names its supervisor, and one who ever owned an escalation of a call
+        verified as this customer cannot lift its lock. The retention identity names nobody. A lookup that fails refuses."""
+        peer = request.scope.get("state", {}).get("peer")
+        if not user:
+            if peer == "console":  # the console always names its user: a request without one is not the console's
+                raise staff_escalation.Refused("bad_request")
+            return
+        if not staff_escalation.USER.fullmatch(user):
+            raise staff_escalation.Refused("bad_request")
+        if (eng := getattr(app.state, "escalation", None)) is None:
+            return  # no person desk: nobody can have handled a call
+        try:
+            with lock:  # the shared connection, as staff_typed
+                mine = eng.store.handled_customer(user, customer_id)
+        except Exception as e:
+            log.warning("unlock: separation of duties lookup failed: %s", type(e).__name__)
+            raise staff_escalation.Refused("unavailable") from None
+        if mine:
+            row, klass = staff_typed(customer_id)
+            audit(row, action, "refused", "own call unlock refused", actor=peer or "admin", customer_class=klass)
+            raise staff_escalation.Refused("separation_of_duties")
+
     @app.post("/admin/customers/{customer_id}/dob_unlock")
-    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+                         x_staff_user: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
         with recorded(request, subject_of(request, None), "staff.dob_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            not_own_customer(request, customer_id, x_staff_user, "dob_unlock")
             with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
                 was = dob_locked(customer_id)
                 if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
@@ -1888,11 +1961,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/pin_unlock")
-    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+    def admin_pin_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header(""),
+                         x_staff_user: str = Header("")):
         # as dob_unlock: the mTLS route policy names the identities (retention, console); this handler checks the credential
         with recorded(request, subject_of(request, None), "staff.pin_unlock", None, None) as armed:  # the chain's customer field takes a whole id only
             armed.on = True  # the decision allowed it; a bad token is an error outcome
             staff_check(x_staff_token)
+            not_own_customer(request, customer_id, x_staff_user, "pin_unlock")
             with lock, store.tx():  # the verify route's lock and transaction: a miss cannot land between the check and the reset
                 was = pin_locked(customer_id)  # an unknown id, a lapsed lock and a few misses all answer "was not locked"
                 if was:  # the keypad count only: the date-of-birth lock, voice counts and cards are other locks
@@ -2005,7 +2080,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     agent = call["record"].active
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id))  # a repeat on an open escalation adds none (engine R18)
+                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
+                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger (ADR 0097)
+                    if m.eid is None:
+                        capped_row(call_id)
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
                         call["guard_escalated"] = True
                         audit(call, "guard_flag", "allowed", "guard escalation requested")
@@ -2411,6 +2489,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """"chat" for a pure chat call, else "voice" (chat+voice has a room once its voice leg is up), as the manual escalate route does."""
         return "chat" if calls.get(call_id, {}).get("channel") == "chat" else "voice"
 
+    def capped_row(call_id):
+        """The cap opened no row: the same legacy row a capped /escalate writes, with no customer and no row id."""
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call_id, "customer_id": None,
+                     "action": "escalation.raise", "outcome": "ok", "reason": "escalation limit", "resource": None}])
+
     @contextmanager
     def escalate_after(call_id):
         """Yields a list of (agent, trigger, reason[, attachment]) to raise once the handler's change and audit row are done, refusal or not.
@@ -2422,7 +2505,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (eng := getattr(app.state, "escalation", None)) is not None:
                 for agent, trig, why, *attach in fire:
                     try:
-                        eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}))
+                        m = eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}),
+                                        admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # capped per peer like /escalate (ADR 0097)
+                        if m.eid is None:
+                            capped_row(call_id)
                     except Exception as e:
                         log.error("escalation trigger failed: %s", type(e).__name__)
 
@@ -2507,7 +2593,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """One rating and a short comment after the call; the comment is masked before it is stored, and no row carries it."""
         budget(feedback_w, call_id)
         if call_id not in calls:  # an ended call that left memory (restart): the gate read it from the store, mutate cannot
-            raise HTTPException(404)
+            raise NotFound()
         with mutate(call_id) as call:
             if call["state"] != "ended":
                 raise HTTPException(409, "call not ended")
@@ -2560,6 +2646,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    token_w = Window(5, 60.0)  # rejoins: per call id, apart from every other caller route
+
+    @app.post("/calls/{call_id}/token")
+    def caller_token(call_id: str, _gate=caller_gate("call.token_refresh")):
+        """A fresh room token for the caller of a live voice call: the identity and grants POST /calls gave. Nothing on the
+        call changes and the limiter is not touched, so a rejoin is never a second live call (ADR 0096)."""
+        reap()  # a call whose unjoined token life has passed ends here, not after one more token
+        with lock:
+            call = calls.get(call_id)
+            if call is None or call["state"] == "ended" or call.get("channel", "voice") == "chat":
+                raise NotFound()  # unknown, ended or chat only: one answer; a chat call's voice token comes from voice-leg
+            budget(token_w, call_id)
+            return {"token": caller_jwt(call), "livekit": livekit_info()}
+
     if chat_verify:
         @app.post("/calls/{call_id}/chat/expect")
         def chat_expect(call_id: str, body: ChatExpectBody, _gate=worker_gate("call.chat_expect")):
@@ -2608,10 +2708,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
-                # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
                 ask = call.get("chat_expect") if chat_verify else None
                 ask = ask["kind"] if ask and now < ask["until"] else None
-                guarded = reason is None and not ask and "[number withheld]" in redact_keypad(body.text, bare=False)
+                guarded = reason is None and not ask and chat_secret(body.text)  # only a plausible secret; the store still masks every 4+ digit run
                 if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                 if not reason:  # a guarded message counts toward the limits, as an accepted one does
@@ -2688,8 +2787,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              call_handlers=lambda cid: e.store.handlers_of(cid) if (e := getattr(app.state, "escalation", None)) is not None else [],
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
-              take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False)
+              take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
+              person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
+              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
@@ -2742,7 +2844,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 try:
                     with store.tx():
-                        for table in ("customers", "cards", "calls", "accounts", "transactions", "disputes", "card_orders"):
+                        for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
                 except sqlite3.Error:

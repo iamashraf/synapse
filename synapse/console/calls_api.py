@@ -5,11 +5,13 @@ Every string that leaves is masked twice (the response models, then the hub or t
 any upstream request.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -39,6 +41,7 @@ Sha = safe(r"[0-9a-f]{64}")
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 # 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
 SEQ_MAX = 2 ** 31 - 1
+SEEN_MAX = 10_000  # (session, call) views remembered so a poll is not audited again; the oldest drops out and is audited on its next view
 Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
 # detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
@@ -271,6 +274,9 @@ def _last_id(request: Request) -> tuple[int | None, bool]:
 def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
+    # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
+    # safe direction), move them to a shared store when the console runs more than one process
+    seen: OrderedDict[tuple[str, str], None] = OrderedDict()
 
     @r.get("/calls", response_model=CallList)
     async def list_calls(request: Request, state: Literal["live", "ended", "all"] = "live",
@@ -315,7 +321,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
         return out
 
     async def _watched(call_id: str, request: Request, who: Subject, fetch, names, outcomes, model) -> dict:
-        """A calls.watch read of one call's acts from call-state, cut to the model's fields, one audit row per view."""
+        """A calls.watch read of one call's acts from call-state, cut to the model's fields. One audit row for the first view
+        of a call in a console session; the page's later polls are not audited again (ADR 0094)."""
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if hub.cause or client is None:
@@ -331,7 +338,14 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
         except (CallStateDown, ValidationError, TypeError, KeyError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
+        key = (hashlib.sha256(who.sid.encode()).hexdigest(), call_id)  # the session's hash, as the session store keeps it; never in the row
+        if key in seen:
+            seen.move_to_end(key)
+            return out
         audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "success", "ok", call_id=call_id)  # who viewed; a failed write is a 503 and nothing is returned
+        seen[key] = None  # only after the write: a failed write leaves the next view to be audited
+        if len(seen) > SEEN_MAX:
+            seen.popitem(last=False)
         return out
 
     @r.get("/calls/{call_id}/actions", response_model=CallActions)

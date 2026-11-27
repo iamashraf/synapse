@@ -96,11 +96,9 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       }
       return Promise.resolve();
     },
-    keypad(input) {
-      if (input.pin !== undefined) {
-        emit({ type: 'expect', kind: null });
-        assistant(SAY.blocked);
-      }
+    keypad() {
+      emit({ type: 'expect', kind: null });
+      assistant(SAY.blocked);
       return Promise.resolve();
     },
     switchChannel(to) {

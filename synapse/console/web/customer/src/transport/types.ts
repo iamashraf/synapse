@@ -5,19 +5,18 @@ export type SecretKind = 'id' | 'dob' | 'code';
 /** What the assistant is waiting for. `pin` is entered on the keypad, never in the composer. */
 export type Expect = SecretKind | 'pin' | null;
 /** The gateway's `{"error": code}` values. */
-export type ErrorCode = 'expired' | 'unavailable' | 'rate' | 'too_long' | 'refused' | 'conflict' | 'forbidden' | 'bad_request' | 'wrong_pin';
+export type ErrorCode = 'expired' | 'unavailable' | 'rate' | 'too_long' | 'refused' | 'conflict' | 'forbidden' | 'bad_request' | 'wrong_pin' | 'too_many_calls';
 
 export interface LineInfo {
   readonly key: string;
   readonly label: string;
 }
 
-/** `pin`, `customerId` and `cardLast4` go to one route together. `dtmf` is a menu key press. */
+/** `pin`, `customerId` and `cardLast4` go to one route together. */
 export interface KeypadInput {
-  readonly pin?: string;
-  readonly customerId?: string;
-  readonly cardLast4?: string;
-  readonly dtmf?: string;
+  readonly pin: string;
+  readonly customerId: string;
+  readonly cardLast4: string;
 }
 
 export type From = 'assistant' | 'agent' | 'you' | 'system';
@@ -36,7 +35,7 @@ export type TransportEvent =
   | { readonly type: 'switched'; readonly to: Channel }
   | { readonly type: 'mic'; readonly status: 'prompt' | 'denied' }
   | { readonly type: 'call'; readonly state: 'connecting' | 'live' | 'reconnecting' }
-  | { readonly type: 'queue'; readonly position: number; readonly etaMinutes?: number }
+  | { readonly type: 'queue'; readonly position?: number; readonly etaMinutes?: number } // call-state sends no position today
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
   | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding }

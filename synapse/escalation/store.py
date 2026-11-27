@@ -36,7 +36,7 @@ def _esc(r) -> Escalation:
 
 
 def _presence(r) -> Presence:
-    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else ())
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]), r[11], tuple(r[12].split(",")) if r[12] else (), r[13])
 
 
 class EscalationStore:
@@ -60,11 +60,21 @@ class EscalationStore:
         attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
-        wrapup_extended INT, left_at REAL, left_page TEXT)""")
+        wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
+            # every user who ever owned a row (accept or take-over): R14 replaces the owner, the separation of duties needs them all
+            self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, user TEXT, PRIMARY KEY(eid, user))")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_user ON escalation_owners(user)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")  # every staff call read asks it
+            if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:  # owners from before this table
+                self.conn.execute("INSERT OR IGNORE INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")  # the chat stream's person_state, every 0.5 s
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
             if "left_at" not in cols:  # a database from before the leaving mark
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
+            if "wrapup_expired" not in cols:  # a database from before the late wrap-up save
+                self.conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
             have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
@@ -189,6 +199,27 @@ class EscalationStore:
         return r[0] if r else None
 
     @_guard
+    def handlers_of(self, call_id: str) -> list[str]:
+        """Every staff user who owned an escalation row of this call, by accept or take-over, whatever happened after."""
+        return [r[0] for r in self.conn.execute("SELECT DISTINCT user FROM escalation_owners WHERE call_id = ? ORDER BY user", (call_id,))]
+
+    @_guard
+    def handled_customer(self, user: str, customer_id: str) -> bool:
+        """Whether `user` owned (in the history, or as the row's current owner) an escalation of a call verified as this
+        customer or that typed this customer's id and missed. Reads call-state's calls and call_tries, which share this connection."""
+        return self.conn.execute(
+            "SELECT 1 FROM (SELECT call_id FROM escalation_owners WHERE user = ? UNION SELECT call_id FROM escalations WHERE owner = ?) o "
+            "WHERE EXISTS (SELECT 1 FROM calls c WHERE c.id = o.call_id AND c.customer_id = ?) "
+            "OR EXISTS (SELECT 1 FROM call_tries t WHERE t.call_id = o.call_id AND t.customer_id = ?) LIMIT 1",
+            (user, user, customer_id, customer_id)).fetchone() is not None
+
+    @_guard
+    def last_of_call(self, call_id: str) -> Escalation | None:
+        """The call's newest escalation, in any state."""
+        r = self.conn.execute("SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1", (call_id,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
     def last_final_owned_by(self, user: str) -> Escalation | None:
         r = self.conn.execute("SELECT * FROM escalations WHERE owner=? AND state IN ('returned','closed') "
                               "ORDER BY ended_at DESC LIMIT 1", (user,)).fetchone()
@@ -217,6 +248,10 @@ class EscalationStore:
         return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
 
     @_guard
+    def queued_since(self, t: float) -> list[Escalation]:
+        return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE queued_at >= ?", (t,))]
+
+    @_guard
     def all_open(self) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute(
             "SELECT * FROM escalations WHERE state IN ('queued','offered','connecting','live') ORDER BY queued_at, eid")]
@@ -231,6 +266,8 @@ class EscalationStore:
                             "wrapup_s": s.wrapup_s, "skills": list(s.skills),
                             "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open})
         self.conn.execute("INSERT OR REPLACE INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        if e.owner is not None:  # in the same transaction as the row: an owner is never set without its history
+            self.conn.execute("INSERT OR IGNORE INTO escalation_owners VALUES(?,?,?)", (e.eid, e.call_id, e.owner))
 
     # presence
     @_guard
@@ -248,7 +285,7 @@ class EscalationStore:
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
         v[12] = ",".join(p.left_pages) or None  # the column keeps its first name; one id (the first version) reads as a set of one
-        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
 
     # directives
     @_guard

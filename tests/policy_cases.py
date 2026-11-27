@@ -115,6 +115,11 @@ for act in ("call.end", "call.closed"):
 add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res(), OPEN, True)
 add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3r", "caller refreshes the room token", BROWSER_CALLER, "call.token_refresh", call_res(), OPEN, True)
+add("P3r", "after the end: the route answers, as for an unknown call", BROWSER_CALLER, "call.token_refresh", call_res(), ENDED, True)
+add("P3r", "token refresh of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.token_refresh", call_res(), OPEN, False, reason="bad token")
+add("P3r", "token refresh with no token", BROWSER_ANON, "call.token_refresh", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3r", "token refresh with the worker's capability token", replace(BROWSER_CALLER, audience="capability"), "call.token_refresh", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3u", "caller voice_forget", BROWSER_CALLER, "call.voice_forget", call_res(), OPEN, True)
 add("P3u", "voice_forget after the end", BROWSER_CALLER, "call.voice_forget", call_res(), ENDED, False, reason="call ended")
 add("P3u", "voice_forget with no token", BROWSER_ANON, "call.voice_forget", call_res(), OPEN, False, "P29", "wrong audience")
@@ -389,7 +394,7 @@ add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "e
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
 # P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
 for act in ("staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
-            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.escalation_aside",
+            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.take_over", "staff.escalation_aside",
             "staff.routing_mode_read", "staff.routing_mode_set", "staff.transfer_targets", "staff.escalation_transfer"):
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

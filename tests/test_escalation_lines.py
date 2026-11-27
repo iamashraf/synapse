@@ -14,6 +14,7 @@ ESCALATION_EXPECTED = [
     ("accepted", "Thanks for waiting. I'm putting you through to {display_name} now."),
     ("back_to_ai", "Hi, it's the assistant again. Let me pick up from here."),
     ("transferred", "I'm passing you to another team. It may take a minute or two."),
+    ("escalation_limit", "I can't ask the team again just now, so I'll keep helping you myself. You can also start a chat or call back later."),
 ]
 
 

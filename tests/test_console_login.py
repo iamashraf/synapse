@@ -104,7 +104,7 @@ def test_login_me_logout_cycle(env):
 
 NAV = {
     "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "settings", "simulator", "tools", "users"],  # v1.6b: no calls view for an admin
-    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "flows", "lines", "quality", "queue", "simulator", "team", "users"],
+    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "desk", "flows", "lines", "quality", "queue", "simulator", "team", "users"],  # desk: a take-over (ADR 0098)
     "agent": ["desk", "mycalls"],
 }
 
@@ -475,6 +475,7 @@ def test_reason_is_a_closed_set():
                             "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
                             "withdrawn", "in use", "rollback failed", "reviewed",  # emitted by documents_api (withdraw) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
+                            "own_call_unlock", "own_call_score",  # separation of duties refusals (ADR 0081, 0098)
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "422", "429", "500", "502", "503"}
 
 

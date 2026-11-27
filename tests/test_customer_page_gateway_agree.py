@@ -32,10 +32,10 @@ def test_page_window_equals_the_call_state_default():
 
 def test_every_gateway_error_code_is_a_page_code():
     """C3: a code the gateway sends that the page does not know shows as a generic error (or worse, expired)."""
-    from synapse.customer.app import KEYPAD, MAPPED
+    from synapse.customer.app import KEYPAD, MAPPED, START
     page = re.search(r"const CODES[^=]*= new Set<ErrorCode>\(\[(.*?)\]\)", (SRC / "transport/realTransport.ts").read_text()).group(1)
     page_codes = set(re.findall(r"'(\w+)'", page))
-    assert {c for _, c in [*MAPPED.values(), *KEYPAD.values()]} <= page_codes and "wrong_pin" in page_codes
+    assert {c for _, c in [*MAPPED.values(), *KEYPAD.values(), *START.values()]} <= page_codes and "wrong_pin" in page_codes
 
 
 def test_every_literal_gateway_code_is_a_page_code_or_allowed():

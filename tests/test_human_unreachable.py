@@ -76,7 +76,7 @@ def test_flag_off_no_route_says_goodbye_and_ends_by_the_bye_edge():
     assert said == [GOODBYE] and engine.delivered == [("max_turns", True)]
 
 
-@pytest.mark.parametrize("key", ["nobody", "outside_hours"])
+@pytest.mark.parametrize("key", ["nobody", "outside_hours", "escalation_limit"])
 def test_nobody_free_or_outside_hours_says_goodbye_not_keep_helping(key):
     ctx, said, engine = setup(answer={"state": "closed", "mode": "active", "directives": [{"seq": 1, "key": key}]})
     run(ctx)
@@ -110,6 +110,16 @@ def test_a_step_with_tools_keeps_the_old_line_and_the_call_goes_on(make):
     ctx, said, engine = make()
     run(ctx)
     assert GOODBYE not in said and said and engine.delivered == []
+
+
+CAPPED = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}  # call-state's cap answer (ADR 0097)
+
+
+@pytest.mark.parametrize("step,line", [(WITH_TOOLS, escalation_line("escalation_limit")), (HUMAN_ONLY, GOODBYE)])
+def test_the_cap_answer_with_no_eid_says_its_line_or_the_goodbye(step, line):
+    ctx, said, engine = setup(step, answer=CAPPED)
+    run(ctx)
+    assert said == [line]
 
 
 def test_real_engine_person_line_flag_off_says_goodbye_once_and_ends_on_bye(tmp_path):

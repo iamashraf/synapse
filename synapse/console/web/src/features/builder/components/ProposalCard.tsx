@@ -12,7 +12,7 @@ const show = (value: unknown): string => {
 
 function Change({ change, id, checked, onToggle, open }: { readonly change: ProposalChange; readonly id: string; readonly checked: boolean; readonly onToggle: () => void; readonly open: boolean }) {
   const label = change.path ?? change.id;
-  const kind = change.removed === true ? m.removed : change.before === undefined || change.before === null ? m.added : m.changed;
+  const kind = change.op === 'remove' ? m.removed : change.before === undefined || change.before === null ? m.added : m.changed;
   return (
     <li className="builder-change">
       <label htmlFor={id}>
@@ -21,7 +21,7 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
         {change.risk === 'R1' && <> <Pill tone="warning">{m.risk.raising}</Pill></>}
       </label>
       {change.before !== undefined && change.before !== null && <div className="xs muted">{m.was}: <UntrustedText text={show(change.before)} /></div>}
-      {change.removed !== true && change.after !== undefined && <div className="xs">{m.now}: <UntrustedText text={show(change.after)} /></div>}
+      {change.op !== 'remove' && change.after !== undefined && <div className="xs">{m.now}: <UntrustedText text={show(change.after)} /></div>}
     </li>
   );
 }

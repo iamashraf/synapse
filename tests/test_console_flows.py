@@ -286,21 +286,8 @@ def test_publish_failing_gate_by_prompt_names_the_reason(tmp_path):
     assert env.events == []
 
 
-def test_reload_failure_is_a_200_with_reload_pending_and_the_publish_is_announced(tmp_path):
-    def boom():
-        raise RuntimeError("secret detail")
-    env = Env(tmp_path, "candidate", reload=boom)
-    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
-    assert r.status_code == 200 and r.json()["state"] == "active" and r.json()["reload"] == "pending"
-    assert set(r.json()) == {"state", "gate", "reload"} and set(r.json()["gate"]) == {"ok", "checks"}
-    assert "secret" not in r.text and r.json()["gate"]["ok"] is True and len(r.json()["gate"]["checks"]) == 3
-    assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
-    assert _terminals(env, "flows.publish") == [("attempt", "ok"), ("success", "ok")]
-    assert [k for k, _ in env.events] == ["flow.published"]  # the version is active, so the stream says so
-
-
-def test_a_reload_that_works_has_no_reload_key(tmp_path):
-    env = Env(tmp_path, "candidate", reload=lambda: None)
+def test_a_publish_answers_state_and_gate_only(tmp_path):
+    env = Env(tmp_path, "candidate")
     r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
     assert r.status_code == 200 and set(r.json()) == {"state", "gate"} and r.json()["state"] == "active"
 

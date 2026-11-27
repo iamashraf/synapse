@@ -128,3 +128,15 @@ def test_no_alert_reads_without_a_stream_and_not_more_often_than_the_interval(tm
     asyncio.run(hub.check_alerts())
     asyncio.run(hub.check_alerts())
     assert env.cs.requests.count(("monitor",)) == 1
+
+
+def test_team_presence_passes_the_metric_windows_through_and_keeps_nulls(tmp_path):
+    hour = {"service_level": 0.3333, "asa_seconds": 20, "handle_seconds": None, "escalation_rate": None,
+            "containment_rate": None, "returned_to_ai": None, "consults": None}
+    env = env_with(tmp_path, metrics={"hour": hour, "today": None})
+    assert env.sup.get("/api/team/presence").json()["metrics"] == {"hour": hour, "today": None}
+
+
+def test_team_presence_refuses_a_metric_that_is_not_a_number(tmp_path):
+    env = env_with(tmp_path, metrics={"hour": {"service_level": "lots"}, "today": None})
+    assert env.sup.get("/api/team/presence").status_code == 503

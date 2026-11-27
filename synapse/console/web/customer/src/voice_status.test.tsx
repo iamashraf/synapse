@@ -11,7 +11,7 @@ const setup = () => {
   fake.open('chat');
   return { ...fake, user: userEvent.setup() };
 };
-const frame = (extra: object) => mapFrame('state', JSON.stringify({ state: 'ai', ...extra }));
+const frame = (extra: object) => mapFrame('state', JSON.stringify({ state: 'ai', ...extra })).filter((e) => e.type === 'voice'); // 'ai' also maps to agent left
 
 describe('voice status (server word: the state frame voice_status, set by call-state from the own call customer)', () => {
   it('reads only the three known words from the frame and ignores biometric-looking fields', () => {

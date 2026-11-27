@@ -134,7 +134,7 @@ describe('desk fixtures', () => {
     await expect(request(endpoints.agentAccept, { params, scenario: 'expired' })).rejects.toMatchObject({ status: 409, code: 'conflict' });
   });
   it('denies a role without desk.handle', async () => {
-    setFixtureUser('supervisor');
+    setFixtureUser('admin');
     await expect(request(endpoints.agentOffers)).rejects.toMatchObject({ status: 403 });
     setFixtureUser('agent+supervisor');
     await expect(request(endpoints.agentOffers)).resolves.toBeDefined();

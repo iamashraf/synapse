@@ -15,8 +15,7 @@ import { Steps } from './Steps';
 export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; actions: Actions; down: boolean; phoneSlot?: ReactNode }) {
   const [endq, setEndq] = useState(false);
   const [dlFailed, setDlFailed] = useState(false);
-  const agentName = state.agent ?? '';
-  const position = state.queue?.position ?? 1;
+  const position = state.queue?.position;
   const human = state.agent !== null && state.mode === 'chat';
   const queued = state.queue !== null && state.mode === 'chat';
   const ended = state.chatEnded;
@@ -27,7 +26,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
     return () => { clearTimeout(id); setLapsed(false); };
   }, [ended]);
   const onCall = isActive(state) && state.mode === 'call';
-  const who = human ? <Pill tone="human" icon="headset">{t('who_human', agentName)}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
+  const who = human ? <Pill tone="human" icon="headset">{t('who_person')}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
   const download = async () => {
     const blob = await actions.download();
     setDlFailed(!blob);
@@ -56,7 +55,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <div className="row"><Btn variant="primary" icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn></div>
       </div>
     );
-  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" wrong={state.error === 'wrong_pin'} onPin={(entry) => { actions.dismissError(); void actions.keypad(entry); }} /></div>;
+  } else if (kind === 'pin') bottom = <div className="comp"><Keypad wrong={state.error === 'wrong_pin'} onPin={(entry) => { actions.dismissError(); void actions.keypad(entry); }} /></div>;
   else if (kind === 'id' || kind === 'dob' || kind === 'code') {
     bottom = (
       <>
@@ -81,7 +80,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
       {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
       {queued ? (
         <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
-          {t('q_pos', position)}
+          {position === undefined ? t('q_wait') : t('q_pos', position)}
         </Alert>
       ) : null}
       {state.warn ? (

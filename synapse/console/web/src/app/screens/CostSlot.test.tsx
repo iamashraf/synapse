@@ -7,9 +7,9 @@ import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
 import { AuthProvider, useSession } from '@/auth';
 import { testQueryClient } from '@/test/helpers';
 import { RouterProvider, ToastProvider } from '@/ui';
-import { ActionsSlot, CostSlot } from './CallDetailRoute';
+import { ActionsSlot, CostSlot, MonitorSlot } from './CallDetailRoute';
 
-const Ready = () => (useSession().status === 'ready' ? <><CostSlot callId={'a'.repeat(32)} /><ActionsSlot callId={'a'.repeat(32)} live={false} /></> : <span>loading</span>);
+const Ready = () => (useSession().status === 'ready' ? <><CostSlot callId={'a'.repeat(32)} /><ActionsSlot callId={'a'.repeat(32)} live={false} /><MonitorSlot callId={'a'.repeat(32)} ended={false} /></> : <span>loading</span>);
 
 async function open(as: FixtureUserKey) {
   setFixtureUser(as);
@@ -39,5 +39,17 @@ describe('call cost slot', () => {
     const none = await open('admin');
     await new Promise((r) => setTimeout(r, 100));
     expect(none.some((r) => r.url.includes('/refusals'))).toBe(false);
+  });
+});
+
+describe('take-over slot', () => {
+  it('shows the take-over panel only with calls.take_over (mutant: no can() gate)', async () => {
+    await open('supervisor');
+    expect(await screen.findByRole('heading', { name: 'Take over this call' })).toBeTruthy();
+  });
+  it.each(['agent', 'admin'] as const)('shows nothing to %s', async (who) => {
+    await open(who);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryAllByText('Take over this call')).toHaveLength(0);
   });
 });

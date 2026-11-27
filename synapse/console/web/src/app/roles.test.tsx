@@ -91,7 +91,14 @@ describe('route guard follows the nav', () => {
   });
 
   it('uses the not-your-views sentence when only the nav check fails', async () => {
-    await openAs('admin+supervisor', '/desk/calls');
+    // every fixture role's held pages are in its nav (a supervisor's desk too, ADR 0098): a /api/me without the Desk entry
+    setTransport(async (r) => {
+      const res = await fixtureTransport(r);
+      if (!r.url.endsWith('/api/me')) return res;
+      const me = await res.json() as { nav: { id: string }[] };
+      return new Response(JSON.stringify({ ...me, nav: me.nav.filter((e) => e.id !== 'desk') }), { status: res.status, headers: res.headers });
+    });
+    await openAs('supervisor', '/desk/calls');
     expect(await screen.findByText("This page is not part of your role's views.")).toBeTruthy();
   });
 

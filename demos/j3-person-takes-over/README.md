@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. The spec and `narration.json` are ready. The desk seat passed a dry run against the fixture console; no live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
 
-A customer asks for a person in chat and sees the handover from their side: the queue place, a colleague joining, the reply, the hand-back. Then the staff member's desk: Away with a reason, Ready, one offer turned down, a chat taken and handed back to the assistant, and a phone call taken and transferred to another queue. The shift ends Offline from inside the last wrap-up. About 5 minutes (54 lines, 579 words), narrated, two screens in turn: the customer's, then the desk's.
+A customer asks for a person in chat and sees the handover from their side: the queue place, a colleague joining, the reply, the hand-back. Then the staff member's desk: Away with a reason, Ready, one offer turned down, a chat taken and handed back to the assistant, and a phone call taken and transferred to another queue. The shift ends Offline from inside the last wrap-up. About 5 minutes (53 lines, 574 words), narrated, two screens in turn: the customer's, then the desk's.
 
 ## Who it is for
 
@@ -17,7 +17,7 @@ A customer asks for a person in chat and sees the handover from their side: the 
 | 2 Away, then Ready | Desk | "You are offline", Away, the dialog "Why are you away" with Break, the header "Away: Break", Ready, "No one is waiting for you" | C1 |
 | 3 Turn down an offer | Desk | A chat offer with Summary "The caller asked for a person.", Decline, no offer left, Ready still pressed | C2, B3 |
 | 4 Take a chat | Desk | The "not verified" badge, Accept, the transcript ("Sensitive values are hidden"), a typed reply, "Sent.", Hand back to AI, "How did it end: Resolved", Save wrap-up, Ready again | C2, C3, C6, B3, hand-back wording (desk side) |
-| 5 A phone call, then a transfer | Desk | A voice call offer, Accept, Join audio, "You are on the call.", the staff member and the caller heard, Transfer, the dialog "Transfer to another queue", Specialists, "Transferred to Specialists.", Resolved, Offline pressed with the wrap-up still open, Save wrap-up, "You are offline" | C4, C5, C6, wrap-up survives the header toggle |
+| 5 A phone call, then a transfer | Desk | A voice call offer, Accept, Join audio, "You are on the call.", the staff member and the caller heard, Transfer, the dialog "Transfer to another queue", Specialists, "Transferred to Specialists." (a transfer has no outcome to pick), Offline pressed with the wrap-up still open, Save wrap-up, "You are offline" | C4, C5, C6, wrap-up survives the header toggle |
 | Close | Desk | The end card "What this does not show" | |
 
 The spec asserts each claim the narration makes: the queue alert text, the joined and left lines, the summary text, the trigger `caller_request`, the badge, no offer after Decline, Ready after the chat's wrap-up, "Transferred to Specialists.", the wrap-up form still open after Offline, then "You are offline". It also asserts, without narrating, that each customer got the reply as "A person" and the hand-back line, and that the desk heard the caller.

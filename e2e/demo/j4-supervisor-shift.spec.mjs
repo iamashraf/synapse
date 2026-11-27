@@ -73,6 +73,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
 
   const sup = await kase.open('supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS }); // seat 1
   const { context } = sup, s = sup.page;
+  s.setDefaultTimeout(30000); // no action may hang the take (a hang past the test's timeout skips `finally`, which puts routing back)
   const staff = FIXTURES ? null : await kase.open('agent', { initScript: MIXER_INIT }); // offscreen: the agent desk, also the agent's microphone
   const desk = staff?.page;
   const chat = FIXTURES ? null : (await kase.open('customer')).page; // offscreen: the chat that waits, then is taken over
@@ -150,6 +151,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     }
 
     await s.goto(`${CONSOLE}/team`); // the only load of seat 1
+    if (FIXTURES) await s.evaluate(() => document.getElementById('demo-card')?.remove()); // the fixture role switcher sits under the cover
     await useRole(s, 'supervisor');
     await expect(s.getByRole('heading', { name: 'Team' })).toBeVisible();
     await expect(s.getByTestId('team-count')).toHaveCount(5);
@@ -179,7 +181,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const away = setStatus(desk, kase.dir, 'Away', 'Break'); // offscreen: the cause is not narrated, only the counts it moves
       away.catch(() => {}); // awaited below
       const risen = async () => (await teamCount('Not ready')) === before + 1;
-      await waitUnder('team-refresh', risen, 45000, 'Not ready rises by one', s.getByText(/Refreshes every 10 seconds/));
+      await waitUnder('team-refresh', risen, 45000, 'Not ready rises by one', s.locator('main').getByText(/Refreshes every 10 seconds/));
       await away;
       expect(await teamCount('Ready'), 'nobody is Ready').toBe(0);
       await kase.shot(s, '01-team');
@@ -221,7 +223,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         }
         return false;
       };
-      await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.getByText('Nobody is waiting. Callers who ask for a person appear here.'));
+      await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.locator('main').getByText('Nobody is waiting. Callers who ask for a person appear here.'));
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
       await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 });
@@ -295,7 +297,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       if (FIXTURES) return; // the fixture take-over hands back a voice call with no live room: the chat beats are live only
       const box = s.getByRole('textbox', { name: 'Your reply to the caller' });
       await n.show('takeover-reply', box, async () => { await box.click(); await typeSlow(s, REPLY); await s.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 800 });
-      const sent = s.getByText('Sent.', { exact: true });
+      const sent = s.locator('main').getByText('Sent.', { exact: true });
       await expect(sent).toBeVisible({ timeout: 15000 });
       await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
       await n.point('takeover-sent', sent, { hold: 1500 });
@@ -305,7 +307,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const saveWrap = s.getByRole('button', { name: 'Save wrap-up' });
       await expect(saveWrap).toBeVisible({ timeout: 30000 });
       await n.show('takeover-wrapup', wrap, async () => { await pickOption(s, wrap, 'resolved'); await pause(s, 900); await clearPointer(s); await saveWrap.click(); }, { actAt: 1500, hold: 800 });
-      const offline = s.getByText('You are offline');
+      const offline = s.locator('main').getByText('You are offline');
       await expect(offline, 'a taker ends Offline (ADR 0098 point 9)').toBeVisible({ timeout: 30000 });
       logWrite(kase.dir, 'the supervisor handed the chat back to the AI and saved the wrap-up');
       await n.point('takeover-offline', offline, { hold: 2000 });
@@ -429,13 +431,13 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await go('quality-open', nav('Quality'));
       await expect(s.getByRole('heading', { name: 'Quality' })).toBeVisible();
       await expect(s.getByRole('group', { name: 'Show calls' }).getByRole('button', { name: 'Unreviewed' })).toHaveAttribute('aria-pressed', 'true');
-      const note = s.getByText('No AI verdict exists yet. Your score is the record.');
+      const note = s.locator('main').getByText('No AI verdict exists yet. Your score is the record.');
       await n.point('quality-note', note, { hold: 1500 });
       await idsHidden('quality list');
       if (!FIXTURES) {
         await n.show('own-open', own, async () => { await clearPointer(s); await own.click(); }, { actAt: 1500, hold: 800 });
         await expect(s, 'the row opened is the chat taken over').toHaveURL(new RegExp(`/quality/${chatId}$`));
-        const lockedNote = s.getByText('You handled this call, so someone else must score it');
+        const lockedNote = s.locator('main').getByText('You handled this call, so someone else must score it');
         await expect(lockedNote, 'separation of duties: the taker cannot score the call').toBeVisible({ timeout: 15000 });
         await expect(s.getByRole('button', { name: 'Save score' })).toHaveCount(0);
         await idsHidden('own review');
@@ -448,19 +450,19 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await expect(first).toContainText('Unreviewed');
       await n.show('quality-row', first, async () => { await clearPointer(s); await first.click(); }, { actAt: 2000, hold: 800, pad: 2 });
       if (!FIXTURES) await expect(s, 'the row opened is the call just listened to').toHaveURL(new RegExp(`/quality/${callId}$`));
-      const audit = s.getByText('Opening this review is recorded in the audit log.');
+      const audit = s.locator('main').getByText('Opening this review is recorded in the audit log.');
       await expect(audit).toBeVisible();
       await idsHidden('review');
       await n.point('review-audit', audit, { hold: 1500 });
       await n.show('score', s.getByRole('region', { name: 'Your score' }), async () => {
         for (const [item, result] of SCORE) { await s.getByRole('radiogroup', { name: item }).getByRole('radio', { name: result, exact: true }).click(); await pause(s, 400); }
       }, { actAt: 1500, hold: 1200 });
-      await expect(s.getByText('5 of 5 scored')).toBeVisible();
+      await expect(s.locator('main').getByText('5 of 5 scored')).toBeVisible();
       const save = s.getByRole('button', { name: 'Save score' });
       await expect(save).not.toHaveAttribute('aria-disabled', 'true');
       if (!FIXTURES && !SCORE_FOR_GOOD) { console.log('rehearsal: stopped before Save score (DEMO_SCORE=1 saves it)'); await n.point('save', save, { hold: 800 }); return; }
       await n.show('save', save, () => save.click(), { actAt: 600, hold: 800 });
-      const by = s.getByText(/^Scored by .+, /);
+      const by = s.locator('main').getByText(/^Scored by .+, /);
       await expect(by).toBeVisible({ timeout: 15000 });
       if (!FIXTURES) logWrite(kase.dir, 'quality score saved on the phone call of this take (no delete)');
       await kase.shot(s, '09-scored');
@@ -488,7 +490,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const yes = dialog.getByRole('button', { name: 'Unlock', exact: true });
       await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
       await n.show('locks-confirm', yes, async () => { await clearPointer(s); await yes.click(); }, { actAt: 2200, hold: 600 });
-      const done = s.getByText('Unlocked.', { exact: true });
+      const done = s.locator('main').getByText('Unlocked.', { exact: true });
       await expect(done).toBeVisible({ timeout: 15000 });
       if (!FIXTURES) {
         expect((await post('/api/customers/locks', { customer_id: cid })).dob_locked, 'the lock is lifted').toBe(false);
@@ -505,13 +507,15 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     // seat 2: the same supervisor on Settings. There is no nav link to it for a supervisor, so the page opens by its address (a page load)
     settingsSeat = await kase.open('settings', { initScript: COVER + MASK_IDS });
     const p = settingsSeat.page;
+    p.setDefaultTimeout(30000);
     const n2 = narrator(kase, lines, { page: p, seat: 'settings', ...opts });
     if (!FIXTURES) csrf = await signIn(settingsSeat.context, 'supervisor');
     await p.goto(`${CONSOLE}/settings`);
+    await p.evaluate(() => document.getElementById('demo-card')?.remove()); // no mixer on this seat: the cover only hid the load
     await useRole(p, 'supervisor');
     const routingPanel = p.getByRole('region', { name: 'Call routing' }).or(p.locator('.panel').filter({ has: p.getByRole('heading', { name: 'Call routing' }) })).first();
     await expect(routingPanel).toBeVisible({ timeout: 30000 });
-    await p.evaluate(() => { document.getElementById('demo-card')?.remove(); document.body.style.paddingBottom = '64px'; });
+    await p.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(p);
     await n2.marker();
 
@@ -532,7 +536,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       };
       const yes = await switchTo(to, 'routing-pick', n2);
       await n2.show('routing-confirm', yes, async () => { await clearPointer(p); await yes.click(); }, { actAt: 3500, hold: 600 });
-      const done = p.getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
+      const done = p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
       await expect(done).toBeVisible({ timeout: 15000 });
       if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
       await kase.shot(p, '11-routing');
@@ -541,7 +545,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n2.show('routing-back', radio, async () => {
         await radio.check(); await pause(p, 500); await clearPointer(p); await change.click();
         await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
-        await expect(p.getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
+        await expect(p.locator('main').getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
       }, { actAt: 1500, hold: 1500 });
       if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
     });

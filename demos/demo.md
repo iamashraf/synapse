@@ -116,7 +116,7 @@ Entry is the customer page.
 | C6 Wrap-up | Record the outcome, return to Ready | Pick Resolved, Save | `/desk/wrapup/:cid` | [j3](#recordings) | Agent | `features/desk/WrapUp.tsx` |
 | C7 My calls | The agent's handled calls | Open My calls | `/desk/calls` | [j3](#recordings) | Agent | `app/routes.ts` |
 
-Supervisor take-over, hand-back and the escalation caps arrive with the next merge: `escalation/engine.py` has `take_over`, but no route or button calls it.
+Supervisor take-over is on the call page ("Take over this call", `calls.take_over`, ADR 0098) and lands on the supervisor's own desk; see [j4](#recordings). The escalation caps (ADR 0097) have no console screen.
 
 ### D. Supervisor
 
@@ -134,7 +134,7 @@ All rows need a supervisor login.
 | D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | [j4](#recordings) | `features/quality/` |
 | D9 Customer locks | Lift a PIN or birth-date lock. Unverified live | Type the id twice, Unlock | `/customers/locks` | [j4](#recordings) | `features/customers/`, ADR 0081 |
 | D10 LLM cost | Cost per call and per agent | Open the page | `/cost` | [j8](#recordings) | `features/cost/`, ADR 0057 |
-| D11 Routing mode | Switch call routing after a confirm (needs admin too) | Settings, Call routing, switch and back | `/settings` | [j4](#recordings) | `features/settings/RoutingPanel.tsx` |
+| D11 Routing mode | Switch call routing after a confirm (`routing.mode`: supervisor or admin; a supervisor has no nav link to Settings) | Settings, Call routing, switch and back | `/settings` | [j4](#recordings) | `features/settings/RoutingPanel.tsx` |
 
 ### E. Knowledge
 
@@ -199,8 +199,8 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 |---|---|---|---|---|
 | j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Not recorded yet | A1 to A3, B1, B2, D1 to D3, F2 |
 | j2 | Lost card by phone | `demos/j2-lost-card-call/` | Not recorded yet | A3 to A7, A10, D2 |
-| j3 | A person takes over | `demos/j3-person-takes-over/` | Not recorded yet | A8, B3, C1 to C7 |
-| j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Not recorded yet | D1, D4 to D9, D11 |
+| j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (desk seat fixture dry run); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: `/desk/calls` is the desk itself (see the j3 README) |
+| j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Spec, narration and README ready (fixture dry run); not recorded | D1, D2, D4 to D9, D11, team metrics (service level, speed of answer), supervisor take-over and hand-back, separation of duties on a score. Not the escalation caps or `memory.extract` (no console screen) |
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded yet | E1 to E6 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Not recorded yet | A11, B4, D3, F1 to F9 |
 | j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run, about 5.5 min); not recorded | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
@@ -208,7 +208,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2), C5 (j3), D9 and D11 (j4), E2 and E6 (j5). j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`, still missing A6 and A7 (j2), E2 and E6 (j5). j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

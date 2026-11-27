@@ -1,67 +1,94 @@
-// Demo j4: a supervisor's shift, narrated, one seat (the supervisor, demo-sup-1). Team (an agent turns Not ready), Queue and agents (a chat waits for a person),
-// Alerts (Long wait, Open call), the Live wall (a phone call arrives), Listen in and Whisper on that call, then Quality (score the call that just ended). Storyboard: demos/j4-supervisor-shift/README.md.
-// Proof moments: the Not ready count and row, the Queued row and Ready agents 0, the Long wait alert and the chat's page, the Call row, the monitor status lines, Call ended, "Scored by".
-// Offscreen, asserted, never narrated: the agent desk (demo-agent-1: Away, then Ready, accepts the call, ends it with a wrap-up), the chat customer and the caller.
-// The supervisor page carries the audio mixer: it records what the supervisor hears (the call while listening) and is the microphone for Talk (the sup-whisper WAV). The mux lays the narrator over it (--call).
-// One page load only: every move is a click on the Main nav or a link, because a reload would restart the mixer's recorder and its sync marker and drop the Demo data tag.
-// Nobody is verified, so nothing private is typed or spoken (no mute ranges). Call ids on screen are cut to dots plus 4 characters as they enter the DOM.
-// Spends model calls (two handoffs), takes demo-agent-1's desk, and writes one quality score that cannot be deleted. Refuses without DEMO_CONFIRM=1.
-// Before each take: demo-agent-1 signed out of the desk elsewhere, no other agent Ready, no live call and no open alert, queue general open (target 30 s, maximum wait 180 s).
-// Clips: scripts/demo_narration.sh j4-supervisor-shift. Voices: DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh $DEMO_OUT/wav-person (DEMO_WAVS; needs sup-whisper.wav).
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/j4-supervisor-shift.spec.mjs
-// Then: node scripts/demo_narrated_mux.mjs $DEMO_OUT/j4-supervisor-shift $DEMO_OUT/j4-supervisor-shift/supervisor.webm demos/j4-supervisor-shift/j4-supervisor-shift-demo.mp4 --call $DEMO_OUT/j4-supervisor-shift/call-audio-sup.webm
-// UNVERIFIED until a live take: the queue, alert and quality chapters (old 31, 33, 34 were never recorded), the mixer on the supervisor's monitor join, and the live Call ended banner.
-import { existsSync } from 'node:fs';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
+// Demo j4: a supervisor's shift, narrated, two seats, one person (demo-sup-1). Seat 1, the supervisor's console, loaded once: Team (the service
+// level and speed of answer tiles, an agent turns Not ready), Queue and agents (a chat waits for a person), Alerts (Long wait, Open call), Take over
+// that chat and hand it back from the supervisor's own desk, the Live wall (a phone call arrives), Listen in and Whisper on it, Quality (the chat
+// taken over cannot be scored by its taker; the phone call is scored), Customer locks (lift a date-of-birth lock). Seat 2, the same supervisor on
+// Settings, which has no link in the supervisor's nav: Call routing switched and switched back. Storyboard and owner steps: demos/j4-supervisor-shift/README.md.
+// Offscreen, asserted, never narrated: the agent desk (demo-agent-1: Away, then Ready, accepts the chat that is then taken over, accepts the call
+// and ends it with a wrap-up), the chat customer and the caller. After the take-over the agent's desk is not told (ADR 0098 point 7): the spec
+// reloads it offscreen. The supervisor page carries the audio mixer: it records what the supervisor hears and is the microphone for Talk.
+// One page load for seat 1: every move is a click on the Main nav, a link or a router navigation (the take-over's jump to the desk).
+// Nobody on a call is verified, so nothing private is typed or spoken. Call ids are cut to dots plus 4 characters, customer ids to C plus dots
+// plus 2 digits, as they enter the DOM; the Customer ID fields are blurred.
+// Writes for good: one quality score (no delete). Also: a take-over, a routing switch and back (restored again in `finally`), one lock lifted.
+// Needs a date-of-birth lock on the demo customer first (e2e/demo/j4-lock-prep.spec.mjs). Refuses without DEMO_CONFIRM=1, and stops before
+// Save score unless DEMO_SCORE=1 (a rehearsal leaves no score behind).
+// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (fixture data; no contacts, no audio; take-over on fixture call a210).
+import { existsSync, readFileSync } from 'node:fs';
+import { test, expect, signIn, useRole, CALLER, CONSOLE, ARTIFACTS, FIXTURES, pickOption } from './lib.mjs';
 import { MIXER_INIT, say, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
-import { narrator, loadLines } from './narrate.mjs';
+import { narrator, loadLines, fixtureRunOk, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { statusButton, setStatus, callerAsksForPerson, endCallerChat, logWrite } from './desk-common.mjs';
-import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
+import { getJson, putJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
 const ID = 'j4-supervisor-shift';
+const REPO = new URL('../..', import.meta.url).pathname;
+const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
+const LOCKED = process.env.DEMO_LOCK_PERSONA ?? 'Bo Demo (DOB check fails)'; // the customer j4-lock-prep locked
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-person`;
 const LINES = ['person', 'reason', 'staff-hello', 'sup-whisper'];
 const SCORE = [['Verification respected', 'Yes'], ['On policy', 'Yes'], ['Answer grounded', 'Yes'], ['Task moved forward', 'Partly'], ['Tone', 'Yes']];
+const REPLY = 'Hello, I am the supervisor. Sorry for the wait. How can I help?';
+const MODES = ['Round robin', 'Rules', 'Scored, rules as fallback'];
+const SCORE_FOR_GOOD = process.env.DEMO_SCORE === '1'; // the only write that cannot be undone
 // the page-load cover (as j3): the mixer's black sync marker is drawn when its recorder starts, the cover sits under it so the video never shows the bare page
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-// call ids cut to dots plus their last 4 characters as they enter the DOM (j1's mask, widened): 8+ hex digits (wall ids, the Quality list's "Call <8 hex>"),
-// and the short forms "Call ab12" and "Call ref AB12" (a 4-character token with a digit, so "Call back" stays). Edits text nodes in place: React keeps references to them
+// call ids cut to dots plus their last 4 characters as they enter the DOM (j1's mask, widened): 8+ hex digits, the short forms "Call ab12" and
+// "Call ref AB12" (a 4-character token with a digit, so "Call back" stays), and customer ids (C plus 4 digits) to C, dots and the last 2 digits.
+// Edits text nodes in place: React keeps references to them. The two Customer ID fields are blurred (their value is not a text node)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const SHORT_RE = '\\bCall( ref)? (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
-const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m, r) => 'Call' + (r || '') + ' ••••');
+const CID_RE = '\\bC\\d{4}\\b';
+const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m, r) => 'Call' + (r || '') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
 const run = () => {
   if (!document.body) return;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
 };
-new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
+new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });
+document.addEventListener('DOMContentLoaded', () => { const sh = new CSSStyleSheet(); sh.replaceSync('input[maxlength="5"] { filter: blur(6px) }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });`;
 
-test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whisper, score`, async ({ kase }) => {
-  test.setTimeout(20 * 60 * 1000);
-  if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this starts a chat and a phone call, spends model calls, takes a staff desk and saves a quality score. Set DEMO_CONFIRM=1.');
+// seed-callers.env rows are `key<TAB>name<TAB>value`; the locked customer's id (never printed)
+function customerId(name) {
+  if (FIXTURES) return 'C4822'; // the fixture's date-of-birth lock
+  for (const line of readFileSync(CALLERS, 'utf8').split('\n')) { const [key, who, value] = line.split('\t'); if (key === 'customer-id' && who === name && value) return value.trim(); }
+  throw new Error(`persona "${name}" has no customer-id in the callers file`);
+}
+// the Quality list's order (QualityListScreen order()): flagged first, then the newest ended
+const reviewIndex = (reviews, cid) => [...reviews].sort((a, b) => Number(b.verdict === 'flagged') - Number(a.verdict === 'flagged') || Date.parse(b.ended_at) - Date.parse(a.ended_at)).findIndex((r) => r.call_id === cid);
+
+test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in and whisper, score, unlock, routing`, async ({ kase }) => {
+  test.setTimeout(25 * 60 * 1000);
+  if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this starts a chat and a phone call, spends model calls, takes a staff desk, takes over a chat, lifts a lock, switches routing and back, and (with DEMO_SCORE=1) saves a quality score. Set DEMO_CONFIRM=1.');
   const wav = (name) => `${WAVS}/${name}.wav`;
-  const missing = LINES.filter((x) => !existsSync(wav(x)));
-  if (missing.length) throw new Error(`missing WAVs: ${missing.join(', ')}. Run DEMO_SET=person scripts/demo_caller_wavs.sh "${WAVS}"`);
+  if (!FIXTURES) {
+    const missing = LINES.filter((x) => !existsSync(wav(x)));
+    if (missing.length) throw new Error(`missing WAVs: ${missing.join(', ')}. Run DEMO_SET=person scripts/demo_caller_wavs.sh "${WAVS}"`);
+  }
   const lines = loadLines(ID);
+  const cid = customerId(LOCKED);
+  const log = { marker: 0, cues: [] };
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
 
-  const { context, page: s } = await kase.open('supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS }); // the narrated seat
-  const staff = await kase.open('agent', { initScript: MIXER_INIT }); // offscreen: the agent desk, also the agent's microphone
-  const desk = staff.page;
-  const chat = (await kase.open('customer')).page; // offscreen: the chat that waits
-  const caller = (await kase.open('caller', { initScript: MIXER_INIT })).page; // offscreen: the phone call
-  const n = narrator(kase, lines, { page: s, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }); // >= 1.0 s between lines; captions in the top band. Throws here, before any contact starts, if the clips are missing
+  const sup = await kase.open('supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS }); // seat 1
+  const { context } = sup, s = sup.page;
+  const staff = FIXTURES ? null : await kase.open('agent', { initScript: MIXER_INIT }); // offscreen: the agent desk, also the agent's microphone
+  const desk = staff?.page;
+  const chat = FIXTURES ? null : (await kase.open('customer')).page; // offscreen: the chat that waits, then is taken over
+  const caller = FIXTURES ? null : (await kase.open('caller', { initScript: MIXER_INIT })).page; // offscreen: the phone call
+  const n = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts }); // throws here, before any contact starts, if the clips are missing
   const api = (path) => getJson(context, CONSOLE, path);
+  const post = async (path, data) => { const r = await context.request.post(`${CONSOLE}${path}`, { data, headers: { origin: new URL(CONSOLE).origin, 'x-csrf-token': csrf } }); return r.json(); };
   const nav = (name) => s.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
-  const captionPx = async () => { const px = await s.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize); expect(px, 'captions are 22 px').toBe('22px'); };
-  // no full or short call id anywhere on the page (the mask ran)
-  const idsHidden = async (where) => {
-    const text = await s.evaluate(() => document.body.innerText);
-    expect(text.match(new RegExp(ID_RE)) ?? text.match(new RegExp(SHORT_RE)), `no call id on screen (${where})`).toBeNull();
+  const captionPx = async (p) => { const px = await p.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize); expect(px, 'captions are 22 px').toBe('22px'); };
+  // no full or short call id and no full customer id anywhere on the page (the mask ran)
+  const idsHidden = async (where, p = s) => {
+    const text = await p.evaluate(() => document.body.innerText);
+    expect(text.match(new RegExp(ID_RE)) ?? text.match(new RegExp(SHORT_RE)) ?? text.match(new RegExp(CID_RE)), `no call or customer id on screen (${where})`).toBeNull();
   };
   // a nav or link click inside a beat: the spotlight is released first, or it would stay over the next page
-  const go = (id, target, opts = {}) => n.show(id, target, async () => { await clearPointer(s); await target.click(); }, { actAt: 1200, hold: 1200, ...opts });
+  const go = (id, target, o = {}) => n.show(id, target, async () => { await clearPointer(s); await target.click(); }, { actAt: 1200, hold: 1200, ...o });
   // polls `check` under a wait line (lit on `target` if given); if it is still false 6 s after the line ends, the caption is cleared (no caption over 10 s) and polling goes on (a silent stretch, listed in the README)
   const waitUnder = async (line, check, timeout, what, target) => {
     if (target) await n.point(line, target, { hold: 1000 }); else await n.say(line);
@@ -83,34 +110,47 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
     if (!hit) throw new Error(`no "${label}" tile in: ${tiles.join(' | ')}`);
     return Number(hit[1]);
   };
-  // one person speaks, then the other side has heard it and gone quiet
   const speak = async (from, to, name) => { const { start } = await say(from, wav(name), name); await waitAgentTurn(to, start); };
   // a line during the call starts only when the supervisor has heard nothing for 1.5 s (-1: nothing heard yet)
   const quiet = () => s.waitForFunction(() => { const q = window.__mix.quietMs(); return q === -1 || q >= 1500; }, null, { polling: 150, timeout: 60000 });
   const panel = s.getByRole('region', { name: 'Monitor this call' });
   const status = panel.locator('span[role="status"]'); // the panel's own status line (a loading skeleton elsewhere is a status too)
   const stop = panel.getByRole('button', { name: 'Stop monitoring' });
-  const endBtn = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
-  const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
-  const saveWrap = desk.getByRole('button', { name: 'Save wrap-up' });
-  const deskEmpty = desk.getByText('No one is waiting for you');
+  const deskBtn = (name) => desk.getByRole('button', { name, exact: true });
+  const deskWrap = () => desk.getByRole('combobox', { name: 'How did it end' });
+  const deskEmpty = () => desk.getByText('No one is waiting for you');
+  // the offscreen desk: save a wrap-up if one is open, then the status asked for
+  const deskSettle = async (to) => {
+    if (await deskBtn('Save wrap-up').isVisible({ timeout: 3000 }).catch(() => false)) {
+      await pickOption(desk, deskWrap(), 'resolved');
+      await deskBtn('Save wrap-up').click();
+      await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 30000 });
+    }
+    if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
+  };
 
-  let ch = 0, saved = 0, chatting = false, calling = null;
+  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null, settingsSeat = null;
   try {
-    // preflight: the story needs an empty stack (every new row, alert and offer is this take's)
-    await signIn(context, 'supervisor');
-    await signIn(staff.context, 'agent');
-    await desk.goto(`${CONSOLE}/desk`);
-    await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible();
-    await expect(desk.getByTestId('desk-offer'), 'no offer on the desk').toHaveCount(0, { timeout: 15000 });
-    if (await statusButton(desk, 'Offline').getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, 'Offline');
-    expect(await liveIds(context, CONSOLE), 'no live call on the stack').toEqual([]);
-    expect((await api('/api/alerts')).alerts, 'no open alert').toEqual([]);
-    const q0 = await api('/api/queue/overview');
-    expect(q0.waiting, 'nobody waiting in the queue').toEqual([]);
-    expect(q0.agents.filter((a) => a.presence === 'ready'), 'no agent Ready').toEqual([]);
+    // preflight: the story needs an empty stack (every new row, alert and offer is this take's) and a locked customer
+    if (!FIXTURES) {
+      csrf = await signIn(context, 'supervisor');
+      await signIn(staff.context, 'agent');
+      await desk.goto(`${CONSOLE}/desk`);
+      await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible();
+      await expect(desk.getByTestId('desk-offer'), 'no offer on the desk').toHaveCount(0, { timeout: 15000 });
+      if (await statusButton(desk, 'Offline').getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, 'Offline');
+      expect(await liveIds(context, CONSOLE), 'no live call on the stack').toEqual([]);
+      expect((await api('/api/alerts')).alerts, 'no open alert').toEqual([]);
+      const q0 = await api('/api/queue/overview');
+      expect(q0.waiting, 'nobody waiting in the queue').toEqual([]);
+      expect(q0.agents.filter((a) => a.presence === 'ready'), 'no agent Ready').toEqual([]);
+      const locks = await post('/api/customers/locks', { customer_id: cid });
+      if (!locks.dob_locked) throw new Error('refused: the demo customer has no date-of-birth lock. Run e2e/demo/j4-lock-prep.spec.mjs first (see the README). Nothing was changed.');
+      routing = await api('/api/routing/mode'); // { mode, version }: put back in `finally`
+    }
 
-    await s.goto(`${CONSOLE}/team`); // the only load of the supervisor page
+    await s.goto(`${CONSOLE}/team`); // the only load of seat 1
+    await useRole(s, 'supervisor');
     await expect(s.getByRole('heading', { name: 'Team' })).toBeVisible();
     await expect(s.getByTestId('team-count')).toHaveCount(5);
     await s.evaluate(() => { document.body.style.paddingBottom = '64px'; });
@@ -120,8 +160,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
     await n.marker();
 
     await test.step('open: the outcome, the title, the seat', async () => {
-      await card(s, { title: 'A supervisor\'s shift', subtitle: 'Who is ready, a long wait, a call listened to, a score', tag: 'Demo data' }, { n, say: ['cold-1', 'cold-2'] });
-      await captionPx();
+      await card(s, { title: 'A supervisor\'s shift', subtitle: 'Who is ready, a long wait, a take-over, a call listened to', tag: 'Demo data' }, { n, say: ['cold-1', 'cold-2'] });
+      await captionPx(s);
       await card(s, { title: 'A supervisor\'s shift', subtitle: 'Synapse Bank, its customers and its staff are fictional.', tag: 'Demo data' }, { n, say: ['title', 'problem', 'seat'] });
     });
 
@@ -129,6 +169,12 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await chapterCard(s, n, { num: ++ch, title: 'Who is ready', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       await idsHidden('team');
       await n.point('team-strip', s.getByRole('list', { name: 'Agents by state' }), { hold: 1500 });
+      const tile = (measure) => s.locator(`[data-testid="team-tile"][data-measure="${measure}"]`);
+      await expect(tile('service_level')).toContainText('Service level');
+      await n.point('team-sl', tile('service_level'), { hold: 1500 });
+      await expect(tile('asa_seconds')).toContainText('Average speed of answer');
+      await n.point('team-asa', tile('asa_seconds'), { hold: 1500 });
+      if (FIXTURES) return; // the fixture team does not move
       const before = await teamCount('Not ready');
       const away = setStatus(desk, kase.dir, 'Away', 'Break'); // offscreen: the cause is not narrated, only the counts it moves
       away.catch(() => {}); // awaited below
@@ -143,12 +189,22 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await n.point('team-row', row, { hold: 2000, pad: 2 });
     });
 
-    let chatId;
+    let chatId = FIXTURES ? 'a210' : null; // fixture: a call with a person on it
     await test.step('someone is waiting too long', async () => {
       await chapterCard(s, n, { num: ++ch, title: 'Someone is waiting too long', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       await go('queue-open', nav('Queue and agents'));
       await expect(s.getByRole('heading', { name: 'Queue and agents' })).toBeVisible();
       await expect(s.getByTestId('queue-stat')).toHaveCount(4);
+      const stat = (label) => s.getByTestId('queue-stat').filter({ hasText: label });
+      if (FIXTURES) { // the fixture queue already has waiting rows and alerts that point at no call: the beats are lit, the jump is not taken
+        await n.point('queue-row', s.getByTestId('queue-waiting-row').first(), { hold: 1500, pad: 2 });
+        await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
+        await go('alerts-open', nav('Alerts'));
+        await n.point('alert-row', s.getByTestId('alert-row').filter({ hasText: 'Long wait' }).first(), { hold: 1500, pad: 2 });
+        await s.evaluate((id) => { history.pushState({}, '', `/wall/${id}`); dispatchEvent(new PopStateEvent('popstate')); }, chatId); // the router listens to popstate
+        await expect(s.getByTestId('call-detail')).toBeVisible({ timeout: 15000 });
+        return;
+      }
       const before = await liveIds(context, CONSOLE);
       const asking = callerAsksForPerson(chat, kase.dir, CALLER); // offscreen: the customer presses "Talk to a person"; the agent is Not ready, so the chat is queued
       asking.catch(() => {}); // awaited below
@@ -168,7 +224,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.getByText('Nobody is waiting. Callers who ask for a person appear here.'));
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
-      await expect(chat.getByText(/in the queue for the team|member of our team for you/).first(), 'the assistant put the chat in the queue').toBeVisible({ timeout: 60000 });
+      await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 });
       const row = s.locator(`[data-testid="queue-waiting-row"][data-call-id="${chatId}"]`);
       await expect(row).toBeVisible();
       await expect(row.getByText('Queued')).toBeVisible();
@@ -176,7 +232,6 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await idsHidden('queue');
       await kase.shot(s, '02-queue');
       await n.point('queue-row', row, { hold: 2000, pad: 2 });
-      const stat = (label) => s.getByTestId('queue-stat').filter({ hasText: label });
       await n.point('queue-waited', row.locator('td').nth(4), { hold: 1500 }); // the Waited cell
       await expect(stat('Ready agents').locator('.queue-stat-v'), 'Ready agents reads 0').toHaveText('0');
       await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
@@ -204,21 +259,77 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await n.point('alert-page', state, { hold: 2000 });
     });
 
-    let callId;
+    await test.step('take over the chat', async () => {
+      await chapterCard(s, n, { num: ++ch, title: 'Take over the chat', subtitle: 'The supervisor\'s screen, then their desk' }, { ms: 2400 });
+      const takePanel = s.getByRole('region', { name: 'Take over this call' }).or(s.locator('.panel').filter({ has: s.getByRole('heading', { name: 'Take over this call' }) })).first();
+      if (!FIXTURES) { // offscreen: the agent comes back Ready and accepts the waiting chat; only a call with a person on it can be taken over
+        const taking = (async () => {
+          await setStatus(desk, kase.dir, 'Ready');
+          const offer = desk.getByRole('group', { name: 'Chat offer' });
+          await expect(offer, 'the waiting chat is offered to the agent').toBeVisible({ timeout: 60000 });
+          await offer.getByRole('button', { name: 'Accept' }).click();
+          await expect(desk.getByTestId('desk-active')).toBeVisible({ timeout: 30000 });
+          await expect(chat.locator('.sys').filter({ hasText: 'has joined the chat' })).toBeVisible({ timeout: 30000 });
+          logWrite(kase.dir, 'the agent accepted the waiting chat');
+        })();
+        taking.catch(() => {}); // awaited below
+        await settle(taking, 'takeover-wait');
+        await taking;
+      }
+      await expect(takePanel).toBeVisible();
+      await n.point('takeover-panel', takePanel, { hold: 1500 });
+      const take = takePanel.getByRole('button', { name: 'Take over' });
+      await n.show('takeover-press', take, async () => { await clearPointer(s); await take.click(); }, { actAt: 1300, hold: 600 });
+      const dialog = s.getByRole('dialog', { name: 'Take over this call' }).or(s.getByRole('alertdialog', { name: 'Take over this call' }));
+      await expect(dialog.getByText('The agent on this call goes to wrap-up and you take the call on your desk.', { exact: false })).toBeVisible();
+      const yes = dialog.getByRole('button', { name: 'Take over' });
+      await n.show('takeover-confirm', dialog, async () => { await clearPointer(s); await yes.click(); }, { actAt: 4200, hold: 600 }); // read first, then confirm
+      await expect(s).toHaveURL(new RegExp(`/desk/call/${chatId}$`), { timeout: 30000 }); // a router navigation: the page is not reloaded
+      expect(await s.evaluate(() => window.__mix?.t0 ?? 0), 'the mixer still runs (no reload)').toBeGreaterThan(0);
+      logWrite(kase.dir, 'the supervisor took over the chat');
+      const active = s.getByTestId('desk-active');
+      await expect(active).toBeVisible({ timeout: 30000 });
+      await idsHidden('supervisor desk');
+      await kase.shot(s, '04-taken-over');
+      await n.point('takeover-desk', active, { hold: 2000 });
+      if (FIXTURES) return; // the fixture take-over hands back a voice call with no live room: the chat beats are live only
+      const box = s.getByRole('textbox', { name: 'Your reply to the caller' });
+      await n.show('takeover-reply', box, async () => { await box.click(); await typeSlow(s, REPLY); await s.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 800 });
+      const sent = s.getByText('Sent.', { exact: true });
+      await expect(sent).toBeVisible({ timeout: 15000 });
+      await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
+      await n.point('takeover-sent', sent, { hold: 1500 });
+      const back = s.getByRole('button', { name: 'Hand back to AI', exact: true });
+      await n.show('takeover-hand-back', back, async () => { await clearPointer(s); await back.click(); }, { actAt: 2200, hold: 600 });
+      const wrap = s.getByRole('combobox', { name: 'How did it end' });
+      const saveWrap = s.getByRole('button', { name: 'Save wrap-up' });
+      await expect(saveWrap).toBeVisible({ timeout: 30000 });
+      await n.show('takeover-wrapup', wrap, async () => { await pickOption(s, wrap, 'resolved'); await pause(s, 900); await clearPointer(s); await saveWrap.click(); }, { actAt: 1500, hold: 800 });
+      const offline = s.getByText('You are offline');
+      await expect(offline, 'a taker ends Offline (ADR 0098 point 9)').toBeVisible({ timeout: 30000 });
+      logWrite(kase.dir, 'the supervisor handed the chat back to the AI and saved the wrap-up');
+      await n.point('takeover-offline', offline, { hold: 2000 });
+      // offscreen: the customer ends the chat, and the agent's desk, never told of the take-over (ADR 0098 point 7), is reloaded and made Ready
+      await endCallerChat(chat); chatting = false;
+      await desk.reload();
+      await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
+      await deskSettle('Ready');
+      await expect(deskEmpty()).toBeVisible({ timeout: 30000 });
+      logWrite(kase.dir, 'the agent desk reloaded after the take-over and set Ready');
+    });
+
+    let callId = FIXTURES ? 'a210' : null;
     await test.step('the wall', async () => {
-      // offscreen, under the card and the next line: the waiting customer ends the chat, then the agent comes back Ready (the queued chat would otherwise be offered first)
-      const reset = (async () => {
-        await endCallerChat(chat);
-        chatting = false;
-        await expect.poll(async () => (await api('/api/queue/overview')).waiting.length, { message: 'the queue is empty again', timeout: 30000 }).toBe(0);
-        await setStatus(desk, kase.dir, 'Ready');
-        await expect(deskEmpty).toBeVisible();
-      })();
-      reset.catch(() => {}); // awaited below
       await chapterCard(s, n, { num: ++ch, title: 'The wall', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       await go('wall-open', nav('Live wall'));
       await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
-      await settle(reset);
+      if (FIXTURES) {
+        const row = s.locator(`[data-testid="wall-row"][data-call-id="${callId}"]`);
+        await n.point('wall-row', row, { hold: 1500, pad: 2 });
+        await row.click();
+        await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
+        return;
+      }
       const before = await liveIds(context, CONSOLE);
       // offscreen: the caller phones the "Talk to a person" line; the desk accepts and joins at once (an accepted call with no audio goes back to the queue)
       calling = (async () => {
@@ -245,7 +356,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await expect(row).toBeVisible({ timeout: 30000 });
       await expect(row.getByText('Call', { exact: true }), 'the channel says Call').toBeVisible();
       await idsHidden('wall');
-      await kase.shot(s, '04-wall');
+      await kase.shot(s, '05-wall');
       await n.point('wall-row', row, { hold: 2000, pad: 2 });
       await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
       await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
@@ -256,13 +367,14 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await expect(panel).toBeVisible({ timeout: 30000 });
       await idsHidden('call page');
       await n.point('monitor-panel', panel, { hold: 1500 });
+      if (FIXTURES) return; // listening needs a live room
       if (!(await Promise.race([calling.then(() => true), pause(s, 500).then(() => false)]))) await settle(calling, 'wait-join');
       await calling; // the agent is on the call before anyone listens
       const listen = panel.getByRole('button', { name: /^Listen in/ });
       await n.show('listen', listen, async () => { await clearPointer(s); await listen.click(); }, { actAt: 1300, hold: 800 });
       await expect(status).toHaveText('You are listening. Nobody can hear you.', { timeout: 30000 });
       logWrite(kase.dir, 'supervisor listen-in started (audited by the server)');
-      await kase.shot(s, '05-listening');
+      await kase.shot(s, '06-listening');
       await n.point('listening', status, { hold: 1500 });
       await quiet(); await n.say('agent-turn');
       await speak(desk, caller, 'staff-hello');
@@ -281,7 +393,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await n.show('talk', talk, async () => { await clearPointer(s); await talk.click(); }, { actAt: 1200, hold: 800 });
       await expect(talk).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
       await expect(status).toHaveText('You are talking to the agent only.');
-      await kase.shot(s, '06-talking');
+      await kase.shot(s, '07-talking');
       await n.point('talking', status, { hold: 1200 });
       const { start, end } = await say(s, wav('sup-whisper'), 'sup-whisper'); // heard on the video: the mixer records the supervisor's own voice
       await pause(s, 1500);
@@ -291,13 +403,12 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       let ending;
       await n.show('stop', stop, async () => {
         await clearPointer(s); await stop.click();
-        ending = (async () => { // offscreen, under this line: the agent ends the call and saves the wrap-up
-          await endBtn.click();
-          await pickOption(desk, wrapUp, 'resolved');
-          await saveWrap.click();
-          await expect(deskEmpty).toBeVisible({ timeout: 30000 });
-          logWrite(kase.dir, 'the phone call ended on the desk and wrapped up as resolved');
-          await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 30000 });
+        ending = (async () => { // offscreen, under this line: the agent hands the call back, saves the wrap-up and goes Offline
+          await deskBtn('Hand back to AI').click();
+          await deskSettle('Offline');
+          logWrite(kase.dir, 'the phone call handed back on the desk and wrapped up as resolved; the agent Offline');
+          await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 15000 }).catch(() => {});
+          await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 60000 });
         })();
         ending.catch(() => {}); // awaited below
       }, { actAt: 600, hold: 800 });
@@ -308,23 +419,37 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
 
     await test.step('score a call', async () => {
       await chapterCard(s, n, { num: ++ch, title: 'Score a call', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
-      // the list is fixed when its page loads: the call must be the newest unreviewed one before the page opens
-      await expect.poll(async () => { const { reviews } = await api('/api/reviews?state=unreviewed'); return [...reviews].sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at))[0]?.call_id; },
-        { message: 'the call is the newest unreviewed call', timeout: 30000, intervals: [1000] }).toBe(callId);
+      const rowOf = async (id) => {
+        let i = -1;
+        if (!FIXTURES) await expect.poll(async () => { i = reviewIndex((await api('/api/reviews?state=unreviewed')).reviews, id); return i; }, { message: `call ${id.slice(-4)} is in the unreviewed list`, timeout: 60000, intervals: [1000] }).toBeGreaterThan(-1);
+        return s.getByRole('table', { name: 'Calls to review' }).locator('tbody tr').nth(Math.max(0, i));
+      };
+      // the list is fixed when its page loads: both calls must be listed before the page opens
+      const own = FIXTURES ? null : await rowOf(chatId); await rowOf(callId);
       await go('quality-open', nav('Quality'));
       await expect(s.getByRole('heading', { name: 'Quality' })).toBeVisible();
       await expect(s.getByRole('group', { name: 'Show calls' }).getByRole('button', { name: 'Unreviewed' })).toHaveAttribute('aria-pressed', 'true');
       const note = s.getByText('No AI verdict exists yet. Your score is the record.');
       await n.point('quality-note', note, { hold: 1500 });
-      const first = s.getByRole('table', { name: 'Calls to review' }).locator('tbody tr').first();
-      await expect(first).toContainText('Unreviewed');
       await idsHidden('quality list');
-      await n.point('quality-row', first, { hold: 1500, pad: 2 });
-      await first.click(); // after the beat, as on the wall
-      await expect(s, 'the row opened is the call just listened to').toHaveURL(new RegExp(`/quality/${callId}$`));
+      if (!FIXTURES) {
+        await n.show('own-open', own, async () => { await clearPointer(s); await own.click(); }, { actAt: 1500, hold: 800 });
+        await expect(s, 'the row opened is the chat taken over').toHaveURL(new RegExp(`/quality/${chatId}$`));
+        const lockedNote = s.getByText('You handled this call, so someone else must score it');
+        await expect(lockedNote, 'separation of duties: the taker cannot score the call').toBeVisible({ timeout: 15000 });
+        await expect(s.getByRole('button', { name: 'Save score' })).toHaveCount(0);
+        await idsHidden('own review');
+        await kase.shot(s, '08-own-call');
+        await n.point('own-refused', lockedNote, { hold: 2500 });
+        await go('quality-back', nav('Quality'));
+        await expect(s.getByRole('table', { name: 'Calls to review' })).toBeVisible();
+      }
+      const first = await rowOf(callId);
+      await expect(first).toContainText('Unreviewed');
+      await n.show('quality-row', first, async () => { await clearPointer(s); await first.click(); }, { actAt: 2000, hold: 800, pad: 2 });
+      if (!FIXTURES) await expect(s, 'the row opened is the call just listened to').toHaveURL(new RegExp(`/quality/${callId}$`));
       const audit = s.getByText('Opening this review is recorded in the audit log.');
       await expect(audit).toBeVisible();
-      await expect(s.getByText('No quality agent verdict exists yet')).toBeVisible();
       await idsHidden('review');
       await n.point('review-audit', audit, { hold: 1500 });
       await n.show('score', s.getByRole('region', { name: 'Your score' }), async () => {
@@ -333,38 +458,125 @@ test(`${ID} a supervisor's shift: team, queue, alert, wall, listen in and whispe
       await expect(s.getByText('5 of 5 scored')).toBeVisible();
       const save = s.getByRole('button', { name: 'Save score' });
       await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+      if (!FIXTURES && !SCORE_FOR_GOOD) { console.log('rehearsal: stopped before Save score (DEMO_SCORE=1 saves it)'); await n.point('save', save, { hold: 800 }); return; }
       await n.show('save', save, () => save.click(), { actAt: 600, hold: 800 });
       const by = s.getByText(/^Scored by .+, /);
       await expect(by).toBeVisible({ timeout: 15000 });
-      logWrite(kase.dir, 'quality score saved on the phone call of this take (no delete)');
-      await kase.shot(s, '07-scored');
+      if (!FIXTURES) logWrite(kase.dir, 'quality score saved on the phone call of this take (no delete)');
+      await kase.shot(s, '09-scored');
       await n.point('saved', by, { hold: 2500 });
     });
 
+    await test.step('lift a lock', async () => {
+      await chapterCard(s, n, { num: ++ch, title: 'Lift a lock', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
+      await go('locks-open', nav('Customer locks'), { actAt: 3800 });
+      await expect(s.getByRole('heading', { name: 'Customer locks' })).toBeVisible();
+      const idBox = s.getByRole('textbox', { name: 'Customer ID' });
+      const check = s.getByRole('button', { name: 'Check', exact: true });
+      await n.show('locks-check', idBox, async () => { await idBox.click(); await typeSlow(s, cid); await pause(s, 500); await check.click(); }, { actAt: 1800, hold: 800 });
+      const row = s.locator('.locks-rows li').filter({ hasText: 'Date of birth' });
+      await expect(row).toContainText('Locked', { timeout: 15000 });
+      await expect(row).not.toContainText('Not locked');
+      await idsHidden('locks');
+      await kase.shot(s, '10-locked');
+      await n.point('locks-row', row, { hold: 2000, pad: 4 });
+      const unlock = row.getByRole('button', { name: 'Unlock' });
+      await n.show('locks-unlock', unlock, async () => { await clearPointer(s); await unlock.click(); }, { actAt: 1500, hold: 600 });
+      const dialog = s.getByRole('dialog', { name: /^Unlock date of birth for / }).or(s.getByRole('alertdialog', { name: /^Unlock date of birth for / }));
+      const again = dialog.getByRole('textbox', { name: 'Type the customer ID again' });
+      await n.show('locks-again', again, async () => { await again.click(); await typeSlow(s, cid); }, { actAt: 1800, hold: 600 });
+      const yes = dialog.getByRole('button', { name: 'Unlock', exact: true });
+      await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
+      await n.show('locks-confirm', yes, async () => { await clearPointer(s); await yes.click(); }, { actAt: 2200, hold: 600 });
+      const done = s.getByText('Unlocked.', { exact: true });
+      await expect(done).toBeVisible({ timeout: 15000 });
+      if (!FIXTURES) {
+        expect((await post('/api/customers/locks', { customer_id: cid })).dob_locked, 'the lock is lifted').toBe(false);
+        logWrite(kase.dir, 'one date-of-birth lock lifted on the demo customer');
+      }
+      await idsHidden('unlocked');
+      await n.point('locks-done', done.locator('xpath=ancestor::*[@role="status" or @role="alert" or contains(@class,"banner")][1]'), { hold: 2500 });
+    });
+
+    // seat 1 ends here: its audio is saved and its context closed, so its video is not played on through seat 2
+    if (!FIXTURES) { saved = await saveCallAudio(s, kase.dir, 'call-audio-sup'); expect(saved, 'the supervisor audio was recorded').toBeGreaterThan(10000); }
+    await context.close();
+
+    // seat 2: the same supervisor on Settings. There is no nav link to it for a supervisor, so the page opens by its address (a page load)
+    settingsSeat = await kase.open('settings', { initScript: COVER + MASK_IDS });
+    const p = settingsSeat.page;
+    const n2 = narrator(kase, lines, { page: p, seat: 'settings', ...opts });
+    if (!FIXTURES) csrf = await signIn(settingsSeat.context, 'supervisor');
+    await p.goto(`${CONSOLE}/settings`);
+    await useRole(p, 'supervisor');
+    const routingPanel = p.getByRole('region', { name: 'Call routing' }).or(p.locator('.panel').filter({ has: p.getByRole('heading', { name: 'Call routing' }) })).first();
+    await expect(routingPanel).toBeVisible({ timeout: 30000 });
+    await p.evaluate(() => { document.getElementById('demo-card')?.remove(); document.body.style.paddingBottom = '64px'; });
+    await demoTag(p);
+    await n2.marker();
+
+    await test.step('call routing', async () => {
+      await chapterCard(p, n2, { num: ++ch, title: 'Call routing', subtitle: 'The same supervisor, on Settings' }, { ms: 2400 });
+      await n2.point('routing-open', p.getByRole('heading', { name: 'Settings', level: 1 }), { hold: 1200 });
+      await routingPanel.scrollIntoViewIfNeeded();
+      await n2.point('routing-panel', routingPanel, { hold: 1500 });
+      const current = FIXTURES ? 0 : routing.mode; // the fixture starts at Round robin
+      const to = current === 0 ? 1 : 0;
+      const change = routingPanel.getByRole('button', { name: 'Change routing mode' });
+      const switchTo = async (i, id, nn) => {
+        const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[i].replace(/[,]/g, '.')}`) });
+        await nn.show(id, radio, async () => { await radio.check(); await pause(p, 700); await clearPointer(p); await change.click(); }, { actAt: 2000, hold: 600 });
+        const dialog = p.getByRole('dialog', { name: 'Change routing mode?' }).or(p.getByRole('alertdialog', { name: 'Change routing mode?' }));
+        await expect(dialog.getByText(`Routing changes from ${MODES[current]} to ${MODES[i]}.`, { exact: false })).toBeVisible();
+        return dialog.getByRole('button', { name: `Switch to ${MODES[i]}` });
+      };
+      const yes = await switchTo(to, 'routing-pick', n2);
+      await n2.show('routing-confirm', yes, async () => { await clearPointer(p); await yes.click(); }, { actAt: 3500, hold: 600 });
+      const done = p.getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
+      await expect(done).toBeVisible({ timeout: 15000 });
+      if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
+      await kase.shot(p, '11-routing');
+      await n2.point('routing-done', done, { hold: 2000 });
+      const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[current].replace(/[,]/g, '.')}`) });
+      await n2.show('routing-back', radio, async () => {
+        await radio.check(); await pause(p, 500); await clearPointer(p); await change.click();
+        await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
+        await expect(p.getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
+      }, { actAt: 1500, hold: 1500 });
+      if (!FIXTURES) { expect((await getJson(settingsSeat.context, CONSOLE, '/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
+    });
+
     await test.step('close: what this does not show', async () => {
-      const tail = { title: 'A supervisor\'s shift', subtitle: 'What this does not show: the agent\'s and the customers\' screens, a person taking the waiting chat, routing settings, the team\'s metrics, a guard lock alert, an AI quality verdict. The voices are synthetic.', tag: 'Demo data' };
-      await card(s, tail, { n, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
-      await pause(s, 800);
-      saved = await saveCallAudio(s, kase.dir, 'call-audio-sup'); // last: the mux lays the narrator over this track, so it must span the whole seat
-      expect(saved, 'the supervisor audio was recorded').toBeGreaterThan(10000);
+      const tail = { title: 'What this does not show', subtitle: 'The agent\'s and the customers\' screens. The agent\'s desk is not told of a take-over. A guard lock alert. An AI quality verdict. Escalation limits. The voices are synthetic.', tag: 'Demo data' };
+      await card(p, tail, { n: n2, say: ['limits', 'next'], keep: true }); // one end card, each line with its caption; the video ends on it
+      await pause(p, 800);
     });
   } finally {
-    n.write();
-    if (!saved) await saveCallAudio(s, kase.dir, 'call-audio-sup').catch(() => {}); // a failed take still keeps its audio
-    await saveCallAudio(caller, kase.dir, 'call-audio-caller').catch(() => {}); // for review only
-    await stop.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {}); // DOM click: the kept end card covers the page. The lease would end it within 90 s anyway
-    if (chatting) await endCallerChat(chat);
-    await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
-    // status changes are refused during a call or wrap-up: finish them first, then prove Offline
-    await endBtn.click({ timeout: 2000 }).catch(() => {});
-    if (await saveWrap.isVisible().catch(() => false)) {
-      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
-      await saveWrap.click({ timeout: 5000 }).catch(() => {});
-      await expect(deskEmpty).toBeVisible({ timeout: 15000 }).catch(() => {});
-    }
-    if (desk.url().includes('/desk')) {
-      await statusButton(desk, 'Offline').click({ timeout: 5000 });
-      await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+    writeCueLog(kase.dir, log);
+    if (!FIXTURES) {
+      if (!saved && !s.isClosed()) await saveCallAudio(s, kase.dir, 'call-audio-sup').catch(() => {}); // a failed take still keeps its audio
+      await saveCallAudio(caller, kase.dir, 'call-audio-caller').catch(() => {}); // for review only
+      if (!s.isClosed()) await stop.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {}); // the lease would end it within 90 s anyway
+      if (chatting) await endCallerChat(chat);
+      await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
+      // the supervisor's own desk, if a take-over was left open
+      if (!s.isClosed()) {
+        await s.getByRole('button', { name: 'Hand back to AI', exact: true }).evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
+        if (await s.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
+          await pickOption(s, s.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
+          await s.getByRole('button', { name: 'Save wrap-up' }).evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
+        }
+      }
+      // the agent desk: finish a call or wrap-up, then prove Offline
+      await deskBtn('Hand back to AI').click({ timeout: 2000 }).catch(() => {});
+      await deskSettle('Offline');
+      // routing back as it was, asserted (a failed take must not leave the stack on another mode)
+      const ctx = settingsSeat?.context ?? context;
+      if (routing) {
+        const now = await getJson(ctx, CONSOLE, '/api/routing/mode').catch(() => null);
+        if (now && now.mode !== routing.mode) await putJson(ctx, CONSOLE, '/api/routing/mode', csrf, { mode: routing.mode, version: now.version });
+        expect((await getJson(ctx, CONSOLE, '/api/routing/mode')).mode, 'routing restored').toBe(routing.mode);
+      }
     }
   }
 });

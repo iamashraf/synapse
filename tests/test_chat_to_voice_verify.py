@@ -277,27 +277,27 @@ async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
 
 
 @voice_rig
-async def test_a_code_refusal_that_lands_after_the_switch_posts_no_line(r):
+async def test_a_code_check_refused_by_call_state_after_the_voice_leg_posts_no_line(r):
+    """The real order: the code check is on its way, call-state takes the voice leg, the worker switches; call-state then
+    refuses the check (409 caller not joined: a chat+voice call needs a joined caller) and the client raises."""
+    leg_ok(r)
+    r.mp.setattr(verify_mod, "JOIN_WAIT", 0.3)  # the caller never joins here: the re-read gives up fast
     await r.start()
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
-    entered, go = asyncio.Event(), asyncio.Event()
-
-    async def refused(*a):
-        entered.set()
-        await go.wait()
-        return {"refused": "caller not joined"}
-    r.mp.setattr(r.client, "chat_verify_code", refused)
-    typing = asyncio.create_task(r.type(r.code()))
+    code = r.code()
+    entered, go = paused(r, "chat_verify_code")
+    typing = asyncio.create_task(r.type(code))
     await asyncio.wait_for(entered.wait(), 5)
     n = len(r.posts)
+    assert (await voice_leg(r)).status_code == 200
     switch_to_voice(Session(), r.deps, SWITCH)
     go.set()
     await typing
     await asyncio.wait_for(r.task, 5)
-    assert r.posts[n:] == [] and r.tier() == "unverified"
+    assert r.posts[n:] == [] and r.tier() == "unverified"  # no "Sorry, I can't check" in a call that has moved on
 
 
 @voice_rig

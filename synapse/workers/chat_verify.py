@@ -86,7 +86,8 @@ class ChatVerifyGate:
                 await self._answer(kind, raw)
             except Exception as e:  # the type only: a message could carry the text
                 log.warning("chat verify step failed: %s", type(e).__name__)
-                self._end(V.DOWN)
+                if not self.stopped:  # a chat that moved to a call gets no chat line (call-state refuses a chat check there: 409)
+                    self._end(V.DOWN)
 
     async def _answer(self, kind: str, raw: str) -> None:
         if kind == "id" and (cid := parse_customer_id(raw)):

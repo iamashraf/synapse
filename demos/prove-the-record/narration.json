@@ -1,0 +1,22 @@
+[
+  {"id": "cold-1", "text": "A customer asked to be forgotten. The owner erased them.", "caption": "A customer erased"},
+  {"id": "cold-2", "text": "The audit log shows who did it, and the signed chain checks out.", "caption": "On record, and verified"},
+  {"id": "title", "text": "This is Prove the record. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "s-roles", "text": "First, a staff account with the supervisor and admin roles. It is not a superuser.", "caption": "Supervisor and admin, not superuser"},
+  {"id": "s-try", "text": "Can it erase a customer? It opens the Privacy page's address.", "caption": "The Privacy page?"},
+  {"id": "s-denied", "text": "Not available. The Privacy page needs a superuser.", "caption": "Not available"},
+  {"id": "e-seat", "text": "Now the owner's screen. The owner is the only superuser.", "caption": "The owner: the only superuser"},
+  {"id": "e-id", "text": "On Privacy, the owner types a demo customer id. It shows as dots.", "caption": "A demo customer id, as dots"},
+  {"id": "e-erase", "text": "Then the owner presses Erase customer.", "caption": "Erase customer"},
+  {"id": "e-warn", "text": "The warning: memory, voiceprint and consent are deleted. This cannot be undone.", "caption": "This cannot be undone"},
+  {"id": "e-twice", "text": "Erase for good stays locked until the id is typed again.", "caption": "Type the id again"},
+  {"id": "e-done", "text": "Erased. The message hides the middle of the id.", "caption": "Erased."},
+  {"id": "l-page", "text": "The Audit log: who did what, newest first. Actors are blurred here.", "caption": "Audit log"},
+  {"id": "l-erase", "text": "The erase is here: erasure dot run, for a masked customer.", "caption": "erasure.run"},
+  {"id": "l-verify", "text": "Tool calls are kept in a signed chain. The owner presses Verify chain.", "caption": "Verify chain"},
+  {"id": "l-chain", "text": "Chain verified. Every row of the signed chain is intact.", "caption": "Chain verified."},
+  {"id": "l-call", "text": "The Action filter now: tools dot call, the rows on that chain.", "caption": "Action: tools.call"},
+  {"id": "l-call-row", "text": "Here is one of those tool calls, marked tool ok.", "caption": "A tool call, on the chain"},
+  {"id": "limits", "text": "The end card lists what this demo does not show.", "caption": "What this does not show"},
+  {"id": "next", "text": "To try it, sign in to the console and open Audit log.", "caption": "Try it: Audit log in the console"}
+]

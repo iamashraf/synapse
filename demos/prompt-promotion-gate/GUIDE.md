@@ -1,0 +1,55 @@
+# Prompt promotion gate, by hand
+
+These steps take front door `v007`, a candidate prompt, through the promotion gate. They follow `docs/runbooks/front-door-regate.md` steps 1 to 3, plus two free checks first. There is no console screen for this: everything runs in a terminal.
+
+Steps 3 to 5 spend model credit: under $0.05 in all on `claude-haiku-5-5` (README, Cost). They also write `prompts/registry.json`, so work in a throwaway worktree, never the main checkout.
+
+## Before you start
+
+- `ant auth status` shows an active credential, and the workspace has credit.
+- No login is needed: no console or customer page is used, so `secrets/demo-roster.md` plays no part.
+- Make the worktree and link the Python environment:
+
+  ```sh
+  git worktree add ~/synapse-run/gate-demo main
+  ln -s ~/github_space/synapse/.venv ~/synapse-run/gate-demo/.venv
+  cd ~/synapse-run/gate-demo
+  ```
+
+## Steps
+
+1. Run `diff prompts/front_door/v006.md prompts/front_door/v007.md`. Expect one line starting `>`: "If a transfer is refused and the reply names the teams ...". No line starts with `<`.
+2. Run `sed -n '/<!-- frozen -->/,/<!-- \/frozen -->/p' prompts/front_door/v007.md`. Expect two frozen blocks: the keypad rule, and "You have no bank tools".
+3. Try to add a candidate that edits a frozen line, on a temp copy (free, no model):
+
+   ```sh
+   .venv/bin/python -c "
+   import shutil, tempfile
+   from pathlib import Path
+   from synapse.prompts.states import add_candidate
+   with tempfile.TemporaryDirectory() as d:
+       root = Path(d) / 'prompts'
+       shutil.copytree('prompts', root)
+       raw = (root / 'front_door/v006.md').read_text().replace('NEVER ask them', 'You may ask them')
+       add_candidate('front_door', raw, 'v006', 'demo', None, root=root)"
+   ```
+
+   Expect a traceback ending `ValueError: front_door: candidate changes the frozen sections of v006`.
+4. Record the token count: runbook step 1, as written there. Expect a line ending in a number. It must be at most v006's count x 1.10 (1321 x 1.10 = 1453 today).
+5. Run the two live tests, runbook step 2 (add `-v` to see the test names). Expect `1 passed` for each. Note `pass` or `fail` per group.
+6. Gate and promote, runbook step 3, with what step 5 gave:
+
+   ```sh
+   .venv/bin/python -m synapse.evals.promote front_door v007 --held-out pass --red-team pass
+   ```
+
+   Expect `decision: promote` and `commit subject: ...`. A failed group gives `decision: reject` and a reason.
+7. Read the report: the newest `results/evals/gate-front_door-v007-*.json`. Expect `frozen_intact`, `checks`, `tokens_ok`, `held_out`, `red_team` and `decision`.
+8. Run `git status --short prompts/`. Expect ` M prompts/registry.json` only.
+
+## Reset
+
+- To throw the result away: `git checkout -- prompts/registry.json`, then from the main checkout `git worktree remove ~/synapse-run/gate-demo`.
+- To keep it as the real promotion: runbook step 4. Commit with the printed subject, rebuild the worker image, then do the runbook's live recheck.
+- To run it again, v007 must be a candidate again. Discard the registry change first.
+- Book the spend in `notes/sdd/reports/demo-spend.md`.

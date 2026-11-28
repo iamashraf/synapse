@@ -267,27 +267,27 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
       if (!FIXTURES) {
         const banner = s.getByTestId('call-detail-ended');
-        await expect(banner).toContainText('Chat ended');
-        await expect(banner).toContainText('Customer ended the chat');
+        await expect.soft(banner).toContainText('Chat ended');
+        await expect.soft(banner).toContainText('Customer ended the chat');
         const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
-        expect(transcript, 'the date of birth is masked').not.toContain(persona.dob);
-        expect(transcript, 'the customer id is masked').not.toContain(persona.id);
+        expect.soft(transcript, 'the date of birth is masked').not.toContain(persona.dob);
+        expect.soft(transcript, 'the customer id is masked').not.toContain(persona.id);
       }
       await expect(s.getByTestId('call-detail-turn').first(), 'the transcript is shown').toBeVisible();
       await kase.shot(s, '05-call-detail');
       const fact = (label) => { const dt = s.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
       const ver = fact('Verification'), flow = fact('Flow');
-      if (!FIXTURES) await expect(ver.dd, 'the call page shows the verification tier').toContainText('strong_verified');
+      if (!FIXTURES) await expect.soft(ver.dd, 'the call page shows the verification tier').toContainText('strong_verified'); // soft from here on: chapter 5 runs after the freeze, a failed take needs an owner reset
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
-      if (!FIXTURES) await expect(flow.dd, 'the flow and its version').toContainText(/(main_line|lost_card_line)@v\d+/); // the chat runs on the page's default line (Main line), whose flow routes to the lost-card specialist
+      if (!FIXTURES) await expect.soft(flow.dd, 'the flow and its version').toContainText(/(main_line|lost_card_line)@v\d+/); // the chat runs on the page's default line (Main line), whose flow routes to the lost-card specialist
       await ns.point('sup-flow', together(flow.dt, flow.dd), { hold: 2000, pad: 2 });
 
       const actions = s.getByTestId('call-actions');
       await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
       const rows = (a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}]`);
       const freeze = ['request_freeze', 'confirm_freeze', 'freeze_card'], order = ['request_order_card', 'confirm_order_card', 'order_card'];
-      if (!FIXTURES) for (const a of [...freeze, ...order]) await expect(rows(a).and(s.locator('[data-outcome=done]')), `${a} is done`).toBeVisible();
-      const lit = (names) => (FIXTURES ? [rows(names.at(-1))] : names.map(rows)); // the fixture lists only the last row of each
+      if (!FIXTURES) for (const a of [...freeze, ...order]) await expect.soft(rows(a).and(s.locator('[data-outcome=done]')).first(), `${a} is done`).toBeVisible();
+      const lit = (names) => (FIXTURES ? [rows(names.at(-1))] : names.map((n) => rows(n).first())); // first(): a repeated act must not abort the beat; the fixture lists only the last row of each
       await actions.evaluate((el) => { el.style.scrollMarginTop = '120px'; el.scrollIntoView({ block: 'start' }); }); // 120 px: the panel's "Account actions" title stays in view
       await kase.shot(s, '06-call-actions');
       await ns.point('sup-freeze', together(...lit(freeze)), { hold: 3000, pad: 1 });

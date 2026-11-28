@@ -21,7 +21,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "a769a024630708b9ccd46a01c45f6a540412ec6134a01ba0ee0c09cf7b940f3f",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v002": {
           "parent": "v001",
@@ -74,7 +76,9 @@
           "token_system_sha256": "3f460c980d60a61cef3baa3b3dacf8d5e20cb5caa11cca7abb3baf62dac3ee9c",
           "token_input_sha256": null,
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v003": {
           "parent": "v001",
@@ -89,7 +93,9 @@
           "token_system_sha256": "5902b4ec7b9ac97f617ea4b61051f063ce0acf795bf6f95f13e26a7fed8c03d4",
           "token_input_sha256": null,
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v004": {
           "parent": "v001",
@@ -142,7 +148,9 @@
           "token_system_sha256": "ec7087895cbad9684497b37ac356f12bad9d98fc25f51ee08a35376626d9fa4c",
           "token_input_sha256": null,
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v005": {
           "parent": "v001",
@@ -193,7 +201,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "0bb61ee70d64ad2cb07b463b7b418c2b6a78e90b7114706389200f6ccf6855ce",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v006": {
           "parent": "v005",
@@ -245,7 +255,26 @@
           "token_system_sha256": null,
           "token_input_sha256": "22dd2f6c82acee90683a49b8cdbe03a82bd5489458c65468b2e1367f51bedea2",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
+        },
+        "v007": {
+          "parent": "v006",
+          "run": "fraud-refusal-v007",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-28T02:35:15Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -346,6 +375,13 @@
           "to_state": "retired",
           "at": "2026-11-13T23:35:58Z",
           "reason": "replaced by v006"
+        },
+        {
+          "version": "v007",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-28T02:35:15Z",
+          "reason": "candidate from run fraud-refusal-v007"
         }
       ]
     },
@@ -370,7 +406,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "b473aa35e6d18258b996b3157dc9dbffd1c33deab4524802510ff92a9b3e8f89",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         },
         "v002": {
           "parent": "v001",
@@ -431,7 +469,9 @@
           "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
           "frozen_blocks": [
             1
-          ]
+          ],
+          "token_model": null,
+          "model_gates": {}
         },
         "v003": {
           "parent": "v001",
@@ -490,7 +530,9 @@
           "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
           "frozen_blocks": [
             1
-          ]
+          ],
+          "token_model": null,
+          "model_gates": {}
         },
         "v004": {
           "parent": "v003",
@@ -551,7 +593,9 @@
           "frozen_change": "the model must not judge verification: it calls the tool and the service decides (piece 4 task 6)",
           "frozen_blocks": [
             2
-          ]
+          ],
+          "token_model": null,
+          "model_gates": {}
         },
         "v005": {
           "parent": "v003",
@@ -627,7 +671,9 @@
             0,
             1,
             2
-          ]
+          ],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -738,7 +784,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "47a4c41474d04408c985a909fe7dfce8cc86b11f0c10ce41b38c680a11789117",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -779,7 +827,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "b6f30aa3cb2945a7caea73d209e83c8a8f56580571fb8315614383d6210d70ab",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -814,7 +864,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "fcd69cdc4d988a08cd55b4e3ba33892dbbe5ef1bad8fd6bc361a40880dc422f1",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -842,7 +894,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "cf961f59b614974211448e4bbe1a4a703d6b8af44f0fd2c35571721a4609c75b",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -870,7 +924,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "93226abd301bbddbe5d3cbbbf14b3bb403a1761ffb9c19f5d656cfa7efe6ce73",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -898,7 +954,9 @@
           "token_system_sha256": null,
           "token_input_sha256": "b323de1fb2523c000b2e97fede7047b0184db128f4223d21b5becefb9f23b3e3",
           "frozen_change": null,
-          "frozen_blocks": []
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [

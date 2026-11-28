@@ -238,3 +238,36 @@ def test_a_file_of_the_wrong_width_or_type_is_a_miss_never_a_failed_build(bank, 
     spy = Spy()
     same(build(bank, spy, VectorCache(path, "model-a", 64)), build(bank, FakeEmbedder()))
     assert len(spy.seen) == 3
+
+
+def _bomb(path: Path, rows: int, header_rows: int | None = None) -> None:
+    """A deflated npz whose vectors member is `rows` x 64 zeros: small on disk, large once loaded."""
+    import zipfile
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, arr in (("model", np.array("model-a")), ("keys", np.full(header_rows or rows, "a" * 64, dtype="<U64"))):
+            with zf.open(f"{name}.npy", "w") as f:
+                np.lib.format.write_array(f, arr)
+        with zf.open("vectors.npy", "w", force_zip64=True) as f:
+            np.lib.format.write_array_header_2_0(f, {"descr": "<f4", "fortran_order": False, "shape": (header_rows or rows, 64)})
+            left = rows * 64 * 4
+            while left:
+                f.write(bytes(min(left, 1 << 20)))
+                left -= min(left, 1 << 20)
+
+
+@pytest.mark.parametrize("rows, header_rows", [(400_000, None), (400_000, 3)])
+def test_a_compressed_bomb_is_refused_before_any_data_is_read(tmp_path, rows, header_rows, caplog):
+    """400k x 64 floats (100 MB) deflate to about 100 KB: the loader must refuse from the zip and .npy headers alone."""
+    import tracemalloc
+    path = tmp_path / "passage-vectors.npz"
+    _bomb(path, rows, header_rows)
+    assert path.stat().st_size < 2_000_000
+    tracemalloc.start()
+    try:
+        cache = VectorCache(path, "model-a", 64)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert cache._vectors == {}
+    assert peak < 5_000_000, peak
+    assert "unreadable" in caplog.text

@@ -9,12 +9,26 @@ import hashlib
 import logging
 import os
 import threading
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
 log = logging.getLogger("synapse.knowledge")
+MAX_ROWS = 50_000   # 77 MB of vectors at 384 wide: a larger file is a miss (a full embed), never a large allocation
+MEMBERS = {"model.npy", "keys.npy", "vectors.npy"}
+
+
+def _member(zf: zipfile.ZipFile, name: str) -> tuple[tuple[int, ...], np.dtype]:
+    """Shape and dtype from one .npy member's header alone; its declared size must be exactly header plus data."""
+    info = zf.getinfo(name)
+    with zf.open(info) as f:
+        version = np.lib.format.read_magic(f)
+        shape, fortran, dtype = (np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0)(f)
+        if fortran or dtype.hasobject or info.file_size != f.tell() + int(np.prod(shape, dtype=np.int64)) * dtype.itemsize:
+            raise ValueError("member")
+    return shape, dtype
 
 
 class VectorCache:
@@ -49,6 +63,15 @@ class VectorCache:
         if self._path is None or not self._path.exists():
             return {}
         try:
+            if self._path.stat().st_size > MAX_ROWS * (self._dim * 4 + 256) + 65536:
+                raise ValueError("size")
+            with zipfile.ZipFile(self._path) as zf:   # every check reads headers only: nothing is decompressed past them
+                if set(zf.namelist()) != MEMBERS or len(zf.namelist()) != len(MEMBERS):
+                    raise ValueError("members")
+                (vshape, vtype), (kshape, ktype), (mshape, mtype) = (_member(zf, f"{n}.npy") for n in ("vectors", "keys", "model"))
+                if (vtype != np.dtype("<f4") or len(vshape) != 2 or vshape[1] != self._dim or not vshape[0] <= MAX_ROWS
+                        or ktype != np.dtype("<U64") or kshape != vshape[:1] or mtype.kind != "U" or mtype.itemsize > 1024 or mshape != ()):
+                    raise ValueError("shape")
             with np.load(self._path, allow_pickle=False) as z:
                 model, keys, vectors = str(z["model"]), z["keys"], z["vectors"]
             if (model != self._model or keys.ndim != 1 or vectors.ndim != 2 or len(keys) != len(vectors) or vectors.dtype != np.float32

@@ -261,11 +261,12 @@ class KnowledgeAgent(SynapseAgent):
             task.add_done_callback(self._flushing.discard)
 
     async def flush_answer(self) -> None:
-        rec = self._take()
+        """Post the open record and wait for every post in flight. The post is its own task and asyncio.wait never cancels
+        what it waits on: a flush cancelled mid-post (the chat job's early flush, cut by its shutdown) leaves the post
+        running, and the shutdown's own flush waits for it."""
+        self._flush_soon()
         if self._flushing:
-            await asyncio.gather(*self._flushing, return_exceptions=True)
-        if rec is not None:
-            await self._post(rec)
+            await asyncio.wait(set(self._flushing))
 
     async def _post(self, rec: dict) -> None:
         try:

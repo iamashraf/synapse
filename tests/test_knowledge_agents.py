@@ -1189,3 +1189,37 @@ def test_accepted_offer_with_an_unknown_answer_does_not_claim_noted(tmp_path):
 def test_declined_offer_is_logged_declined_and_unclear_as_lapsed(tmp_path):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U); h.run("no thanks")
     assert h.escalations() == [] and "declined" in [r.get("escalation") for r in escalation_logs()]
+
+
+def parked_answer(stored):
+    """A knowledge agent holding an unposted answer record, with a knowledge client whose post waits for `go`."""
+    from types import SimpleNamespace
+    go = asyncio.Event()
+
+    class Client:
+        async def record(self, rec):
+            await go.wait()
+            stored.append(rec["answer_id"])
+    a = knowledge.KnowledgeAgent.__new__(knowledge.KnowledgeAgent)
+    a._open, a._flushing, a._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), knowledge._no_tokens()
+    a._deps = SimpleNamespace(knowledge=Client())
+    return a, go
+
+
+def test_a_flush_cancelled_mid_post_still_stores_the_record_exactly_once():
+    """The chat job's early flush (call_over) can be cancelled by the job's own shutdown while it posts: the post is its
+    own task, so the shutdown's flush waits for it instead of finding the record already taken and posting nothing."""
+    stored = []
+
+    async def go_():
+        a, go = parked_answer(stored)
+        first = asyncio.create_task(a.flush_answer())
+        await asyncio.sleep(0.05)  # the record is taken and its post is in flight
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        later = asyncio.create_task(a.flush_answer())  # the shutdown callback's flush
+        await asyncio.sleep(0.05)
+        go.set()
+        await asyncio.wait_for(later, 2)
+    asyncio.run(go_())
+    assert stored == ["a1"]

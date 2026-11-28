@@ -28,6 +28,19 @@ const uploadLongDocs = async (page) => {
   await upload(page, 'fees-international-payments-2025', 'International payment fees (2025 edition, superseded)', ['Fees', 'International', 'Payments']);
   const all = await page.getByRole('group', { name: 'Topics' }).getByRole('checkbox').evaluateAll((boxes) => boxes.map((b) => b.parentElement.textContent.trim()));
   await upload(page, `z${'-name'.repeat(8)}`, 'Statementsinlargeprintbrailleoraudioforeveryone and more words', all);
+  // Withdrawn is the widest status pill (the j5 cut showed "Withdra..."): approve the worst-case row, withdraw it, back to the list.
+  const name = `z${'-name'.repeat(8)}`;
+  await page.getByRole('cell', { name, exact: true }).click();
+  for (const [open, confirm] of [['Approve', 'Approve'], ['Withdraw', 'Withdraw document']]) {
+    await page.getByRole('button', { name: open, exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill(name);
+    await dialog.getByRole('button', { name: confirm, exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  await page.getByText('Withdrawn. The knowledge agent can no longer find it.').waitFor();
+  await page.evaluate(() => { history.pushState({}, '', '/knowledge/documents'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) }).getByText('Withdrawn', { exact: true }).waitFor();
 };
 // Users: a team name at the 64-character limit (users_api TEAM_NAME), given to one person.
 const TEAM = 'Customer services complaints and bereavement support north west';
@@ -74,9 +87,11 @@ for (const [role, path] of pages) {
     await page.waitForTimeout(200);
     const r = await page.evaluate(() => {
       const doc = document.documentElement;
-      const out = { pageScroll: doc.scrollWidth > doc.clientWidth + 1, tables: [] };
+      const out = { pageScroll: doc.scrollWidth > doc.clientWidth + 1, pushesMain: false, tables: [] };
+      const mainRight = document.querySelector('main').getBoundingClientRect().right;
       for (const wrap of document.querySelectorAll('main .tblwrap')) {
         const box = wrap.getBoundingClientRect();
+        if (box.right > mainRight + 1) out.pushesMain = true; // a scroller wider than the page column: main itself scrolls sideways
         // the box the table must fit: the wrapper, or an outer feature scroller if it is narrower
         let frame = wrap;
         for (let n = wrap.parentElement; n && n.tagName !== 'MAIN'; n = n.parentElement) {
@@ -101,6 +116,7 @@ for (const [role, path] of pages) {
       console.log(`${bad ? 'FAIL' : 'ok  '} ${width} ${role} ${path} [${t.label}] table ${t.table} in ${t.frame}${t.cutCount ? ` cut ${t.cutCount}: ${t.cut.join(' | ')}` : ''}`);
     }
     if (!r.tables.length) { failed++; console.log(`FAIL ${width} ${role} ${path}: no table (wrong role or page not built?)`); }
+    if (r.pushesMain) { failed++; console.log(`FAIL ${width} ${role} ${path}: a table box runs past main`); }
     if (r.pageScroll) { failed++; console.log(`FAIL ${width} ${role} ${path}: page scrolls sideways`); }
   }
   await ctx.close();

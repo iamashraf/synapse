@@ -1,4 +1,5 @@
 """Local bge-small-en-v1.5 embeddings: ONNX Runtime on CPU, tokenizer from the manifest-verified local file only."""
+import hashlib
 import os
 
 # set before onnxruntime and tokenizers load: no hub access, no tokenizer threads, no ORT telemetry
@@ -26,6 +27,19 @@ class Embedder(Protocol):
 
 def model_dir() -> Path:
     return Path(os.environ.get("KNOWLEDGE_MODEL_DIR") or DEFAULT_DIR)
+
+
+def model_id(model_dir: Path) -> str | None:
+    """SHA-256 over the model and tokenizer files and the embedding settings: the passage vector cache file is reused only for the
+    same model. None when the files are missing (then the cache stays in memory)."""
+    h = hashlib.sha256(f"cls-l2:{MAX_LENGTH}".encode())
+    try:
+        for name in ("model.onnx", "tokenizer.json"):
+            with open(Path(model_dir) / name, "rb") as f:
+                h.update(hashlib.file_digest(f, "sha256").digest())
+    except OSError:
+        return None
+    return h.hexdigest()
 
 
 def _require(path: Path) -> str:

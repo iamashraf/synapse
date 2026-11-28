@@ -5,7 +5,7 @@ import { Banner, Button, EmptyState, Field, formatDate, href, IdText, Input, Pag
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
-import { TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
+import { outcomeUnknown, TAGS, useDocumentList, useUpload, type Audience, type DocRow, type Tag } from './queries';
 import './documents.css';
 
 export const MAX_BYTES = 2_000_000;
@@ -88,8 +88,8 @@ function Upload() {
       <div aria-live="polite">
         {done !== null && <Banner tone="verified" title={m.upload.doneTitle}>{m.upload.done(done)}</Banner>}
         {err !== null && (
-          <Banner tone="danger" title={isApiError(err) && err.code === 'outcome_unknown' ? m.detail.unknownTitle : m.upload.refusedTitle}>
-            {isApiError(err) && err.serverMessage !== undefined ? <UntrustedText text={err.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
+          <Banner tone="danger" title={outcomeUnknown(err) ? m.detail.unknownTitle : m.upload.refusedTitle}>
+            {isApiError(err) && err.serverMessage !== undefined ? <UntrustedText text={err.serverMessage} srLabel="Server message: " /> : outcomeUnknown(err) ? m.detail.unknownBody : m.upload.notIt}
             {isApiError(err) && err.ref !== undefined && <> <IdText value={err.ref} label="reference" copy /></>}
           </Banner>
         )}

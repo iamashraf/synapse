@@ -17,7 +17,7 @@ LOST_CARD = AgentDef(**body(
                     "Please use the on-screen keypad.",
             "style": "", "tool_notes": {"list_cards": "Name a card by its type and last four digits, never by its handle."}},
     grants=["list_cards", "request_freeze", "recall_memory", "check_balance", "list_transactions", "order_replacement_card"], guardrail=None, policies=[], knowledge_tags=[], routing={
-        "menu": "lost or stolen cards", "intents_yes": ["lost my card", "stolen card", "freeze my card", "card was taken",
+        "menu": "cards, balances and recent transactions", "intents_yes": ["lost my card", "stolen card", "freeze my card", "card was taken",
                                                           "cannot find my card"],
         "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
     entry_tier="strong_verified"))

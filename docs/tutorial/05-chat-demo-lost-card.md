@@ -21,7 +21,7 @@ Each customer's date of birth and the demo phone code come from the seed (see [s
 5. Ask to freeze the card. The agent reads back the card ending and waits for "yes".
 6. Ask for a replacement. The agent reads the order back and waits for "yes".
 
-The first reply after the handoff is "Sure, I'll put you through to the team for lost or stolen cards." No fallback apology follows it.
+The first reply after the handoff is "Sure, I'll put you through to the team for cards, balances and recent transactions." No fallback apology follows it.
 
 ## Behaviour tests
 

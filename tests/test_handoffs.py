@@ -331,7 +331,7 @@ def test_specialist_starts_from_built_context(tmp_path):  # no re-ask: plumbing
     first = h.llm.requests[-1]  # the specialist's first model call
     texts = [i.text_content for i in first.items if i.type == "message"]
     assert "I lost my debit card" in texts
-    assert any(t.startswith("Handoff note") and "lost or stolen cards" in t for t in texts)
+    assert any(t.startswith("Handoff note") and "cards, balances and recent transactions" in t for t in texts)
     assert not [i for i in first.items if i.type in ("function_call", "function_call_output")]
 
 

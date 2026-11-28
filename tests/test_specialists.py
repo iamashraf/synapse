@@ -29,7 +29,7 @@ def test_registry_has_no_livekit_import():
 
 def test_fixed_lines():
     assert readback("debit", "1111") == "I'll freeze your debit card ending one one one one. Shall I go ahead?"
-    assert transfer_line("lost_card") == "Sure, I'll put you through to the team for lost or stolen cards."
+    assert transfer_line("lost_card") == "Sure, I'll put you through to the team for cards, balances and recent transactions."
     assert transfer_line(FRONT_DOOR) == "Sure, let me take you back to the main menu."
     assert filler(0) == FILLER[0] and filler(1) == FILLER[1] and filler(2) is None and filler(-1) is None
 

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, caption } from './ui.mjs';
 
 const ID = 'j1-lost-card-chat';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -208,8 +208,11 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
         await chapterCard(page, nc, { num: 3, title: 'Freeze the card', subtitle: 'The customer\'s screen' }, { ms: 2400 });
         const hand = bots.filter({ hasText: /put you through|through to the|transfer|connect you|specialist/i }).first();
         await expect(hand, 'the hand-off message "I\'ll put you through to the team"').toBeVisible({ timeout: 120000 });
+        const readbackIn = /freeze[\s\S]*\?\s*$/i.test((await bots.last().innerText().catch(() => '')).trim());
+        const waitRb = readbackIn ? null : await nc.say('wait-reply', { wait: false }); // only while the read-back is still being written (unrehearsed: needs a verified caller)
+        await lastMatching(/freeze[\s\S]*\?\s*$/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified; waited for first: its arrival scrolls the log, which left take 1's hand-off light on the wrong message
+        await waitRb?.done();
         await nc.point('handoff', hand, { hold: 1500 });
-        await lastMatching(/freeze[\s\S]*\?\s*$/i, 'the read-back'); // the agent reads the freeze back by itself once the caller is verified
         await nc.point('readback', bots.last(), { hold: 300 });
         await nc.point('masked-card', textIn(bots.last(), /ending \[number withheld\]/), { hold: 800, pad: 4 }); // the first real masked card number
         const asked = await bots.count();
@@ -224,7 +227,7 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
       await test.step('4 order a replacement', async () => {
         await chapterCard(page, nc, { num: 4, title: 'Order a replacement', subtitle: 'The customer\'s screen' }, { ms: 2400 });
         // the caller's yes must be a plain one: "yes, please order it" is judged unclear
-        await typed(nc, 'order-ask', composer, '#msg', 'I would also like a replacement card, please.', { hold: 500 });
+        await typed(nc, 'order-ask', composer, '#msg', "I'd also like a replacement card.", { hold: 300 }); // short: take 1's longer request outlasted its line by 3.2 s
         const wait1 = await nc.say('wait-reply', { wait: false });
         const readback = await lastMatching(/(replacement|new card)[\s\S]*\?\s*$/i, 'the order read-back');
         await wait1.done();
@@ -242,9 +245,11 @@ test(`${ID} lost card in chat: verify, freeze, replacement, supervisor check`, a
           await endBtn.click();
           await clearPointer(page); // the confirm strip opens over the chat: the spotlight is not left on the header
           await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
+          await page.getByText('Chat ended').scrollIntoViewIfNeeded({ timeout: 30000 }); // inside the line: take 1 ended on the confirm strip, "Chat ended" below the fold
         }, { hold: 1500 });
         await expect(page.getByText('Chat ended')).toBeVisible({ timeout: 30000 });
-        await pause(page, 2500); // "Chat ended" stays readable before the cross-fade
+        await pause(page, 2500);
+        await caption(page, ''); // a last visible change: the mux ends a seat on its last changed frame, so "Chat ended" stays 2.5 s before the cross-fade
       });
     }
 

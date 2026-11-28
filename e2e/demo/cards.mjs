@@ -33,6 +33,13 @@ const erase = (page) => page.evaluate(() => document.getElementById('demo-card')
 // otherwise it shows alone for `ms`, with the caption cleared. { keep: true } leaves the card up (the last card of a video).
 export async function card(page, spec, { n, say, ms = CARD_MS, keep = false } = {}) {
   await draw(page, cardModel(spec));
+  // j1 take 1: the video showed a card only 6 s late, at the next caption change. Wait for two animation frames (at most 1 s), and 300 ms later make an
+  // invisible change (shadow alpha .16 -> .17) so the recorder gets a fresh frame of the card. Unverified against the cause of that stall.
+  await page.evaluate(() => new Promise((r) => {
+    setTimeout(() => { const b = globalThis.document?.getElementById('demo-card')?.firstChild; if (b?.style) b.style.boxShadow = '0 8px 24px rgba(21,26,25,.17)'; }, 300);
+    setTimeout(r, 1000);
+    if (globalThis.requestAnimationFrame) requestAnimationFrame(() => requestAnimationFrame(() => r())); else r();
+  }));
   if (say) for (const id of [].concat(say)) await n.say(id);
   else { await caption(page, ''); await pause(page, ms); }
   if (!keep) await erase(page);

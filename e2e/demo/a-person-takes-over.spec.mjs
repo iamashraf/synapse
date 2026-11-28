@@ -85,6 +85,7 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
       logWrite(kase.dir, 'one customer chat asked for a person (seat 1)');
       const queued = c.getByRole('status').filter({ hasText: 'Waiting for a person' });
       const w = await nc.say('cust-wait-ai', { wait: false });
+      await expect(c.locator('.msg.bot').first(), 'the assistant answers first').toBeVisible({ timeout: 60000 });
       await expect(queued, 'the chat is queued (nobody Ready)').toBeVisible({ timeout: 120000 });
       await w.done();
       await expect(queued, 'the queue place is shown').toContainText(/You are number \d+ in the queue\./);

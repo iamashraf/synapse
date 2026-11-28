@@ -85,7 +85,8 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
     await expect(p.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
     await btn(p, 'Hand back to AI').click({ timeout: 2000 }).catch(() => {});
     if (await btn(p, 'Save wrap-up').waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
-      await pickOption(p, p.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {}); // a transfer's wrap-up has no choice
+      const combo = p.getByRole('combobox', { name: 'How did it end' });
+      if (await combo.count()) await pickOption(p, combo, 'resolved'); // a transfer's wrap-up has no choice
       await btn(p, 'Save wrap-up').click();
       await expect(btn(p, 'Save wrap-up')).toHaveCount(0, { timeout: 15000 }).catch(() => logWrite(kase.dir, 'a wrap-up save was refused; status set by the header toggle'));
     }
@@ -176,7 +177,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
         handover = (async () => { // offscreen, at once (the ring runs): demo-agent-2 is offered the call, accepts and joins
           const o2 = d2.getByRole('group', { name: 'Voice call offer' });
           await expect(o2, 'the transferred call is offered to the Specialists agent').toBeVisible({ timeout: 30000 });
-          await expect(o2.getByText('Transferred from General', { exact: true })).toBeVisible();
+          await expect(o2).toContainText('Transferred from General');
           expect(await offerField(o2, 'Trigger')).toBe('Transferred');
           await o2.getByRole('button', { name: 'Accept' }).click();
           await d2.getByTestId('desk-active').getByRole('button', { name: 'Join audio' }).click();
@@ -275,9 +276,10 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
     await saveCallAudio(caller, kase.dir, 'call-audio-caller').catch(() => {}); // for review only
     await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
     // every desk on its own, each proven Offline: one failure must not leave another Ready
-    const after = await kase.open('agent-after'); // seat 1's page is closed: a fresh one restores its wrap-up
-    await signIn(after.context, 'agent').then(() => deskSettle(after.page)).catch((e) => console.log(`agent cleanup: ${e.message}`));
     await deskSettle(d2).catch((e) => console.log(`${PARTNER} cleanup: ${e.message}`));
+    const after = await kase.open('agent-after'); // seat 1's page is closed: a fresh one restores its wrap-up
+    after.page.setDefaultTimeout(30000);
+    await signIn(after.context, 'agent').then(() => deskSettle(after.page)).catch((e) => console.log(`agent cleanup: ${e.message}`));
     if (s && !s.isClosed() && !done && s.url().includes('/desk')) await deskSettle(s).catch((e) => console.log(`supervisor cleanup: ${e.message}`)); // only if the take stopped on the desk
   }
 });

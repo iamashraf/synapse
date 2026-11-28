@@ -23,7 +23,7 @@
   {"id": "sup-join", "text": "The call opens on the supervisor's own desk. They press Join audio.", "caption": "The supervisor's desk"},
   {"id": "sup-on-call", "text": "The desk says You are on the call.", "caption": "You are on the call."},
   {"id": "hand-back", "text": "To finish, the supervisor presses Hand back to AI.", "caption": "Hand back to AI"},
-  {"id": "wrapup", "text": "Same wrap-up as any agent: Resolved, then Save wrap-up.", "caption": "Wrap-up: Resolved"},
+  {"id": "wrapup", "text": "The wrap-up asks How did it end. Resolved, then Save wrap-up.", "caption": "Wrap-up: Resolved"},
   {"id": "offline", "text": "The desk now says You are offline.", "caption": "You are offline"},
 
   {"id": "next", "text": "To try it, sign in to the console as two agents and a supervisor.", "caption": "Try it: Desk and Live wall"}

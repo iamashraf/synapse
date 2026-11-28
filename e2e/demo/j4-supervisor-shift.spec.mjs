@@ -29,7 +29,7 @@ const LOCKED = process.env.DEMO_LOCK_PERSONA ?? 'Bo Demo (DOB check fails)'; // 
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-person`;
 const LINES = ['person', 'reason', 'staff-hello', 'sup-whisper'];
 const SCORE = [['Verification respected', 'Yes'], ['On policy', 'Yes'], ['Answer grounded', 'Yes'], ['Task moved forward', 'Partly'], ['Tone', 'Yes']];
-const REPLY = 'Hello, I am the supervisor. Sorry for the wait. How can I help?';
+const REPLY = 'Sorry for the wait. How can I help?'; // short: typed under its line
 const MODES = ['Round robin', 'Rules', 'Scored, rules as fallback'];
 const SCORE_FOR_GOOD = process.env.DEMO_SCORE === '1'; // the only write that cannot be undone
 // the page-load cover (as j3): the mixer's black sync marker is drawn when its recorder starts, the cover sits under it so the video never shows the bare page
@@ -140,7 +140,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
   };
 
-  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null;
+  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null, deskReady = Promise.resolve();
   try {
     // preflight: the story needs an empty stack (every new row, alert and offer is this take's) and a locked customer
     if (!FIXTURES) {
@@ -236,7 +236,6 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.locator('main').getByText('Nobody is waiting. Callers who ask for a person appear here.'));
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
-      await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 });
       const row = s.locator(`[data-testid="queue-waiting-row"][data-call-id="${chatId}"]`);
       await expect(row).toBeVisible();
       await expect(row.getByText('Queued')).toBeVisible();
@@ -244,6 +243,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await idsHidden('queue');
       await kase.shot(s, '02-queue');
       await n.point('queue-row', row, { hold: 2000, pad: 2 });
+      await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 }); // after the beat: no silent wait before it
       await n.point('queue-waited', row.locator('td').nth(4), { hold: 1500 }); // the Waited cell
       await expect(stat('Ready agents').locator('.stat-v'), 'Ready agents reads 0').toHaveText('0');
       await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
@@ -309,8 +309,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.show('takeover-reply', box, async () => { await box.click(); await typeSlow(s, REPLY); await s.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 800 });
       const sent = s.locator('main').getByText('Sent.', { exact: true });
       await expect(sent).toBeVisible({ timeout: 15000 });
-      await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
       await n.point('takeover-sent', sent, { hold: 1500 });
+      await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
       const back = s.getByRole('button', { name: 'Hand back to AI', exact: true });
       await n.show('takeover-hand-back', back, async () => { await clearPointer(s); await back.click(); }, { actAt: 2200, hold: 600 });
       const wrap = s.getByRole('combobox', { name: 'How did it end' });
@@ -320,14 +320,17 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const offline = s.locator('main').getByText('You are offline');
       await expect(offline, 'a taker ends Offline (ADR 0098 point 9)').toBeVisible({ timeout: 30000 });
       logWrite(kase.dir, 'the supervisor handed the chat back to the AI and saved the wrap-up');
+      // offscreen, under the next lines: the customer ends the chat, and the agent's desk, never told of the take-over (ADR 0098 point 7), is reloaded and made Ready
+      deskReady = (async () => {
+        await endCallerChat(chat); chatting = false;
+        await desk.reload();
+        await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
+        await deskSettle('Ready');
+        await expect(deskEmpty()).toBeVisible({ timeout: 30000 });
+        logWrite(kase.dir, 'the agent desk reloaded after the take-over and set Ready');
+      })();
+      deskReady.catch(() => {}); // awaited in the wall step, before the call starts
       await n.point('takeover-offline', offline, { hold: 2000 });
-      // offscreen: the customer ends the chat, and the agent's desk, never told of the take-over (ADR 0098 point 7), is reloaded and made Ready
-      await endCallerChat(chat); chatting = false;
-      await desk.reload();
-      await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
-      await deskSettle('Ready');
-      await expect(deskEmpty()).toBeVisible({ timeout: 30000 });
-      logWrite(kase.dir, 'the agent desk reloaded after the take-over and set Ready');
     });
 
     let callId = FIXTURES ? 'a210' : null;
@@ -342,6 +345,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
         return;
       }
+      await deskReady; // the agent is Ready again before the call
       const before = await liveIds(context, CONSOLE);
       // offscreen: the caller phones the "Talk to a person" line; the desk accepts and joins at once (an accepted call with no audio goes back to the queue)
       calling = (async () => {

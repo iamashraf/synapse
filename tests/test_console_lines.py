@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from console_fixtures import Env
+from console_fixtures import PW, Env
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
 from synapse.console.flows_api import AdoptResult
 from synapse.flow import lines, store
@@ -42,6 +42,17 @@ def test_list_shape_and_can(tmp_path):
     assert item["by"] == ACTOR and item["bound_at"].endswith("Z")  # from the flow audit trail
 
 
+def test_line_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+    env = env_with_line(tmp_path)
+    env.app.state.ctx.users.add_user("zed", PW, "superuser")
+    zed = env.session("zed")
+    assert bind(zed).status_code == 200 and bind(zed, to="v001", frm="v002").status_code == 200
+
+    def by(c):
+        return c.get("/api/lines").json()["items"][0]["by"]
+    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", f"u{zed.id}", f"u{zed.id}")
+
+
 def test_a_line_never_bound_through_the_trail_has_no_stamp(tmp_path):
     env = Env(tmp_path, "one")
     (env.root / "entrypoints.json").write_text(json.dumps({"schema": 1, "default": "main", "lines": {
@@ -71,7 +82,7 @@ def test_bind_moves_the_line_audits_and_emits(tmp_path):
     assert r.status_code == 200
     d = r.json()
     assert (d["id"], d["flow"], d["version"], d["number"], d["label"]) == ("main", NAME, "v002", "+442071234567", "Main line")
-    assert d["by"] == f"u{env.admin.id}" and pins(env) == {"main": (NAME, "v002")}
+    assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}  # the stored actor is u<id>, shown by name
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
     assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
@@ -215,7 +226,7 @@ def test_lock_timeout_after_the_bind_commits_still_reports_it_done_and_emits(tmp
     monkeypatch.setattr(lines, "list_lines", list_busy_after)
     r = bind(env.admin)
     assert r.status_code == 200 and (r.json()["flow"], r.json()["version"]) == (NAME, "v002") and "secret" not in r.text
-    assert r.json()["bound_at"] is None and r.json()["by"] == f"u{env.admin.id}"
+    assert r.json()["bound_at"] is None and r.json()["by"] == "alice"
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
 

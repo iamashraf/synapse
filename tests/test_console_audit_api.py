@@ -59,10 +59,64 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
     r = e.sup.get("/api/audit?actor=worker")
     assert r.status_code == 200
     (row,) = r.json()["items"]
-    assert set(row) == {"ts", "actor", "action", "resource", "outcome", "reason", "call_id"}
+    assert set(row) == {"ts", "actor", "actor_name", "action", "resource", "outcome", "reason", "call_id"}
+    assert row["actor_name"] is None
     raw = r.text
     assert "C1001" not in raw and "4111" not in raw and "SECRET" not in raw and "1234" not in raw and "a" * 32 not in raw
     assert row["resource"] == "[customer]" and row["ts"] == "2026-01-01T00:00:00Z"
+
+
+def test_a_staff_actor_is_shown_by_name_and_found_by_id_or_name(tmp_path):  # mutants: name not resolved, filter on id only
+    e = plain(tmp_path)
+    su = client(e, "superuser")
+    alice = e.app.state.ctx.users.get_any(e.admin.id)
+    for i, actor in enumerate((e.admin.id, alice.staff_id, 999)):  # a user id, a staff id, nobody
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:t{i}", "success", reason="ok")
+    rows = {i["resource"]: i for i in su.get("/api/audit?action=tools.canary_set").json()["items"]}
+    assert [rows[f"tool:t{i}"]["actor_name"] for i in range(3)] == ["alice", "alice", None]
+    assert rows["tool:t0"]["actor"] == str(e.admin.id)  # the stored id is kept for developers
+    by_name = su.get("/api/audit?action=tools.canary_set&actor=alice").json()
+    by_id = su.get(f"/api/audit?action=tools.canary_set&actor={e.admin.id}").json()
+    assert by_name["total"] == 2 and by_id["total"] == 1
+
+
+def test_a_user_named_like_a_system_actor_keeps_their_id_beside_the_name(tmp_path):
+    e = plain(tmp_path)
+    e.app.state.ctx.users.add_user("worker", PW, "agent")
+    fake = e.app.state.ctx.users.find("worker")
+    for i, actor in enumerate((fake, "worker")):
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:t{i}", "success", reason="ok")
+    rows = {i["resource"]: (i["actor"], i["actor_name"]) for i in client(e, "superuser").get("/api/audit?action=tools.canary_set").json()["items"]}
+    assert rows == {"tool:t0": (str(fake), "worker"), "tool:t1": ("worker", None)}  # the page shows both, so they never read alike
+
+
+def test_a_name_runs_through_the_masker(tmp_path):  # mutant: mask_display dropped on actor_name
+    e = plain(tmp_path)
+    e.app.state.ctx.users.add_user("abc12345", PW, "agent")
+    e.app.state.ctx.audit.write(e.app.state.ctx.users.find("abc12345"), "tools.canary_set", "tool:t0", "success", reason="ok")
+    (row,) = client(e, "superuser").get("/api/audit?action=tools.canary_set").json()["items"]
+    assert row["actor_name"] and "12345" not in row["actor_name"]
+
+
+def test_a_name_is_shown_only_to_a_viewer_who_may_see_that_user(tmp_path):  # mutant: every user named (no visibility filter)
+    e = plain(tmp_path)
+    users = e.app.state.ctx.users
+    ann, sam = users.get_any(e.agent.id), users.get_any(e.sup.id)
+    for actor in (e.admin.id, e.agent.id, e.sup.id):
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:u{actor}", "success", reason="ok")
+
+    def names(c, q=""):
+        return {i["actor"]: i["actor_name"] for i in c.get(f"/api/audit?action=tools.canary_set{q}").json()["items"]}
+    a, g, s = str(e.admin.id), str(e.agent.id), str(e.sup.id)
+    # a supervisor with no team: only themself; not the admin, not an agent outside their team
+    assert names(e.sup) == {a: None, g: None, s: "sam"}
+    assert e.sup.get("/api/audit?action=tools.canary_set&actor=alice").json()["total"] == 0  # no search by a hidden name
+    team = users.create_team("night", e.sup.id)
+    users.assign_team(e.sup.id, team)
+    users.assign_team(e.agent.id, team)
+    assert names(e.sup) == {a: None, g: "ann", s: "sam"}  # the agents of their own team
+    assert names(client(e, "superuser")) == {a: "alice", g: "ann", s: "sam"}
+    assert ann.name == "ann" and sam.name == "sam"
 
 
 def test_page_size_is_capped_and_filters_apply(tmp_path):  # mutants: le=100 removed, filter ignored
@@ -168,9 +222,9 @@ def test_refusal_rows_merged_and_filtered(tmp_path):
     assert j["refusals"] == "ok" and j["chain"] == "off"
     mine = [i for i in j["items"] if i["actor"] == "callstate"]
     assert mine == [{"ts": "2026-11-23T10:00:02Z", "actor": "callstate", "action": "otp_verify", "resource": "call:~7e8f90",
-                     "outcome": "refused", "reason": None, "call_id": None},
+                     "outcome": "refused", "reason": None, "call_id": None, "actor_name": None},
                     {"ts": "2026-11-23T10:00:01Z", "actor": "callstate", "action": "handoff", "resource": "call:~123456",
-                     "outcome": "refused", "reason": None, "call_id": None}]
+                     "outcome": "refused", "reason": None, "call_id": None, "actor_name": None}]
     only = e.sup.get("/api/audit?actor=callstate").json()
     assert only["total"] == 2 and [i["action"] for i in only["items"]] == ["otp_verify", "handoff"]
     assert ("refusals_all", 500) in e.cs.requests

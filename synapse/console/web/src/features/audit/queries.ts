@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
 
 export const PAGE = 25;
 export const OUTCOMES = ['success', 'refused', 'error', 'attempt'] as const;
 export interface AuditFilter { readonly actor: string; readonly action: string; readonly resource: string; readonly outcome: string }
 export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', outcome: '' };
 
-const row = object({ ts: nullable(str), actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
+// actor_name: a staff user's name for a console actor id (absent from an older server)
+const row = object({ ts: nullable(str), actor: nullable(str), actorName: field('actor_name', optional(nullable(str))), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
 export type AuditRow = ReturnType<typeof row>;
 const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable'), refusals: optional(literal('ok', 'off', 'unavailable')) });
 const verified = object({ status: literal('verified', 'broken', 'not_configured', 'empty'), segments: num, rows: num, code: nullable(str) });

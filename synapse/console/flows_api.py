@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse import specialists
+from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import from_graph_view, graph_view
@@ -34,6 +35,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import NotConfigured
 from .errors import ApiError
+from .users_api import sees
 
 log = logging.getLogger("synapse.console")
 CHANNEL = "console"
@@ -126,11 +128,18 @@ class VersionOut(_Out):
     by: str
 
 
+class BindingOut(_Out):
+    line: str
+    version: str
+    test_only: bool
+
+
 class FlowOut(_Out):
     name: str
     description: str
     active: str | None
     versions: list[VersionOut]
+    bindings: list[BindingOut] | None = None  # the lines pinned to a version of this flow; left out when unreadable
     can: list[str]
 
 
@@ -329,6 +338,28 @@ def _actor(who: Subject) -> str:
     return f"u{who.user.id}"
 
 
+_CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
+_ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")  # a name shaped like a user id or a staff id
+
+
+def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
+    """Shows a console actor `u<id>` (channel console) as that staff user's name when the viewer may see that user
+    (users_api.sees), else the actor as stored."""
+    ctx, seen = request.app.state.ctx, {}
+
+    def name(actor: str | None, channel: str | None) -> str | None:
+        m = _CONSOLE_ACTOR.fullmatch(actor or "") if channel == CHANNEL else None
+        if m is None:
+            return actor
+        if actor not in seen:
+            u = ctx.users.get_any(int(m[1]))
+            shown = u and sees(ctx, who.user, u)
+            # a name that reads like another actor's id keeps the stored id beside it
+            seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
+        return seen[actor]
+    return name
+
+
 def _can(who: Subject, *actions: str) -> list[str]:
     return [a for a in actions if authorize(who.user, a).allowed]
 
@@ -452,13 +483,13 @@ def _refuse(ctx_who: Subject, request: Request, action: str, resource: str, reas
     return ApiError(status, code, message, details)
 
 
-def _stamp_row(rows: list[dict], flow: str, line: str) -> tuple[str | None, str | None]:
-    """When and by whom a line was last bound, read from the flow audit trail."""
+def _stamp_row(rows: list[dict], flow: str, line: str) -> tuple[str | None, str | None, str | None]:
+    """When, by whom and on which channel a line was last bound, read from the flow audit trail."""
     for r in reversed(rows):
         if r["flow"] == flow and r["action"] in ("bind", "rebind") and (
                 r["reason"].startswith(f"bind {line} to ") or r["reason"].startswith(f"{line}: ")):
-            return r["at"], r["actor"]
-    return None, None
+            return r["at"], r["actor"], r["channel"]
+    return None, None, None
 
 
 def build_router(cfg: FlowsConfig) -> APIRouter:
@@ -468,9 +499,14 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     def get_catalogue(_: Subject = Depends(require("flows.read"))):
         return catalogue(cfg.prompts_root)
 
-    @r.get("/flows", response_model=FlowList)
-    def list_flows(who: Subject = Depends(require("flows.read"))):
-        reg, items = _registry(cfg), []
+    @r.get("/flows", response_model=FlowList, response_model_exclude_unset=True)
+    def list_flows(request: Request, who: Subject = Depends(require("flows.read"))):
+        reg, items, name_of = _registry(cfg), [], _namer(request, who)
+        try:
+            pinned = lines.list_lines(cfg.root)
+        except (store.FlowRegistryError, LockTimeout, OSError) as e:  # the flows still list; the page says it cannot name the numbers
+            log.error(json.dumps({"event": "flow_lines_unreadable", "error_type": type(e).__name__}))
+            pinned = None
         for name, entry in sorted(reg.flows.items()):
             shown = store._active(entry) or _latest(entry)
             with _store_errors():
@@ -478,8 +514,11 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             created = {t.version: t.at for t in entry.transitions if t.from_state is None}
             items.append({"name": name, "description": description, "active": store._active(entry),
                           "versions": [{"version": k, "state": v.state, "sha256": v.sha256,
-                                        "created_at": created.get(k, v.state_changed_at), "by": v.by}
+                                        "created_at": created.get(k, v.state_changed_at), "by": name_of(v.by, v.channel)}
                                        for k, v in sorted(entry.versions.items())],
+                          **({} if pinned is None else {"bindings": [
+                              {"line": p["id"], "version": p["version"], "test_only": p["exposure"] == "test_only"}
+                              for p in pinned if p["flow"] == name]}),
                           "can": _can(who, "flows.draft", "flows.publish")})
         return {"items": items, "next": None}
 
@@ -602,17 +641,18 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
 
     # ---- lines ---------------------------------------------------------------------------------------------------
 
-    def line_item(row: dict, rows: list[dict], who: Subject) -> dict:
-        at, by = _stamp_row(rows, row["flow"], row["id"])
+    def line_item(row: dict, rows: list[dict], who: Subject, name_of) -> dict:
+        at, by, channel = _stamp_row(rows, row["flow"], row["id"])
         return {"id": row["id"], "label": row["label"], "number": row["number"], "flow": row["flow"],
-                "version": row["version"], "test_only": row["exposure"] == "test_only", "bound_at": at, "by": by,
+                "version": row["version"], "test_only": row["exposure"] == "test_only", "bound_at": at, "by": name_of(by, channel),
                 "can": _can(who, "lines.bind")}
 
     @r.get("/lines", response_model=LineList)
-    def get_lines(who: Subject = Depends(require("lines.read"))):
+    def get_lines(request: Request, who: Subject = Depends(require("lines.read"))):
         with _store_errors():
             rows, entries = store.audit_rows(cfg.root), lines.list_lines(cfg.root)
-        return {"items": [line_item(e, rows, who) for e in entries], "next": None}
+        name_of = _namer(request, who)
+        return {"items": [line_item(e, rows, who, name_of) for e in entries], "next": None}
 
     @r.post("/lines/{line_id}/bind", response_model=LineOut)
     def bind(line_id: str, body: BindIn, request: Request, who: Subject = Depends(require("lines.bind"))):
@@ -679,12 +719,12 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             try:
                 with _store_errors():
                     item = next((e for e in lines.list_lines(cfg.root) if e["id"] == line_id), None)
-                    out = line_item(item, store.audit_rows(cfg.root), who) if item else None
+                    out = line_item(item, store.audit_rows(cfg.root), who, _namer(request, who)) if item else None
             except Exception as e:  # the bind is committed: never report failure for it
                 log.error(json.dumps({"event": "bind_response_read_failed", "error_type": type(e).__name__}))
             if out is None:  # answer from what we hold (stamp unknown)
-                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who)
-                out["by"] = _actor(who)
+                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who, _namer(request, who))
+                out["by"] = _namer(request, who)(_actor(who), CHANNEL)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})
         return out
 

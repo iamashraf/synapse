@@ -5,11 +5,11 @@ import stat
 
 import pytest
 
-from console_fixtures import Env, draft, example_graph
+from console_fixtures import PW, Env, draft, example_graph
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import EXAMPLE_V2, add, publish as publish_flow
 from synapse.console.throttle import RateLimit
-from synapse.flow import loader, store
+from synapse.flow import lines, loader, store
 
 NAME = "lost_card_line"
 POS = {"front": {"x": 10, "y": 20}, "bye": {"x": 5.5, "y": -3}}
@@ -62,13 +62,37 @@ def test_flow_list_shape_and_can_per_role(tmp_path):
     env = Env(tmp_path, "two")
     r = env.admin.get("/api/flows")
     item = r.json()["items"][0]
-    assert r.json()["next"] is None and set(item) == {"name", "description", "active", "versions", "can"}
+    assert r.json()["next"] is None and set(item) == {"name", "description", "active", "versions", "bindings", "can"}
     assert item["name"] == NAME and item["active"] == "v002" and item["description"].endswith("(v2).")
     assert [v["version"] for v in item["versions"]] == ["v001", "v002"]
     assert set(item["versions"][0]) == {"version", "state", "sha256", "created_at", "by"}
     assert item["versions"][0]["state"] == "retired" and item["versions"][0]["created_at"].endswith("Z")
     assert item["can"] == ["flows.draft", "flows.publish"]
     assert env.sup.get("/api/flows").json()["items"][0]["can"] == []
+
+
+def test_flow_list_names_the_lines_bound_to_each_flow(tmp_path):
+    env = Env(tmp_path, "two")
+    other = EXAMPLE.replace("flow: lost_card_line", "flow: other_line")
+    store.add_candidate("other_line", other, fmt="yaml", actor="tester", channel="shell", root=env.root, prompts_root=env.prompts)
+    store.publish("other_line", "v001", actor="tester", channel="shell", approval=None, reason="ready", root=env.root,
+                  prompts_root=env.prompts)
+    for line, version, exposure in (("main", "v002", "public"), ("test", "v001", "test_only")):
+        lines.bind(line, NAME, version, number=None, label=line, exposure=exposure, actor="tester", channel="shell",
+                   approval=None, root=env.root)
+    items = {i["name"]: i for i in env.sup.get("/api/flows").json()["items"]}
+    assert items[NAME]["bindings"] == [{"line": "main", "version": "v002", "test_only": False},
+                                       {"line": "test", "version": "v001", "test_only": True}]
+    assert items["other_line"]["bindings"] == []
+
+
+def test_a_damaged_lines_registry_leaves_bindings_out_and_the_list_up(tmp_path, caplog):
+    env = Env(tmp_path, "two")
+    (env.root / "entrypoints.json").write_text("{ not json")
+    r = env.sup.get("/api/flows")
+    assert r.status_code == 200 and r.json()["items"][0]["name"] == NAME
+    assert "bindings" not in r.json()["items"][0]  # unknown, not "none": the page says it cannot list them
+    assert "flow_lines_unreadable" in caplog.text and "not json" not in caplog.text
 
 
 def test_empty_registry_lists_nothing(tmp_path):
@@ -249,6 +273,52 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
         ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
     last = json.loads(store._audit_lines(env.root)[-1])
     assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
+    # the stored actor stays u<id>; the list shows the console user's name to a viewer who may see that user
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
+
+
+def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
+    env = Env(tmp_path)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root,
+                        prompts_root=env.prompts)  # a shell user who happens to be called u<n>
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
+    draft(env.admin, example_graph(), base_of(env))
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
+    gone = Env(tmp_path / "other")  # an id this console does not have falls back to the stored actor
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, prompts_root=gone.prompts)
+    assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
+
+
+def test_a_name_that_reads_like_an_actor_id_keeps_the_id_beside_it(tmp_path):
+    env = Env(tmp_path)
+    env.app.state.ctx.users.add_user("u7", PW, "admin")
+    fake = env.session("u7")
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{fake.id}", channel="console", root=env.root, prompts_root=env.prompts)
+    assert fake.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u7 (u{fake.id})"
+
+
+def test_a_version_by_name_runs_through_the_masker(tmp_path):
+    env = Env(tmp_path)
+    env.app.state.ctx.users.add_user("abc12345", PW, "admin")
+    me = env.session("abc12345")
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{me.id}", channel="console", root=env.root, prompts_root=env.prompts)
+    by = me.get("/api/flows").json()["items"][0]["versions"][0]["by"]
+    assert by and "12345" not in by
+
+def test_version_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+    env = Env(tmp_path)
+    env.app.state.ctx.users.add_user("zed", PW, "superuser")
+    zed = env.session("zed")
+    for who in (env.admin, zed):
+        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{who.id}", channel="console", root=env.root,
+                            prompts_root=env.prompts)
+
+    def by(c):
+        return [v["by"] for v in c.get("/api/flows").json()["items"][0]["versions"]]
+    assert by(env.admin) == ["alice", f"u{zed.id}"]  # an admin sees themself, not a superuser (as in Users)
+    assert by(env.sup) == [f"u{env.admin.id}", f"u{zed.id}"]  # a supervisor sees neither
+    assert by(zed) == ["alice", "zed"]
+
 
 
 def test_publish_sha_mismatch_is_409_and_changes_nothing(tmp_path):

@@ -96,7 +96,7 @@ export function PublishControls({ flow, summary, info, dirty }: Props) {
           {result?.gate !== undefined && result.gate.checks.length > 0 && <ul aria-label={m.checksLabel}>
             {result.gate.checks.map((check, i) => (
               <li key={`${String(i)}-${check.name}`}>
-                <Icon name={check.ok ? 'check' : 'x'} /> <UntrustedText text={check.name} /> <b>{check.ok ? m.passed : m.failed}</b>
+                <Icon name={check.ok ? 'check' : 'x'} /> {Object.hasOwn(m.checkNames, check.name) ? <span title={check.name}>{m.checkNames[check.name]}</span> : <UntrustedText text={check.name} />} <b>{check.ok ? m.passed : m.failed}</b>
                 {check.detail !== '' && check.detail !== 'ok' && <> <UntrustedText text={check.detail} /></>}
               </li>
             ))}

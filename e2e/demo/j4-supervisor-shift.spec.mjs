@@ -473,6 +473,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         for (const [item, result] of SCORE) { await s.getByRole('radiogroup', { name: item }).getByRole('radio', { name: result, exact: true }).click(); await pause(s, 400); }
       }, { actAt: 1500, hold: 1200 });
       await expect(s.locator('main').getByText('5 of 5 scored')).toBeVisible();
+      await yours.evaluate((el) => { el.style.zoom = ''; }); // back to normal before Save: the save re-renders the region without the zoom, which moved the button under its light
       const save = s.getByRole('button', { name: 'Save score' });
       await expect(save).not.toHaveAttribute('aria-disabled', 'true');
       if (!FIXTURES && !SCORE_FOR_GOOD) { console.log('rehearsal: stopped before Save score (DEMO_SCORE=1 saves it)'); await n.point('save', save, { hold: 800 }); return; }

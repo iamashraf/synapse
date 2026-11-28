@@ -83,17 +83,20 @@ def router(ctx: Ctx) -> APIRouter:
     @r.get("/calls/{call_id}/chat/inbound")
     async def inbound(call_id: str, request: Request, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
                       authorization: str = Header(""), _gate=ctx.gate("call.chat_read")):
-        def ended():  # an ended call answers 409, as the ack does: the worker's reader then ends its job (workers/chat_inbound.py)
+        def ended():  # once no row is left, an ended call answers 409, as the ack does: the worker's reader then ends its job
             if ctx.worker_call(call_id, authorization)["state"] == "ended":
                 raise HTTPException(409, "call ended")
-        ended()
+        ctx.worker_call(call_id, authorization)
         # an agent certificate that is not the active agent's (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
         def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
             with ctx.raw_lock or contextlib.nullcontext():
                 return ctx.store.inbound_after(call_id, after) if plain else with_raw(call_id, ctx.store.inbound_after(call_id, after))
         read = lambda: asyncio.to_thread(locked)
-        if rows := await read() or not wait:
+        if rows := await read():  # rows first: a message stored before the end still reaches the worker
+            return rows
+        ended()
+        if not wait:
             return rows
         ev = asyncio.Event()
         me = (asyncio.get_running_loop(), ev)
@@ -105,8 +108,8 @@ def router(ctx: Ctx) -> APIRouter:
                     await asyncio.wait_for(ev.wait(), wait)
                 except asyncio.TimeoutError:
                     pass
-                ended()  # the end wakes the poll too (finish in app.py)
-                rows = await read()
+                if not (rows := await read()):
+                    ended()  # the end wakes the poll too (finish in app.py)
         finally:
             ctx.store.unwatch_inbound(call_id, me)
         return rows

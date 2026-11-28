@@ -184,3 +184,16 @@ def test_add_inbound_cuts_text_and_caps_rows_per_call(tmp_path):
         st.add_inbound_chat(call["call_id"], "hi")
     other = chat_call(app)
     st.add_inbound_chat(other["call_id"], "hi")  # the cap is per call
+
+
+def test_a_message_stored_before_the_end_is_still_read_then_409(tmp_path):
+    """The caller's last message, stored but not yet polled when End lands, still reaches the worker (its history, the
+    summary and memory): rows first, 409 only once none are left."""
+    app = make_app(tmp_path)
+    c, call = client(app), chat_call(app)
+    app.state.store.add_inbound_chat(call["call_id"], "one last thing")
+    assert c.post(path(call, "end"), headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    r = c.get(path(call) + "?wait=5", headers=W(call))
+    assert r.status_code == 200 and [x["text"] for x in r.json()] == ["one last thing"]
+    t = time.monotonic()
+    assert c.get(path(call) + "?after=1&wait=5", headers=W(call)).status_code == 409 and time.monotonic() - t < 1

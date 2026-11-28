@@ -6,7 +6,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'lost';
+type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost';
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
 
 interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved' | 'withdrawn'; builtin: boolean; approved_by: string; sections: number; preview: string; withdrawn_by: string | null; withdrawn_at: string | null; tags: string[]; superseded_by: string | null }
@@ -67,6 +67,7 @@ export const documentsLayer = routeLayer([
     const old = supersedes === undefined ? undefined : docs.find((x) => x.id === supersedes && x.status === 'approved' && !x.builtin);
     if (supersedes !== undefined && old === undefined) throw new ApiError('http', 'not found', 404, 'not_found');
     if (old !== undefined && fixtureControl.scenario === 'inUse') throw new ApiError('http', 'Another document points to this one as its replacement. Withdraw or change that document first.', 422, 'document_refused', undefined, undefined, 'Another document points to this one as its replacement. Withdraw or change that document first.');
+    if (old !== undefined && fixtureControl.scenario === 'midway') { old.status = 'withdrawn'; throw new ApiError('http', 'The result is not known: the service did not answer in time. Check the document list before trying again.', 503, 'outcome_unknown'); }   // mid rebuild
     d.status = 'approved';
     d.approved_by = 'ari';
     if (old !== undefined) Object.assign(old, { status: 'withdrawn', withdrawn_by: 'ari', withdrawn_at: '2026-11-27T10:00:00Z', superseded_by: d.id });

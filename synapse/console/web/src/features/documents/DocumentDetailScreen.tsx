@@ -105,10 +105,11 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         onCancel={close}
       >
         {replaceable.failed && <Banner tone="warning" title={m.detail.replacesFailed}>{m.detail.replacesFailedBody}</Banner>}
-        {replaceable.rows.length > 0 && (
+        {(replaceable.rows.length > 0 || replaces !== NONE) && (
           <Field label={m.detail.replaces} hint={m.detail.replacesHint}>
             {(f) => <Select {...f} value={replaces} onValueChange={setReplaces}
-              options={[{ value: NONE, label: m.detail.replacesNone }, ...replaceable.rows.map((r) => ({ value: r.id, label: r.id }))]} />}
+              // the chosen one stays offered: after a result not known it may already read as withdrawn, and a retry must say so
+              options={[{ value: NONE, label: m.detail.replacesNone }, ...[...new Set([...replaceable.rows.map((r) => r.id), ...(replaces === NONE ? [] : [replaces])])].map((id) => ({ value: id, label: id }))]} />}
           </Field>
         )}
       </ConfirmDialog>

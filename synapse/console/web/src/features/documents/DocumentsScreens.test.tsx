@@ -399,6 +399,17 @@ describe('a slow write (result not known)', { timeout: 30_000 }, () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
     expect(await screen.findByText('Approved. loan-rates-2025 is withdrawn and the knowledge agent now finds this edition.')).toBeTruthy();
   });
+  it('an edition still in flight stays not known and keeps Replaces selected', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    fixtureControl.scenario = 'midway';   // the old one already reads as withdrawn, the draft is still a draft
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await within(dialog).findByText('The result is not known.')).toBeTruthy();
+    await waitFor(() => { expect(within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }).textContent).toContain('loan-rates-2025'); });
+    expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
+    expect(within(dialog).getByRole('textbox')).toHaveProperty('value', 'wire-fees');
+  });
   it('a withdraw that landed after the timeout shows it withdrawn', async () => {
     const dialog = await openApprove();
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');

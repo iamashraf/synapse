@@ -6,14 +6,11 @@ import { Topics } from './DocumentsListScreen';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
-import { useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
+import { outcomeUnknown, useApprove, useDocument, useDocumentList, useReject, useWithdraw, type DocDetail } from './queries';
 import './documents.css';
 
 type Open = 'approve' | 'reject' | 'withdraw' | null;
 interface Done { readonly title: string; readonly note?: string; readonly tone: 'verified' | 'warning' }
-
-// A write that timed out or lost the network may have landed: only a refusal says nothing changed.
-const outcomeUnknown = (error: unknown) => isApiError(error) && (error.code === 'outcome_unknown' || error.kind === 'timeout' || error.kind === 'network');
 
 function Failure({ error, fallback }: { readonly error: unknown; readonly fallback: string }) {
   const unknown = outcomeUnknown(error);

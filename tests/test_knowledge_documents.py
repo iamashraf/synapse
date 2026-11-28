@@ -212,6 +212,14 @@ def test_a_year_in_the_title_and_preview_stays_readable(env):
     assert d["title"] == "Card fees (2025 edition)" and "the 2025 edition" in d["preview"] and "4111" not in d["preview"]
 
 
+def test_a_card_number_cut_by_the_preview_length_is_masked_whole(env):
+    head = "# Wire fees\n\n"
+    pad = "x " * ((docstore.PREVIEW - len(head.strip()) - 10) // 2)  # the cut lands inside the number: "the 2025 |3847 ..."
+    env.up(content=head + pad + "the 2025 3847 5566 7788 more")
+    p = env("GET", "/documents/wire-fees").json()["preview"]
+    assert "2025" not in p and "3847" not in p and p.endswith("the [numb")  # the placeholder is cut, never the number
+
+
 # ---- hostile uploads ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",

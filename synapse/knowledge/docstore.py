@@ -83,7 +83,7 @@ def _meta(path: Path) -> dict:
     body = path.read_text(encoding="utf-8").split("---\n", 2)[2]
     return {"id": path.stem, "title": mask_display(title, years=True), "audience": meta["audience"], "effective_date": meta["effective_date"], "tags": _tags(meta),
             "approved_by": meta["approved_by"], "chars": len(body), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "sections": len(sections), "preview": mask_display(body.strip()[:PREVIEW], years=True)}  # staff-facing: a plain year ("2025 edition") stays readable
+            "sections": len(sections), "preview": mask_display(body.strip(), years=True)[:PREVIEW]}  # mask, then cut: a cut first could leave "2025" of a card; a plain year stays readable
 
 
 class DocStore:

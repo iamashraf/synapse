@@ -26,9 +26,10 @@ const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.
 // Cy Demo (C2003): not Ana Demo (C2001), whose memory it-remembers-you needs clean; not Bo Demo (C2002), whose date of birth check fails by design
 const PERSONA = process.env.DEMO_PERSONA ?? 'Cy Demo';
 const HOURS_Q = 'When is a branch open on Saturday?';
-const RATE_Q = 'What is the interest rate on a personal loan?';
+const RATE_Q = 'What is the lowest interest rate on a personal loan?'; // one short rate: the plain question listed every band (amounts masked), a ten thousand pound loan was not in sources
 // the two bank documents the answers need (knowledge/docs/); README "Owner steps" says how an admin approves them
 const NEEDED = [{ id: 'guide-opening-hours-contact', tag: null }, { id: 'personal-loan', tag: 'lending' }];
+const BALANCE_Q = 'What is my balance? I can confirm who I am.'; // the plain ask got "I can't look up balances" from the line's front door (rehearsal 1)
 const BALANCE = /balance[^.?!]*\d|(£|\$|€)\s?\d/i;
 
 // seed-callers.env rows are `key<TAB>name<TAB>value`; returns the persona's id and date of birth (never printed)
@@ -220,7 +221,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
     await test.step('3 a balance', async () => {
       await chapterCard(page, nc, { num: 3, title: 'A balance', subtitle: 'The customer\'s screen. This line checks who is asking.' }, { ms: 2400 });
       await pickLine('line-balance', 'Balance and recent activity');
-      await ask('ask-balance', 'What is my balance, please?');
+      await ask('ask-balance', BALANCE_Q);
       await field('Customer ID');
       await typed('id-ask', secretForm, '#secret', persona.id);
       await expect(page.locator('.msg.me .b', { hasText: '[customer ID withheld]' }), 'the ID shows as withheld').toBeVisible({ timeout: 30000 });

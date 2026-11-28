@@ -1,7 +1,6 @@
 [
   {"id": "cold", "text": "A customer asks three everyday things in chat: opening hours, a loan rate and a balance.", "caption": "Three everyday asks in chat"},
   {"id": "title", "text": "Everyday requests. Synapse Bank and its customers are fictional.", "caption": "Demo data: a fictional bank"},
-  {"id": "scope", "text": "Each line in this list runs its own flow, the steps the assistant follows.", "caption": "Each line runs its own flow"},
   {"id": "line-hours", "text": "First, the customer picks the line Branch hours and fees.", "caption": "Line: Branch hours and fees"},
   {"id": "ask-hours", "text": "They ask when a branch is open on Saturday.", "caption": "When is a branch open on Saturday?"},
   {"id": "wait-reply", "text": "While it answers, watch for a Sources list under the reply.", "caption": "Watch for Sources"},

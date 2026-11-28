@@ -17,11 +17,11 @@ An admin login (`demo-admin-1`) is also used, off camera, for one read of the Do
 
 | Chapter | Seat | Proof on screen (each asserted by the spec) | Function ids | Time |
 |---|---|---|---|---|
-| Open | Customer | Title cards, the line chooser "What is your call about?" | CU1 | tbd |
-| 1 Opening hours | Customer | Line "Branch hours and fees", the question, a reply with a 9 (or "nine") and a Sources list | CU2, CU9, KN6 | tbd |
+| Open | Customer | Title cards | | tbd |
+| 1 Opening hours | Customer | The line chooser, line "Branch hours and fees", the question, a reply with a 9 (or "nine") and a Sources list | CU1, CU2, CU9, KN6 | tbd |
 | 2 A loan rate | Customer | "Start a new chat", line "Loans and rates", a reply with a percentage and a Sources list | CU9, KN6 | tbd |
 | 3 A balance | Customer | Line "Balance and recent activity", "[customer ID withheld]", "[date of birth withheld]", the Demo phone (code blurred), "We have confirmed it is you", no balance before that, then a balance with a figure | CU3, CU4, CU8 | tbd |
-| 4 Check the answers | Supervisor | Answers page, the rate row "Grounded", "Citation: Pass", a passage marked "Cited" | KN7 | tbd |
+| 4 Check the answers | Supervisor | Answers page, the hours and rate rows "Grounded", "Citation: Pass", a passage marked "Cited" | KN7 | tbd |
 
 Off camera, the spec also checks by API that the hours chat and the rate chat each have an answer record with status `cited`. It checks that no typed secret or code is echoed in the chat.
 
@@ -97,4 +97,5 @@ Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen.
 ## Not yet proven live
 
 - The line radios, the end-and-new-chat beat and the Sources wait come from the old j9 spec, which was never recorded. The verification steps come from j1, the Answers page steps from j5 (both recorded).
+- The stored question on the Loans and rates line. The spec finds each row by the stored question of that chat's answer record, so a rephrased question still matches.
 - Whether the Loans and rates reply cites `personal-loan` or another lending document. The spec asserts only that a passage is Cited.

@@ -172,7 +172,6 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
     await test.step('open: the outcome and the title', async () => {
       await card(page, { title: 'Everyday questions, answered in chat', subtitle: 'Opening hours, a loan rate, a balance', tag: 'Demo data' }, { n: nc, say: 'cold' });
       await card(page, { title: 'Everyday requests', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: nc, say: 'title' });
-      await nc.point('scope', page.getByRole('group', { name: 'What is your call about?' }), { hold: 1500 }); // the line chooser (LineChooser.tsx)
     });
 
     let hoursCall = '', rateCall = '';
@@ -236,10 +235,9 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const digits = (await code.innerText()).trim();
       await nc.point('phone', phone, { hold: 1500 });
       await field('One-time code');
+      expect((await bots.allInnerTexts()).some((t) => BALANCE.test(t)), 'no balance was given before the code was typed').toBe(false);
       await typed('code', secretForm, '#secret', digits, { hold: 1200 });
       await expect(status.getByText('We have confirmed it is you'), 'the chat is verified').toBeVisible({ timeout: 120000 });
-      const beforeVerified = await bots.allInnerTexts();
-      expect(beforeVerified.some((t) => BALANCE.test(t)), 'no balance was given before the check passed').toBe(false);
       await expect(page.locator('.msg', { hasText: digits }), 'the code is not echoed in the chat').toHaveCount(0);
       for (const v of [persona.id, persona.dob]) await expect(chat.getByText(v), 'no typed secret is shown in the chat').toHaveCount(0);
       await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -258,16 +256,20 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
     await test.step('4 the answers page', async () => {
       // off camera, before this seat's marker: both chats' answer records exist and cite a passage (API proof of the narrated claims)
       const rateAnswer = await answerOf(rateCall, 'rate');
-      await answerOf(hoursCall, 'hours');
+      const hoursAnswer = await answerOf(hoursCall, 'hours');
       await s.goto(`${CONSOLE}/knowledge/answers`);
       const answers = s.getByRole('table', { name: 'Knowledge answers' });
       await expect(answers).toBeVisible({ timeout: 30000 });
-      // the row of this take's rate answer: its place among the rows with the same question, newest first, as the page lists them
-      const list = (await getJson(sup.context, CONSOLE, '/api/answers?unreviewed=true&limit=50')).answers.filter((a) => a.question.includes(RATE_Q));
-      const idx = list.findIndex((a) => a.answer_id === rateAnswer.answer_id);
-      expect(idx, 'the rate answer is on the Needs review list').toBeGreaterThanOrEqual(0);
-      const row = answers.getByRole('row').filter({ hasText: RATE_Q }).nth(idx);
+      // a take's answer row: its place among the rows with the same stored question, newest first, as the page lists them
+      const all = (await getJson(sup.context, CONSOLE, '/api/answers?unreviewed=true&limit=50')).answers;
+      const rowOf = (rec, what) => {
+        const idx = all.filter((a) => a.question === rec.question).findIndex((a) => a.answer_id === rec.answer_id);
+        expect(idx, `the ${what} answer is on the Needs review list`).toBeGreaterThanOrEqual(0);
+        return answers.getByRole('row').filter({ hasText: rec.question }).nth(idx);
+      };
+      const row = rowOf(rateAnswer, 'rate'), hoursRow = rowOf(hoursAnswer, 'hours');
       await expect(row).toBeVisible({ timeout: 30000 });
+      await expect(hoursRow.getByRole('cell').nth(2), 'the hours answer has its own row, grounded').toContainText('Grounded');
       await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
       await mark(s);
       await s.bringToFront();

@@ -199,7 +199,30 @@ def test_prompt_has_four_parts_in_order(agent):
 
 def test_fixture_checks_use_the_format_the_real_loader_accepts():
     from registry_fixture import FIXTURE_PROMPTS
-    for agent, counts in (("front_door", (4, 5)), ("lost_card", (5, 8))):  # (fixture, real)
+    for agent, counts in (("front_door", (4, 6)), ("lost_card", (5, 8))):  # (fixture, real)
         for root, count in zip((FIXTURE_PROMPTS, PROMPTS_ROOT), counts):
             cases = load_cases(agent, root)
             assert len(cases) == count and all(c.turns for c in cases), (agent, root)
+
+
+def _sections(raw: str) -> dict[str, str]:
+    heads = raw.split("\n## ")
+    return {h.split("\n", 1)[0].removeprefix("## "): h for h in heads}
+
+
+def test_front_door_v007_is_shared_rules_then_its_own_text():
+    raw = read_bytes("front_door", "v007").decode()
+    assert system_prompt("front_door", "v007").text == render(read_shared().decode()) + "\n\n" + render(raw)
+
+
+def test_front_door_v007_changes_only_the_tools_section_of_v006_by_one_added_line():
+    old, new = (read_bytes("front_door", v).decode() for v in ("v006", "v007"))
+    a, b = _sections(old), _sections(new)
+    assert a.keys() == b.keys() == {"Role", "Tools"}
+    assert a["Role"] == b["Role"] and frozen_sections(old) == frozen_sections(new)
+    added = [line for line in b["Tools"].splitlines() if line not in a["Tools"].splitlines()]
+    assert [line for line in b["Tools"].splitlines() if line not in added] == a["Tools"].splitlines()  # v006's lines, in order
+    tools = b["Tools"].splitlines()
+    assert tools[tools.index(added[0]) - 1].startswith("When the caller needs one, call transfer")  # right after the rule it extends
+    assert added == ["If a transfer is refused and the reply names the teams you can transfer to here, transfer to the one "
+                     "that fits, or to general_help for anything else. Ask for a person only when the caller asks for one."]

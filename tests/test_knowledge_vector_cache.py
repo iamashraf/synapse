@@ -271,3 +271,26 @@ def test_a_compressed_bomb_is_refused_before_any_data_is_read(tmp_path, rows, he
     assert cache._vectors == {}
     assert peak < 5_000_000, peak
     assert "unreadable" in caplog.text
+
+
+class _Payload:
+    def __init__(self, flag):
+        self.flag = str(flag)
+
+    def __reduce__(self):
+        return (os.mkdir, (self.flag,))   # unpickling creates the flag folder
+
+
+@pytest.mark.parametrize("headers_checked", [True, False])
+def test_a_pickled_member_is_never_unpickled(tmp_path, monkeypatch, headers_checked):
+    """Refused by the header check (an object dtype), and, with that check bypassed, by np.load's allow_pickle=False."""
+    from synapse.knowledge import vectorcache
+    path, flag = tmp_path / "passage-vectors.npz", tmp_path / "pwned"
+    keys = np.empty(1, dtype=object)
+    keys[0] = _Payload(flag)
+    np.savez(path, model=np.array("model-a"), keys=keys, vectors=np.zeros((1, 64), np.float32), allow_pickle=True)
+    if not headers_checked:
+        monkeypatch.setattr(vectorcache, "_member", lambda zf, name: {"vectors.npy": ((1, 64), np.dtype("<f4")), "keys.npy": ((1,), np.dtype("<U64")),
+                                                                      "model.npy": ((), np.dtype("<U7"))}[name])
+    assert VectorCache(path, "model-a", 64)._vectors == {}
+    assert not flag.exists()

@@ -1,0 +1,17 @@
+[
+  {"id": "cold", "text": "A customer lost a card. Here's the record: read back, confirmed, done.", "caption": "Frozen, and on record"},
+  {"id": "title", "text": "This is Synapse in 90 seconds. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "verified", "text": "In chat, the customer proves who they are first. The status reads: We have confirmed it is you.", "caption": "Customer: identity confirmed"},
+  {"id": "frozen", "text": "Only after a read-back and a yes does the reply say: Done. The card is now frozen.", "caption": "Customer: frozen after a yes"},
+  {"id": "keypad", "text": "By phone, when the voice does not match, the caller types a PIN on this keypad.", "caption": "Caller: PIN on the keypad"},
+  {"id": "path", "text": "On the call page, the path lists each step the chat took, in order.", "caption": "Supervisor: the call's path"},
+  {"id": "offer", "text": "A customer who asks for a person reaches the desk as an offer, with a summary.", "caption": "Agent desk: an offer with a summary"},
+  {"id": "listen", "text": "A supervisor can listen in. The page says: You are listening. Nobody can hear you.", "caption": "Supervisor: listening in"},
+  {"id": "sources", "text": "Answers come from documents an admin approved. Under the reply, Sources names the one used.", "caption": "Customer: Sources under the reply"},
+  {"id": "refused", "text": "For a stranger, Refused attempts lists what was turned down, like Flagged message, call locked.", "caption": "Staff: refused attempts"},
+  {"id": "roles", "text": "Roles decide which pages open. Here, this account gets Not available.", "caption": "Staff: Not available for this role"},
+  {"id": "chain", "text": "On the Audit log, Verify chain reads Chain verified: the signed chain of tool calls is intact.", "caption": "Owner: Chain verified"},
+  {"id": "publish", "text": "An admin publishes a flow, the assistant's script, only after each gate check reads Passed.", "caption": "Admin: gate checks passed"},
+  {"id": "trace", "text": "And a developer opens each call's trace in Langfuse.", "caption": "Developer: the call's trace"},
+  {"id": "next", "text": "Each part has its own demo. The end card lists what this one does not show.", "caption": "What this does not show"}
+]

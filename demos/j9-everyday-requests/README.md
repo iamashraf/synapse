@@ -19,7 +19,7 @@ One customer uses the customer page for small, everyday asks, each on its own li
 | 3 Dispute a charge | Line "Dispute a charge". "Waiting for a person" in the chat. The customer ends the chat | A9 (dispute), A8 (the queue place) |
 | 4 A balance | Line "Balance and recent activity". Customer ID, Date of birth and One-time code in the private field (dots), "[customer ID withheld]", the Demo phone panel (code blurred), "We have confirmed it is you", the balance reply, the recent activity reply, the preference typed, the reply | A2, A9 (balance and recent activity), F2 |
 | 5 Between chats | Two narrated cards on how the job works. Then, in part two, a card with the count of fact rows the memory audit log holds for chat 4 | A12 (the post-call job) |
-| 6 The next chat remembers | A fresh browser, the same line, verified again, "Do you have a note of how I like my letters sent?", a reply that says "large print" | A12 (recall) |
+| 6 The next chat remembers | A fresh browser, the same line, verified again, the balance again, "Do you have a note of how I like my letters sent?", a reply that says "large print" | A12 (recall) |
 
 The spec asserts each claim. Sources under the hours and rate replies; a digit (9 or nine) in the hours reply; a percentage in the rate reply; "Waiting for a person"; the two withheld placeholders; the demo phone code blurred and never echoed; no typed value in the chat; "We have confirmed it is you"; a balance with a figure; recent activity words; `fact_add` or `fact_update` rows for chat 4 in `results/stack/memory/audit.jsonl`; "large print" in chat 6's reply. The question in chat 6 does not contain "large print".
 
@@ -66,18 +66,18 @@ An erasure fences the customer's memory for one hour: no job and no episode are 
 | 1. Erase C2001 to C2003 on `/admin/privacy`, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` | Owner (superuser) | The usual reset before `j1`, `j2`, `j6`. Note the time, T |
 | 2. Takes that need the reset (`j1`, `j2`, `j6`) | Recording agent | Any time after step 1 |
 | 3. This take | Recording agent | Not before T + 60 minutes |
-| 4. Erase Ana Demo (C2001) again on `/admin/privacy` | Owner | Right after this take is accepted, so "large print" does not reach a later `j1` or `j2` take |
+| 4. Erase Ana Demo (C2001) again on `/admin/privacy`, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` | Owner | Right after this take is accepted, so "large print" does not reach a later `j1` or `j2` take. The erase also deletes Ana's voiceprint and consent; the reseed puts them back, which `j2` needs |
 
 - The persona must hold no memory facts at the start (checked: a count from `fact_map`, never the text). A fact from an earlier take, or from a `j2` take that ran after the fence lifted, makes the spec refuse: chat 6 would not prove chat 4.
 - So a retake costs an erase and an hour. Do steps 4 and then 3 again.
 - `j2` also uses Ana Demo. Run `j2` inside the hour after step 1 (its memory writes are fenced) or after step 4.
-- The balance is read-only, so no reseed is needed for this take.
+- The take itself reads the balance only, so it needs no reseed before it. Every erase does need the reseed after it (step 1 and step 4).
 
 ## Owner steps
 
-1. Before the take: erase as in step 1 above (or step 4 for a retake), as superuser, and tell the recording agent the time.
+1. Before the take: erase and reseed as in step 1 above (or step 4 for a retake), as superuser, and tell the recording agent the time of the erase.
 2. Keep the agent desk empty (nobody Ready) during the take, so the dispute stays in the queue.
-3. After the take is accepted: erase Ana Demo again (step 4).
+3. After the take is accepted: erase Ana Demo again, then reseed (step 4).
 
 ## Prerequisites
 
@@ -121,7 +121,12 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 
 - Both panels show side by side at 1280, so the line chooser (Call us panel) and the chat are on screen together. The chat uses the chosen line (`useCaller`: `start('chat', s.line)`).
 - Sources and the status pill are zoomed (1.4 and 1.2) through a constructed style sheet; the page's CSP blocks a `<style>` tag.
-- The two parts are separate browsers. The mux plays them in order, so the wait for the memory job is not in the video.
+- The two parts are separate browsers. Part one ends on a still card; the mux plays the parts in order, so the wait for the memory job is not in the video. Unverified live: that the mux drops part one's still tail (mpdecimate), as the j1 seats rely on.
+
+## Open decisions
+
+- Size: about 7 minutes may pass the 4 MB cap. Raise the cap for j9, or cut chapter 3 (the dispute, about 40 seconds).
+- Chapter 3 shows a hand-over, not an answer. Keep it so A9 is covered in full, or leave the dispute to `j3`.
 
 ## Chapters
 

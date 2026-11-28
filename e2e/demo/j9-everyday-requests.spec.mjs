@@ -264,7 +264,7 @@ test(`${ID} everyday requests and memory: hours, a rate, a dispute, a balance, t
       await c.reply(/./, 'a reply to the preference', b3);
       await n1.point('pref-reply', c.bots.last(), { hold: 2000 });
       await c.endChat('end-chat');
-      await chapterCard(page, n1, { num: 5, title: 'Between chats', subtitle: 'Off the customer\'s screen: the memory service', tag: 'Demo data' }, { say: ['job-1', 'job-2', 'job-wait'] });
+      await chapterCard(page, n1, { num: 5, title: 'Between chats', subtitle: 'Off the customer\'s screen: the memory service', tag: 'Demo data' }, { say: ['job-1', 'job-2', 'job-wait'], keep: true }); // the seat ends on this still card
     });
 
     // off camera: the post-call job for chat 4. The customer seat ends here; the next seat starts when the job has written
@@ -296,8 +296,9 @@ test(`${ID} everyday requests and memory: hours, a rate, a dispute, a balance, t
       await c2.pickLine('line-balance-2', 'Balance and recent activity');
       await c2.ask('ask-balance-2', 'Hello again. What is my balance, please?');
       await c2.verify(['id-2', 'dob-2', 'code-2', 'verified-2']);
-      await c2.settle();
-      await pause(p2, 3000); // the recall pack is fetched in the background once the chat is verified (RECALL_WAIT 5 s)
+      // the balance first, as in chat 4: by then the recall pack (fetched in the background once verified, RECALL_WAIT 5 s) is in the record
+      await c2.reply(BALANCE, 'the balance reply in chat 6', (await c2.bots.count()) - 1);
+      await n2.point('balance-reply-2', c2.bots.last(), { hold: 2000 });
       const b = await c2.ask('ask-recall', 'Do you have a note of how I like my letters sent?');
       const w = await n2.say('wait-reply', { wait: false });
       const r = await c2.reply(/large print|letter/i, 'the recall reply', b);

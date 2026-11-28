@@ -14,7 +14,6 @@
 // (type=password) before that seat's marker; it is never printed, logged or shown.
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { request } from '@playwright/test';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { MIXER_INIT, say as callerSay, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { narrator, loadLines, fixtureRunOk, writeCueLog } from './narrate.mjs';
@@ -30,7 +29,7 @@ const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.se
 const WAV = process.env.DEMO_CALLER_WAV ?? `${REPO}/e2e/demo/wav/caller-loans.wav`; // the committed test caller for the loans line
 const MTLS = process.env.STACK_MTLS ?? '1';
 const SPANS = ['agent_session', 'eou_detection', 'llm_node', 'function_tool']; // livekit-agents span names (voice/agent_activity.py, audio_recognition.py)
-const MASKED = /\[(number withheld|number masked|last four masked|customer)\]/; // synapse/tracing.py mask_text tokens
+const MASKED = /\[number withheld\]/; // synapse/tracing.py mask_text: amounts and long numbers (the line names this token only)
 
 // call ids and trace ids (12+ hex digits, or the short form "Call ab12") are cut to dots plus their last 4 characters as soon as they enter the DOM,
 // so no frame shows a full id and a lit row stays legible. Used on the console and on Langfuse (j1's script)
@@ -125,17 +124,18 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       await nt.point('t-status', t.locator('#term-cmd'), { hold: 1000 });
       await nt.point('t-status-ok', t.locator('#term-out'), { hold: 3000 });
 
-      // the two health routes a browser can read (call-state needs a client certificate under mTLS; memory publishes no host port: both are in status)
-      const hc = await request.newContext({ ignoreHTTPSErrors: !FIXTURES }); // only the status code and the public body are read
-      const health = [];
-      for (const url of [`${CONSOLE}/api/health`, `${LANGFUSE}/api/public/health`]) {
-        if (FIXTURES) { health.push(`GET ${url}\n(dry run: not run)`); continue; }
-        const r = await hc.get(url, { timeout: 15000 });
-        expect(r.status(), `${url} answers 200`).toBe(200);
-        health.push(`GET ${url}\n${r.status()} ${tidy((await r.text()).slice(0, 160))}`);
-      }
-      await hc.dispose();
-      await term(t, { cmd: `curl ${CONSOLE}/api/health\ncurl ${LANGFUSE}/api/public/health`, out: health.join('\n\n') });
+      // the two health routes on host ports, by real curl (call-state needs a client certificate under mTLS; memory publishes no host port: both are in status).
+      // The status code is printed on its own last line (-w); https uses the local CA, as a browser that trusts it does
+      const curls = [[`${CONSOLE}/api/health`], [`${LANGFUSE}/api/public/health`]].map(([url]) => [...(url.startsWith('https') ? ['--cacert', '.pki/ca/ca.crt'] : []), '-sS', '-m', '15', '-w', '\\n%{http_code}', url]);
+      const shown = (args) => `curl ${args.map((a) => (a.includes('%') ? `'${a}'` : a)).join(' ')}`;
+      const health = curls.map((args) => {
+        if (FIXTURES) return '(dry run: not run)';
+        const r = runCmd('curl', args);
+        const code = r.out.trim().split('\n').at(-1);
+        expect(code, `${args.at(-1)} answers 200 (curl exit ${r.code})`).toBe('200');
+        return tidy(r.out);
+      });
+      await term(t, { cmd: curls.map(shown).join('\n'), out: health.join('\n\n') });
       await nt.point('t-health', t.locator('#term-out'), { hold: 2500 });
 
       const certs = FIXTURES ? { out: '(dry run: not run)', code: 0 } : runCmd(`${REPO}/.venv/bin/python`, ['scripts/pki.py', 'status']);
@@ -145,7 +145,7 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       }
       await term(t, { cmd: '.venv/bin/python scripts/pki.py status', out: tidy(certs.out) });
       await nt.point('t-certs', t.locator('#term-out'), { hold: 2500 });
-      await nt.point('t-certs-note', t.locator('#term-cmd'), { hold: 1200 });
+      await nt.point('t-certs-note', t.locator('#term-out'), { hold: 1200 }); // "the dates" are the lit output
       await kase.shot(t, '01-terminal');
     });
 
@@ -180,11 +180,13 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       await w.done();
       const turns = (await getJson(con.context, CONSOLE, `/api/calls/${callId}`)).transcript ?? [];
       expect(turns.some((x) => x.who === 'agent'), 'the assistant answered on this call').toBe(true);
+      expect(turns.filter((x) => x.who !== 'agent').map((x) => x.text).join(' '), 'the test voice was heard asking about loans or rates (the c-ask line says so)').toMatch(/loan|rate|interest|borrow/i);
       const endBtn = callPanel.getByRole('button', { name: 'End call', exact: true });
       await nc.show('c-end', endBtn, async () => { await clearPointer(page); await endBtn.click(); }, { actAt: 2000, hold: 1500 });
       await expect(callPanel.getByText('Call ended').first(), 'the call ended').toBeVisible({ timeout: 30000 });
       await kase.shot(page, '02-call-ended');
       saved = await saveCallAudio(page, kase.dir);
+      await card(page, { title: 'Next: the console', tag: 'Demo data' }, { ms: 1200, keep: true }); // the seat ends on a still card: nothing changes under the next seat
     });
 
     await test.step('3 find it in the console', async () => {
@@ -237,6 +239,7 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       const banner = s.locator('.audit-verify');
       await kase.shot(s, '04-chain');
       await ns.point('s-chain', banner, { hold: 3000 });
+      if (!FIXTURES) await card(s, { title: 'Next: the trace in Langfuse', tag: 'Demo data' }, { ms: 1200, keep: true }); // a still end for this seat
     });
 
     if (!FIXTURES) await test.step('4 read its trace (Langfuse)', async () => {
@@ -254,9 +257,14 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       await l.getByLabel('Email').fill(LF_USER);
       const pw = l.getByLabel('Password');
       await expect(pw, 'the password field masks its value').toHaveAttribute('type', 'password');
-      await pw.fill(readFileSync(LF_PASSWORD_FILE, 'utf8').trim());
-      await l.getByRole('button', { name: /^Sign in$/ }).click();
-      await expect.poll(() => new URL(l.url()).pathname.startsWith('/auth'), { message: 'signed in to Langfuse', timeout: 30000 }).toBe(false);
+      try {
+        await pw.fill(readFileSync(LF_PASSWORD_FILE, 'utf8').trim());
+        await l.getByRole('button', { name: /^Sign in$/ }).click();
+        await expect.poll(() => new URL(l.url()).pathname.startsWith('/auth'), { message: 'signed in to Langfuse', timeout: 30000 }).toBe(false);
+      } catch (e) {
+        await pw.fill('').catch(() => {}); // a failure snapshot must not hold the value
+        throw e;
+      }
       // the agent's spans are exported when its session closes: reload until the trace shows them
       const span = (name) => l.getByText(name, { exact: true }).first();
       await expect(async () => { await l.goto(traceUrl); for (const n of SPANS) await expect(span(n), `span ${n} on the trace`).toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 240000, intervals: [10000] });

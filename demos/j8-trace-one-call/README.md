@@ -12,12 +12,12 @@ A developer checks a local stack: the start commands, `stack.sh status`, two hea
 
 | Chapter | Screen | Proof on screen | demo.md features |
 |---|---|---|---|
-| 1 Start it and check it | Terminal | The three start commands (`setup.sh`, `stack.sh up`, `stack.sh seed`) marked "Not run in this take". Real `stack.sh status` output, every line "running healthy". `GET /api/health` (console) and `GET /api/public/health` (Langfuse), both 200. Real `pki.py status` output: each certificate and its expiry | H2, H3 (read only) |
+| 1 Start it and check it | Terminal | The three start commands (`setup.sh`, `stack.sh up`, `stack.sh seed`) marked "Not run in this take". Real `stack.sh status` output, every line "running healthy". Real `curl` of `/api/health` (console) and `/api/public/health` (Langfuse, with the local CA), both 200. Real `pki.py status` output: each certificate and its expiry | H2, H3 (read only) |
 | 2 Make one call | Customer page | Line "Loans and rates", Call us, "On a call", the test voice's question, the spoken answer, End call, "Call ended" | A4 (as the developer's test call) |
 | 3 Find the call | Console, supervisor | Live wall, Ended, the newest row. The call page: Flow `product_line@vN`, the Path card, Trace id and Open trace, the LLM cost panel. The LLM cost page, By role. The Audit log, Verify chain, "Chain verified." | D1, D2, D10, F9, H1 (the link) |
 | 4 Read its trace | Langfuse | The trace behind Open trace. The session id (the call id, cut to its last 4 by this video). Spans `agent_session`, `eou_detection`, `llm_node` (clicked) and `function_tool`. A value shown as `[number withheld]` | H1 |
 
-The terminal screens are a plain page drawn by the spec. Each one shows a real command and its real output, captured during the take (`execFileSync` from the repo root, read-only commands only), with hex ids and the home folder cut. The start commands are shown and not run: the stack is already up, and a start or a seed changes shared state.
+The terminal screens are a plain page drawn by the spec, not a terminal recording (an owner decision, see Open decisions). Each one shows a real command and its real output, captured during the take (`execFileSync` from the repo root, read-only commands only: `stack.sh status` runs `podman inspect` and `podman port` on the shared VM), with hex ids and the home folder cut. The start commands are shown and not run: the stack is already up, and a start or a seed changes shared state.
 
 The spec asserts each claim: status exits 0 with every line "running healthy"; both health routes 200; `pki.py status` exits 0 and lists expiries; "On a call", an assistant turn in the call's transcript, "Call ended"; the opened call page is this call's; Flow `product_line@v\d+`; Trace id, Open trace and a cost total present; "Chain verified."; the four span names on the trace; no demo customer id (C2001 to C2003) on the trace page.
 
@@ -29,7 +29,7 @@ From livekit-agents 1.8.11 (`uv.lock`): `agent_session` (the whole session), `eo
 
 ### Masking in traces
 
-Synapse masks every exported string that is not on an allow list (`synapse/tracing.py`, `PLAIN_KEYS`, `mask_text`). Ids and counts pass; text is masked: amounts and long numbers become `[number withheld]`, customer ids `[customer]`, a card's last four `[last four masked]`. The session id is the call id, exported as written. There is no user id. The loans answer usually names an amount (the loan bands), so a `[number withheld]` is expected in the `llm_node`. If none is on screen, the spec skips the `l-masked` line and says so: the claim is not narrated without its proof.
+Synapse masks every exported string that is not on an allow list (`synapse/tracing.py`, `PLAIN_KEYS`, `mask_text`). Ids and counts pass; text is masked. Run on sample text: "£10,000" becomes "£[number withheld]", a phone number "[number withheld]", and "my customer id is C2001" becomes "my customer id is C[number withheld]"; a card's last four after "ending" becomes "[last four masked]". The session id is the call id, exported as written. There is no user id. The loans answer usually names an amount (the loan bands), so a `[number withheld]` is expected in the `llm_node`. If none is on screen, the spec skips the `l-masked` line and says so: the claim is not narrated without its proof. The cold open does not mention masking for that reason.
 
 ## What it does not show
 
@@ -86,6 +86,11 @@ From the fixture dry run (frames at each cue plus 1 s):
 - The Trace beat lights Trace id to Open trace as one box. When the call has a Trace ref (the fixture call does), that row sits inside the box. A live call has no Trace ref unless the worker sets one.
 - On the fixture, the cost panel shows "Cost is not available" (no cost fixture). Live, the spec waits for a cost total.
 
+## Open decisions
+
+- The terminal is a page drawn by the spec, with real output captured during the take. A real terminal recording would need a second capture tool and a join step. Accept the drawn page, or ask for a terminal recording.
+- Keep j8 after j6 (it needs j6's chain call), or give j8 its own chain call (j6's setup, about 2 minutes off camera).
+
 ## Chapters
 
 Filled in after the take (first full frame of each chapter card).
@@ -99,7 +104,7 @@ Filled in after the take (first full frame of each chapter card).
 
 ## Trimmed waits
 
-None by editing. The waits fall between screens: the agent's spans reach Langfuse when its session closes, so the spec reloads the trace off camera (up to 4 minutes) before the Langfuse screen's marker. The call's own replies play in full.
+None by editing. Each screen but the last ends on a still card, so the mux can drop its tail (unverified live). The waits fall between screens: the agent's spans reach Langfuse when its session closes, so the spec reloads the trace off camera (up to 4 minutes) before the Langfuse screen's marker. The call's own replies play in full.
 
 ## Voices
 

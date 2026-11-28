@@ -229,7 +229,12 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to").
     `years` keeps a plain year readable ("the 2025 edition") on a line that names no secret, no birth and no "card"/"code" run:
-    only for staff-facing document titles and previews, never for what a caller said."""
+    only for staff-facing document titles and previews, never for what a caller said.
+    Known limit of `years`: the cues are per line, so a year stays readable after a PIN cue on the previous line
+    ("my PIN is" / "the 1990 rule"), after words that are not cues ("secret 1990", "pass 2024", "postcode 2024"), and in any
+    digit form NFKC turns into ASCII (a full-width "２０２５" shows as "2025"). Acceptable only because the callers are the
+    document title and preview (knowledge `docstore._meta` and the console's `DocMasked`, pinned by a test), and the knowledge
+    /documents* routes are console-only and their text is uploaded by an admin. Do not pass it for anything else."""
     text = _normalise(text)
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth

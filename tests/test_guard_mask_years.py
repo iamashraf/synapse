@@ -49,3 +49,16 @@ def test_many_years_on_one_long_line_stay_linear():
     t = time.perf_counter()
     assert mask_display(line, years=True) == line
     assert time.perf_counter() - t < 2
+
+
+def test_years_true_is_passed_only_for_document_titles_and_previews():
+    """The per-line cue limit of years=True is acceptable only for these callers (see redact_keypad's docstring)."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "synapse"
+    found = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+                   if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"years\s*=\s*True", p.read_text(encoding="utf-8")))  # the definer
+    assert found == ["console/masking.py", "knowledge/docstore.py"]
+    users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+                   if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"\bDocMasked\b|\bmask_doc_capped\b", p.read_text(encoding="utf-8")))
+    assert users == ["console/documents_api.py", "console/masking.py"]

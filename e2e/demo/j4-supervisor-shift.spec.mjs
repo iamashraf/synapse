@@ -467,7 +467,9 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await expect(audit).toBeVisible();
       await idsHidden('review');
       await n.point('review-audit', audit, { hold: 1500 });
-      await n.show('score', s.getByRole('region', { name: 'Your score' }), async () => {
+      const yours = s.getByRole('region', { name: 'Your score' });
+      await yours.evaluate((el) => { el.style.zoom = '0.85'; }); // about 650 px tall: at 0.85 the lit region fits between the top bar and the Demo data strip
+      await n.show('score', yours, async () => {
         for (const [item, result] of SCORE) { await s.getByRole('radiogroup', { name: item }).getByRole('radio', { name: result, exact: true }).click(); await pause(s, 400); }
       }, { actAt: 1500, hold: 1200 });
       await expect(s.locator('main').getByText('5 of 5 scored')).toBeVisible();

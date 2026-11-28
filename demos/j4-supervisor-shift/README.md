@@ -105,12 +105,16 @@ Each scored take saves a permanent quality score on its own phone call (see "The
 | Rehearsal 1 | Stopped at chapter 2: `Ready agents` value not found | The tile value is `.stat-v` (shared StatTile) |
 | Rehearsals 2, 3 | Stopped at chapter 3: the agent's Accept on the chat failed | Product defect, fixed on main (below) |
 | Rehearsal 4 | Partial (chapters 1, 4, 5, 6 phone call, 8) behind a temporary guard | `routing-done` lit a screen-reader-only status: it now lights the option marked "(Current)". `queue-agent` names "the agent on shift" (two agents are listed) |
-| Rehearsal 5 | Passed | Silent stretches removed: the desk cleanup runs under the next chapter, a shorter reply, queue checks after their beat, a longer `queue-empty` line. Five lines reworded where the ASR check heard slurred words. Cut-outs: Sent. centred, the own-call note, whole routing options |
-| Rehearsal 6 | Passed, gap check clean apart from call audio | None |
+| Rehearsal 5 | Passed; 6 silent stretches over 3 s | The desk cleanup runs under the next chapter, a shorter reply, queue checks after their beat |
+| Rehearsal 6 | Passed; one silent stretch left (3.6 s before `queue-row`); not muxed or frame-reviewed | A longer `queue-empty` line. Five lines reworded where the ASR check heard slurred words. Cut-outs from the rehearsal 5 frames: Sent. centred, the own-call note, whole routing options |
 | Take 1 (scored, ..b193) | Rejected: the `score` cut-out was taller than the viewport and ran under the top bar | The score region is zoomed to 0.85 for that beat |
 | Take 2 (scored, ..3767) | Rejected: after Save the region re-rendered without the zoom and the `save` light sat on an empty spot for about 1.5 s | The zoom is dropped before Save |
 | Take 3 (scored, ..1afc) | Rejected: 3.3 s silent before `whisper-open` (an offscreen desk-banner check ran before the beat) | That check runs after the beat |
 | Take 4 (scored, ..4953) | Accepted | |
+
+Known on take 4, cosmetic, in every take with this spec: at 1:57 (`alert-page`) the cut-out's bottom edge touches the top of the "Not verified" pill; at 1:24 (`queue-waited`) the cut-out takes in half of the "Waited" header; at 6:22 (`routing-back`) the product's Change routing mode button shows as an empty box for about a second while the switch saves.
+
+`queue-empty` is 22 words (7.2 s), over the 20-word rule of `e2e/tests/demo-narrate.test.mjs`. The test allows that one line, because the recorded take says it; splitting it means a new take and a new permanent score (owner's call).
 
 Also fixed on the way: the lock prep answers the assistant's "Is that okay?" once, and waits for the date field (`isVisible()` does not wait, so chats 2 and 3 had quit early). The mask now hides all-letter refs such as "Call ref EBHD".
 

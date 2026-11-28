@@ -4,7 +4,7 @@
 
 An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. The console warns before the test that it is a real call. Then they roll back to the old steps, publish that, and reject a further draft with a reason. 5 min 18 s (56 lines, 660 words), narrated, one screen.
 
-That is over the 5 minute target with everything covered; it stays one demo. The MP4 is 5.3 MB, so `scripts/check_demo_assets.py` allows 6 MB for j7 (and j5; 4 MB for every other demo).
+That is over the 5 minute target with everything covered; it stays one demo. The MP4 is 5.3 MB, so `scripts/check_demo_assets.py` allows 6 MB for j7 (and j4 and j5; 4 MB for every other demo).
 
 A flow is the script the assistant follows on a phone line. Each version is numbered and kept.
 

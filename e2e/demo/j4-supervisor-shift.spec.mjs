@@ -35,12 +35,12 @@ const SCORE_FOR_GOOD = process.env.DEMO_SCORE === '1'; // the only write that ca
 // the page-load cover (as j3): the mixer's black sync marker is drawn when its recorder starts, the cover sits under it so the video never shows the bare page
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
 // call ids cut to dots plus their last 4 characters as they enter the DOM (j1's mask, widened): 8+ hex digits, the short forms "Call ab12" and
-// "Call ref AB12" (a 4-character token with a digit, so "Call back" stays), and customer ids (C plus 4 digits) to C, dots and the last 2 digits.
+// "Call ref AB12" (any 4 characters after "Call ref"; after a bare "Call", a token with a digit, so "Call back" stays), and customer ids (C plus 4 digits) to C, dots and the last 2 digits.
 // Edits text nodes in place: React keeps references to them. The two Customer ID fields are blurred (their value is not a text node)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
-const SHORT_RE = '\\bCall( ref)? (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
+const SHORT_RE = '\\bCall ref [0-9A-Za-z]{4}\\b|\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b'; // a ref may be all letters ("Call ref EBHD"); a bare "Call" needs a digit, so "Call back" stays
 const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b'; // not the page's own example, "Like C1234"
-const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m, r) => 'Call' + (r || '') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
+const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m) => (m.startsWith('Call ref') ? 'Call ref' : 'Call') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
 const run = () => {
   if (!document.body) return;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

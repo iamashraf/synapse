@@ -2,11 +2,13 @@
 
 > Status: not recorded. Blocked on 2026-11-28 by a product defect: an agent's desk cannot accept a chat (see "Blocking defect"). Four live rehearsals ran on app image 64891d79e0b8 (main 1391d317), none with `DEMO_SCORE`. Chapters 1, 4, 5, 6 (the phone call only) and 8 passed live and were reviewed frame by frame; chapters 2, 3, 7 and the own-call beat of 6 are not yet proven live. No video yet.
 
+A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 741 words), narrated, one screen: the supervisor's console, loaded once.
+
 ## Blocking defect: a chat cannot be accepted on the desk
 
 - Repro: a chat asks for a person. An agent goes Ready and presses Accept on the chat offer. `POST /api/agent/escalations/{eid}/accept` answers 200 and call-state holds the chat as accepted. The desk shows "The offer was not accepted. Try again, or take the next one." and no active chat.
 - Cause: the accept answer's `history` gives the assistant's lines `role: "assistant"` (`synapse/callstate/chat_routes.py` `_ROLE`, used by `staff_escalation.py` `history_of`). The desk parser takes only `caller`, `agent` or `person` (`synapse/console/web/src/api/schemas.ts`, `parseHistoryLine`), so the parse fails. A vitest check confirmed it: `role: 'agent'` parses, `role: 'assistant'` throws. The desk fixtures use `agent`, which is why the fixture dry run passed.
-- Reach: `parseOpenEscalation` (the desk restore after a reload) uses the same line parser, so the supervisor's desk after a take-over is expected to fail the same way. j3 accepts chat offers the same way and is blocked too.
+- Reach: `parseOpenEscalation` (the desk restore after a reload) uses the same line parser, so the supervisor's desk after a take-over is expected to fail the same way. j3 accepts chat offers the same way, so it is expected to be blocked too.
 - Seen in rehearsals 2 and 3, the same banner both times. The fix is product code: fix it, rebuild the stack, then take j4 again.
 
 ## Rehearsal notes (2026-11-28)
@@ -15,11 +17,18 @@
 |---|---|---|
 | 1 | Stopped at chapter 2: `Ready agents` value not found | The stat tile's value is `.stat-v` (the shared StatTile), not `.queue-stat-v` |
 | 2, 3 | Stopped at chapter 3: the agent's Accept on the chat fails (the defect above) | None possible in the spec |
-| 4 | Partial, behind a temporary guard (not committed): chapters 1, 4, 5, 6 (phone call only) and 8 passed; chapter 7 skipped to keep the lock | `routing-done` lit a 1 px screen-reader status ("Routing mode is now ...", `div.sr`) over an empty scrolled page. It now lights the option marked "(Current)" and its line says so. `queue-agent` no longer says "the one agent": Agents lists demo-agent-2 (Offline) too |
+| 4 | Partial, behind a temporary guard (not committed): chapters 1, 4, 5, 6 (phone call only) and 8 passed; chapter 7 skipped to keep the lock | `routing-done` lit a 1 px screen-reader status ("Routing mode is now ...", `div.sr`) over an empty scrolled page. It now lights the option marked "(Current)" and its line says so (checked on the fixture console only). `queue-agent` no longer says "the one agent": Agents lists demo-agent-2 (Offline) too |
 
-From the partial review: the Team and Queue pages list both demo agents, the call page's Call length is real (01:09), the Quality list shows a caller label that is not the call id (a different 4-character tail from the wall's), and the agent desk's first heartbeat after sign-in answers 403 `csrf_invalid` once (minor, no effect on the take). The gap check lists three narration-free stretches over 3 s, each filled by call audio: `agent-turn` to `caller-turn` (5.8 s), `caller-turn` to `stop-listen` (5.8 s), `talking` to `stop` (5.6 s, the whisper).
+From the partial review, for the next take:
 
-A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 748 words), narrated, one screen: the supervisor's console, loaded once.
+- The Team and Queue pages list both demo agents (demo-agent-2 is Offline).
+- The Team tiles now show this day's rehearsal numbers (Service level 0%, speed of answer 00:53, handle time 00:33), not dashes.
+- The call page's Call length is real (01:09).
+- The Quality list shows a caller label, not the call id: its 4-character tail differs from the wall's.
+- The Queue row read "Call ref EBHD" unmasked: the mask wanted a digit in a ref. The mask now cuts any 4 characters after "Call ref" (checked in node, not live).
+- The agent desk's first heartbeat after sign-in answers 403 `csrf_invalid` once. Minor, no effect on the take.
+- The gap check lists three narration-free stretches over 3 s, each filled by call audio: `agent-turn` to `caller-turn` (5.8 s), `caller-turn` to `stop-listen` (5.8 s), and `talking` to `stop` (5.6 s, the whisper).
+- Nobody has listened to the clips. `caller-turn` ("Now the caller.") scored 0.83 on the ASR check, under the 0.85 threshold; listen to it and to the whisper voice before the take.
 
 ## Who it is for
 
@@ -92,6 +101,8 @@ Filled in after the take. Known waits, each covered by a line: the chat reaching
 Length: about 7 minutes, over the strategy's 5 minute target, with every assigned feature covered. It stays one demo (owner ruling). At about 10 KB per second the MP4 may pass 4 MB: the commit that adds the MP4 raises the cap for j4 only to 6 MB in `scripts/check_demo_assets.py`, with its guard test. The cap is not changed before then.
 
 ## Reproduce
+
+From a worktree, point `DEMO_ROSTER` at the main repo's `secrets/demo-roster.md` and `DEMO_CALLERS` at its `.secrets/demo/seed-callers.env`: neither is in a worktree.
 
 ```sh
 export DEMO_OUT=$HOME/synapse-run/demo-out

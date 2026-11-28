@@ -34,6 +34,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import NotConfigured
 from .errors import ApiError
+from .users_api import sees
 
 log = logging.getLogger("synapse.console")
 CHANNEL = "console"
@@ -339,17 +340,18 @@ def _actor(who: Subject) -> str:
 _CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
 
 
-def _namer(request: Request) -> Callable[[str | None, str | None], str | None]:
-    """Shows a console actor `u<id>` (channel console) as that staff user's name, else the actor as stored."""
-    users, seen = request.app.state.ctx.users, {}
+def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
+    """Shows a console actor `u<id>` (channel console) as that staff user's name when the viewer may see that user
+    (users_api.sees), else the actor as stored."""
+    ctx, seen = request.app.state.ctx, {}
 
     def name(actor: str | None, channel: str | None) -> str | None:
         m = _CONSOLE_ACTOR.fullmatch(actor or "") if channel == CHANNEL else None
         if m is None:
             return actor
         if actor not in seen:
-            u = users.get_any(int(m[1]))
-            seen[actor] = u.name if u else actor
+            u = ctx.users.get_any(int(m[1]))
+            seen[actor] = u.name if u and sees(ctx, who.user, u) else actor
         return seen[actor]
     return name
 
@@ -495,7 +497,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
 
     @r.get("/flows", response_model=FlowList)
     def list_flows(request: Request, who: Subject = Depends(require("flows.read"))):
-        reg, items, name_of = _registry(cfg), [], _namer(request)
+        reg, items, name_of = _registry(cfg), [], _namer(request, who)
         with _store_errors():
             pinned = lines.list_lines(cfg.root)
         for name, entry in sorted(reg.flows.items()):
@@ -641,7 +643,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     def get_lines(request: Request, who: Subject = Depends(require("lines.read"))):
         with _store_errors():
             rows, entries = store.audit_rows(cfg.root), lines.list_lines(cfg.root)
-        name_of = _namer(request)
+        name_of = _namer(request, who)
         return {"items": [line_item(e, rows, who, name_of) for e in entries], "next": None}
 
     @r.post("/lines/{line_id}/bind", response_model=LineOut)
@@ -709,11 +711,11 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             try:
                 with _store_errors():
                     item = next((e for e in lines.list_lines(cfg.root) if e["id"] == line_id), None)
-                    out = line_item(item, store.audit_rows(cfg.root), who, _namer(request)) if item else None
+                    out = line_item(item, store.audit_rows(cfg.root), who, _namer(request, who)) if item else None
             except Exception as e:  # the bind is committed: never report failure for it
                 log.error(json.dumps({"event": "bind_response_read_failed", "error_type": type(e).__name__}))
             if out is None:  # answer from what we hold (stamp unknown)
-                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who, _namer(request))
+                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who, _namer(request, who))
                 out["by"] = who.user.name
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})
         return out

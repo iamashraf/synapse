@@ -5,7 +5,7 @@ import stat
 
 import pytest
 
-from console_fixtures import Env, draft, example_graph
+from console_fixtures import PW, Env, draft, example_graph
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import EXAMPLE_V2, add, publish as publish_flow
 from synapse.console.throttle import RateLimit
@@ -264,20 +264,36 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
         ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
     last = json.loads(store._audit_lines(env.root)[-1])
     assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
-    # the stored actor stays u<id>; the list shows the console user's name
-    assert env.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
+    # the stored actor stays u<id>; the list shows the console user's name to a viewer who may see that user
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
 
 
 def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
     env = Env(tmp_path)
     store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root,
                         prompts_root=env.prompts)  # a shell user who happens to be called u<n>
-    assert env.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
     draft(env.admin, example_graph(), base_of(env))
-    assert env.sup.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
+    assert env.admin.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
     gone = Env(tmp_path / "other")  # an id this console does not have falls back to the stored actor
     store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, prompts_root=gone.prompts)
-    assert gone.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
+    assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
+
+
+def test_version_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+    env = Env(tmp_path)
+    env.app.state.ctx.users.add_user("zed", PW, "superuser")
+    zed = env.session("zed")
+    for who in (env.admin, zed):
+        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{who.id}", channel="console", root=env.root,
+                            prompts_root=env.prompts)
+
+    def by(c):
+        return [v["by"] for v in c.get("/api/flows").json()["items"][0]["versions"]]
+    assert by(env.admin) == ["alice", f"u{zed.id}"]  # an admin sees themself, not a superuser (as in Users)
+    assert by(env.sup) == [f"u{env.admin.id}", f"u{zed.id}"]  # a supervisor sees neither
+    assert by(zed) == ["alice", "zed"]
+
 
 
 def test_publish_sha_mismatch_is_409_and_changes_nothing(tmp_path):

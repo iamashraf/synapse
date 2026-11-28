@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from console_fixtures import Env
+from console_fixtures import PW, Env
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
 from synapse.console.flows_api import AdoptResult
 from synapse.flow import lines, store
@@ -40,6 +40,17 @@ def test_list_shape_and_can(tmp_path):
         "main", "Main line", "+442071234567", NAME, "v001", False)
     assert item["can"] == [] and env.admin.get("/api/lines").json()["items"][0]["can"] == ["lines.bind"]
     assert item["by"] == ACTOR and item["bound_at"].endswith("Z")  # from the flow audit trail
+
+
+def test_line_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+    env = env_with_line(tmp_path)
+    env.app.state.ctx.users.add_user("zed", PW, "superuser")
+    zed = env.session("zed")
+    assert bind(zed).status_code == 200 and bind(zed, to="v001", frm="v002").status_code == 200
+
+    def by(c):
+        return c.get("/api/lines").json()["items"][0]["by"]
+    assert (by(zed), by(env.admin), by(env.sup)) == ("zed", f"u{zed.id}", f"u{zed.id}")
 
 
 def test_a_line_never_bound_through_the_trail_has_no_stamp(tmp_path):

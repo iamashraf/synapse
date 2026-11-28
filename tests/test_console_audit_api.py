@@ -68,16 +68,37 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
 
 def test_a_staff_actor_is_shown_by_name_and_found_by_id_or_name(tmp_path):  # mutants: name not resolved, filter on id only
     e = plain(tmp_path)
-    users = e.app.state.ctx.users
-    alice = users.get_any(e.admin.id)
+    su = client(e, "superuser")
+    alice = e.app.state.ctx.users.get_any(e.admin.id)
     for i, actor in enumerate((e.admin.id, alice.staff_id, 999)):  # a user id, a staff id, nobody
         e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:t{i}", "success", reason="ok")
-    rows = {i["resource"]: i for i in e.sup.get("/api/audit?action=tools.canary_set").json()["items"]}
+    rows = {i["resource"]: i for i in su.get("/api/audit?action=tools.canary_set").json()["items"]}
     assert [rows[f"tool:t{i}"]["actor_name"] for i in range(3)] == ["alice", "alice", None]
     assert rows["tool:t0"]["actor"] == str(e.admin.id)  # the stored id is kept for developers
-    by_name = e.sup.get("/api/audit?action=tools.canary_set&actor=alice").json()
-    by_id = e.sup.get(f"/api/audit?action=tools.canary_set&actor={e.admin.id}").json()
+    by_name = su.get("/api/audit?action=tools.canary_set&actor=alice").json()
+    by_id = su.get(f"/api/audit?action=tools.canary_set&actor={e.admin.id}").json()
     assert by_name["total"] == 2 and by_id["total"] == 1
+
+
+def test_a_name_is_shown_only_to_a_viewer_who_may_see_that_user(tmp_path):  # mutant: every user named (no visibility filter)
+    e = plain(tmp_path)
+    users = e.app.state.ctx.users
+    ann, sam = users.get_any(e.agent.id), users.get_any(e.sup.id)
+    for actor in (e.admin.id, e.agent.id, e.sup.id):
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:u{actor}", "success", reason="ok")
+
+    def names(c, q=""):
+        return {i["actor"]: i["actor_name"] for i in c.get(f"/api/audit?action=tools.canary_set{q}").json()["items"]}
+    a, g, s = str(e.admin.id), str(e.agent.id), str(e.sup.id)
+    # a supervisor with no team: only themself; not the admin, not an agent outside their team
+    assert names(e.sup) == {a: None, g: None, s: "sam"}
+    assert e.sup.get("/api/audit?action=tools.canary_set&actor=alice").json()["total"] == 0  # no search by a hidden name
+    team = users.create_team("night", e.sup.id)
+    users.assign_team(e.sup.id, team)
+    users.assign_team(e.agent.id, team)
+    assert names(e.sup) == {a: None, g: "ann", s: "sam"}  # the agents of their own team
+    assert names(client(e, "superuser")) == {a: "alice", g: "ann", s: "sam"}
+    assert ann.name == "ann" and sam.name == "sam"
 
 
 def test_page_size_is_capped_and_filters_apply(tmp_path):  # mutants: le=100 removed, filter ignored

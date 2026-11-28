@@ -125,6 +125,12 @@ def _one(ctx, me: User, uid: int) -> dict:
     return next(_item(ctx, me, u, st, at) for u, st, at in ctx.users.all() if u.id == uid)
 
 
+def sees(ctx, me: User, t: User) -> bool:
+    """Whether `me` may read `t`'s name elsewhere in the console (audit actor, a version's or line's By): themself, or
+    a user the Users page shows them. Login names are half a credential pair."""
+    return t.id == me.id or _visible(ctx, me, t)
+
+
 def _visible(ctx, me: User, t: User) -> bool:
     """Strict chain: superuser sees all; admin only supervisors; supervisor only the agents of their own team (by the target's highest role)."""
     top = authz.highest(me.all_roles)

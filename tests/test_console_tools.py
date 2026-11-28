@@ -178,3 +178,14 @@ def test_the_author_cannot_set_the_canary_share_or_list_of_their_own_tool(env):
     assert [(x["outcome"], x["reason"]) for x in rows(env, "tools.canary_set")][-2:] == [("attempt", "ok"), ("refused", "own_tool_move")]
     assert other.put("/api/tools/lookup_crm/canary", json=body, headers=other.h).status_code == 200
     assert author.put("/api/tools/nope/canary", json=body, headers=author.h).status_code == 404
+
+
+def test_the_tools_list_carries_exactly_these_fields_never_the_author(env):
+    mk(env.admin)
+    keys = {"name", "title", "connector", "state", "builtin", "yours"}
+    items = seat(env).get("/api/tools").json()["items"]
+    assert items and all(set(t) == keys for t in items)
+    assert not any(k in json.dumps(items) for k in ('"by"', "created_by", '"author"'))
+    from pathlib import Path  # the response model is the guard: openapi.json (the web's schema source) says the same
+    spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]
+    assert set(spec["ToolItem"]["properties"]) == keys

@@ -2779,6 +2779,68 @@
         "title": "ToolIn",
         "type": "object"
       },
+      "ToolItem": {
+        "description": "One row of the tools list: the response model drops anything else, so the author's id can never leave.",
+        "properties": {
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "yours": {
+            "title": "Yours",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "connector",
+          "state",
+          "builtin",
+          "yours"
+        ],
+        "title": "ToolItem",
+        "type": "object"
+      },
+      "ToolList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ToolItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ToolList",
+        "type": "object"
+      },
       "ToolOut": {
         "additionalProperties": false,
         "properties": {
@@ -6781,7 +6843,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolList"
+                }
               }
             },
             "description": "Successful Response"

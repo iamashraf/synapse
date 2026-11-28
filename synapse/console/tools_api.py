@@ -117,6 +117,20 @@ class GroundIn(_In):
     policy_text: str = Field(max_length=8000)
 
 
+class ToolItem(BaseModel):
+    """One row of the tools list: the response model drops anything else, so the author's id can never leave."""
+    name: str
+    title: str
+    connector: str | None
+    state: str
+    builtin: bool
+    yours: bool
+
+
+class ToolList(BaseModel):
+    items: list[ToolItem]
+
+
 def _row(r, uid) -> dict:  # `yours`: the reader drafted it, so another admin must move it (ADR 0140); the author's id never leaves
     return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False, "yours": r[4] == uid}
 
@@ -191,7 +205,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         audit(request.app.state.ctx, who.user.id, "connectors.add", f"connector:{body.id}", "refused", "egress_refused")
         raise ApiError(403, "egress_owner_only", "Connectors are registered by the owner from the shell, not in the console.")
 
-    @r.get("/tools")
+    @r.get("/tools", response_model=ToolList)
     def list_tools(who: Subject = Depends(require("tools.read"))):
         with store.tx(db) as c:
             rows = [_row(x, who.user.id) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]

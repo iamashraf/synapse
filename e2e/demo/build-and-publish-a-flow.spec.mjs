@@ -173,41 +173,48 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       await n.show('sim-line', radio.locator('xpath=ancestor::label[1]'), async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
       const startChat = page.getByRole('button', { name: 'Start chat' });
       const warning = page.getByRole('dialog', { name: 'Place a real test call?' });
-      await n.show('start', startChat, async () => { await startChat.click(); await expect(warning).toBeVisible(); }, { actAt: 800 });
-      await expect(warning.getByText(/This is a real call on .+, not a rehearsal\. Every tool in its flow really runs/)).toBeVisible();
+      await n.show('warn', startChat, async () => {
+        await startChat.click(); await expect(warning).toBeVisible();
+        await expect(warning.getByText(/This is a real call on .+, not a rehearsal\. Every tool in its flow really runs/)).toBeVisible();
+        await pointAt(page, warning, { glide: 400 }); // the light follows to the warning as it is read
+      }, { actAt: 800, hold: 2500 });
       const created = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sim/calls');
-      await n.show('warn', warning, async () => {
-        await clearPointer(page); await warning.getByRole('button', { name: 'Place the test call' }).click(); chatOpen = true;
-        callId = (await (await created).json()).call_id;
-        await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
-      }, { actAt: 4600 });
-      expect(callId, 'the simulator returned a call id').toBeTruthy();
+      const place = warning.getByRole('button', { name: 'Place the test call' });
       const box = page.getByLabel('Your message to the bank');
-      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 0 });
+      await n.show('ask', place, async () => {
+        await clearPointer(page); await place.click(); chatOpen = true;
+        callId = (await (await created).json()).call_id; // POST /api/sim/calls answers { call_id, keypad_token, ... }
+        await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
+        await pointAt(page, box, { glide: 400 });
+        await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click();
+      }, { actAt: 1200, hold: 0 }); // hold 0: the typing already ran past the line
+      expect(callId, 'the simulator returned a call id').toBeTruthy();
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
       await n.say('wait'); await n.clearCaption(); // always: the reply streams in for a few seconds even when it starts at once
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
       await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
       await replies.first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
       await n.point('reply', page.getByRole('log', { name: 'Your chat' }), { hold: 2500 });
-      const end = page.getByRole('button', { name: 'End chat' });
-      await n.show('end-chat', end, async () => { await clearPointer(page); await end.click(); chatOpen = false; }, { actAt: 1200 });
     });
 
     await test.step('5 its path', async () => {
+      const end = page.getByRole('button', { name: 'End chat' });
       const row = page.locator(`[data-call-id="${callId}"]`);
-      await n.show('wall', await litNav('Live wall'), async () => {
-        await clearPointer(page); await nav(page, 'Live wall');
+      await n.show('wall', end, async () => {
+        await clearPointer(page); await end.click(); chatOpen = false;
+        await nav(page, 'Live wall');
         await expect(row).toBeVisible({ timeout: 30000 });
+        await expect(row).toContainText(`${FLOW}@${edited.version}`); // the Flow column: flow@version
         await pointAt(page, row, { glide: 400 }); // the light follows to the row as it is named
-      }, { actAt: 1500, hold: 1500 });
-      await expect(row).toContainText(FLOW);
-      await row.click();
+      }, { actAt: 900, hold: 1500 });
       const path = page.getByRole('list', { name: 'Path taken' });
-      await expect(path).toBeVisible({ timeout: 30000 });
-      await expect(page.getByText(`${FLOW}@${edited.version}`)).toBeVisible(); // the Flow fact: the chat ran the published version
-      await expect(path.getByText('help', { exact: true }).first()).toBeVisible(); // one question: the chat stays in help
-      await n.point('path', path, { hold: 2500 });
+      await n.show('path', row, async () => {
+        await clearPointer(page); await row.click();
+        await expect(path).toBeVisible({ timeout: 30000 });
+        await expect(page.getByText(`${FLOW}@${edited.version}`)).toBeVisible(); // the Flow fact: the chat ran the published version
+        await expect(path.getByText('help', { exact: true }).first()).toBeVisible(); // one question: the chat stays in help
+        await pointAt(page, path, { glide: 400 });
+      }, { actAt: 600, hold: 2500 });
     });
 
     await card(page, { title: 'Edit, check, publish, test', subtitle: 'Every version is numbered and fingerprinted', tag: 'Demo data' }, { n, say: 'recap' });

@@ -12,7 +12,7 @@ An admin adds a step to a small call flow. The live check refuses to save while 
 | The live check blocks a gap | The step's Issues list, Save draft off with "Fix 1 error before saving.", help's timeout re-pointed to `escalate_1`, "No problems", "Draft saved.", the Draft pill | FE2 | tbd |
 | Publish with SHA-256 | The bar's SHA tooltip "SHA-256 ...", the publish dialog ("1 step added (escalate_1).", "No caller gets vN yet."), gate checks Passed, Published with the same SHA | FE1, FE4 | tbd |
 | Test it in a chat | Lines: Branch hours and fees switched to the new version; Caller simulator: real-call warning, a question, the reply, End chat | FE5, FE6 | tbd |
-| Its path | Live wall row on `publish_demo_line`, call page "Path taken" with `help`, Flow fact `publish_demo_line@vN` | AG3 (B2), SV2 | tbd |
+| Its path | Live wall row with Flow `publish_demo_line@vN`, call page "Path taken" with `help`, Flow fact `publish_demo_line@vN` | AG3 (B2), SV2 | tbd |
 
 The spec checks each claim through the console API too: the saved draft has `escalate_1` reached by help's timeout, the published version is the edited one with the SHA shown, the line ran the demo flow, the chat ran that version.
 

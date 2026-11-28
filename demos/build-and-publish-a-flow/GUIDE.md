@@ -6,8 +6,21 @@ Redo the demo yourself on the local demo stack. Each step says what to do and wh
 
 - Stack up, see [demo.md](../demo.md) "Before you start". Console: http://127.0.0.1:8900/.
 - Sign in as `demo-admin-sup` (admin and supervisor). The password is in `secrets/demo-roster.md`.
-- You need a flow to edit. The spec seeds `publish_demo_line` (an AI step `help` whose timeout and turn limit go to `bye`). Any small flow of yours with an AI step works. Do not edit a flow callers use.
 - Pick a time when nobody else uses the Branch hours and fees number.
+
+## Seed the flow once
+
+The console has no New flow button. Create `publish_demo_line` from the signed-in browser's developer console (skip this if it exists; it stays for good):
+
+```js
+const { csrf } = await (await fetch('/api/me')).json();
+const agent = { id: 'help', type: 'agent', agent: 'general_help', tools: ['search_knowledge'], max_turns: 200, timeout_s: 1800 };
+const graph = { schema: 1, flow: 'publish_demo_line', start: 'help', description: 'Throwaway flow for the demo Build and publish a flow.',
+  nodes: [agent, { id: 'bye', type: 'end' }], edges: [{ from: 'help', event: 'timeout', to: 'bye' }, { from: 'help', event: 'max_turns', to: 'bye' }] };
+(await fetch('/api/flows/publish_demo_line/drafts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ graph, base: null }) })).status;
+```
+
+Expect `201`. If the flow already has a published version with `escalate_1`, the publish dialog in step 8 will not say "1 step added": first roll back to a version without it and publish that.
 
 ## Edit the flow
 
@@ -30,7 +43,7 @@ Redo the demo yourself on the local demo stack. Each step says what to do and wh
 11. Open **Caller simulator**. Pick **Chat with us**, then the Branch hours and fees line, which now names `publish_demo_line`. Press **Start chat**.
 12. Expect "Place a real test call?". Press **Place the test call**.
 13. Type "What are your branch opening hours?" and press Send. Expect an answer within a minute. Press **End chat**.
-14. Open **Live wall**. Expect your chat, on `publish_demo_line`. Open it. Expect the Flow fact `publish_demo_line@vNNN` and the **Path taken** list with `help`.
+14. Open **Live wall**. Expect your chat, with Flow `publish_demo_line@vNNN`. Open it. Expect the Flow fact `publish_demo_line@vNNN` and the **Path taken** list with `help`.
 
 ## Reset
 

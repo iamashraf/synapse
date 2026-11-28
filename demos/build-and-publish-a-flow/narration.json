@@ -21,13 +21,11 @@
   {"id": "switch", "text": "The dialog says the number switches to a different flow. The admin confirms.", "caption": "Switch the number"},
   {"id": "sim", "text": "Next, the Caller simulator, where staff try a line themselves.", "caption": "Caller simulator"},
   {"id": "sim-line", "text": "The admin picks Chat with us, then the line that now runs this flow.", "caption": "Chat on that line"},
-  {"id": "start", "text": "They press Start chat.", "caption": "Start chat"},
-  {"id": "warn", "text": "The console warns first: this is a real call, and every tool really runs. They place it.", "caption": "Test calls are real calls"},
-  {"id": "ask", "text": "They type a question about branch opening hours and send it.", "caption": "A test question"},
+  {"id": "warn", "text": "They press Start chat. The console warns: this is a real call, and every tool really runs.", "caption": "Test calls are real calls"},
+  {"id": "ask", "text": "They place the test call, then type a question about branch opening hours and send it.", "caption": "A test question"},
   {"id": "wait", "text": "The assistant is working out its answer.", "caption": "Waiting for the answer"},
   {"id": "reply", "text": "And here's the answer, on the line that now runs this flow.", "caption": "The answer"},
-  {"id": "end-chat", "text": "The admin presses End chat.", "caption": "End chat"},
-  {"id": "wall", "text": "On the Live wall, the test chat is listed with its flow.", "caption": "Live wall"},
+  {"id": "wall", "text": "They end the chat. On the Live wall, it's listed with its flow and version.", "caption": "Live wall"},
   {"id": "path", "text": "Its call page shows the path: each step this chat went through.", "caption": "Path taken"},
   {"id": "recap", "text": "So: edit, let the live check catch the gap, publish by fingerprint, then test it.", "caption": "Edit, check, publish, test"}
 ]

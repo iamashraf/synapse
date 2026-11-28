@@ -6,7 +6,7 @@
 // Writes for good: one quality score, only with DEMO_SCORE=1 (no delete). Without it the spec fills in the five items and stops before Save score.
 // Refuses without DEMO_CONFIRM=1, under DEMO_FIXTURES (no fixture path), and unless the stack is empty (no live call, nobody waiting, no alert, no agent Ready).
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
-import { narrator, loadLines } from './narrate.mjs';
+import { narrator, loadLines, loadDurations } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { statusButton, setStatus, callerAsksForPerson, endCallerChat, logWrite } from './desk-common.mjs';
@@ -136,9 +136,16 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       const empty = s.locator('main').getByText('No live calls', { exact: true });
       await expect(empty, 'the wall is empty').toBeVisible();
       const before = await liveIds(context, CONSOLE);
-      await n.point('wall-empty', empty, { hold: 1500 }); // said before the chat starts, so the line is still true while it plays
       chatting = true;
-      await callerAsksForPerson(chat, kase.dir, CALLER); // offscreen: the customer presses "Talk to a person"; the agent is Away, so the chat queues
+      // offscreen: the customer presses "Talk to a person" (the agent is Away, so the chat queues). Started once the clip and its 1.1 s tail end, no hold:
+      // the row (about 1.5 s later) never shows under the lit "No live calls". Rehearsals: after the beat, 4.4 s of quiet; 1.5 s in, the row came
+      // mid-line; at the clip's end, 0.5 s under the fading light
+      const clip = loadDurations(`${kase.dir}/narration`)['wall-empty'] * 1000 + 1100;
+      const asking = pause(s, clip).then(() => callerAsksForPerson(chat, kase.dir, CALLER));
+      asking.catch(() => {}); // awaited below
+      await n.point('wall-empty', empty, { hold: 0 });
+      await n.clearCaption(); // the caption "No live calls" must not stay over the row that comes next
+      await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
       const row = s.locator(`[data-testid="wall-row"][data-call-id="${chatId}"]`);
       await expect(row).toBeVisible({ timeout: 30000 });

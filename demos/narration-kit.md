@@ -99,10 +99,12 @@ writeCueLog(dir, log);
 `cues.json` then has `markers: { customer, supervisor }`, a `seat` on every cue and `chapters: [{ title, start, seat }]`.
 
 ```
-node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,call.webm] --seat supervisor=supervisor.webm [--fade 0.5]
+node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,call.webm] --seat supervisor=supervisor.webm [--fade 0.5] [--cut seat=FROM..TO]
 ```
 
 - Each seat is muxed with its own cues and marker, then the seats play in the order of their markers with a 0.5 s cross-fade (full 1280x720, not side by side). Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
+- A non-final seat ends 0.4 s plus the fade after its last line, so it needs no still end card.
+- `--cut seat=FROM..TO` shows only part of a seat: from the cue FROM (less the fade) to the cue TO. Cue ids may be any seat's; either side may be empty. Use it for a page that must stay open after its part, such as a second desk that keeps a call live.
 - It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.
 - The single-video form (`DIR video.webm out.mp4`) is unchanged.
 

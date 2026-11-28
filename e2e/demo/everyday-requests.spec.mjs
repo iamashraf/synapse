@@ -136,7 +136,8 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const sourced = async (before, what) => {
     const sources = page.locator('.msg.bot').last().getByRole('list', { name: 'Sources' });
     await expect.poll(async () => (await bots.count()) > before && (await sources.count()) > 0 && (await typing.count()) === 0,
-      { message: `${what}: a reply that lists Sources (a reply without them fails the take; it is not retried on camera)`, timeout: 120000, intervals: [300] }).toBe(true);
+      { message: `${what}: a reply that lists Sources (a reply without them fails the take; it is not retried on camera)`, timeout: 120000, intervals: [300] }).toBe(true)
+      .catch(async (e) => { await kase.shot(page, `fail-${what}-no-sources`); throw e; }); // the chat as it stood, before `finally` ends it
     await settle();
     await expect(sources, `${what}: the last reply is the sourced one`).toBeVisible();
     await sources.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -146,6 +147,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const ask = async (id, text) => {
     const live = chatOpen ? null : await liveIds(sup.context, CONSOLE);
     const before = await bots.count();
+    await page.evaluate(() => window.scrollTo(0, 0)); // the chat log in view while the reply arrives (a line pick lower down scrolls it away)
     await typed(id, composer, '#msg', text);
     return { before, call: live ? await newLiveCall(sup.context, CONSOLE, live) : null };
   };

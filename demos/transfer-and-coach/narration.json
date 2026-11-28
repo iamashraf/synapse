@@ -1,0 +1,30 @@
+[
+  {"id": "title", "text": "This is Transfer and coach. The bank, its customers and its staff are made up.", "caption": "Demo data"},
+  {"id": "seat-desk", "text": "First, an agent's desk. The header reads Away: Break.", "caption": "The agent desk"},
+
+  {"id": "ready", "text": "The agent presses Ready.", "caption": "Ready"},
+  {"id": "offer", "text": "A voice call offer. Its summary says the caller asked for a person.", "caption": "Voice call offer"},
+  {"id": "accept", "text": "The agent presses Accept.", "caption": "Accept"},
+  {"id": "join", "text": "Then Join audio, straight away.", "caption": "Join audio"},
+  {"id": "on-call", "text": "The desk says You are on the call.", "caption": "You are on the call."},
+  {"id": "transfer", "text": "To pass the call to another team, the agent presses Transfer.", "caption": "Transfer"},
+  {"id": "transfer-dialog", "text": "The dialog says the customer waits in the new queue, and the agent moves to wrap-up.", "caption": "Transfer to another queue"},
+  {"id": "transfer-pick", "text": "The agent picks the queue Specialists, then confirms with Transfer.", "caption": "Specialists"},
+  {"id": "transferred", "text": "The wrap-up says Transferred to Specialists.", "caption": "Transferred to Specialists."},
+
+  {"id": "seat-sup", "text": "Now the supervisor's screen, on the page of that call.", "caption": "The supervisor's screen"},
+  {"id": "whisper", "text": "Under Monitor this call, the supervisor presses Whisper to agent.", "caption": "Whisper to agent"},
+  {"id": "whisper-open", "text": "Whisper is open. The microphone stays off until Talk.", "caption": "Microphone off until Talk"},
+  {"id": "talk", "text": "The supervisor presses Talk.", "caption": "Talk"},
+  {"id": "talking", "text": "It says You are talking to the agent only. The voice is synthetic.", "caption": "Talking to the agent only"},
+  {"id": "stop", "text": "Then Stop monitoring.", "caption": "Stop monitoring"},
+  {"id": "takeover-press", "text": "Below sits Take over this call. The supervisor presses Take over.", "caption": "Take over this call"},
+  {"id": "takeover-confirm", "text": "The dialog says the agent goes to wrap-up and the supervisor takes the call on the desk.", "caption": "The agent goes to wrap-up"},
+  {"id": "sup-join", "text": "The call opens on the supervisor's own desk. They press Join audio.", "caption": "The supervisor's desk"},
+  {"id": "sup-on-call", "text": "The desk says You are on the call.", "caption": "You are on the call."},
+  {"id": "hand-back", "text": "To finish, the supervisor presses Hand back to AI.", "caption": "Hand back to AI"},
+  {"id": "wrapup", "text": "The wrap-up asks How did it end. Resolved, then Save wrap-up.", "caption": "Wrap-up: Resolved"},
+  {"id": "offline", "text": "The desk now says You are offline.", "caption": "You are offline"},
+
+  {"id": "next", "text": "To try it, sign in to the console as two agents and a supervisor.", "caption": "Try it: Desk and Live wall"}
+]

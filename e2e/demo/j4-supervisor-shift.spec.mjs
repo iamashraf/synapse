@@ -404,8 +404,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.show('whisper', whisper, async () => { await clearPointer(s); await whisper.click(); }, { actAt: 600, hold: 800 });
       await expect(status).toHaveText('Whisper is open. Your microphone is off until you press Talk.', { timeout: 30000 });
       logWrite(kase.dir, 'supervisor whisper started (audited by the server)');
-      await expect(desk.getByText('A supervisor is whispering to you. The caller cannot hear it.'), 'the desk shows the whisper banner').toBeVisible({ timeout: 45000 }); // asserted, not narrated: the desk is not shown
       await n.point('whisper-open', status, { hold: 1500 });
+      await expect(desk.getByText('A supervisor is whispering to you. The caller cannot hear it.'), 'the desk shows the whisper banner').toBeVisible({ timeout: 45000 }); // asserted, not narrated (the desk is not shown); after the beat, so its wait is not a silent stretch
       const talk = panel.getByRole('button', { name: 'Talk', exact: true });
       await n.show('talk', talk, async () => { await clearPointer(s); await talk.click(); }, { actAt: 1200, hold: 800 });
       await expect(talk).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });

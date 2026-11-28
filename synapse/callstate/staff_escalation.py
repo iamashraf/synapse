@@ -505,11 +505,15 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         and the row went back to the queue), and whether a summary went with the offer. Keyed only on the
         vouched X-Staff-User: no parameter names another person, and a user who handled nothing gets the same empty page."""
         def item(e, line):
-            yours, start = e.owner == user, e.live_at or e.accepted_at
-            taken = not yours and bool((e.attachment or {}).get("taken_over"))  # a supervisor took it (ADR 0098); else the connect ran out
+            att, yours = e.attachment or {}, e.owner == user
+            lost = att.get("taken_from")  # the owners a take-over replaced, in order; a row from before the list has only the mark
+            taken = not yours and (user in lost if isinstance(lost, list) else bool(att.get("taken_over")))  # else the connect ran out (R9)
+            took = yours and isinstance(at := att.get("taken_over_at"), (int, float))  # this person took the row over: their part starts then
+            start = at if took else e.live_at or e.accepted_at
+            when = at if took else e.accepted_at or e.queued_at if yours or taken else e.queued_at  # a lapsed connect: the row's queue time
             nxt = eng.store.transfer_of(e.eid) if yours and e.outcome == "transferred" else None
             return {"call": e.call_id[-4:], "channel": "chat" if e.kind == "chat" else "voice", "line": line if isinstance(line, str) else None,
-                    "at": _iso(e.accepted_at or e.queued_at),
+                    "at": _iso(when),
                     "seconds": round(e.ended_at - start) if yours and e.ended_at and start and e.ended_at >= start else None,  # a lost call's length is not this person's
                     "state": "live" if yours and e.state in OPEN_STATES else "ended",  # a row someone else holds now is over for this person
                     "disposition": e.outcome if yours and e.outcome in DISPOSITIONS else None,  # the engine writes other text there too

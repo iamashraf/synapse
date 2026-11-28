@@ -352,7 +352,9 @@ class EscalationEngine:
             base = p or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
             self.store.put_presence(replace(base, display_name=display_name or base.display_name, team=team or base.team,
                                             last_heartbeat=now, left_at=None, left_pages=()))  # a refused move rolls this back
-            e = replace(e, attachment={**(e.attachment or {}), "taken_over": True},
+            att = e.attachment or {}
+            # who lost the row and when: My calls labels each person, not the row (ADR 0141); a second take-over adds to the list
+            e = replace(e, attachment={**att, "taken_over": True, "taken_from": [*att.get("taken_from", []), e.owner], "taken_over_at": now},
                         media_lost_since=None if e.kind == "chat" else now)
             return self._move(op, e, machine.TakeOver(user))
         try:
@@ -396,7 +398,7 @@ class EscalationEngine:
             new = Escalation(eid=_new_eid(), call_id=e.call_id, kind=e.kind, qid=qid, state="queued", priority=e.priority,
                              trigger="transfer", reason=e.reason, queued_at=now, offered_to=None, offer_expires=None,
                              owner=None, accepted_at=None, connect_deadline=None, live_at=None, ended_at=None, outcome=None,
-                             declined_by=(user,), attachment={**{k: v for k, v in (e.attachment or {}).items() if k != "taken_over"},
+                             declined_by=(user,), attachment={**{k: v for k, v in (e.attachment or {}).items() if k not in ("taken_over", "taken_from", "taken_over_at")},
                                          "transferred_from": old.name if old else e.qid,
                                          "transfer_of": e.eid},  # the link a retry is matched on
                              snapshot=snap, max_wait_at=None, last_directive_at=None, media_lost_since=None)

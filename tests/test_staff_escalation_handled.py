@@ -126,3 +126,53 @@ def test_an_accept_whose_connect_ran_out_is_not_connected_never_taken_over(w):
     assert eng.store.get(eid).owner != "ann"
     [row] = get(w).json()["items"]
     assert (row["taken_over"], row["not_connected"], row["state"], row["seconds"]) == (False, True, "ended", None)
+
+
+def test_take_over_is_per_person_a_lapsed_connect_is_not_taken_over_and_the_takers_length_starts_at_the_take_over(w):
+    """A accepts, the connect runs out (R9 requeues the same row); B accepts and goes live; a supervisor takes it from B."""
+    eng = w.app.state.escalation
+    eid = w.offer("amy")
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("amy")).status_code == 200
+    w.t = eng.store.get(eid).connect_deadline + 1  # the connect runs out, well inside the queue's max wait
+    eng.tick()
+    assert eng.store.get(eid).state == "queued" and eng.store.presence("amy").state == "not_ready"  # R9: amy is Away, not offered it again
+    w.ready("bob")
+    eng.tick()
+    assert eng.store.get(eid).offered_to == "bob"
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h("bob")).status_code == 200
+    eng.track_seen(eng.store.get(eid).call_id)
+    w.t += 100
+    assert w.c.post(f"/staff/calls/{eng.store.get(eid).call_id}/take_over", headers=sup(w, "sue", "supervisor"), json={"display_name": "Sue"}).status_code == 200
+    w.t += 40
+    eng.hand_back(eng.store.get(eid).call_id)
+    pick = lambda who: [(i["taken_over"], i["not_connected"], i["seconds"]) for i in get(w, who).json()["items"]]  # noqa: E731
+    assert pick("amy") == [(False, True, None)]
+    assert pick("bob") == [(True, False, None)]
+    assert pick("sue") == [(False, False, 40)]
+
+
+def test_a_second_take_over_keeps_the_first_person_taken_over(w):
+    cid = new_call(w, human=True)
+    assert w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, "sue", "supervisor"), json={"display_name": "Sue"}).status_code == 200
+    assert w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, "tom", "supervisor"), json={"display_name": "Tom"}).status_code == 200
+    assert [(i["taken_over"], i["not_connected"]) for i in get(w).json()["items"]] == [(True, False)]
+    assert [(i["taken_over"], i["not_connected"]) for i in get(w, "sue").json()["items"]] == [(True, False)]
+
+
+def test_after_a_take_over_and_a_transfer_the_new_rows_person_is_timed_from_their_own_call(w):
+    from tests.test_staff_escalation import _spec_queue
+    cid = new_call(w, human=True)
+    eng = w.app.state.escalation
+    _spec_queue(eng)
+    assert w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, "sue", "supervisor"), json={"display_name": "Sue"}).status_code == 200
+    w.ready("bob")
+    old = eng.store.open_escalation_of(cid).eid
+    assert w.c.post(f"/staff/escalations/{old}/transfer", json={"qid": "spec"}, headers=w.h("sue")).status_code == 200
+    new = eng.store.open_escalation_of(cid)
+    assert "taken_over_at" not in (new.attachment or {})  # the marks stay on the row they were made on
+    eng.tick()
+    assert w.c.post(f"/staff/escalations/{new.eid}/accept", headers=w.h("bob")).status_code == 200
+    eng.track_seen(cid)
+    w.t += 70
+    eng.hand_back(cid)
+    assert [(i["taken_over"], i["seconds"]) for i in get(w, "bob").json()["items"]] == [(False, 70)]

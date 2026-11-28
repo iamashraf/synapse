@@ -126,11 +126,18 @@ class VersionOut(_Out):
     by: str
 
 
+class BindingOut(_Out):
+    line: str
+    version: str
+    test_only: bool
+
+
 class FlowOut(_Out):
     name: str
     description: str
     active: str | None
     versions: list[VersionOut]
+    bindings: list[BindingOut]  # the lines pinned to a version of this flow
     can: list[str]
 
 
@@ -471,6 +478,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     @r.get("/flows", response_model=FlowList)
     def list_flows(who: Subject = Depends(require("flows.read"))):
         reg, items = _registry(cfg), []
+        with _store_errors():
+            pinned = lines.list_lines(cfg.root)
         for name, entry in sorted(reg.flows.items()):
             shown = store._active(entry) or _latest(entry)
             with _store_errors():
@@ -480,6 +489,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                           "versions": [{"version": k, "state": v.state, "sha256": v.sha256,
                                         "created_at": created.get(k, v.state_changed_at), "by": v.by}
                                        for k, v in sorted(entry.versions.items())],
+                          "bindings": [{"line": p["id"], "version": p["version"], "test_only": p["exposure"] == "test_only"}
+                                       for p in pinned if p["flow"] == name],
                           "can": _can(who, "flows.draft", "flows.publish")})
         return {"items": items, "next": None}
 

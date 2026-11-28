@@ -9,7 +9,7 @@ from console_fixtures import Env, draft, example_graph
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import EXAMPLE_V2, add, publish as publish_flow
 from synapse.console.throttle import RateLimit
-from synapse.flow import loader, store
+from synapse.flow import lines, loader, store
 
 NAME = "lost_card_line"
 POS = {"front": {"x": 10, "y": 20}, "bye": {"x": 5.5, "y": -3}}
@@ -62,13 +62,28 @@ def test_flow_list_shape_and_can_per_role(tmp_path):
     env = Env(tmp_path, "two")
     r = env.admin.get("/api/flows")
     item = r.json()["items"][0]
-    assert r.json()["next"] is None and set(item) == {"name", "description", "active", "versions", "can"}
+    assert r.json()["next"] is None and set(item) == {"name", "description", "active", "versions", "bindings", "can"}
     assert item["name"] == NAME and item["active"] == "v002" and item["description"].endswith("(v2).")
     assert [v["version"] for v in item["versions"]] == ["v001", "v002"]
     assert set(item["versions"][0]) == {"version", "state", "sha256", "created_at", "by"}
     assert item["versions"][0]["state"] == "retired" and item["versions"][0]["created_at"].endswith("Z")
     assert item["can"] == ["flows.draft", "flows.publish"]
     assert env.sup.get("/api/flows").json()["items"][0]["can"] == []
+
+
+def test_flow_list_names_the_lines_bound_to_each_flow(tmp_path):
+    env = Env(tmp_path, "two")
+    other = EXAMPLE.replace("flow: lost_card_line", "flow: other_line")
+    store.add_candidate("other_line", other, fmt="yaml", actor="tester", channel="shell", root=env.root, prompts_root=env.prompts)
+    store.publish("other_line", "v001", actor="tester", channel="shell", approval=None, reason="ready", root=env.root,
+                  prompts_root=env.prompts)
+    for line, version, exposure in (("main", "v002", "public"), ("test", "v001", "test_only")):
+        lines.bind(line, NAME, version, number=None, label=line, exposure=exposure, actor="tester", channel="shell",
+                   approval=None, root=env.root)
+    items = {i["name"]: i for i in env.sup.get("/api/flows").json()["items"]}
+    assert items[NAME]["bindings"] == [{"line": "main", "version": "v002", "test_only": False},
+                                       {"line": "test", "version": "v001", "test_only": True}]
+    assert items["other_line"]["bindings"] == []
 
 
 def test_empty_registry_lists_nothing(tmp_path):

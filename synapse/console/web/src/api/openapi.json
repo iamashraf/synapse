@@ -292,6 +292,30 @@
         "title": "BindIn",
         "type": "object"
       },
+      "BindingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "test_only": {
+            "title": "Test Only",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "version",
+          "test_only"
+        ],
+        "title": "BindingOut",
+        "type": "object"
+      },
       "CallActions": {
         "properties": {
           "call_id": {
@@ -1268,6 +1292,13 @@
             ],
             "title": "Active"
           },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/BindingOut"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
           "can": {
             "items": {
               "type": "string"
@@ -1296,6 +1327,7 @@
           "description",
           "active",
           "versions",
+          "bindings",
           "can"
         ],
         "title": "FlowOut",

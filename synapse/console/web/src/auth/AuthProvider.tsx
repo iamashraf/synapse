@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { apiQuery, endpoints, isApiError, setCsrfToken, type ApiError, type Me, type Permission } from '@/api';
 import { can, type Resource } from './permissions';
 
@@ -15,7 +15,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const query = useQuery(apiQuery(endpoints.me));
   const { data, refetch } = query;
 
-  useEffect(() => {
+  // a layout effect: it runs before every screen's own effects, so the desk's first heartbeat after sign-in carries the token
+  useLayoutEffect(() => {
     setCsrfToken(data?.csrf);
   }, [data]);
 

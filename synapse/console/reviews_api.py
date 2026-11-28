@@ -174,7 +174,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                 if not isinstance(cid, str) or not CALL_ID.fullmatch(cid):
                     continue
                 done = by.get(cid)
-                rows.append({"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": x.get("line") or "unknown",
+                rows.append({"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": x.get("line") or "unknown",
                              "ended_at": _stamp_ok(x.get("ended_at")) or x.get("step_entered_at") or x.get("started_at"),
                              "verdict": "ok", "flags": [], "review_state": "unreviewed" if done is None else "reviewed", "reviewed_by": done})
             rows = [x for x in rows if state == "all" or x["review_state"] == state]
@@ -199,7 +199,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                         for i in (got or {}).get("items", []) if isinstance(i, dict) and i.get("action") in ACTIONS and i.get("outcome") in ("done", "refused")]
             except (CallStateDown, TypeError, AttributeError):
                 log.warning(json.dumps({"event": "reviews_actions_failed", "call_id": cid}))
-        out = {"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
+        out = {"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
                "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
                "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": None,
                **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role" if not role else "own_call"}

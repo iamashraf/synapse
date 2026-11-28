@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals } from './assistantSchemas';
-import { parseCatalogue, parseFlowList, parseFlowVersion, parseLineList } from './schemas';
+import { parseAcceptHandoff, parseCatalogue, parseFlowList, parseFlowVersion, parseLineList, parseRestore } from './schemas';
 
 const raw = import.meta.glob<string>('/src/api/gatewayShapes/*.json', { query: '?raw', import: 'default', eager: true });
 const body = (name: string): unknown => {
@@ -15,7 +15,16 @@ const body = (name: string): unknown => {
 
 describe('gateway captures', () => {
   it('has every captured body (a stub glob would pass the tests below vacuously)', () => {
-    expect(Object.keys(raw)).toHaveLength(6);
+    expect(Object.keys(raw)).toHaveLength(7);
+  });
+
+  it('parses the desk chat handoff at accept, restore and take-over (tests/test_desk_history_contract.py keeps the capture current)', () => {
+    const desk = body('desk-chat') as Readonly<Record<'accept' | 'mine' | 'take_over', unknown>>;
+    const roles = (handoff: ReturnType<typeof parseAcceptHandoff>) => (handoff.kind === 'chat' ? handoff.history.map((x) => x.role) : []);
+    expect(roles(parseAcceptHandoff(desk.accept))).toEqual(['caller', 'agent', 'caller']);
+    expect(roles(parseAcceptHandoff(desk.take_over))).toEqual(['caller', 'agent', 'caller', 'person']);
+    const open = parseRestore(desk.mine).open;
+    expect(open && roles(open.handoff)).toEqual(['caller', 'agent', 'caller', 'person']);
   });
 
   it('parses the flow list', () => {

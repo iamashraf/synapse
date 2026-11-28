@@ -88,10 +88,10 @@ Entry is the customer page.
 | A6 Keypad fallback | The PIN is typed, never spoken | Fail the voice check, type the PIN | [j2](#recordings) | Caller file | `customer/features/call/Controls.tsx`, ADR 0004 |
 | A7 Chat to call | Switch to a call, keep the details; a check not finished in the chat goes on by voice, then the keypad | In a chat, press Call instead (any line; j2 uses Lost or stolen card) | [j2](#recordings) | Mic or WAVs | `flows/chat_to_call_line/` |
 | A8 Ask for a person | The AI hands over; the page shows the queue place | On "Speak to a person", say "I want a person" | [j3](#recordings) | An agent Ready | `workers/human.py` |
-| A9 Everyday requests | Balance, dispute, replace card, products, loans, general help | Ask for branch hours, a balance, a dispute | [j9](#recordings) | Caller file | `specialists.py`, `workers/front_door.py` |
+| A9 Everyday requests | Balance, dispute, replace card, products, loans, general help; each on its own line | Pick a line: ask for branch hours, a loan rate, a balance; a dispute goes to a person (no tool opens one) | [j9](#recordings); replace card [j1](#recordings) | Caller file | `specialists.py`, `workers/front_door.py` |
 | A10 Feedback | Rating and comment | End the call, rate, send | [j2](#recordings) | None | `customer/features/call/Feedback.tsx` |
 | A11 Forget my voice | A strong_verified caller deletes their voiceprint and consent (not memory; the console erase, F8, deletes both). Unverified live | Reach strong_verified (keypad or birth date), press forget | None: needs `SYNAPSE_VOICE_ENROL=1` on the demo stack, owner decision pending | Re-enrol after | `customer/features/privacy/ForgetVoice.tsx`, ADR 0076 |
-| A12 Memory across calls | Code saves an episode and gated facts; the next verified call recalls them. Unverified live | Call twice as C2001 | [j9](#recordings) | Erasure blocks memory for that caller for 1 hour (`memory/app.py`) | `memory/`, ADR 0100 |
+| A12 Memory across calls | Code saves an episode and gated facts after a verified call; the next strong_verified call recalls them. Unverified live | Chat twice as C2001 (verified in the private field), with a preference in the first | [j9](#recordings) | Erasure blocks memory for that caller for 1 hour (`memory/app.py`): see the j9 take order | `memory/`, ADR 0100 |
 
 ### B. Agents and flows at run time
 
@@ -161,7 +161,7 @@ All rows need a supervisor login.
 | F6 Tool lifecycle | Draft, approve, canary, active; no delete | Move a throwaway tool along | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolDetail.tsx` |
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | [j6](#recordings) | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [j6](#recordings) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
-| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [j6](#recordings) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
+| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [j6](#recordings), [j8](#recordings) (Verify chain only) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
 | F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | [h0](#recordings) | Each login | `api/nav-by-roles.json` |
 | F11 Own settings | Password, theme and density | Open Settings | `/settings` | None | Any login | `features/settings/SettingsScreen.tsx` |
 
@@ -188,7 +188,7 @@ All rows run from a terminal as the operator.
 |---|---|---|---|---|---|
 | H1 Trace one call | One masked trace per call | Place a call, find its session | [j8](#recordings) | Langfuse login. Shared: never reset it | ADR 0012 |
 | H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | [j8](#recordings) | None | tutorial 10 |
-| H3 Certificates and mTLS | Local CA and mTLS on every hop | `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | None | Owner GO: rotation restarts services | ADR 0052 |
+| H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | [j8](#recordings) (expiries only) | Owner GO: rotation restarts services | ADR 0052 |
 | H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | None | Spends model credit | ADR 0026 |
 | H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | None | None | tutorial 08 |
 | H6 States screen | Every UI state on one screen | `/states` | None | Fixture build | `app/routes.ts` |
@@ -206,11 +206,11 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Spec, narration and README ready (fixture dry run, about 6 min); not recorded | E1 to E8 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Spec, narration and README ready (fixture dry run, about 8 min); not recorded. Erase and Verify chain need the owner at the machine; the take makes its own chain call first | B4, D3, F1 to F9, the F10 gate on Privacy. A11 pending an owner decision; D9 is j4's |
 | j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Spec, narration and README ready (fixture dry run, about 5.5 min); not recorded | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
-| j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Not recorded yet | D10, H1, H2 |
-| j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Not recorded yet | A9, A12 |
+| j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Spec, narration and README ready (terminal and console parts dry-run on fixtures; the call and Langfuse live only; about 5 to 6 min); not recorded. Needs `j6`'s chain call first | A4 (the test call), D1, D2, D10, F9 (Verify chain), H1, H2, H3 (expiries only). Not H3 rotation, H4 to H6, OpenTelemetry (see the j8 README) |
+| j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Spec, narration and README ready (live only, about 6 to 7 min); not recorded. Starts at least 1 hour after the last erase of C2001, with no memory facts held (README, take order) | A1, A2, A8 (the queue place), A9 (general help, products and loans, balance and recent activity, dispute handed to a person; replace card is j1), A12, E4, F2 |
 | h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`. j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8, j9 and h0 have none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`. j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8 and j9 have `e2e/demo/<folder>.spec.mjs`; j8 dry-runs on fixtures (terminal and console parts), j9 is live only. h0 has none.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

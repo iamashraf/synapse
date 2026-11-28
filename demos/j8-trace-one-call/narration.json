@@ -4,7 +4,7 @@
   {"id": "title", "text": "Run it and trace one call. Synapse Bank and its callers are fictional.", "caption": "Demo data: a fictional bank"},
   {"id": "problem", "text": "When a call goes wrong, a developer needs its record, its spans and the health of each service.", "caption": "The record, the spans, the health"},
   {"id": "t-start", "text": "From a fresh clone, three commands start it: setup, up, then seed the demo logins.", "caption": "Three commands start it"},
-  {"id": "t-skip", "text": "This take does not run them. The stack is already up.", "caption": "Not run here: the stack is up"},
+  {"id": "t-skip", "text": "This take does not run them. The screens after this show real output, captured during the take.", "caption": "Real output, captured during the take"},
   {"id": "t-status", "text": "Here is the next command: stack status. It lists each container and its health check.", "caption": "stack.sh status"},
   {"id": "t-status-ok", "text": "Each service reads running healthy, and Whisper, the speech to text, too.", "caption": "running healthy"},
   {"id": "t-health", "text": "The console and Langfuse each answer their health route with 200.", "caption": "Health routes: 200"},

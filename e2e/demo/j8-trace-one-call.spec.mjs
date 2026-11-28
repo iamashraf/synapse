@@ -1,4 +1,4 @@
-// Demo j8: run it and trace one call, narrated, the developer's view. Four seats in order: `terminal` (the start commands, real `stack.sh status`,
+// Demo j8: run it and trace one call, narrated, the developer's view. Four seats in order: `terminal` (a drawn page, not a live terminal: the start commands, real `stack.sh status`,
 // health routes and `pki.py status` output captured by this take, shown on a plain page), `caller` (one voice call on Loans and rates, a test WAV
 // as the microphone), `console` (supervisor: the call on the wall, its call page, the LLM cost panel and page, Audit log Verify chain) and
 // `langfuse` (the call's trace: agent_session, eou_detection, llm_node, function_tool; a masked number). Storyboard: demos/j8-trace-one-call/README.md.
@@ -63,7 +63,7 @@ const term = (page, { cmd, out = '', note = '' }) => page.evaluate(([s, L]) => {
   const mk = (parent, css, text, id) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; if (id) e.id = id; parent.append(e); return e; };
   const root = mk(document.body, `position:fixed;inset:0;background:${L.bg};display:flex;align-items:center;justify-content:center;font-family:${L.font};`, '', 'term');
   const box = mk(root, `width:1080px;background:${L.surface};border:1px solid ${L.border};border-radius:12px;box-shadow:0 8px 24px rgba(21,26,25,.16);padding:28px 36px;`);
-  mk(box, `color:${L.muted};font-size:16px;margin-bottom:10px;`, 'Terminal, repo root');
+  mk(box, `color:${L.muted};font-size:16px;margin-bottom:10px;`, 'Real output, captured during this take (repo root)');
   mk(box, `font:600 20px ui-monospace,Menlo,monospace;color:${L.text};white-space:pre-wrap;`, s.cmd.split('\n').map((c) => `$ ${c}`).join('\n'), 'term-cmd');
   if (s.out) mk(box, `font:15px/1.45 ui-monospace,Menlo,monospace;color:${L.text};white-space:pre;margin-top:14px;max-height:440px;overflow:hidden;`, s.out, 'term-out');
   if (s.note) mk(box, `color:${L.accent};font-size:18px;font-weight:600;margin-top:16px;`, s.note, 'term-note');
@@ -107,9 +107,9 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       const px = await t.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize);
       expect(px, 'captions are 22 px').toBe('22px');
       await card(t, { title: 'Run it and trace one call', subtitle: 'Synapse Bank and its callers are fictional.', tag: 'Demo data' }, { n: nt, say: ['title', 'problem'] });
-      await chapterCard(t, nt, { num: 1, title: 'Start it and check it', subtitle: 'The developer\'s terminal' }, { ms: 2400 });
+      await chapterCard(t, nt, { num: 1, title: 'Start it and check it', subtitle: 'Commands and their real output, captured during the take' }, { ms: 2400 });
 
-      await term(t, { cmd: 'scripts/setup.sh\nSTACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh up\nSTACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh seed', note: 'Not run in this take: the stack is already up' }); // docs/tutorial 02 and 04
+      await term(t, { cmd: 'scripts/setup.sh\nSTACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh up\nSTACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh seed', note: 'Not run in this take: the stack is already up. The next screens show real output captured during the take.' }); // docs/tutorial 02 and 04
       await nt.point('t-start', t.locator('#term-cmd'), { hold: 1500 });
       await nt.point('t-skip', t.locator('#term-note'), { hold: 1200 });
 

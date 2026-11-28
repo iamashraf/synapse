@@ -123,10 +123,10 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 - Sources and the status pill are zoomed (1.4 and 1.2) through a constructed style sheet; the page's CSP blocks a `<style>` tag.
 - The two parts are separate browsers. Part one ends on a still card; the mux plays the parts in order, so the wait for the memory job is not in the video. Unverified live: that the mux drops part one's still tail (mpdecimate), as the j1 seats rely on.
 
-## Open decisions
+## Rulings (owner, 2026-11-27)
 
-- Size: about 7 minutes may pass the 4 MB cap. Raise the cap for j9, or cut chapter 3 (the dispute, about 40 seconds).
-- Chapter 3 shows a hand-over, not an answer. Keep it so A9 is covered in full, or leave the dispute to `j3`.
+- j9 stays one demo, dispute chapter included, so A9 is covered in full.
+- Size: the commit that adds `j9-everyday-requests-demo.mp4` raises the cap to 6 MB for j9 only, in `scripts/check_demo_assets.py` and `tests/test_demo_assets_guard.py`. The cap is not changed before then.
 
 ## Chapters
 
@@ -162,7 +162,7 @@ node scripts/demo_narrated_mux.mjs $DEMO_OUT/j9-everyday-requests demos/j9-every
 python3 scripts/check_demo_assets.py
 ```
 
-At about 10 KB per second, 7 minutes lands near 4 MB, the cap in `scripts/check_demo_assets.py`. If the take passes it, the owner decides: raise the cap for j9, or cut chapter 3.
+At about 10 KB per second, 7 minutes lands near 4 MB. The MP4 commit raises the cap to 6 MB for j9 only (see Rulings).
 
 ## Dry run
 

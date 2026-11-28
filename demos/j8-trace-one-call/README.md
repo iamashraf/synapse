@@ -17,7 +17,7 @@ A developer checks a local stack: the start commands, `stack.sh status`, two hea
 | 3 Find the call | Console, supervisor | Live wall, Ended, the newest row. The call page: Flow `product_line@vN`, the Path card, Trace id and Open trace, the LLM cost panel. The LLM cost page, By role. The Audit log, Verify chain, "Chain verified." | D1, D2, D10, F9, H1 (the link) |
 | 4 Read its trace | Langfuse | The trace behind Open trace. The session id (the call id, cut to its last 4 by this video). Spans `agent_session`, `eou_detection`, `llm_node` (clicked) and `function_tool`. A value shown as `[number withheld]` | H1 |
 
-The terminal screens are a plain page drawn by the spec, not a terminal recording (an owner decision, see Open decisions). Each one shows a real command and its real output, captured during the take (`execFileSync` from the repo root, read-only commands only: `stack.sh status` runs `podman inspect` and `podman port` on the shared VM), with hex ids and the home folder cut. The start commands are shown and not run: the stack is already up, and a start or a seed changes shared state.
+The terminal screens are a plain page drawn by the spec, not a live terminal (accepted by the owner, 2026-11-27). The page, the chapter card and the narration say it shows real output captured during the take. Each one shows a real command and its real output, captured during the take (`execFileSync` from the repo root, read-only commands only: `stack.sh status` runs `podman inspect` and `podman port` on the shared VM), with hex ids and the home folder cut. The start commands are shown and not run: the stack is already up, and a start or a seed changes shared state.
 
 The spec asserts each claim: status exits 0 with every line "running healthy"; both health routes 200; `pki.py status` exits 0 and lists expiries; "On a call", an assistant turn in the call's transcript, "Call ended"; the opened call page is this call's; Flow `product_line@v\d+`; Trace id, Open trace and a cost total present; "Chain verified."; the four span names on the trace; no demo customer id (C2001 to C2003) on the trace page.
 
@@ -74,9 +74,9 @@ Synapse Bank and its callers are fictional. A "Demo data" tag is on screen for t
 - Terminal output: hex ids cut the same way, the home folder shown as `~`. The health bodies are the services' public JSON.
 - The Langfuse sign-in happens before that screen's marker, so it is not in the video.
 
-## Candidate defect (not fixed)
+## Open trace under mTLS (fixed)
 
-`scripts/stack.sh up` defaults `CONSOLE_TRACE_URL` to `http://127.0.0.1:3000`, while Langfuse is served over https with `STACK_MTLS=1` (demo.md, Addresses). Open trace may then point at http and not load. The spec does not click the link: it takes the link's path and opens it on `DEMO_LANGFUSE` (default `https://127.0.0.1:3000`). It logs "candidate defect" when the two origins differ. Unverified live.
+`scripts/stack.sh` used to default `CONSOLE_TRACE_URL` to `http://127.0.0.1:3000` while Langfuse is served over https with `STACK_MTLS=1`, so Open trace could point at http and not load. Since this branch `up` and `recreate` default it to https under `STACK_MTLS=1` (`console_trace_url`, tested in `tests/test_stack_setup_cmds.py`). The browser follows the link, so only its scheme and host matter. A running console gets the new value only when it is recreated. The spec still opens the link's path on `DEMO_LANGFUSE` and logs a mismatch, so a console started before the fix does not break the take.
 
 ## Screen checks at 1280 by 720
 
@@ -86,10 +86,11 @@ From the fixture dry run (frames at each cue plus 1 s):
 - The Trace beat lights Trace id to Open trace as one box. When the call has a Trace ref (the fixture call does), that row sits inside the box. A live call has no Trace ref unless the worker sets one.
 - On the fixture, the cost panel shows "Cost is not available" (no cost fixture). Live, the spec waits for a cost total.
 
-## Open decisions
+## Take order
 
-- The terminal is a page drawn by the spec, with real output captured during the take. A real terminal recording would need a second capture tool and a join step. Accept the drawn page, or ask for a terminal recording.
-- Keep j8 after j6 (it needs j6's chain call), or give j8 its own chain call (j6's setup, about 2 minutes off camera).
+1. `j6` first (or at least its chain setup): it makes the one connector tool call the signed chain needs.
+2. Then this take. Before its first frame the spec reads Verify chain and refuses unless it is "verified" (an "empty" chain means `j6` has not run). It makes no chain call of its own (owner ruling, 2026-11-27).
+3. No erase or reseed is needed before or after: the caller is unverified and the call changes no bank data.
 
 ## Chapters
 

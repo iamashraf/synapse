@@ -1,4 +1,5 @@
 // Pacing and caption helpers for the demo specs (same as the ones inside 01-lost-card-chat.spec.mjs).
+import { LOOK } from './cards.mjs'; // a cycle (cards imports ui), safe: LOOK is read only when demoTag runs
 export const pause = (page, ms) => page.waitForTimeout(ms);
 export const THINK = 2500; // a viewer's beat after each agent reply
 // slow, deterministic typing: 55..95 ms per key, no randomness
@@ -39,15 +40,17 @@ export function captionTop(cap, cut, vp, edge = 12) {
 // small "Demo data" tag in the bottom-left corner for the whole video. It sits in a 40 px strip it keeps free at the
 // bottom, so it never covers content: the console shell (.app, 100vh, its own scroll areas) is made that much shorter,
 // and a page that scrolls itself gets that much end padding.
-export const demoTag = (page, text = 'Demo data') => page.evaluate((t) => {
+// Colours: the console's light tokens (LOOK, cards.mjs), not the page's CSS variables: the caller pages have their own
+// teal accent and a dark take would recolour it, and the tag must look the same in every video (j1 to j9).
+export const demoTag = (page, text = 'Demo data') => page.evaluate(([t, look]) => {
   if (document.getElementById('demo-tag')) return;
   const strip = document.createElement('style'); strip.id = 'demo-tag-strip';
   strip.textContent = 'body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}';
   document.head.append(strip);
   const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
-  el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#E4ECFA;color:#1F5BC4;border:1px solid #D5DAD4;font:600 13px system-ui;padding:3px 10px;border-radius:999px';
+  el.style.cssText = `position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:${look.accentBg};color:${look.accent};border:1px solid ${look.border};font:600 13px system-ui;padding:3px 10px;border-radius:999px`;
   document.body.append(el);
-}, text);
+}, [text, LOOK]);
 export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) { // pad: px around the target (default spotPad); a small one keeps the cut-out off neighbouring rows
   await target.scrollIntoViewIfNeeded();
   const b = await target.boundingBox();

@@ -30,3 +30,21 @@ test('the Demo data tag covers no page content: the console shell and a page tha
     await browser.close();
   }
 });
+
+test('the Demo data tag keeps the console light look on a page with its own accent and in dark', async () => {
+  const { demoTag } = await import('../demo/ui.mjs');
+  const { LOOK } = await import('../demo/cards.mjs');
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ colorScheme: 'dark' });
+    await page.setContent('<style>:root{--accent:#6FD0DE;--accent-bg:#0F2F35}</style><p>caller page</p>');
+    await demoTag(page);
+    const got = await page.locator('#demo-tag').evaluate((e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor]; });
+    const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+    assert.deepEqual(got, [rgb(LOOK.accentBg), rgb(LOOK.accent), rgb(LOOK.border)]);
+    assert.deepEqual([LOOK.accentBg, LOOK.accent, LOOK.border], ['#E4ECFA', '#1F5BC4', '#D5DAD4']); // the look j1 to j6 were recorded with
+  } finally {
+    await browser.close();
+  }
+});

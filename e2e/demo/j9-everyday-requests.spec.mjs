@@ -68,6 +68,8 @@ test(`${ID} everyday requests and memory: hours, a rate, a dispute, a balance, t
   const persona = personaFrom(readFileSync(CALLERS, 'utf8'), PERSONA);
   const lifts = fenceLifts(persona.id);
   if (lifts) throw new Error(`refused: ${PERSONA} was erased less than an hour ago, so memory writes are fenced until ${new Date(lifts).toLocaleTimeString()}. Start the take after that (README, take order).`);
+  const held = memRows('SELECT customer_id FROM fact_map').filter((r) => r.customer_id === persona.id).length; // a count only, never the text
+  if (held) throw new Error(`refused: ${PERSONA} already holds ${held} memory fact(s), so chat 6 could not prove it remembers chat 4. Erase ${PERSONA} on the Privacy page, wait an hour, take again (README, take order)`);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band

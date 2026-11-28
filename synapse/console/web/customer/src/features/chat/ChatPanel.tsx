@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { DL_WINDOW_MIN, t } from '../../messages';
+import { DL_WINDOW_MIN, t, type MsgKey } from '../../messages';
 import { isActive, type State } from '../../state/machine';
 import type { Actions } from '../../state/useCaller';
 import { saveBlob } from '../../ui/download';
@@ -10,7 +10,11 @@ import { Alert, Btn, Pill } from '../../ui/parts';
 import { Composer } from './Composer';
 import { Log } from './Log';
 import { SecretField } from './SecretField';
+import type { ErrorCode } from '../../transport/types';
 import { Steps } from './Steps';
+
+/** A refusal or a limit says what happened; anything else is a connection problem. */
+const CHAT_TITLES: Partial<Record<ErrorCode, MsgKey>> = { refused: 'e_refused_h', rate: 'e_rate_h', too_long: 'e_too_long_h' };
 
 export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; actions: Actions; down: boolean; phoneSlot?: ReactNode }) {
   const [endq, setEndq] = useState(false);
@@ -77,7 +81,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         </div>
       </header>
       <Steps expect={state.expect} />
-      {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t(state.error === 'refused' ? 'e_refused_h' : 'err_h')} onDismiss={actions.dismissError} /></div> : null}
+      {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t(CHAT_TITLES[state.error] ?? 'err_h')} onDismiss={actions.dismissError} /></div> : null}
       {queued ? (
         <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
           {position === undefined ? t('q_wait') : t('q_pos', position)}

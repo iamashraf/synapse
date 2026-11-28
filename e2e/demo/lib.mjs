@@ -16,12 +16,14 @@ export { ROLES };
 export const FIXTURES = process.env.DEMO_FIXTURES === '1';
 const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'admin+supervisor' };
 // A ui/ Select is a Base UI combobox: click the trigger, then the option in the portaled list (lookup on the page, not in the trigger). Mirrors synapse/console/web/pw/pick.mjs.
-async function pickIn(page, trigger, option) {
+// dwell: ms the open list stays on screen before the pick, so a viewer can read it (default 0: other demos keep their pacing)
+async function pickIn(page, trigger, option, { dwell = 0 } = {}) {
   await trigger.click();
+  if (dwell) { await option.waitFor({ state: 'visible' }); await page.waitForTimeout(dwell); }
   await option.click();
   await option.waitFor({ state: 'hidden' }); // a closed Select keeps its list mounted, hidden
 }
-export const pickOption = (page, trigger, value) => pickIn(page, trigger, page.locator(`[role="listbox"]:visible [role="option"][data-value="${value}"]`));
+export const pickOption = (page, trigger, value, opts) => pickIn(page, trigger, page.locator(`[role="listbox"]:visible [role="option"][data-value="${value}"]`), opts);
 export const pickOptionByLabel = (page, trigger, label) => pickIn(page, trigger, page.getByRole('option', { name: label, exact: true }));
 export const pickOptionByIndex = (page, trigger, index) => pickIn(page, trigger, page.getByRole('option').nth(index));
 // Call after the first page.goto: live it does nothing (signIn did the work); in fixture mode it switches the in-memory fixture user via the RoleSwitcher's "Fixture user" select.

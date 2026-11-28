@@ -22,7 +22,7 @@
   {"id": "find-change", "text": "Each change is a button. Clicking the added step finds it on the canvas.", "caption": "Find the change"},
   {"id": "added-card", "text": "There it is, with the tag Added.", "caption": "Marked Added"},
   {"id": "publish", "text": "Below the list, the admin presses Publish.", "caption": "Publish"},
-  {"id": "impact", "text": "Before anything changes, the dialog says what is in this version, and how to undo it.", "caption": "What is in it, how to undo"},
+  {"id": "impact", "text": "Before anything changes, the dialog says what is in this version, and that no caller gets it yet.", "caption": "Who it affects"},
   {"id": "confirm-publish", "text": "The admin confirms with Publish.", "caption": "Confirm"},
   {"id": "gate", "text": "Publishing runs the gate checks first. Each reads Passed, so the admin closes the result.", "caption": "Gate checks: Passed"},
   {"id": "lines-page", "text": "To test it, the admin goes to Lines, where each phone number picks its flow.", "caption": "Lines"},

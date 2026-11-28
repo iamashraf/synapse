@@ -20,6 +20,7 @@ const FLOW = FIXTURES ? 'lost_card_line' : J7_FLOW;
 const HELP = FIXTURES ? 'front' : 'help';
 const QUEUE = FIXTURES ? 'cards' : 'general'; // live: a free text name; fixture: a Select with its own queues
 const LINE = process.env.DEMO_LINE ?? (FIXTURES ? 'main' : 'general'); // a public number; live `general` is "Branch hours and fees"
+const DWELL = { dwell: 900 }; // an open list stays 0.9 s so it can be read (j7 only)
 const QUESTION = 'What are your branch opening hours?';
 const REASON = 'Turn limit too low for real calls.';
 const short = (v) => `v${Number(v.slice(1))}`; // formatVersion: v007 -> v7
@@ -98,8 +99,8 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
         else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
-        if (!FIXTURES) await expect(inspector(page).getByRole('list', { name: 'Issues' })).toBeVisible({ timeout: 15000 }); // the server's check opens the Issues list above and pushes the field down
-        await page.waitForTimeout(200); await pointAt(page, queue, { glide: 300 }); // follow the field
+        if (!FIXTURES) await inspector(page).getByRole('list', { name: 'Issues' }).waitFor({ state: 'visible', timeout: 15000 }); // event-driven, not expect's widening poll: the server's check opens the Issues list above and pushes the field down
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await pointAt(page, queue, { glide: 250 }); // after layout: follow the field
       }, { actAt: 1500 });
     });
 
@@ -123,7 +124,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await expect(row).toBeVisible();
       await n.point('timeout-row', row, { hold: 1500 });
       const goesTo = row.getByRole('combobox', { name: 'Goes to', exact: true });
-      await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED), { actAt: 2000 });
+      await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED, DWELL), { actAt: 2000 });
       await expect(connection(page, 'timeout', J7_ADDED)).toBeVisible();
       const none = noProblems(page);
       await expect(none).toBeVisible({ timeout: 15000 });
@@ -159,8 +160,8 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const publish = page.getByRole('group', { name: 'Review actions' }).getByRole('button', { name: /^Publish v\d+$/ });
       await n.show('publish', publish, () => publish.click(), { actAt: 1800 });
       const dialog = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
-      // live /api/flows sends no bindings, so the dialog shows its "does not list phone numbers" line, not "No caller gets vN yet."
       await expect(dialog.getByText(new RegExp(`^1 step added \\(${J7_ADDED}\\)\\.$`))).toBeVisible({ timeout: 15000 });
+      if (!FIXTURES) await expect(dialog.getByText(/^No caller gets v\d+ yet\./)).toBeVisible(); // j7_help_line is bound to no number before the test, so no table
       await expect(dialog.getByText(/^To undo: open Versions, then Roll back to v\d+\.$/)).toBeVisible();
       await n.point('impact', dialog, { hold: 2500 });
       W.guard();
@@ -184,7 +185,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('lines-page', railName, async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000, pad: 12 });
       const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let bind;
-      await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/); }, { actAt: 1500 });
+      await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/, DWELL); }, { actAt: 1500 });
       await expect(bind.dialog.getByText(/This switches it to a different flow\./)).toBeVisible();
       W.guard();
       W.add({ what: 'UI bind', line: LINE, from: orig ?? null, to: { flow: FLOW, version: edited } });
@@ -228,7 +229,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       }, { actAt: 2000 });
       await n.show('restore-pick', page.getByRole('button', { name: `Change the version that ${label} runs` }), async () => {
         await clearPointer(page);
-        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
+        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/, DWELL);
         W.add({ what: 'UI bind (back)', line: LINE, to: usual });
         await back.confirm.click();
         await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold

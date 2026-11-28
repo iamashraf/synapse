@@ -81,6 +81,27 @@ def test_long_poll_wakes_on_insert_fast_and_times_out_empty(tmp_path):
     assert client(app).get(path(call) + "?wait=26", headers=W(call)).status_code == 422
 
 
+def test_ending_the_chat_answers_a_parked_long_poll_409_at_once_and_every_later_poll(tmp_path):
+    """The worker learns the call is over from its own poll: its job ends then, not when LiveKit closes the room."""
+    app = make_app(tmp_path)
+    call = chat_call(app)
+    out = {}
+
+    def poll():
+        t = time.monotonic()
+        r = client(app).get(path(call) + "?wait=10", headers=W(call))
+        out["status"], out["took"] = r.status_code, time.monotonic() - t
+    th = threading.Thread(target=poll)
+    th.start()
+    time.sleep(0.5)
+    t = time.monotonic()
+    assert client(app).post(path(call, "end"), headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    th.join(8)
+    assert out["status"] == 409 and time.monotonic() - t < 1.0
+    assert client(app).get(path(call), headers=W(call)).status_code == 409
+    assert client(app).get(path(call), headers={"Authorization": "Bearer wrong"}).status_code == 403  # the token check first
+
+
 def test_ack_is_monotonic_idempotent_clamped_and_exposed(tmp_path):
     app = make_app(tmp_path)
     c, call = client(app), chat_call(app)

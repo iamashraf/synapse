@@ -199,10 +199,14 @@ class Store:
         else:
             with self.tx():
                 rid = write()
+        self.wake_inbound(call_id)
+        return {"id": rid, "ts": ts}
+
+    def wake_inbound(self, call_id: str) -> None:
+        """Wake the call's parked long-polls: a new row, or the call's end (they then answer 409)."""
         with self._wlock:
             for loop, ev in self._waiters.get(call_id, ()):
                 loop.call_soon_threadsafe(ev.set)
-        return {"id": rid, "ts": ts}
 
     def inbound_after(self, call_id: str, after: int, limit: int = 100) -> list[dict]:
         return [{"id": i, "text": t, "ts": ts, "channel": ch} for i, t, ts, ch in self.conn.execute(

@@ -30,8 +30,9 @@ class ChatReader:
     advancing the cursor (the in-memory cursor still drives the poll)."""
 
     def __init__(self, source: InboundSource, session, post: Callable[[str, str], bool], cursor: int = 0,
-                 item_wait: float = ITEM_WAIT, gate=None):
+                 item_wait: float = ITEM_WAIT, gate=None, on_ended: Callable[[], Awaitable[None]] | None = None):
         self._source, self._session, self._post, self.cursor, self._item_wait = source, session, post, cursor, item_wait
+        self._on_ended = on_ended  # call-state says the call is over (409 ended, 404 gone): the entrypoint ends the job
         self._gate = gate  # the chat verification gate (workers/chat_verify.py), when one runs
         self._kind_of = gate.kind_of if gate is not None else None  # kept after the gate is dropped: a late typed secret is still never a model turn
         self._seen: set[int] = set()  # fed but not confirmed (the item never showed): never fed twice
@@ -41,6 +42,9 @@ class ChatReader:
             try:
                 events = await self._source.chat_inbound(self.cursor, WAIT)
             except Exception as e:  # the type only; the poll is retried
+                if getattr(getattr(e, "response", None), "status_code", None) in (404, 409) and self._on_ended is not None:
+                    log.info("chat inbound: the call has ended")
+                    return await self._on_ended()
                 log.warning("chat inbound poll failed: %s", type(e).__name__)
                 await asyncio.sleep(1)
                 continue

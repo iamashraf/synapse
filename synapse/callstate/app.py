@@ -2482,6 +2482,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(c, action, "allowed", detail)
             if reason == "expired":
                 system(c, "call.end", "expired")
+        store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 

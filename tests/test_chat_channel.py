@@ -1,8 +1,10 @@
 """Worker chat text mode: the channel comes from dispatch metadata only; chat words and no audio; the same safety."""
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from synapse.workers import lines
@@ -478,3 +480,43 @@ def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_e
     ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
     asyncio.run(agent.entrypoint(ctx))
     assert ctx.sids == ["PA_early"] and ctx.client.caller_sid == "PA_early"
+
+
+def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_ending(monkeypatch):
+    """A chat call has no participant to leave the room, so LiveKit would close it only at its empty_timeout (minutes):
+    the worker ends its own job when call-state says the call ended, and posts the last answer record first."""
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx, run_shutdown
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    ended = asyncio.Event()
+
+    class Client(agent.CallStateClient):  # the harness's fake, with the long-poll: parked until the call ends, then 409
+        async def chat_inbound(self, after, wait):
+            await ended.wait()
+            raise httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(409))
+    monkeypatch.setattr(agent, "CallStateClient", Client)
+
+    class Knowledge:  # the agent holding an unposted answer record
+        async def flush_answer(self):
+            if "answer record" not in ctx.events:
+                ctx.events.append("answer record")
+    monkeypatch.setattr(agent, "KnowledgeAgent", Knowledge)
+    shutdown = ctx.shutdown
+    ctx.shutdown = lambda reason="": ctx.events.append(f"shutdown: {reason}") or shutdown(reason)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.session.current_agent = Knowledge()
+        await asyncio.sleep(0.2)
+        assert ctx.shutdown_reason is None  # a live chat keeps its job
+        t = time.monotonic()
+        ended.set()
+        while ctx.shutdown_reason is None and time.monotonic() - t < 3:
+            await asyncio.sleep(0.01)
+        assert ctx.shutdown_reason == "call ended" and time.monotonic() - t < 1
+        await run_shutdown(ctx)  # the job's exit: the record is not posted a second time
+    asyncio.run(go())
+    i = ctx.events.index("answer record")
+    assert ctx.events[i + 1] == "shutdown: call ended" and ctx.events.count("answer record") == 1
+    assert {"save", "closed"} <= set(ctx.events[i + 2:])  # the job's exit still saves the call and reports it closed

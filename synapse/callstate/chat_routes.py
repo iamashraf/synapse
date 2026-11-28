@@ -83,7 +83,10 @@ def router(ctx: Ctx) -> APIRouter:
     @r.get("/calls/{call_id}/chat/inbound")
     async def inbound(call_id: str, request: Request, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
                       authorization: str = Header(""), _gate=ctx.gate("call.chat_read")):
-        ctx.worker_call(call_id, authorization)
+        def ended():  # an ended call answers 409, as the ack does: the worker's reader then ends its job (workers/chat_inbound.py)
+            if ctx.worker_call(call_id, authorization)["state"] == "ended":
+                raise HTTPException(409, "call ended")
+        ended()
         # an agent certificate that is not the active agent's (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
         def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
@@ -94,13 +97,15 @@ def router(ctx: Ctx) -> APIRouter:
             return rows
         ev = asyncio.Event()
         me = (asyncio.get_running_loop(), ev)
-        ctx.store.watch_inbound(call_id, me)  # registered before the re-read: an insert in between is not missed
+        ctx.store.watch_inbound(call_id, me)  # registered before the re-read: an insert (or the end) in between is not missed
         try:
+            ended()
             if not (rows := await read()):
                 try:
                     await asyncio.wait_for(ev.wait(), wait)
                 except asyncio.TimeoutError:
                     pass
+                ended()  # the end wakes the poll too (finish in app.py)
                 rows = await read()
         finally:
             ctx.store.unwatch_inbound(call_id, me)

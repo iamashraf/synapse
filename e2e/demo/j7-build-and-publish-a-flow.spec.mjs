@@ -98,6 +98,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
         else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
+        await page.waitForTimeout(300); await pointAt(page, queue, { glide: 300 }); // the Issues list opens above and pushes the field down: follow it
       }, { actAt: 1500 });
     });
 
@@ -209,7 +210,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const box = page.getByLabel('Your message to the bank');
       await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
-      if (!(await replies.first().waitFor({ timeout: 1000 }).then(() => true, () => false))) { await n.say('wait'); await n.clearCaption(); }
+      await n.say('wait'); await n.clearCaption(); // always: the reply streams in for a few seconds even when it starts at once
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
       await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
       await replies.first().evaluate((e) => e.scrollIntoView({ block: 'start' })); // the log is short at 720 px: show the reply from its first line
@@ -302,7 +303,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const save = saveButton(page);
       await expect(save).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
       W.guard();
-      await n.show('reject-save', save, async () => { await save.click(); await expect(page.getByText('Draft saved.').last()).toBeVisible({ timeout: 20000 }); }, { actAt: 1000 });
+      await n.show('reject-save', save, async () => { await save.click(); await expect(page.getByText('Draft saved.').last()).toBeVisible({ timeout: 20000 }); await clearPointer(page); }, { actAt: 1000 }); // the bar re-renders on save: Save draft moves, so the light goes
       const rejectButton = page.getByRole('toolbar', { name: 'Flow' }).getByRole('button', { name: 'Reject…' });
       await n.show('reject-button', rejectButton, () => rejectButton.click(), { actAt: 2200 });
       const dialog = page.getByRole('dialog', { name: /^Reject .+ v\d+\?$/ });

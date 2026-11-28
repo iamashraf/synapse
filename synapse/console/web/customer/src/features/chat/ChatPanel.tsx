@@ -77,7 +77,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         </div>
       </header>
       <Steps expect={state.expect} />
-      {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
+      {state.error && state.error !== 'wrong_pin' && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t(state.error === 'refused' ? 'e_refused_h' : 'err_h')} onDismiss={actions.dismissError} /></div> : null}
       {queued ? (
         <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
           {position === undefined ? t('q_wait') : t('q_pos', position)}

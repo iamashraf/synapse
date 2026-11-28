@@ -1,0 +1,111 @@
+{
+  "accept": {
+    "eid": "eeeeeeeeeeee",
+    "history": [
+      {
+        "role": "caller",
+        "seq": 0,
+        "text": "I want a person about my card",
+        "ts": "2033-05-18T03:33:20Z"
+      },
+      {
+        "role": "agent",
+        "seq": 1,
+        "text": "Let me get someone",
+        "ts": "2033-05-18T03:33:20Z"
+      },
+      {
+        "role": "caller",
+        "seq": 2,
+        "text": "my number is [number withheld]",
+        "ts": "2033-05-18T03:33:20Z"
+      }
+    ],
+    "history_dropped": 0,
+    "identity": "agent-human-ann",
+    "kind": "chat",
+    "room": "call-cccccccccccccccccccccccccccccccc",
+    "state": "live",
+    "token": null,
+    "ws_url": null
+  },
+  "mine": {
+    "open": {
+      "call_id": "cccccccccccccccccccccccccccccccc",
+      "eid": "eeeeeeeeeeee",
+      "history": [
+        {
+          "role": "caller",
+          "seq": 0,
+          "text": "I want a person about my card",
+          "ts": "2033-05-18T03:33:20Z"
+        },
+        {
+          "role": "agent",
+          "seq": 1,
+          "text": "Let me get someone",
+          "ts": "2033-05-18T03:33:20Z"
+        },
+        {
+          "role": "caller",
+          "seq": 2,
+          "text": "my number is [number withheld]",
+          "ts": "2033-05-18T03:33:20Z"
+        },
+        {
+          "role": "person",
+          "seq": 3,
+          "text": "Hi, I can help",
+          "ts": "2033-05-18T03:33:20Z"
+        }
+      ],
+      "history_dropped": 0,
+      "identity": "agent-human-ann",
+      "kind": "chat",
+      "room": "call-cccccccccccccccccccccccccccccccc",
+      "state": "live",
+      "token": null,
+      "transferred": false,
+      "transferred_to": null,
+      "ws_url": null
+    },
+    "presence": "on_call",
+    "reason": null
+  },
+  "take_over": {
+    "eid": "eeeeeeeeeeee",
+    "history": [
+      {
+        "role": "caller",
+        "seq": 0,
+        "text": "I want a person about my card",
+        "ts": "2033-05-18T03:33:20Z"
+      },
+      {
+        "role": "agent",
+        "seq": 1,
+        "text": "Let me get someone",
+        "ts": "2033-05-18T03:33:20Z"
+      },
+      {
+        "role": "caller",
+        "seq": 2,
+        "text": "my number is [number withheld]",
+        "ts": "2033-05-18T03:33:20Z"
+      },
+      {
+        "role": "person",
+        "seq": 3,
+        "text": "Hi, I can help",
+        "ts": "2033-05-18T03:33:20Z"
+      }
+    ],
+    "history_dropped": 0,
+    "identity": "agent-human-sue",
+    "kind": "chat",
+    "room": "call-cccccccccccccccccccccccccccccccc",
+    "state": "live",
+    "token": null,
+    "ws_url": null
+  }
+}

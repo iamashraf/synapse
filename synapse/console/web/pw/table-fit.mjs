@@ -29,7 +29,21 @@ const uploadLongDocs = async (page) => {
   const all = await page.getByRole('group', { name: 'Topics' }).getByRole('checkbox').evaluateAll((boxes) => boxes.map((b) => b.parentElement.textContent.trim()));
   await upload(page, `z${'-name'.repeat(8)}`, 'Statementsinlargeprintbrailleoraudioforeveryone and more words', all);
 };
-const prepare = { '/knowledge/documents': uploadLongDocs };
+// Users: a team name at the 64-character limit (users_api TEAM_NAME), given to one person.
+const TEAM = 'Customer services complaints and bereavement support north west';
+const longTeam = async (page) => {
+  await page.getByRole('button', { name: 'Teams' }).click();
+  await page.getByLabel('New team name').fill(TEAM);
+  await page.getByRole('button', { name: 'Create team' }).click();
+  await page.getByText(`Team ${TEAM} created.`).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Assign a team to demo-agent-3' }).click();
+  await page.getByRole('combobox', { name: 'Team' }).click();
+  await page.locator('[role="listbox"]:visible').getByRole('option', { name: TEAM }).click();
+  await page.getByRole('button', { name: 'Move demo-agent-3' }).click();
+  await page.getByRole('cell', { name: TEAM }).waitFor();
+};
+const prepare = { '/knowledge/documents': uploadLongDocs, '/users': longTeam };
 const pages = [
   ['admin', '/knowledge/documents'],
   ['admin', '/flows'],
@@ -46,16 +60,18 @@ const scrollsOnPurpose = new Set((process.env.SCROLL_OK ?? '/wall').split(',').f
 
 const browser = await chromium.launch();
 let failed = 0;
-for (const [width, height] of [[1280, 720], [360, 740]]) {
-  for (const [role, path] of pages) {
-    const ctx = await browser.newContext({ viewport: { width, height } });
-    await ctx.clock.setFixedTime(NOW);
-    const page = await ctx.newPage();
-    await page.goto(BASE + '/');
-    await pickFixtureUser(page, role);
-    await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, path);
-    await page.waitForTimeout(900);
-    await prepare[path]?.(page);
+for (const [role, path] of pages) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await ctx.clock.setFixedTime(NOW);
+  const page = await ctx.newPage();
+  await page.goto(BASE + '/');
+  await pickFixtureUser(page, role);
+  await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, path);
+  await page.waitForTimeout(900);
+  await prepare[path]?.(page); // fixture rows live in this page's memory: added once at 1280, then the same page is narrowed to 360
+  for (const [width, height] of [[1280, 720], [360, 740]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
     const r = await page.evaluate(() => {
       const doc = document.documentElement;
       const out = { pageScroll: doc.scrollWidth > doc.clientWidth + 1, tables: [] };
@@ -86,8 +102,8 @@ for (const [width, height] of [[1280, 720], [360, 740]]) {
     }
     if (!r.tables.length) { failed++; console.log(`FAIL ${width} ${role} ${path}: no table (wrong role or page not built?)`); }
     if (r.pageScroll) { failed++; console.log(`FAIL ${width} ${role} ${path}: page scrolls sideways`); }
-    await ctx.close();
   }
+  await ctx.close();
 }
 await browser.close();
 process.exit(failed ? 1 : 0);

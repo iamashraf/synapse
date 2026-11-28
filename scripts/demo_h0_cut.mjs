@@ -47,6 +47,8 @@ export function problems(edl, { lines, probe, durations = null, sourceCaptions =
       const wide = sourceCaptions(it.source).filter((c) => c.length > COVER_CHARS);
       if (wide.length) out.push(`${at}: source captions over ${COVER_CHARS} characters would show past the cover: ${wide.join(' | ')}`);
     } else out.push(`item ${k + 1}: kind must be clip or card`);
+    const line = lines.find((l) => l.id === it.line);
+    if (line && it.caption !== line.caption) out.push(`${at}: caption "${it.caption}" differs from narration.json's "${line.caption}" for line "${it.line}"`);
     if (durations && it.line) {
       const d = durations[it.line];
       if (!isNum(d)) out.push(`${at}: no clip length for line "${it.line}"`);
@@ -65,18 +67,20 @@ export function cuesOf(edl) {
 export const totalSeconds = (edl) => edl.items.reduce((s, it) => s + itemSeconds(it), 0);
 export const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-// ffmpeg args for the picture plus the mixed narration. frames[k]: the card PNG or the caption overlay PNG of item k.
-export function cutArgs({ edl, frames, mix, out, file = sourceFile }) {
-  const ins = [], f = [], norm = 'fps=10,scale=1280:720,setsar=1,format=yuv420p,setpts=PTS-STARTPTS';
+// ffmpeg args for the picture plus the mixed narration. caps[k]: item k's caption overlay PNG; cards[k]: card k's full-frame PNG.
+export function cutArgs({ edl, caps, cards, mix, out, file = sourceFile }) {
+  // fps before trim: the sources are variable frame rate (mpdecimate), so a seek or a trim on the raw frames is off by up to a held frame's length
+  const ins = [], f = [], look = 'setpts=PTS-STARTPTS,scale=1280:720,setsar=1,format=yuv420p';
   let n = 0;
   edl.items.forEach((it, k) => {
     if (it.kind === 'card') {
-      ins.push('-loop', '1', '-framerate', '10', '-t', String(it.seconds), '-i', frames[k]);
-      f.push(`[${n++}:v]${norm}[s${k}]`);
-      return;
+      ins.push('-loop', '1', '-framerate', '10', '-t', String(it.seconds), '-i', cards[k], '-i', caps[k]);
+      f.push(`[${n}:v]fps=10,trim=duration=${it.seconds},${look}[c${k}]`);
+    } else {
+      ins.push('-an', '-i', file(it.source), '-i', caps[k]);
+      f.push(`[${n}:v]fps=10,trim=start=${it.start}:end=${it.end},${look}[c${k}]`);
     }
-    ins.push('-ss', String(it.start), '-t', String(+(it.end - it.start).toFixed(3)), '-an', '-i', file(it.source), '-i', frames[k]);
-    f.push(`[${n}:v]${norm}[c${k}]`, `[c${k}][${n + 1}:v]overlay=0:0[s${k}]`);
+    f.push(`[c${k}][${n + 1}:v]overlay=0:0[s${k}]`);
     n += 2;
   });
   f.push(`${edl.items.map((_, k) => `[s${k}]`).join('')}concat=n=${edl.items.length}:v=1:a=0[v]`);
@@ -117,16 +121,19 @@ export async function run(argv) {
   const { renderFrames } = await import('../e2e/demo/h0-frames.mjs');
   const tmp = mkdtempSync(join(tmpdir(), 'h0-cut-'));
   try {
-    const text = Object.fromEntries(lines.map((l) => [l.id, l.caption ?? '']));
-    const frames = edl.items.map((_, k) => join(tmp, `f${k}.png`));
-    await renderFrames(edl.items.map((it, k) => (it.kind === 'card'
-      ? { file: frames[k], card: { title: it.title, subtitle: it.subtitle, kicker: it.kicker, tag: it.tag } }
-      : { file: frames[k], caption: { text: text[it.line] ?? '', band: it.band } })));
+    const caps = edl.items.map((_, k) => join(tmp, `cap${k}.png`)), cards = edl.items.map((_, k) => join(tmp, `card${k}.png`));
+    await renderFrames([
+      ...edl.items.map((it, k) => ({ file: caps[k], caption: { text: it.caption ?? '', band: it.band ?? 'top' } })),
+      ...edl.items.flatMap((it, k) => (it.kind === 'card' ? [{ file: cards[k], card: { title: it.title, subtitle: it.subtitle, kicker: it.kicker, tag: it.tag } }] : [])),
+    ]);
     const { clips, duck } = layout(cuesOf(edl), durations, wavs);
     const mix = join(tmp, 'narration-mix.wav');
     if (spawnSync('ffmpeg', ['-v', 'error', ...mixArgs({ clips, duck, out: mix })], { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg mix failed');
-    if (spawnSync('ffmpeg', cutArgs({ edl, frames, mix, out }), { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg cut failed');
+    if (spawnSync('ffmpeg', cutArgs({ edl, caps, cards, mix, out }), { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg cut failed');
   } finally { rmSync(tmp, { recursive: true, force: true }); }
+  const got = Number(spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out], { encoding: 'utf8' }).stdout);
+  const want = Math.round(totalSeconds(edl) * 10);
+  if (Math.abs(got - want) > 1) throw new Error(`${out} has ${got} frames, expected ${want}: a segment came out the wrong length`);
   let t = 0;
   for (const it of edl.items) { console.log(`${fmt(t)} ${it.kind === 'card' ? `card: ${it.title}` : `${it.source} ${it.start}-${it.end}`} (${it.line})`); t += itemSeconds(it); }
   console.log(`wrote ${out}`);

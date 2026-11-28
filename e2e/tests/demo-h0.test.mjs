@@ -34,10 +34,11 @@ test('h0 EDL: every line used once, every feature group A to H named, only place
   assert.ok(!ps.some((p) => p.includes('j7-build')), 'j7 is recorded and its clip is inside it');
 });
 
-test('h0 check: a time past the source, a line longer than its item, a duplicate line and a wide source caption all fail', () => {
+test('h0 check: a time past the source, a line longer than its item, a duplicate line, a caption that drifts from narration.json and a wide source caption all fail', () => {
   const one = (items) => ({ lead: 0.3, quiet: 1, items });
   const clip = { kind: 'clip', source: 's', at_line: 'x', start: 5, end: 9, band: 'top', line: 'a' };
   const L = [{ id: 'a', text: 'Hi.' }];
+  assert.match(problems(one([{ ...clip, caption: 'Old' }]), { lines: [{ ...L[0], caption: 'New' }], probe })[0], /caption "Old" differs/);
   assert.deepEqual(problems(one([clip]), { lines: L, probe }), []);
   assert.match(problems(one([clip]), { lines: L, probe: () => 8 })[0], /past the source's 8.00 s/);
   assert.match(problems(one([clip]), { lines: L, probe, durations: { a: 3 } })[0], /needs 4.30 s/);
@@ -47,14 +48,14 @@ test('h0 check: a time past the source, a line longer than its item, a duplicate
   assert.match(problems(one([clip]), { lines: L, probe, sourceCaptions: () => ['x'.repeat(45)] })[0], /over 44 characters/);
 });
 
-test('h0 cut: cards loop a PNG, clips seek their source and take a caption overlay, all joined with hard cuts and the narration mix', () => {
+test('h0 cut: cards loop a PNG, clips trim their source, each takes a caption overlay, all joined with hard cuts and the narration mix', () => {
   const e = { lead: 0.3, items: [{ kind: 'card', title: 'T', seconds: 4, line: 'a' }, { kind: 'clip', source: 's', start: 2, end: 5.5, band: 'top', line: 'b' }] };
   assert.deepEqual(cuesOf(e), [{ id: 'a', at: 0.3 }, { id: 'b', at: 4.3 }]);
   assert.equal(totalSeconds(e), 7.5);
-  const args = cutArgs({ edl: e, frames: ['/f/card.png', '/f/cap.png'], mix: '/f/mix.wav', out: '/o.mp4', file: (s) => `/src/${s}.mp4` });
+  const args = cutArgs({ edl: e, caps: ['/f/cap0.png', '/f/cap1.png'], cards: ['/f/card.png'], mix: '/f/mix.wav', out: '/o.mp4', file: (s) => `/src/${s}.mp4` });
   const fc = args[args.indexOf('-filter_complex') + 1];
-  assert.match(fc, /\[0:v\]fps=10.*\[s0\];\[1:v\]fps=10.*\[c1\];\[c1\]\[2:v\]overlay=0:0\[s1\];\[s0\]\[s1\]concat=n=2:v=1:a=0\[v\];\[3:a\]/);
-  assert.deepEqual(args.slice(args.indexOf('/src/s.mp4') - 6, args.indexOf('/src/s.mp4') + 1), ['-ss', '2', '-t', '3.5', '-an', '-i', '/src/s.mp4']);
+  assert.match(fc, /\[0:v\]fps=10,trim=duration=4,.*\[c0\];\[c0\]\[1:v\]overlay=0:0\[s0\];\[2:v\]fps=10,trim=start=2:end=5.5,.*\[c1\];\[c1\]\[3:v\]overlay=0:0\[s1\];\[s0\]\[s1\]concat=n=2:v=1:a=0\[v\];\[4:a\]/);
+  assert.ok(!args.includes('-ss'), 'no input seek: fps runs before trim on the variable frame rate source');
   assert.equal(args[args.indexOf('-t', args.indexOf('/f/mix.wav')) + 1], '7.500');
   assert.ok(!fc.includes('xfade'), 'hard cuts');
 });

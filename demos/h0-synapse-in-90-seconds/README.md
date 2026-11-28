@@ -21,7 +21,7 @@ Every source demo accepted by the owner, with its MP4 committed as `demos/<id>/<
 | j4 A supervisor's shift | Not recorded | 1 |
 | j5 Answers from approved documents | Not recorded | 1 |
 | j6 What the AI may do, and the record | Not recorded | 3 |
-| j7 Build and publish a flow | Recorded 2026-11-28 | 1 (times set: 137.3 to 144.2 s) |
+| j7 Build and publish a flow | Recorded 2026-11-28 | 1 (times set: 137.0 to 144.0 s) |
 | j8 Run it and trace one call | Not recorded | 1 |
 
 j9 is not a source (see What it does not show). Tools: ffmpeg and ffprobe, Node, `e2e/node_modules` with Playwright's Chromium (cards and captions are drawn by `e2e/demo/cards.mjs` in a headless page).
@@ -57,11 +57,11 @@ Times are filled in after the cut (`render` prints them). Each clip starts at th
 `scripts/demo_h0_cut.mjs` reads `edl.json` and `narration.json`, then writes one MP4: 1280 by 720, 10 fps, Opus 16k mono, the same settings as `scripts/demo_narrated_mux.mjs`.
 
 - Clips: the source's picture only. Its narrator and call audio are dropped.
-- Captions: each h0 caption is an opaque band 560 px wide, drawn over the source's own caption. `band` says where that caption sits (top or bottom). The check fails if a source has a caption over 44 characters, which would show past the band.
-- Cards: drawn by `e2e/demo/cards.mjs`, the same look as the other demos.
+- Captions: each h0 caption is an opaque band 560 px wide, drawn over the source's own caption. `band` says where that caption sits (top or bottom). Cards get a caption too, at the top. The check fails if a source has a caption over 44 characters, which would show past the band, or if an item's `caption` differs from its line's caption in `narration.json`.
+- Cards: drawn by `e2e/demo/cards.mjs` in the console's IBM Plex Sans, the same look as the other demos.
 - Narration: each h0 line starts 0.3 s into its item. The check fails unless 0.3 s + the clip + 1.0 s of quiet fits the item.
-- Hard cuts between items, no cross-fades.
-- The "Demo data" tag stays in view: it is in every source frame, and on both cards.
+- Hard cuts between items, no cross-fades. The sources are variable frame rate, so each clip is set to 10 fps before it is trimmed; `render` fails if the output's frame count is not its length times 10.
+- "Demo data": the title card names the data fictional. The story specs put the Demo data tag on every page they film (j7's frames show it); confirm it in each new source.
 
 ## Fill in the times
 
@@ -70,7 +70,7 @@ For each clip with `null` times, once its source is accepted:
 1. Find the `at_line` cue on the source MP4. One seat: `(cue start - marker) / 1000 - 0.6` s from the take's `cues.json`. Two or more seats: add the earlier seats' lengths, minus 0.5 s per fade (`chapterTimes` in `scripts/demo_narrated_mux.mjs`).
 2. Set `start` at that cue, or up to 0.5 s before it if the proof appears earlier.
 3. Set `end` before the next chapter card. The item must hold the h0 line, so make it at least 0.3 s + the clip + 1.0 s long.
-4. Read frames at the start, middle and end. Check the named thing is lit and the source caption stays in `band`.
+4. Read frames at the start, middle and end. Check the named thing is lit, the source caption stays in `band`, and the h0 band covers no lit target.
 
 ## Render
 
@@ -84,11 +84,18 @@ python3 scripts/check_demo_assets.py
 
 `check` lists every placeholder time, missing source and line that does not fit. `render` runs the same check and refuses on any problem.
 
-Verified 2026-11-28, offline, with no stack: a sample EDL (title card, two j7 clips, one per caption band, end card) was rendered from the committed j7 MP4 with j7's own narrator clips as stand-ins. The output was 24.3 s, 1280 by 720, 10 fps, one mono Opus track. Frames showed both source captions covered, the cards in the house look and the Demo data tag in view. Silence before each line and voice 0.3 s into each item were confirmed by `volumedetect`.
+Verified 2026-11-28, offline, with no stack. A sample EDL was rendered from the committed j7 MP4: a title card, three j7 clips and the end card, 27.9 s. Stand-in audio was j7's own narrator clips; the h0 lines have not been synthesised.
+
+- Output: 1280 by 720, 10 fps, 279 frames (27.9 s times 10), one mono Opus track. About 12 KB a second, so 90 s is about 1.1 MB.
+- Top band: the source captions "Gate checks: Passed" and "Changed, tested, published, rolled back" (39 characters) were fully covered.
+- Bottom band: rendered and drawn in place. That j7 range has its caption at the top, so the bottom band was not tested against a source caption.
+- Cuts: the first and last frame of each clip matched the source frame at the same time (PSNR 41 to 51 dB), so no clip is a frame long or short. An earlier build seeked the input and came out long (35 frames for a 2.5 s range); setting the frame rate before the trim fixed it.
+- Audio: silence before each line and voice from 0.3 s into each item (`volumedetect`). Source audio dropped.
+- Cards: Plex, matched by eye against j7's own cold-open card.
 
 ## Length
 
-220 words at the Orpheus pace of j7 (about 48 ms a character) is about 57 s of voice. With 1.3 s around each of 15 lines and the holds, that is about 90 s. That is 147 words a minute, over the strategy's 110. The brief asked for about 220 words; the owner decides (below).
+j7's Orpheus clips run 61 ms a character (214 s for 660 words). At that pace h0's 220 words are about 73 s of voice. With 1.3 s around each of 15 lines that is about 92 s before any hold on a proof, so likely 95 to 100 s. That is over 130 words a minute; the strategy asks for 110 or fewer. The brief asked for about 220 words; the owner decides (below).
 
 ## What it does not show
 
@@ -113,10 +120,10 @@ Synapse Bank and its customers are fictional. The title card says so, and the so
 |---|---|---|
 | Cut from j1 to j4 | Cut from j1 to j8 | The owner rule: name every feature area, and only from footage that shows it |
 | A 2 s card at each chapter and seat change | The seat leads each caption ("Supervisor: ...") | The seat changes at almost every clip; cards would take a quarter of the 90 s |
-| 110 words a minute | About 147 | The brief's 220 words |
+| 110 words a minute | Over 130 | The brief's 220 words |
 
 ## Open owner decisions
 
-1. Pace: keep 220 words (about 147 a minute), or cut to about 165 to meet the house 110.
+1. Length and pace: keep 220 words (likely 95 to 100 s, over 130 words a minute), or cut to about 175 words for 90 s (the house 110 a minute needs about 165).
 2. G8 Overview page: leave it without a demo, or add a beat for it to a story demo (j6 or j8) so h0 can cut it.
 3. j9: add one memory clip (`recall-reply`, about 6 s), or leave memory to j9 alone.

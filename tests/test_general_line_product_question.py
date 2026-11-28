@@ -5,6 +5,8 @@ could only give up and call request_human, which spoke the "no one on the team f
 step has. The scripted model below does what that refusal lets it do: transfer to a team the refusal names, or give up."""
 import shutil
 
+import pytest
+
 from fake_llm import FakeLLM, call, say
 from session_harness import harness
 from test_knowledge_agents import FakeKnowledge, ok, psg
@@ -43,7 +45,8 @@ def general_line(tmp_path):
     return root
 
 
-def test_a_voice_mortgage_rate_question_on_the_general_line_reaches_general_help_with_a_cited_answer(tmp_path):
+def test_a_voice_mortgage_rate_question_on_the_general_line_reaches_general_help_with_a_cited_answer(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")  # as live: before the fix this call said ESCALATION["nobody"] (nobody signed in)
     model = RefusalReader([call(QM, "transfer", target="products_loans"),
                            say(CONTINUE, "A 2 year fix up to 75% LTV is 4.49% [1].")])
     h = harness(tmp_path, engine=True, flows_root=general_line(tmp_path), llm=model)  # channel voice, unverified
@@ -60,3 +63,19 @@ def test_a_voice_mortgage_rate_question_on_the_general_line_reaches_general_help
     assert transfer_line("general_help") in said
     assert [q for q, _ in fk.calls] == [QM]  # the question asked at the front door, searched once
     assert said[-1].startswith("A 2 year fix up to 75% LTV is 4.49%.")
+
+
+@pytest.mark.parametrize("asked", ["My husband died last month, what are your mortgage rates?",
+                                   "I was scammed out of my savings, what are your mortgage rates?",
+                                   "I have a disability, what are your mortgage rates?"])
+def test_a_regulated_question_sent_on_by_the_refusal_still_gets_the_human_offer(tmp_path, asked):
+    """Before the fix a refused transfer on this line ended at request_human; now it reaches general_help, which must still
+    offer a person for a regulated topic (bereavement, fraud, vulnerability)."""
+    model = RefusalReader([call(asked, "transfer", target="products_loans"),
+                           say(CONTINUE, "A 2 year fix up to 75% LTV is 4.49% [1].")])
+    h = harness(tmp_path, engine=True, flows_root=general_line(tmp_path), llm=model)
+    h.deps.knowledge = FakeKnowledge({asked: MORTGAGE}).client(h.call_id, "front_door")
+    h.run(asked)
+    settle_posts(h)
+    assert type(h.session.current_agent) is GeneralHelp
+    assert REGULATED_OFFER in " ".join(h.assistant_texts())

@@ -214,6 +214,19 @@ class EscalationStore:
             (user, user, customer_id, customer_id)).fetchone() is not None
 
     @_guard
+    def handled_by(self, user: str, limit: int, offset: int) -> tuple[list[tuple[Escalation, str | None]], int]:
+        """The escalations `user` owned (in the history, or as the row's current owner), newest accept first, each with its
+        call's flow line, and how many there are. Reads call-state's calls, which share this connection."""
+        total = self.conn.execute("SELECT COUNT(*) FROM (SELECT eid FROM escalation_owners WHERE user = ? "
+                                  "UNION SELECT eid FROM escalations WHERE owner = ?)", (user, user)).fetchone()[0]
+        rows = self.conn.execute(
+            "SELECT e.*, CASE WHEN json_valid(c.flow) THEN json_extract(c.flow, '$.line') END FROM escalations e "
+            "LEFT JOIN calls c ON c.id = e.call_id WHERE e.eid IN (SELECT eid FROM escalation_owners WHERE user = ? "
+            "UNION SELECT eid FROM escalations WHERE owner = ?) "
+            "ORDER BY COALESCE(e.accepted_at, e.queued_at) DESC, e.eid LIMIT ? OFFSET ?", (user, user, limit, offset)).fetchall()
+        return [(_esc(r[:-1]), r[-1]) for r in rows], total
+
+    @_guard
     def last_of_call(self, call_id: str) -> Escalation | None:
         """The call's newest escalation, in any state."""
         r = self.conn.execute("SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1", (call_id,)).fetchone()

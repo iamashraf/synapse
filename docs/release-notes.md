@@ -2,6 +2,22 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## My calls (branch `feat/gaps-final`)
+
+`/desk/calls` is a real page: the signed-in agent's or supervisor's own handled calls (ADR 0141).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| New call-state route | `GET /staff/escalations/handled`, console identity only (rule P4D). The policy hash changes | Rebuild and restart call-state, the console and every service that checks the policy hash together |
+| New console route | `GET /api/agent/calls` (`desk.handle`), 20 reads a minute per session, first view audited | None |
+| Navigation | Supervisors now see My calls | None |
+
+### Rollback
+
+Redeploy the previous images together. Nothing is stored differently.
+
 ## Tools separation of duties (branch `feat/gaps-final`)
 
 A tool's author can no longer approve, canary or activate it (ADR 0140).

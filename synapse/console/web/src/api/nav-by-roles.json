@@ -239,6 +239,13 @@
         "path": "/desk"
       },
       {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      },
+      {
         "group": "Monitor",
         "icon": "activity",
         "id": "calls",
@@ -663,6 +670,13 @@
         "id": "desk",
         "label": "Desk",
         "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
       },
       {
         "group": "Monitor",

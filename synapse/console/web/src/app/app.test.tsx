@@ -222,7 +222,7 @@ describe('fixture user switcher', () => {
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
     expect(navLinks()).toContain('Desk'); // a supervisor works a call they take over at the desk (ADR 0098)
-    expect(navLinks()).not.toContain('My calls');
+    expect(navLinks()).toContain('My calls'); // their own handled calls (ADR 0141)
   });
 });
 

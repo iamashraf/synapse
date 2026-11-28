@@ -1,0 +1,2 @@
+.mycalls-nowrap { white-space: nowrap; }
+.mycalls-pager { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; padding: var(--s-3) var(--s-4); border-top: var(--bw) solid var(--line); }

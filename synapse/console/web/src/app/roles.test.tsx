@@ -97,7 +97,7 @@ describe('route guard follows the nav', () => {
       const res = await fixtureTransport(r);
       if (!r.url.endsWith('/api/me')) return res;
       const me = await res.json() as { nav: { id: string }[] };
-      return new Response(JSON.stringify({ ...me, nav: me.nav.filter((e) => e.id !== 'desk') }), { status: res.status, headers: res.headers });
+      return new Response(JSON.stringify({ ...me, nav: me.nav.filter((e) => e.id !== 'desk' && e.id !== 'mycalls') }), { status: res.status, headers: res.headers });
     });
     await openAs('supervisor', '/desk/calls');
     expect(await screen.findByText("This page is not part of your role's views.")).toBeTruthy();

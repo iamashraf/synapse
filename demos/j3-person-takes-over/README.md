@@ -24,7 +24,7 @@ The spec asserts each claim the narration makes: the queue alert text, the joine
 
 ## What it does not show
 
-- C7 My calls: not built. The route `/desk/calls` mounts the desk screen (`app/routes.ts`); there is no handled-calls list.
+- C7 My calls. Built after this take was prepared (ADR 0141): `/desk/calls` lists the agent's own handled calls. Not in this storyboard and not verified live.
 - A missed offer (the ring running out sets Away "missed offer"), and a verified caller on the offer: both lines used have no bank tools, so every offer reads "not verified".
 - The customer's side of the second chat and of the phone call. The mux plays each seat once, in marker order, so the customer seat comes first and the desk second. The first chat (chapter 1) is a separate contact from the chats in chapters 3 and 4.
 - Where the transferred call goes next. `demo-agent-2` takes it offscreen, hands it back and goes Offline.
@@ -86,7 +86,7 @@ A failed take can leave a chat or the call open; `finally` ends them and puts bo
 
 ## Defects found
 
-- C7 My calls is not built: `/desk/calls` mounts `DeskScreen`, the same screen as `/desk`, and the nav still shows "My calls" to an agent. demo.md now says so; a backlog ticket records it.
+- C7 My calls was not built: `/desk/calls` mounted `DeskScreen`. Fixed later on branch `feat/gaps-final` (ADR 0141).
 
 ## Docs rule
 

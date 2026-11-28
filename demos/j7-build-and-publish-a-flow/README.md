@@ -147,11 +147,15 @@ Five live takes on 2026-11-27, one at a time, each passing its API checks except
 | 4 | Passed, reply clean (3.0 s). 3.6 s quiet while the question was typed |
 | 5 | Accepted. No narration-free stretch over 3 s, smallest gap 1.1 s, reply clean (first token 2.1 s) |
 
+After the take, two clips whose speech check had misheard words were made again (`queue`, and `repoint`, sped 1.19 times to fit its slot) and the video was mixed again; the gap check still passes (smallest gap 1.1 s).
+
+On screen but not re-shot: each Base UI list (Goes to, Flow, Version) is open for about 0.3 s, because the shared `pickOption` picks at once; the filled-in field stays on screen after. In Roll back the Demo data tag covers the first words of the hint under the Versions table.
+
 Each take adds versions to `j7_help_line` (now v1 to v18) and one `sim.create` audit row. The accepted take wrote v015 (seed) to v018 (rejected).
 
 What the live product shows that a viewer may notice, left as is (product, not spec):
 
-- The publish dialog reads "This server does not list phone numbers here." `GET /api/flows` (`synapse/console/flows_api.py`, `list_flows`) sends no `bindings`, so `PublishImpact` always takes its fallback and the Versions table reads "Not listed by this server".
+- The publish dialog reads "This server does not list phone numbers here." `GET /api/flows` (`synapse/console/flows_api.py`, `list_flows`) sends no `bindings`, so `PublishImpact` always takes its fallback, the Versions table reads "Not listed by this server", and the Call flows page (0:22) shows Phone numbers "None" even for flows the Lines page shows bound.
 - The gate result lists raw check names: `validation`, `prompts_active`, `walk`.
 - The Audit log shows the actor as `19` and the Lines and Versions tables as `u19`, not a user name.
 - The first chat reply can open with the fixed line "Sorry, I'm having trouble getting an answer..." before the real answer, when the model's first token misses the 4 s deadline (`FIRST_TOKEN_DEADLINE`, `synapse/workers/base.py`). Seen once in four chats.

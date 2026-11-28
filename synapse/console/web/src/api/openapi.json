@@ -387,6 +387,17 @@
             ],
             "title": "Channel"
           },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
           "ended_reason": {
             "anyOf": [
               {

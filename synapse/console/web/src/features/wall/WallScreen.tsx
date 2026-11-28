@@ -85,10 +85,10 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       align: 'end',
       cell: (call) => {
         const started = timeMs(call.startedAt);
-        const entered = timeMs(call.stepEnteredAt);
+        const end = timeMs(call.endedAt) ?? timeMs(call.stepEnteredAt);
         if (started === null) return dash;
-        // shortcut: the list has no end time, so an ended call shows its length up to its last step.
-        if (call.state === 'ended') return entered === null ? dash : <span title={messages.endedTitle}><Timer seconds={(entered - started) / 1000} /></span>;
+        // shortcut: the list has no end time; a call.ended event brings one, else an ended call shows its length up to its last step.
+        if (call.state === 'ended') return end === null ? dash : <span title={messages.endedTitle}><Timer seconds={(end - started) / 1000} /></span>;
         return <Timer since={started} frozen={stale} />;
       },
     },

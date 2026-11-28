@@ -187,6 +187,13 @@ describe('live wall', () => {
     expect(rowIds()).toHaveLength(10);
   });
 
+  it('an ended row is as long as the call ran, from the call.ended time, not up to its last step', async () => {
+    await openWall();
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' }); // started 14:02:06, its only step at the start
+    const row = () => within(table()).getAllByRole('row').find((r) => r.getAttribute('data-call-id') === 'b7c4') ?? document.body;
+    await waitFor(() => { expect(within(row()).getByTitle('How long the call ran').textContent).toBe('00:54'); });
+  });
+
   it('says why each ended call ended, in plain words, and marks the row for the browser spec', async () => {
     await openWall();
     const rows = within(table()).getAllByTestId(wallTestIds.row);

@@ -125,7 +125,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
     }
     case 'call.ended':
       stateOf(queryClient).pendingCuts.delete(event.id);
-      updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
+      updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason, endedAt: call.endedAt ?? event.at }));
       // No event carries the verification tier, so the cached one is the tier at call.started: read the detail and
       // copy its tier into the list row. The live list is not refetched: it no longer holds an ended call.
       void queryClient.query({ ...apiQuery(endpoints.call, { params: { id: event.id } }), staleTime: 0 })

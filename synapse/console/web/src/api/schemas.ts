@@ -73,6 +73,8 @@ export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'>
 
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
+/** When the call ended. Only the detail sends it (null while live and on an older row); the list has none, a call.ended event sets it. */
+const endedAt = field('ended_at', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
 /** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
 const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
@@ -95,6 +97,7 @@ const callFields = {
   stepEnteredAt: field('step_entered_at', nullable(str)),
   traceId: field('trace_id', nullable(parseTraceId)),
   endedReason,
+  endedAt,
   /** Per-resource permission list (spec 6.2). `can()` reads this. */
   can: arrayOf(str),
 };

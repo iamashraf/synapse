@@ -120,6 +120,25 @@ def test_recreate_exports_the_up_posture_blanks_and_passes_overlay_env(tmp_path)
     assert "compose.demo.yaml" in log.read_text()
 
 
+def test_the_open_trace_link_is_https_under_stack_mtls_and_a_set_value_wins(tmp_path):
+    """Langfuse is served over TLS (langfuse-tls) with STACK_MTLS=1: the browser follows the console's Open trace link, so its scheme must match."""
+    root, env, log = make_root(tmp_path)
+    assert run(root, env, "recreate", "console", STACK_MTLS="1").returncode == 0
+    assert "TRACE=[https://127.0.0.1:3000]" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "console", STACK_MTLS="1", CONSOLE_TRACE_URL="http://lf.example:3000").returncode == 0
+    assert "TRACE=[http://lf.example:3000]" in log.read_text()
+    log.unlink()
+    assert run(root, env, "recreate", "console", STACK_MTLS="1", CONSOLE_TRACE_URL="").returncode == 0  # set and empty: no link, as before
+    assert "TRACE=[]" in log.read_text()
+
+
+def test_up_and_recreate_take_the_trace_link_default_from_one_place():
+    t = STACK.read_text()
+    assert len(re.findall(r"^\s*console_trace_url$", t, re.M)) == 2  # called by up and by recreate
+    assert "CONSOLE_TRACE_URL-http://127.0.0.1:3000" not in t
+
+
 def test_recreate_of_langfuse_web_refuses_under_stack_mtls_and_the_sidecar_alone_passes(tmp_path):
     root, env, _ = make_root(tmp_path)
     log = podman_like(tmp_path, ["synapse-langfuse-web-1"])

@@ -22,6 +22,7 @@ from .callstate_client import CallStateDown
 from .calls_api import REFUSAL_ACTIONS, CallsConfig
 from .errors import ApiError
 from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_rows
+from .users_api import sees
 
 MAX_ROWS = 20000  # newest rows kept per request, after the 2 MB tail read per file; shortcut: older rows are not reachable
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
@@ -88,16 +89,24 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         return rows, chain
 
     @r.get("/audit")
-    async def audit_list(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
+    async def audit_list(request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
                    actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
                    outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
-                   _: Subject = Depends(require("audit.read"))):
+                   who: Subject = Depends(require("audit.read"))):
         """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
         `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
         (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows), _refusals(calls))
         rows += more
-        want = {"actor": actor, "action": action, "outcome": outcome, "resource": resource}
-        rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())]
+        # staff names only, of users the viewer may see: a console row's actor is a user id or a staff id
+        ctx = request.app.state.ctx
+
+        def visible_names() -> dict[str, str]:
+            return {k: mask_display(u.name) for u, _, _ in ctx.users.all() if sees(ctx, who.user, u) for k in (str(u.id), u.staff_id) if k}
+        names = await asyncio.to_thread(visible_names)
+        rows = [{**x, "actor_name": names.get(x["actor"])} for x in rows]
+        want = {"action": action, "outcome": outcome, "resource": resource}
+        rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())
+                and (actor is None or actor in (x["actor"], x["actor_name"]))]
         rows.sort(key=lambda x: str(x["ts"]), reverse=True)
         rows = rows[:MAX_ROWS]
         return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain,

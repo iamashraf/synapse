@@ -52,8 +52,9 @@ STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tel
 STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's list is renamed to this (StepGuardLLM)
 # Seconds a model call may take to produce its first token before the caller hears the fixed trouble line. Under the
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
-# reply target plus a normal first token (under 1 s).
-FIRST_TOKEN_DEADLINE = 4.0
+# reply target plus a normal first token (under 1 s). 4.5, not 4.0: a live simulator chat saw a slow but good first
+# token at 4.14 s; 0.5 s before the attempt timeout still tells the caller first (tests/test_model_failure.py pins it).
+FIRST_TOKEN_DEADLINE = 4.5
 # The new agent's first model call after a handoff has a new system text and tool list, so the provider has no cached
 # prompt for it: live runs saw 4.4 s to the first token with no error. That call gets a longer deadline (still one
 # second past the 5 s attempt timeout, so a real failure is still told).

@@ -22,7 +22,10 @@ test('D8d tools connector lifecycle', async ({ kase }) => {
   await step('UI /tools renders', async () => {
     await page.goto(`${CONSOLE}/tools`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500); await kase.shot(page, 'tools-before');
   });
-  const post = async (path, data) => { const r = await context.request.post(`${CONSOLE}${path}`, { data, headers: hdr }); const t = await r.text(); return { s: r.status(), t }; };
+  const post = async (path, data, ctx = context, h = hdr) => { const r = await ctx.request.post(`${CONSOLE}${path}`, { data, headers: h }); const t = await r.text(); return { s: r.status(), t }; };
+  // a tool's author cannot move it (ADR 0140): a second admin seat (roster demo-admin-2) takes the steps
+  const mover = await kase.open('approver');
+  const moverHdr = { 'x-csrf-token': await signIn(mover.context, 'demo-admin-2'), origin: new URL(CONSOLE).origin };
   if (!haveConnector) {
     steps.push({ name: `lifecycle writes (draft/approve/canary/activate)`, pass: false, detail: `SKIPPED: connector ${CONNECTOR} is not registered in the live console (owner restart with CONSOLE_CONNECTORS_FILE not done), nothing written` }); save();
   } else {
@@ -32,7 +35,7 @@ test('D8d tools connector lifecycle', async ({ kase }) => {
     });
     for (const a of ['approve', 'canary', 'activate']) {
       await step(`WRITE ${a}`, async () => {
-        const { s, t } = await post(`/api/tools/${NAME}/${a}`, {});
+        const { s, t } = await post(`/api/tools/${NAME}/${a}`, {}, mover.context, moverHdr);
         writes.push({ what: `POST /api/tools/${NAME}/${a}`, status: s, body: t.slice(0, 200) }); expect(s, t.slice(0, 300)).toBeLessThan(300); return `${s} ${t.slice(0, 200)}`;
       });
     }

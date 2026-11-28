@@ -101,6 +101,9 @@ stt_pid() {
 }
 
 stt_healthy() { stt_curl ops -s -o /dev/null -m 2 "$(stt_scheme)://127.0.0.1:8711/v1/models"; }
+# the console's Open trace link (Langfuse on the host), followed by the browser: https when langfuse-tls serves it (STACK_MTLS=1).
+# A set value wins, empty included (no link)
+console_trace_url() { export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-$([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000}"; }
 stt_scheme() { if [ "${STACK_MTLS:-0}" = 1 ]; then echo https; else echo http; fi; }
 
 # Whisper loads its model on the first request, and one first caller turn took about 5 s for it (the Task 7 analysis).
@@ -423,7 +426,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
-  export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # the console's Open trace link (Langfuse on the host)
+  console_trace_url
   ensure_audit_key
   ensure_staff_token
   ensure_studio_secrets  # the console mounts the studio gateway token on every up
@@ -882,7 +885,8 @@ recreate() {
   ensure_demo_pepper  # demo only: the pepper file and voiceprint folder compose.demo.yaml mounts
   ensure_tools_audit_key  # demo only: the key folder compose.demo.yaml mounts
   ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token  # compose mounts these files
-  export SYNAPSE_TEST_POSTURE= CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # as in up
+  export SYNAPSE_TEST_POSTURE=  # as in up
+  console_trace_url
   set -- $list
   if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
 }

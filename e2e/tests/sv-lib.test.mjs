@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { guardOk, newIds, begin } from '../demo/sv-lib.mjs';
 import { loadLines, lineSeconds } from '../demo/narrate.mjs';
 
-const IDS = ['j1-lost-card-chat', 'j3-person-takes-over', 'j4-supervisor-shift', 'j5-answers-from-documents', 'j6-ai-limits-and-record'];
+const IDS = ['j1-lost-card-chat', 'j3-person-takes-over', 'j4-supervisor-shift', 'j5-answers-from-documents', 'j6-ai-limits-and-record', 'j8-trace-one-call', 'j9-everyday-requests'];
 const CALLER_SPECS = [];
-const MAX_S = { 'j3-person-takes-over': 360, 'j4-supervisor-shift': 480, 'j5-answers-from-documents': 360, 'j6-ai-limits-and-record': 360 }; // spoken seconds: the story demos cover every feature demo.md assigns them (owner rule), so they run past 3 minutes
+const MAX_S = { 'j3-person-takes-over': 360, 'j4-supervisor-shift': 480, 'j5-answers-from-documents': 360, 'j6-ai-limits-and-record': 360, 'j8-trace-one-call': 360, 'j9-everyday-requests': 420 }; // spoken seconds: the story demos cover every feature demo.md assigns them (owner rule), so they run past 3 minutes
 
 test('guard: DEMO_CONFIRM, or a local fixture run for console-only specs', () => {
   assert.equal(guardOk({ fixtures: false, consoleUrl: 'http://127.0.0.1:8900', confirm: undefined }), false);

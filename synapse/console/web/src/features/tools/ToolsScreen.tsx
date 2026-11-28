@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isApiError, request, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
+import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, Field, ForbiddenNotice, Icon, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
 import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
@@ -68,15 +68,17 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
               const v = messages.verbs[verb];
               const at = STATES.indexOf(t.state);
               const here = STATES.indexOf(v.from);
+              const why = at !== here ? (at > here ? messages.already : messages.first(v.from)) : t.yours ? v.own : undefined;
               return (
                 <Button key={verb} size="sm" aria-label={messages.stepLabel(v.label, t.title)}
-                  {...(at === here ? {} : { disabledReason: at > here ? messages.already : messages.first(v.from) })}
+                  {...(why === undefined ? {} : { disabledReason: why })}
                   onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
                   {v.label}
                 </Button>
               );
             })}
           </div>
+          {t.yours && t.state !== 'active' && <p className="tools-own sm" aria-hidden="true"><Icon name="lock" size="sm" /> {messages.verbs[VERBS[STATES.indexOf(t.state)] ?? 'approve'].own}</p>}
         </Can>
       )),
     },
@@ -117,7 +119,8 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     },
     onError: (error) => {
       const status = isApiError(error) ? error.status : undefined;
-      const p = status === 409 ? messages.problem.illegal : status === 403 ? messages.problem.forbidden : status === 404 ? messages.problem.notFound : messages.problem.other;
+      const own = isApiError(error) && error.code === 'separation_of_duties';
+      const p = status === 409 ? messages.problem.illegal : own ? messages.problem.own : status === 403 ? messages.problem.forbidden : status === 404 ? messages.problem.notFound : messages.problem.other;
       setProblem({ ...p, ...(isApiError(error) && error.ref !== undefined ? { ref: error.ref } : {}) });
       log(messages.trail.row(tool.title, messages.trail.refused(v.label)));
       if (status === 409 || status === 404) void refresh();

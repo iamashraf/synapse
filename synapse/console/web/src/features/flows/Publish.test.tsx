@@ -21,7 +21,12 @@ describe('publish, reject and compare', () => {
     expect(within(dialog).getByText(/becomes the published version of card-lost/)).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Publish v3' }));
     const done = await screen.findByRole('dialog', { name: 'Published v3' });
-    expect(within(done).getAllByText('Passed')).toHaveLength(4);
+    expect(within(done).getAllByText('Passed')).toHaveLength(3);
+    const checks = within(done).getByRole('list', { name: 'Gate checks' });
+    expect(within(checks).getByText('Flow is valid').getAttribute('title')).toBe('validation');
+    expect(within(checks).getByText('Prompts are active').getAttribute('title')).toBe('prompts_active');
+    expect(within(checks).getByText('Every route can be walked').getAttribute('title')).toBe('walk');
+    expect(within(checks).queryByText('prompts_active')).toBeNull();
     await userEvent.click(within(done).getByRole('button', { name: 'Close' }));
     await waitFor(() => { expect(screen.getByText('Published', { selector: '.pill' })).toBeTruthy(); });
     expect(screen.queryByRole('button', { name: 'Publish v3' })).toBeNull();
@@ -47,6 +52,16 @@ describe('publish, reject and compare', () => {
     expect(within(done).getByText('No gate checks were returned.')).toBeTruthy();
     expect(within(done).queryByRole('list', { name: 'Gate checks' })).toBeNull();
     expect(within(done).queryByText(/weird-server-string/)).toBeNull();
+  });
+
+  it('shows a gate check it has no words for by its own name', async () => {
+    await open('admin', '/flows/card-lost?version=v003');
+    const body = { state: 'active', gate: { ok: true, checks: [{ name: 'new_check', ok: true, detail: 'ok' }] } };
+    setTransport(async (req) => (req.url.endsWith('/publish') ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }) : fixtureTransport(req)));
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
+    const checks = within(await screen.findByRole('dialog', { name: 'Published v3' })).getByRole('list', { name: 'Gate checks' });
+    expect(within(checks).getByText('new_check')).toBeTruthy();
   });
 
   it('says why a refused publish was refused, in words, and changes nothing', async () => {

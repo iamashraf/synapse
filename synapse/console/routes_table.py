@@ -94,6 +94,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/agent/escalations/{eid}/transfer-targets", "desk.transfer"),
     ("POST", "/api/agent/escalations/{eid}/transfer", "desk.transfer"),
     ("POST", "/api/agent/wrapup", "desk.handle"),
+    ("GET", "/api/agent/calls", "desk.handle"),
     ("POST", "/api/studio/chat/sessions", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
     ("GET", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
@@ -127,7 +128,7 @@ ROUTES = (  # (method, path, action)
 NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
     ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),  # a supervisor works a call they take over here (ADR 0098)
-    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent",)),
+    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent", "supervisor")),  # each sees only their own (ADR 0141)
     ("calls", "Live wall", "Monitor", "activity", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
     ("agents", "Specialist agents", "Set up", "layers", "flows.draft", "/agents", None),

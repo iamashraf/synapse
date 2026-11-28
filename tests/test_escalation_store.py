@@ -261,3 +261,20 @@ def test_a_call_s_escalations_are_read_by_the_call_id_index_on_an_old_database_t
                 "SELECT * FROM escalations WHERE call_id = ? ORDER BY queued_at DESC LIMIT 1"):
         plan = " ".join(str(r[3]) for r in s.conn.execute("EXPLAIN QUERY PLAN " + sql, ("c1",)))
         assert "USING INDEX esc_call_id" in plan and "TEMP B-TREE" not in plan, plan
+
+
+def test_reads_by_owner_use_an_index_and_the_index_is_added_to_an_old_database(tmp_path):
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("""CREATE TABLE escalations(eid TEXT PRIMARY KEY, call_id TEXT, kind TEXT, qid TEXT, state TEXT,
+        priority TEXT, trigger TEXT, reason TEXT, queued_at REAL, offered_to TEXT, offer_expires REAL, owner TEXT,
+        accepted_at REAL, connect_deadline REAL, live_at REAL, ended_at REAL, outcome TEXT, declined_by TEXT,
+        attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
+    c.commit()
+    c.close()
+    s = EscalationStore(conn_at(p))
+    EscalationStore(s.conn)  # a second start: the index is created once, no error
+    plan = lambda sql: " ".join(r[-1] for r in s.conn.execute("EXPLAIN QUERY PLAN " + sql, ("ann",)))  # noqa: E731
+    for sql in ("SELECT * FROM escalations WHERE owner=? AND state IN ('connecting','live') ORDER BY queued_at DESC LIMIT 1",  # open_owned_by
+                "SELECT eid FROM escalations WHERE owner = ?"):  # handled_by and handled_customer
+        assert "USING INDEX esc_owner" in plan(sql), plan(sql)

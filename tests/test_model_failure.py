@@ -11,6 +11,8 @@ from livekit.agents._exceptions import APIConnectionError, APIStatusError
 from synapse.workers import base, lines
 from synapse.workers.agent import LLM_CONN
 
+DEADLINE = base.FIRST_TOKEN_DEADLINE  # read at import, before the fixture shortens it
+
 
 class ScriptedStream(FakeLLMStream):
     def __init__(self, *a, step, **kw):
@@ -68,7 +70,9 @@ def spoken(h):
 def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
     assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
-    assert 1.5 < 4.0 < LLM_CONN.timeout  # the real deadline, which the fixture shortens for the other tests
+    # the caller is told before the first attempt gives up (ADR 0046 item 6, ADR 0071): never within 0.5 s of it
+    assert LLM_CONN.timeout - DEADLINE >= 0.5
+    assert DEADLINE == 4.5 and DEADLINE > 1.5  # 4.0 let a slow-but-fine 4.14 s first token say the trouble line (j7)
 
 
 def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_path):
@@ -152,3 +156,15 @@ def test_a_failure_without_a_body_logs_none_not_a_crash(tmp_path, caplog):
     with caplog.at_level("WARNING", logger=base.log.name):
         h.run("hi")
     assert any("status=None" in r.getMessage() for r in caplog.records)
+
+
+def test_no_configured_voice_attempt_timeout_cuts_under_the_deadline():
+    """A fallback list's attempt timeout is the voice entry's timeout_s, else 5 s (providers/factory.py): any set value
+    keeps 0.5 s after the first-token deadline, so the caller is still told first. None is set in deploy/providers.toml today."""
+    from synapse.providers.config import load_config
+    from synapse.providers.roles import role_def
+    cfg = load_config(env={})
+    voice = {k: b for k, b in cfg.roles.items() if k == "voice" or k.startswith("voice.")}
+    entries = {cfg.default} | {n for b in voice.values() for n in ([b.provider] if b.provider else []) + b.fallback}
+    set_ = [b.timeout_s for b in voice.values()] + [cfg.providers[n].timeout_s for n in entries] + [role_def("voice").timeout_s]
+    assert all(t is None or t >= DEADLINE + 0.5 for t in set_), set_

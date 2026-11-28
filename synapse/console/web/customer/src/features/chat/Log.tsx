@@ -20,7 +20,7 @@ function Row({ item }: { item: Item }) {
       {item.grounding?.status === 'answered' && item.grounding.sources.length ? (
         <ul className="srcs" aria-label={t('g_sources')}>
           {item.grounding.sources.map((s) => (
-            <li key={s.headingPath} title={s.headingPath}>{s.document}{s.effectiveDate ? `, ${t('g_eff', fmtDate(s.effectiveDate))}` : ''}</li>
+            <li key={`${s.document}|${s.effectiveDate ?? ''}`} title={s.headings.join('\n')}>{s.document}{s.effectiveDate ? `, ${t('g_eff', fmtDate(s.effectiveDate))}` : ''}<span className="sr">{t('g_sections', s.headings.join('; '))}</span></li>
           ))}
         </ul>
       ) : null}

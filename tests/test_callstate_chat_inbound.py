@@ -81,6 +81,27 @@ def test_long_poll_wakes_on_insert_fast_and_times_out_empty(tmp_path):
     assert client(app).get(path(call) + "?wait=26", headers=W(call)).status_code == 422
 
 
+def test_ending_the_chat_answers_a_parked_long_poll_409_at_once_and_every_later_poll(tmp_path):
+    """The worker learns the call is over from its own poll: its job ends then, not when LiveKit closes the room."""
+    app = make_app(tmp_path)
+    call = chat_call(app)
+    out = {}
+
+    def poll():
+        t = time.monotonic()
+        r = client(app).get(path(call) + "?wait=10", headers=W(call))
+        out["status"], out["took"] = r.status_code, time.monotonic() - t
+    th = threading.Thread(target=poll)
+    th.start()
+    time.sleep(0.5)
+    t = time.monotonic()
+    assert client(app).post(path(call, "end"), headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    th.join(8)
+    assert out["status"] == 409 and time.monotonic() - t < 1.0
+    assert client(app).get(path(call), headers=W(call)).status_code == 409
+    assert client(app).get(path(call), headers={"Authorization": "Bearer wrong"}).status_code == 403  # the token check first
+
+
 def test_ack_is_monotonic_idempotent_clamped_and_exposed(tmp_path):
     app = make_app(tmp_path)
     c, call = client(app), chat_call(app)
@@ -163,3 +184,16 @@ def test_add_inbound_cuts_text_and_caps_rows_per_call(tmp_path):
         st.add_inbound_chat(call["call_id"], "hi")
     other = chat_call(app)
     st.add_inbound_chat(other["call_id"], "hi")  # the cap is per call
+
+
+def test_a_message_stored_before_the_end_is_still_read_then_409(tmp_path):
+    """The caller's last message, stored but not yet polled when End lands, still reaches the worker (its history, the
+    summary and memory): rows first, 409 only once none are left."""
+    app = make_app(tmp_path)
+    c, call = client(app), chat_call(app)
+    app.state.store.add_inbound_chat(call["call_id"], "one last thing")
+    assert c.post(path(call, "end"), headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    r = c.get(path(call) + "?wait=5", headers=W(call))
+    assert r.status_code == 200 and [x["text"] for x in r.json()] == ["one last thing"]
+    t = time.monotonic()
+    assert c.get(path(call) + "?after=1&wait=5", headers=W(call)).status_code == 409 and time.monotonic() - t < 1

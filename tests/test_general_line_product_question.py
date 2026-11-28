@@ -78,3 +78,15 @@ def test_a_regulated_question_sent_on_by_the_refusal_still_gets_the_human_offer(
     settle_posts(h)
     assert type(h.session.current_agent) is GeneralHelp
     assert REGULATED_OFFER in " ".join(h.assistant_texts())
+
+
+def test_a_reworded_rate_question_answered_with_an_opener_is_still_spoken_with_its_citation(tmp_path):
+    """D1 (live): "Sure." before the cited fact replaced the whole answer with the "don't have that" refusal."""
+    asked = "Can you tell me the current interest rate on a home loan?"
+    model = RefusalReader([call(asked, "transfer", target="general_help"),
+                           say(CONTINUE, "Sure. A 2 year fix up to 75% LTV is 4.49% [1].")])
+    h = harness(tmp_path, engine=True, flows_root=general_line(tmp_path), llm=model)
+    h.deps.knowledge = FakeKnowledge({asked: MORTGAGE}).client(h.call_id, "front_door")
+    h.run(asked)
+    settle_posts(h)
+    assert h.assistant_texts()[-1].startswith("A 2 year fix up to 75% LTV is 4.49%.")

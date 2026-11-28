@@ -79,7 +79,7 @@ class KnowledgeCheck:
             return []
         after_release = bool(self._released)
         if is_advice(text):
-            return self._fail("advice", after_release, True)
+            return self._fail("advice", True)
         claims = numeric_claims(text)
         if text.endswith("?") and not claims:
             if after_release:
@@ -87,20 +87,21 @@ class KnowledgeCheck:
             self._waiting.append(text + trailing)
             return []
         if not passages and (self.citation_required or claims):   # figures are never released without a passage that holds them
-            return self._fail("uncited", after_release, bool(claims))
+            # dropped, never spoken; only a figure stops the reply. An answer with no cited sentence still ends in the refusal (finish)
+            return self._fail("uncited", bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):
-            return self._fail("figures", after_release, True)
+            return self._fail("figures", True)
         if not ids_registered(text, passages):
-            return self._fail("source", after_release, True)
+            return self._fail("source", True)
         out = [*self._waiting, text + trailing]
         self._waiting = []
         self._released += out
         self._passages += passages
         return out
 
-    def _fail(self, kind: str, after_release: bool, stops: bool) -> list[str]:
+    def _fail(self, kind: str, stops: bool) -> list[str]:
         self._failures.append(kind)
-        if not after_release or stops:
+        if stops:
             self._stopped = True
             self._waiting = []
         return []

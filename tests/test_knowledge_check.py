@@ -55,6 +55,24 @@ def test_uncited_sentence_without_figures_is_dropped_silently():
     assert "common question" not in spoken and "PARTIAL" not in spoken and o.status == "cited"
 
 
+@pytest.mark.parametrize("opener", ["Sure.", "Yes.", "It depends on the payment."])
+def test_an_uncited_opener_without_figures_is_dropped_and_the_cited_answer_still_spoken(opener):
+    # D1 (live, general line): "Can you tell me the current interest rate...?" answered "Sure. <cited fact>" was replaced by the
+    # refusal, while the same sentence after a cited one is dropped. Never spoken either way: only its position changed the outcome
+    spoken, o = run(f"{opener} A SWIFT payment costs £15 [1].")
+    assert spoken.startswith("A SWIFT payment costs £15.") and opener not in spoken and o.status == "cited"
+    assert o.failures == ["uncited"]  # still recorded
+
+
+def test_an_uncited_opener_with_a_figure_still_refuses_the_reply():
+    spoken, o = run("A SWIFT payment costs £15. Debit card use abroad costs 2.75% [2].")
+    assert spoken == "REFUSAL" and o.status == "replaced" and o.failures == ["uncited"]
+
+
+def test_a_marker_in_another_style_is_no_citation():
+    assert run("A SWIFT payment costs £15 (1).")[0] == "REFUSAL"
+
+
 def test_altered_fee_is_refused():
     assert run("A SWIFT payment costs £12 [1].")[0] == "REFUSAL"
 

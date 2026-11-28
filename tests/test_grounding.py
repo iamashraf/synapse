@@ -112,3 +112,13 @@ def test_a_failure_kind_the_grade_does_not_know_is_an_error_not_a_refusal(monkey
         assert g.status == "error" and g.failures == ["new_kind"]
     outcome.failures = []   # and with no failure at all it is the refusal again
     assert grade_reply("A thing [1].", BY_ID["g01"]["passages"]).status == "refused"
+
+
+@pytest.mark.parametrize("reply", ["Fees are waived for students. A standard SWIFT payment costs £20 [1].",
+                                   "A standard SWIFT payment costs £20 [1]. Fees are waived for students.",
+                                   "Sure. A standard SWIFT payment costs £20 [1]."])
+def test_an_uncited_sentence_in_a_cited_answer_grades_ungrounded_uncited(reply):
+    # the check drops the sentence and the caller hears the cited part, but the eval grades the model: any uncited sentence fails,
+    # wherever it sits, a harmless opener included (the general_help prompt asks for the cited fact first)
+    g = grade_case(BY_ID["g01"], reply)
+    assert g.status == "ungrounded_uncited" and "uncited" in g.failures

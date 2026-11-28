@@ -35,6 +35,12 @@ describe('My calls', () => {
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull(); // one page: no pager
   });
 
+  it('puts How it ended second, so a phone sees it before the table scrolls (mutant: it is last)', async () => {
+    await open();
+    const headers = within(await table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.slice(0, 2)).toEqual(['When', 'How it ended']);
+  });
+
   it('says so when nothing was handled yet', async () => {
     myCallsControl.scenario = 'empty';
     await open();

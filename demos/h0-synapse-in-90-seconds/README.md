@@ -2,7 +2,7 @@
 
 > Status: not recorded. The narration, the edit decision list (`edl.json`) and the cut script are ready. h0 is an edit of the other demos' accepted takes, so it cannot be cut until they exist; `node scripts/demo_h0_cut.mjs check` fails until then. Narration will be AI-generated (Orpheus) and nobody has listened to it yet; the owner should listen once.
 
-An overview for anyone: one short clip per feature area, A to H in [demo.md](../demo.md), each taken from the demo that shows it in full. Nothing is filmed for h0. Its own parts are the narrator, the captions, a title card and an end card. 15 lines, 220 words.
+An overview for anyone: one short clip per feature area, A to H in [demo.md](../demo.md), each taken from the demo that shows it in full. Nothing is filmed for h0. Its own parts are the narrator, the captions, a title card and an end card. 17 lines, 175 words.
 
 ## Who it is for
 
@@ -22,9 +22,10 @@ Every source demo accepted by the owner, with its MP4 committed as `demos/<id>/<
 | j5 Answers from approved documents | Not recorded | 1 |
 | j6 What the AI may do, and the record | Not recorded | 3 |
 | j7 Build and publish a flow | Recorded 2026-11-28 | 1 (times set: 137.0 to 144.0 s) |
-| j8 Run it and trace one call | Not recorded | 1 |
+| j8 Run it and trace one call | Not recorded (its Overview beat added for h0) | 2 |
+| j9 Everyday requests and memory | Not recorded | 1 |
 
-j9 is not a source (see What it does not show). Tools: ffmpeg and ffprobe, Node, `e2e/node_modules` with Playwright's Chromium (cards and captions are drawn by `e2e/demo/cards.mjs` in a headless page).
+Tools: ffmpeg and ffprobe, Node, `e2e/node_modules` with Playwright's Chromium (cards and captions are drawn by `e2e/demo/cards.mjs` in a headless page).
 
 ## Owner steps
 
@@ -38,9 +39,11 @@ Times are filled in after the cut (`render` prints them). Each clip starts at th
 |---|---|---|---|
 | tbd | `cold`: the record, read back, confirmed, done | j1 `sup-freeze`: Account actions | A3, D3 |
 | tbd | `title` | Title card, "Demo data" | |
+| tbd | `overview`: one card per area | j8 `o-overview`: the Overview page | G8 |
 | tbd | `verified`: We have confirmed it is you | j1 `verified`: the status line | A1, A2 |
 | tbd | `frozen`: Done. The card is now frozen | j1 `done-1`: the reply | A3 |
 | tbd | `keypad`: PIN on the keypad | j2 `keypad` | A4, A6 |
+| tbd | `recall`: the reply says large print | j9 `recall-reply`: the next chat's reply | A12 |
 | tbd | `path`: each step the chat took | j1 `sup-path`: the Path card | B2, D2 |
 | tbd | `offer`: an offer with a summary | j3 `offer-why`: the desk offer | A8, B3, C2 |
 | tbd | `listen`: You are listening | j4 `listening` | D4 |
@@ -95,14 +98,14 @@ Verified 2026-11-28, offline, with no stack. A sample EDL was rendered from the 
 
 ## Length
 
-j7's Orpheus clips run 61 ms a character (214 s for 660 words). At that pace h0's 220 words are about 73 s of voice. With 1.3 s around each of 15 lines that is about 92 s before any hold on a proof, so likely 95 to 100 s. That is over 130 words a minute; the strategy asks for 110 or fewer. The brief asked for about 220 words; the owner decides (below).
+175 words, cut from 220 by owner ruling so the cut lands near 90 s. j7's Orpheus clips run 61 ms a character (214 s for 660 words), so h0's lines are about 62 s of voice. With 1.3 s around each of 17 lines that is about 84 s, and about 90 s with short holds on the proofs. That is about 117 words a minute, a little over the strategy's 110; `render` prints the real length.
 
 ## What it does not show
 
 - Any sound from the calls: the caller, the staff member, a whisper. Source audio is dropped, so no line speaks of hearing.
 - Anything past these clips. Each story demo shows the steps around its clip and lists its own limits.
-- The Overview page (G8). No recorded demo opens it, and h0 films nothing new.
-- Everyday requests and memory across chats (A9, A12): those are j9, not a source here.
+- Everyday requests (A9): j9 shows them; h0 takes only its memory beat.
+- How memory is saved: the job between chats and the verified-only rule are j9's, not shown here.
 - Roles beyond one refused page. F10's nav by role is not shown, only "Not available" on Privacy.
 - Most features of each area. h0 gives each area one proof; the table above lists the features each clip shows. Not in any clip, for example: the voice match itself (A5), the stranger's failed checks (F1), erasing a customer (F8), Builder chat (G7) and the operator commands (H2 to H6).
 
@@ -118,12 +121,12 @@ Synapse Bank and its customers are fictional. The title card says so, and the so
 
 | Strategy | h0 | Why |
 |---|---|---|
-| Cut from j1 to j4 | Cut from j1 to j8 | The owner rule: name every feature area, and only from footage that shows it |
+| Cut from j1 to j4 | Cut from j1 to j9 | The owner rule: name every feature area, and only from footage that shows it |
 | A 2 s card at each chapter and seat change | The seat leads each caption ("Supervisor: ...") | The seat changes at almost every clip; cards would take a quarter of the 90 s |
-| 110 words a minute | Over 130 | The brief's 220 words |
+| 110 words a minute | About 117 | 175 words, owner ruling |
 
-## Open owner decisions
+## Owner rulings (2026-11-28)
 
-1. Length and pace: keep 220 words (likely 95 to 100 s, over 130 words a minute), or cut to about 175 words for 90 s (the house 110 a minute needs about 165).
-2. G8 Overview page: leave it without a demo, or add a beat for it to a story demo (j6 or j8) so h0 can cut it.
-3. j9: add one memory clip (`recall-reply`, about 6 s), or leave memory to j9 alone.
+1. Narration cut to about 175 words for a cut near 90 s.
+2. A memory clip from j9 (`recall-reply`) in the customer beats.
+3. G8: j8 now shows the Overview page for one beat (`o-overview`, an admin with supervisor rights), and h0 cuts it.

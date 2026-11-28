@@ -11,7 +11,7 @@ const edl = JSON.parse(readFileSync(new URL(`../../demos/${ID}/edl.json`, import
 const filled = { ...edl, items: edl.items.map((it, k) => (it.kind === 'clip' && it.start === null ? { ...it, start: 10 * k, end: 10 * k + 8 } : it)) };
 const probe = () => 400;
 
-test('h0 narration: lines of 20 words or fewer, short captions, plain words, about 220 words', () => {
+test('h0 narration: lines of 20 words or fewer, short captions, plain words, about 175 words (90 s at the house pace)', () => {
   for (const l of lines) assert.ok(l.text.split(/\s+/).length <= 20, `${l.id}: ${l.text.split(/\s+/).length} words`);
   for (const l of lines) assert.ok(l.caption && l.caption.length <= 60, `${l.id}: a caption of 60 characters or fewer`);
   const text = lines.map((l) => l.text).join(' ');
@@ -19,7 +19,7 @@ test('h0 narration: lines of 20 words or fewer, short captions, plain words, abo
   assert.doesNotMatch(text, /\b(he|she|his|her|hers|him|man|woman|sir|madam|guys)\b/i, 'no gendered words');
   assert.doesNotMatch(text, /\b(robust|seamless|powerful|cutting-edge|leverage|smart|fast|easy|simply|basically)\b/i, 'no marketing words');
   const words = text.split(/\s+/).length;
-  assert.ok(words >= 180 && words <= 230, `${words} words`);
+  assert.ok(words >= 160 && words <= 185, `${words} words`);
 });
 
 test('h0 EDL: every line used once, every feature group A to H named, only placeholder problems while sources are missing', () => {

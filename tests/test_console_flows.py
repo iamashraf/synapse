@@ -86,6 +86,15 @@ def test_flow_list_names_the_lines_bound_to_each_flow(tmp_path):
     assert items["other_line"]["bindings"] == []
 
 
+def test_a_damaged_lines_registry_leaves_bindings_out_and_the_list_up(tmp_path, caplog):
+    env = Env(tmp_path, "two")
+    (env.root / "entrypoints.json").write_text("{ not json")
+    r = env.sup.get("/api/flows")
+    assert r.status_code == 200 and r.json()["items"][0]["name"] == NAME
+    assert "bindings" not in r.json()["items"][0]  # unknown, not "none": the page says it cannot list them
+    assert "flow_lines_unreadable" in caplog.text and "not json" not in caplog.text
+
+
 def test_empty_registry_lists_nothing(tmp_path):
     assert Env(tmp_path).sup.get("/api/flows").json() == {"items": [], "next": None}
 

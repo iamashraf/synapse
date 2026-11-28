@@ -138,7 +138,7 @@ class FlowOut(_Out):
     description: str
     active: str | None
     versions: list[VersionOut]
-    bindings: list[BindingOut]  # the lines pinned to a version of this flow
+    bindings: list[BindingOut] | None = None  # the lines pinned to a version of this flow; left out when unreadable
     can: list[str]
 
 
@@ -498,11 +498,14 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     def get_catalogue(_: Subject = Depends(require("flows.read"))):
         return catalogue(cfg.prompts_root)
 
-    @r.get("/flows", response_model=FlowList)
+    @r.get("/flows", response_model=FlowList, response_model_exclude_unset=True)
     def list_flows(request: Request, who: Subject = Depends(require("flows.read"))):
         reg, items, name_of = _registry(cfg), [], _namer(request, who)
-        with _store_errors():
+        try:
             pinned = lines.list_lines(cfg.root)
+        except (store.FlowRegistryError, LockTimeout, OSError) as e:  # the flows still list; the page says it cannot name the numbers
+            log.error(json.dumps({"event": "flow_lines_unreadable", "error_type": type(e).__name__}))
+            pinned = None
         for name, entry in sorted(reg.flows.items()):
             shown = store._active(entry) or _latest(entry)
             with _store_errors():
@@ -512,8 +515,9 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                           "versions": [{"version": k, "state": v.state, "sha256": v.sha256,
                                         "created_at": created.get(k, v.state_changed_at), "by": name_of(v.by, v.channel)}
                                        for k, v in sorted(entry.versions.items())],
-                          "bindings": [{"line": p["id"], "version": p["version"], "test_only": p["exposure"] == "test_only"}
-                                       for p in pinned if p["flow"] == name],
+                          **({} if pinned is None else {"bindings": [
+                              {"line": p["id"], "version": p["version"], "test_only": p["exposure"] == "test_only"}
+                              for p in pinned if p["flow"] == name]}),
                           "can": _can(who, "flows.draft", "flows.publish")})
         return {"items": items, "next": None}
 

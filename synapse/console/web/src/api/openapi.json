@@ -1293,11 +1293,18 @@
             "title": "Active"
           },
           "bindings": {
-            "items": {
-              "$ref": "#/components/schemas/BindingOut"
-            },
-            "title": "Bindings",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BindingOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bindings"
           },
           "can": {
             "items": {
@@ -1327,7 +1334,6 @@
           "description",
           "active",
           "versions",
-          "bindings",
           "can"
         ],
         "title": "FlowOut",

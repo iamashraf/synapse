@@ -1,6 +1,23 @@
 # j4: A supervisor's shift
 
-> Status: not recorded yet. The spec and `narration.json` are ready; a dry run against the fixture console passes end to end (4.4 min at slowMo 50). No live take has run. Times, the video link and the timing notes are filled in after the first accepted take.
+> Status: not recorded. Blocked on 2026-11-28 by a product defect: an agent's desk cannot accept a chat (see "Blocking defect"). Four live rehearsals ran on app image 64891d79e0b8 (main 1391d317), none with `DEMO_SCORE`. Chapters 1, 4, 5, 6 (the phone call only) and 8 passed live and were reviewed frame by frame; chapters 2, 3, 7 and the own-call beat of 6 are not yet proven live. No video yet.
+
+## Blocking defect: a chat cannot be accepted on the desk
+
+- Repro: a chat asks for a person. An agent goes Ready and presses Accept on the chat offer. `POST /api/agent/escalations/{eid}/accept` answers 200 and call-state holds the chat as accepted. The desk shows "The offer was not accepted. Try again, or take the next one." and no active chat.
+- Cause: the accept answer's `history` gives the assistant's lines `role: "assistant"` (`synapse/callstate/chat_routes.py` `_ROLE`, used by `staff_escalation.py` `history_of`). The desk parser takes only `caller`, `agent` or `person` (`synapse/console/web/src/api/schemas.ts`, `parseHistoryLine`), so the parse fails. A vitest check confirmed it: `role: 'agent'` parses, `role: 'assistant'` throws. The desk fixtures use `agent`, which is why the fixture dry run passed.
+- Reach: `parseOpenEscalation` (the desk restore after a reload) uses the same line parser, so the supervisor's desk after a take-over is expected to fail the same way. j3 accepts chat offers the same way and is blocked too.
+- Seen in rehearsals 2 and 3, the same banner both times. The fix is product code: fix it, rebuild the stack, then take j4 again.
+
+## Rehearsal notes (2026-11-28)
+
+| Run | Result | Change after it |
+|---|---|---|
+| 1 | Stopped at chapter 2: `Ready agents` value not found | The stat tile's value is `.stat-v` (the shared StatTile), not `.queue-stat-v` |
+| 2, 3 | Stopped at chapter 3: the agent's Accept on the chat fails (the defect above) | None possible in the spec |
+| 4 | Partial, behind a temporary guard (not committed): chapters 1, 4, 5, 6 (phone call only) and 8 passed; chapter 7 skipped to keep the lock | `routing-done` lit a 1 px screen-reader status ("Routing mode is now ...", `div.sr`) over an empty scrolled page. It now lights the option marked "(Current)" and its line says so. `queue-agent` no longer says "the one agent": Agents lists demo-agent-2 (Offline) too |
+
+From the partial review: the Team and Queue pages list both demo agents, the call page's Call length is real (01:09), the Quality list shows a caller label that is not the call id (a different 4-character tail from the wall's), and the agent desk's first heartbeat after sign-in answers 403 `csrf_invalid` once (minor, no effect on the take). The gap check lists three narration-free stretches over 3 s, each filled by call audio: `agent-turn` to `caller-turn` (5.8 s), `caller-turn` to `stop-listen` (5.8 s), `talking` to `stop` (5.6 s, the whisper).
 
 A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 748 words), narrated, one screen: the supervisor's console, loaded once.
 
@@ -20,7 +37,7 @@ A supervisor works through one shift. They read the team's service level and spe
 | 5 Listen in and whisper | Console | "You are listening. Nobody can hear you.", the agent and the caller heard, "Whisper is open. Your microphone is off until you press Talk.", "You are talking to the agent only." and the whisper heard, "Call ended" | D4 |
 | 6 Score a call | Console | "No AI verdict exists yet. Your score is the record.", the chat taken over showing "You handled this call, so someone else must score it" and no Save score, then the phone call scored on five items, Save score, "Scored by" | D8, separation of duties (score) |
 | 7 Lift a lock | Console | Customer locks: the blurred Customer ID, Check, "Date of birth: Locked", Unlock, the ID typed again (blurred), Unlock, "Unlocked." | D9, separation of duties (the unlock is allowed: this supervisor never handled the customer) |
-| 8 Call routing | Console (Settings, from the nav) | "Call routing", a new Routing mode, "Change routing mode?" with "It applies to the next call handed to staff.", "Routing mode is now Rules." (or Round robin), then switched back | D11 |
+| 8 Call routing | Console (Settings, from the nav) | "Call routing", a new Routing mode, "Change routing mode?" with "It applies to the next call handed to staff.", the new mode marked "(Current)" (the "Routing mode is now ..." line is for screen readers only), then switched back | D11 |
 | Close | Console | The end card "What this does not show" | |
 
 The spec asserts each claim the narration makes, and through the API: the counts, the queued row, the alert for this take's chat, the jump to the desk without a page load, the customer receiving the supervisor's reply, the call row, each monitor status line, that the supervisor heard the call, Call ended, that the reviews opened are this take's chat and call, the lock before and after, and the routing mode after each switch. It also asserts, without narrating, the desk's whisper banner, that the agent heard the whisper and the caller did not.
@@ -61,7 +78,7 @@ The calls of rehearsals stay in the Unreviewed list. They are real calls with a 
 ## Voices
 
 - Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json).
-- Caller: Kokoro `am_michael`. Agent: Kokoro `am_adam`. Supervisor's whisper: Kokoro `bf_emma`. All synthetic (`DEMO_SET=person`).
+- Caller: Kokoro `am_michael`. Agent: Kokoro `am_adam`. Supervisor's whisper: Orpheus `leah` (made locally on 2026-11-28, because `scripts/demo_caller_wavs.sh` needs a `podman run` the recording session may not use; the script's own voice is Kokoro `bf_emma`). All synthetic.
 - The audio is what the supervisor hears: silence until Listen in, then the call, then the supervisor's own whisper.
 
 ## Demo data
@@ -120,4 +137,4 @@ Old specs 26, 30, 31, 32, 33, 34 and 36 are source material.
 
 ## Unverified until the first take
 
-The whole live path. In particular: the take-over panel's accessible name (the spec accepts a region or a panel with that heading), the supervisor's desk restoring the chat after the jump, "You are offline" after the taker's wrap-up, the agent's desk after a reload, both calls in the Unreviewed list, the own-call note on open, the Customer locks row text, the routing panel's radio names, and the MP4 size.
+The whole live path. In particular: the take-over panel's accessible name (the spec accepts a region or a panel with that heading), the supervisor's desk restoring the chat after the jump, "You are offline" after the taker's wrap-up, the agent's desk after a reload, both calls in the Unreviewed list, the own-call note on open, the Customer locks row text, and the MP4 size. Proven live in rehearsal 4: the routing panel's radio names, both Settings and Quality from the nav, the listen and whisper status lines, the phone call in the Unreviewed list.

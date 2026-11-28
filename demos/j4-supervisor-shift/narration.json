@@ -17,7 +17,7 @@
   {"id": "queue-row", "text": "A chat is waiting. The row says Queued, Asked for a person.", "caption": "Queued: Asked for a person"},
   {"id": "queue-waited", "text": "Waited shows how long the customer has been waiting.", "caption": "Waited"},
   {"id": "queue-ready", "text": "Ready agents reads zero. Nobody can take the chat.", "caption": "Ready agents: 0"},
-  {"id": "queue-agent", "text": "Under Agents, the one agent still reads Not ready.", "caption": "Agent: Not ready"},
+  {"id": "queue-agent", "text": "Under Agents, the agent on shift still reads Not ready.", "caption": "Agent: Not ready"},
   {"id": "queue-longest", "text": "Longest wait keeps counting.", "caption": "Longest wait"},
   {"id": "queue-target", "text": "A wait that passes the queue's target raises an alert.", "caption": "Past the target: an alert"},
   {"id": "alerts-open", "text": "The supervisor opens Alerts.", "caption": "Alerts"},
@@ -76,7 +76,7 @@
   {"id": "routing-panel", "text": "Call routing decides which ready person gets the next call.", "caption": "Call routing"},
   {"id": "routing-pick", "text": "The supervisor picks another Routing mode and presses Change routing mode.", "caption": "Change routing mode"},
   {"id": "routing-confirm", "text": "The dialog says the change applies to the next call handed to staff. The supervisor confirms.", "caption": "It applies to the next call"},
-  {"id": "routing-done", "text": "The page confirms the new routing mode.", "caption": "Routing mode changed"},
+  {"id": "routing-done", "text": "The new mode is now marked Current.", "caption": "Marked Current"},
   {"id": "routing-back", "text": "The supervisor switches it back the same way.", "caption": "Switched back"},
 
   {"id": "limits", "text": "The agent's screen, an AI verdict and a lock alert are not shown. The end card lists more.", "caption": "What this does not show"},

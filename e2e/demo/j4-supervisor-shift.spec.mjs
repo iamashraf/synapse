@@ -245,7 +245,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await kase.shot(s, '02-queue');
       await n.point('queue-row', row, { hold: 2000, pad: 2 });
       await n.point('queue-waited', row.locator('td').nth(4), { hold: 1500 }); // the Waited cell
-      await expect(stat('Ready agents').locator('.queue-stat-v'), 'Ready agents reads 0').toHaveText('0');
+      await expect(stat('Ready agents').locator('.stat-v'), 'Ready agents reads 0').toHaveText('0');
       await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
       const agentRow = s.getByTestId('queue-agent-row').filter({ hasText: 'Not ready' });
       await expect(agentRow, 'the one agent reads Not ready').toHaveCount(1);
@@ -529,8 +529,10 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       };
       const yes = await switchTo(to, 'routing-pick', n2);
       await n2.show('routing-confirm', yes, async () => { await clearPointer(p); await yes.click(); }, { actAt: 3500, hold: 600 });
-      const done = p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
-      await expect(done).toBeVisible({ timeout: 15000 });
+      // "Routing mode is now ..." is a screen-reader status (div.sr): the beat lights the option marked (Current) instead
+      await expect(p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`)).toBeAttached({ timeout: 15000 });
+      const done = routingPanel.locator('label.set-mode').filter({ hasText: '(Current)' });
+      await expect(done, 'the new mode is marked Current').toContainText(MODES[to]);
       if (!FIXTURES) { expect((await api('/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
       await kase.shot(p, '11-routing');
       await n2.point('routing-done', done, { hold: 2000 });
@@ -538,7 +540,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n2.show('routing-back', radio, async () => {
         await radio.check(); await pause(p, 500); await clearPointer(p); await change.click();
         await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
-        await expect(p.locator('main').getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
+        await expect(routingPanel.locator('label.set-mode').filter({ hasText: '(Current)' })).toContainText(MODES[current], { timeout: 15000 });
       }, { actAt: 1500, hold: 1500 });
       if (!FIXTURES) { expect((await api('/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
     });

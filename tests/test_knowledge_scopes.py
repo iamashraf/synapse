@@ -149,7 +149,7 @@ def test_ann_matches_exact_on_the_fixture():
 
 
 def test_ann_recall_on_the_shipped_corpus():
-    """Golden questions on the real documents (166 passages, hashed-word vectors), top 3 against exact: HNSW identical, IVF (8 clusters,
+    """Golden questions on the real documents (189 passages, hashed-word vectors), top 3 against exact: HNSW identical, IVF (8 clusters,
     4 probed) at least 0.9. Stated recall; the eval gate re-measures with the real embedder."""
     pytest.importorskip("faiss")
     from test_knowledge_corpus import DOCS
@@ -163,6 +163,16 @@ def test_ann_recall_on_the_shipped_corpus():
             want = {p.passage_id for p, _ in exact.vector(q["question"], "verified", n=3)}
             hit, total = hit + len(want & {p.passage_id for p, _ in ann.vector(q["question"], "verified", n=3)}), total + 3
         assert hit / total >= floor, (kind, hit / total)
+
+
+def test_hnsw_build_is_deterministic_on_the_shipped_corpus():
+    """Two builds give the same graph (faiss's parallel batch add did not: 1 build in 3 missed a neighbour, ADR 0152)."""
+    faiss = pytest.importorskip("faiss")
+    from test_knowledge_corpus import DOCS
+    from synapse.knowledge.index import _build_ann
+    vectors = Index.build(load_corpus(DOCS, count_words), FakeEmbedder())._matrix
+    graphs = [faiss.vector_to_array(_build_ann("hnsw", AnnParams(), vectors).hnsw.neighbors) for _ in range(5)]
+    assert all(np.array_equal(graphs[0], g) for g in graphs[1:])
 
 
 def test_default_index_is_exact_and_never_loads_faiss(tmp_path):

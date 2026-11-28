@@ -1,8 +1,8 @@
 # j4: A supervisor's shift
 
-> Status: recorded 2026-11-28 on the live demo stack (console image 2a293ba8b21d, other services 64891d79e0b8, main 2d4bc389), take 4, reviewed frame by frame at every cue (+1.5 s and +3.5 s). Video: [j4-supervisor-shift-demo.mp4](j4-supervisor-shift-demo.mp4), 6 min 42 s, 5.7 MB (5,693,898 bytes). Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
+> Status: recorded 2026-11-28 on the live demo stack (console image 2a293ba8b21d, other services 64891d79e0b8, main 2d4bc389), take 4, reviewed frame by frame at every cue (+1.5 s and +3.5 s). Video: [j4-supervisor-shift-demo.mp4](j4-supervisor-shift-demo.mp4), 6 min 42 s, 5.7 MB (5,693,587 bytes). The narration of `queue-empty` was tightened to 19 words after the take and the take re-muxed from its raw files (same footage and cue times). Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
 
-A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. 6 min 42 s (74 lines, 757 words), narrated, one screen: the supervisor's console, loaded once.
+A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. 6 min 42 s (74 lines, 754 words), narrated, one screen: the supervisor's console, loaded once.
 
 That is over the 5 minute target, with every assigned feature covered; it stays one demo (owner ruling). The MP4 is 5.7 MB, so `scripts/check_demo_assets.py` allows 6 MB for j4 (as for j5 and j7).
 
@@ -84,6 +84,16 @@ The 2026-11-28 recording saved four scores, one per scored take (..b193, ..3767,
 
 Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on screen for the whole video. Nobody on a call is verified, so nothing private is typed or spoken. Call ids are cut to dots plus 4 characters, and customer ids to "C••" plus 2 digits, as they reach the page. The two Customer ID fields are blurred. The spec fails if a full call id or customer id is on screen at a checked beat. The locked customer's id is read from the callers file at run time and never printed.
 
+## Known imperfections (re-take if wanted)
+
+Visible in take 4 and in every take with this spec. A re-take costs one more permanent quality score on a new phone call, plus a Bo Demo lock prep (up to three chats). The owner decides.
+
+| Time | Beat | What shows | Cause |
+|---|---|---|---|
+| 1:24 | `queue-waited` | The cut-out round the Waited cell takes in half of the "Waited" column header | The cell is under 40 px high, so the spotlight pads it by 16 px (`spotPad`, `e2e/demo/ui.mjs`); a `pad: 2` on that beat would keep it off the header |
+| 1:57 | `alert-page` | The cut-out round the State value touches the top of the "Not verified" pill on the next row | The default 8 px pad on a tightly stacked details list; a `pad: 2` would clear it |
+| 6:22 | `routing-back` | The Change routing mode button shows as an empty outlined box for about a second | The product's button while the switch saves (`busy={save.isPending}` in `RoutingPanel.tsx`); not caused by the spec |
+
 ## Timing notes
 
 Waits covered by a line: the chat reaching the queue (`queue-empty`), the Long wait alert 30 s after queueing (six beats on the Queue page cover it), the agent accepting before the take-over (`takeover-wait`), the phone call reaching the agent (`wall-wait`, `wait-join`). The offscreen work after the take-over (the customer ends the chat, the agent's desk is reloaded and set Ready) runs under the next chapter card and line.
@@ -106,15 +116,11 @@ Each scored take saves a permanent quality score on its own phone call (see "The
 | Rehearsals 2, 3 | Stopped at chapter 3: the agent's Accept on the chat failed | Product defect, fixed on main (below) |
 | Rehearsal 4 | Partial (chapters 1, 4, 5, 6 phone call, 8) behind a temporary guard | `routing-done` lit a screen-reader-only status: it now lights the option marked "(Current)". `queue-agent` names "the agent on shift" (two agents are listed) |
 | Rehearsal 5 | Passed; 6 silent stretches over 3 s | The desk cleanup runs under the next chapter, a shorter reply, queue checks after their beat |
-| Rehearsal 6 | Passed; one silent stretch left (3.6 s before `queue-row`); not muxed or frame-reviewed | A longer `queue-empty` line. Five lines reworded where the ASR check heard slurred words. Cut-outs from the rehearsal 5 frames: Sent. centred, the own-call note, whole routing options |
+| Rehearsal 6 | Passed; one silent stretch left (3.6 s before `queue-row`); not muxed or frame-reviewed | A longer `queue-empty` line (tightened after take 4 to 19 words, re-muxed). Five lines reworded where the ASR check heard slurred words. Cut-outs from the rehearsal 5 frames: Sent. centred, the own-call note, whole routing options |
 | Take 1 (scored, ..b193) | Rejected: the `score` cut-out was taller than the viewport and ran under the top bar | The score region is zoomed to 0.85 for that beat |
 | Take 2 (scored, ..3767) | Rejected: after Save the region re-rendered without the zoom and the `save` light sat on an empty spot for about 1.5 s | The zoom is dropped before Save |
 | Take 3 (scored, ..1afc) | Rejected: 3.3 s silent before `whisper-open` (an offscreen desk-banner check ran before the beat) | That check runs after the beat |
 | Take 4 (scored, ..4953) | Accepted | |
-
-Known on take 4, cosmetic, in every take with this spec: at 1:57 (`alert-page`) the cut-out's bottom edge touches the top of the "Not verified" pill; at 1:24 (`queue-waited`) the cut-out takes in half of the "Waited" header; at 6:22 (`routing-back`) the product's Change routing mode button shows as an empty box for about a second while the switch saves.
-
-`queue-empty` is 22 words (7.2 s), over the 20-word rule of `e2e/tests/demo-narrate.test.mjs`. The test allows that one line, because the recorded take says it; splitting it means a new take and a new permanent score (owner's call).
 
 Also fixed on the way: the lock prep answers the assistant's "Is that okay?" once, and waits for the date field (`isVisible()` does not wait, so chats 2 and 3 had quit early). The mask now hides all-letter refs such as "Call ref EBHD".
 

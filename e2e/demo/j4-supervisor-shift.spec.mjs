@@ -129,15 +129,19 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
   const deskBtn = (name) => desk.getByRole('button', { name, exact: true });
   const deskWrap = () => desk.getByRole('combobox', { name: 'How did it end' });
   const deskEmpty = () => desk.getByText('No one is waiting for you');
-  // the offscreen desk: save a wrap-up if one is open, then the status asked for
+  // the offscreen desk: save a wrap-up if one is open (waited for up to 3 s: isVisible() does not wait), then the status asked for.
+  // Returns 'saved', 'refused' or 'none', so a log line only says what happened
   const deskSettle = async (to) => {
-    if (await deskBtn('Save wrap-up').isVisible({ timeout: 3000 }).catch(() => false)) {
+    let wrap = 'none';
+    if (await deskBtn('Save wrap-up').waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
       await pickOption(desk, deskWrap(), 'resolved');
       await deskBtn('Save wrap-up').click();
       // after a take-over the previous person's late save can answer 409 (not_in_wrap_up, ADR 0098 point 7): the header toggle below still sets presence
-      if (!(await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 15000 }).then(() => true, () => false))) logWrite(kase.dir, 'the agent wrap-up save was refused; status set by the header toggle');
+      wrap = (await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 15000 }).then(() => true, () => false)) ? 'saved' : 'refused';
+      if (wrap === 'refused') logWrite(kase.dir, 'the agent wrap-up save was refused; status set by the header toggle');
     }
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
+    return wrap;
   };
 
   let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null, deskReady = Promise.resolve();
@@ -422,8 +426,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await clearPointer(s); await stop.click();
         ending = (async () => { // offscreen, under this line: the agent hands the call back, saves the wrap-up and goes Offline
           await deskBtn('Hand back to AI').click();
-          await deskSettle('Offline');
-          logWrite(kase.dir, 'the phone call handed back on the desk and wrapped up as resolved; the agent Offline');
+          const wrap = await deskSettle('Offline');
+          logWrite(kase.dir, wrap === 'saved' ? 'the phone call handed back on the desk and its wrap-up saved as resolved; the agent Offline' : `the phone call handed back on the desk; wrap-up ${wrap === 'refused' ? 'refused' : 'not shown'}; the agent Offline`);
           await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 15000 }).catch(() => {});
           await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 60000 });
         })();
@@ -572,7 +576,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       // the supervisor's own desk, if a take-over was left open
       if (!s.isClosed()) {
         await s.getByRole('button', { name: 'Hand back to AI', exact: true }).evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
-        if (await s.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
+        if (await s.getByRole('button', { name: 'Save wrap-up' }).waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
           await pickOption(s, s.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
           await s.getByRole('button', { name: 'Save wrap-up' }).evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
         }

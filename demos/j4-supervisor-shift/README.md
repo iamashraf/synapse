@@ -1,34 +1,24 @@
 # j4: A supervisor's shift
 
-> Status: not recorded. Blocked on 2026-11-28 by a product defect: an agent's desk cannot accept a chat (see "Blocking defect"). Four live rehearsals ran on app image 64891d79e0b8 (main 1391d317), none with `DEMO_SCORE`. Chapters 1, 4, 5, 6 (the phone call only) and 8 passed live and were reviewed frame by frame; chapters 2, 3, 7 and the own-call beat of 6 are not yet proven live. No video yet.
+> Status: recorded 2026-11-28 on the live demo stack (console image 2a293ba8b21d, other services 64891d79e0b8, main 2d4bc389), take 4, reviewed frame by frame at every cue (+1.5 s and +3.5 s). Video: [j4-supervisor-shift-demo.mp4](j4-supervisor-shift-demo.mp4), 6 min 42 s, 5.7 MB (5,693,898 bytes). Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
 
-A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. About 7 minutes (74 lines, 741 words), narrated, one screen: the supervisor's console, loaded once.
+A supervisor works through one shift. They read the team's service level and speed of answer, see an agent turn Not ready, and watch a chat wait until it raises a Long wait alert. When an agent takes that chat, the supervisor takes it over and hands it back to the assistant from their own desk. Then a phone call arrives on the Live wall; they listen in and whisper to the agent. On Quality the chat they took over is locked for them, and they score the phone call. They lift a customer's date-of-birth lock, and last switch call routing and switch it back. 6 min 42 s (74 lines, 757 words), narrated, one screen: the supervisor's console, loaded once.
 
-## Blocking defect: a chat cannot be accepted on the desk
+That is over the 5 minute target, with every assigned feature covered; it stays one demo (owner ruling). The MP4 is 5.7 MB, so `scripts/check_demo_assets.py` allows 6 MB for j4 (as for j5 and j7).
 
-- Repro: a chat asks for a person. An agent goes Ready and presses Accept on the chat offer. `POST /api/agent/escalations/{eid}/accept` answers 200 and call-state holds the chat as accepted. The desk shows "The offer was not accepted. Try again, or take the next one." and no active chat.
-- Cause: the accept answer's `history` gives the assistant's lines `role: "assistant"` (`synapse/callstate/chat_routes.py` `_ROLE`, used by `staff_escalation.py` `history_of`). The desk parser takes only `caller`, `agent` or `person` (`synapse/console/web/src/api/schemas.ts`, `parseHistoryLine`), so the parse fails. A vitest check confirmed it: `role: 'agent'` parses, `role: 'assistant'` throws. The desk fixtures use `agent`, which is why the fixture dry run passed.
-- Reach: `parseOpenEscalation` (the desk restore after a reload) uses the same line parser, so the supervisor's desk after a take-over is expected to fail the same way. j3 accepts chat offers the same way, so it is expected to be blocked too.
-- Seen in rehearsals 2 and 3, the same banner both times. The fix is product code: fix it, rebuild the stack, then take j4 again.
+## Chapters
 
-## Rehearsal notes (2026-11-28)
-
-| Run | Result | Change after it |
-|---|---|---|
-| 1 | Stopped at chapter 2: `Ready agents` value not found | The stat tile's value is `.stat-v` (the shared StatTile), not `.queue-stat-v` |
-| 2, 3 | Stopped at chapter 3: the agent's Accept on the chat fails (the defect above) | None possible in the spec |
-| 4 | Partial, behind a temporary guard (not committed): chapters 1, 4, 5, 6 (phone call only) and 8 passed; chapter 7 skipped to keep the lock | `routing-done` lit a 1 px screen-reader status ("Routing mode is now ...", `div.sr`) over an empty scrolled page. It now lights the option marked "(Current)" and its line says so (checked on the fixture console only). `queue-agent` no longer says "the one agent": Agents lists demo-agent-2 (Offline) too |
-
-From the partial review, for the next take:
-
-- The Team and Queue pages list both demo agents (demo-agent-2 is Offline).
-- The Team tiles now show this day's rehearsal numbers (Service level 0%, speed of answer 00:53, handle time 00:33), not dashes.
-- The call page's Call length is real (01:09).
-- The Quality list shows a caller label, not the call id: its 4-character tail differs from the wall's.
-- The Queue row read "Call ref EBHD" unmasked: the mask wanted a digit in a ref. The mask now cuts any 4 characters after "Call ref" (checked in node, not live).
-- The agent desk's first heartbeat after sign-in answers 403 `csrf_invalid` once. Minor, no effect on the take.
-- The gap check lists three narration-free stretches over 3 s, each filled by call audio: `agent-turn` to `caller-turn` (5.8 s), `caller-turn` to `stop-listen` (5.8 s), and `talking` to `stop` (5.6 s, the whisper).
-- Nobody has listened to the clips. `caller-turn` ("Now the caller.") scored 0.83 on the ASR check, under the 0.85 threshold; listen to it and to the whisper voice before the take.
+| Time | Chapter |
+|---|---|
+| 0:00 | Cold open and title |
+| 0:30 | 1 Who is ready |
+| 1:02 | 2 Someone is waiting too long |
+| 2:02 | 3 Take over the chat |
+| 2:57 | 4 The wall |
+| 3:13 | 5 Listen in and whisper |
+| 4:21 | 6 Score a call |
+| 5:10 | 7 Lift a lock |
+| 5:56 | 8 Call routing |
 
 ## Who it is for
 
@@ -82,12 +72,12 @@ A saved score cannot be deleted, and the Quality list is the review record. To k
 2. Live rehearsal without `DEMO_SCORE`: the spec fills in the five items and stops before Save score. It writes no score. Its two calls stay Unreviewed.
 3. The recorded take with `DEMO_SCORE=1`. It scores only that take's phone call, which it checks by id.
 
-The calls of rehearsals stay in the Unreviewed list. They are real calls with a person on them, so they are fair to score later or leave.
+The 2026-11-28 recording saved four scores, one per scored take (..b193, ..3767, ..1afc, ..4953; three takes were rejected, see Takes). The calls of rehearsals stay in the Unreviewed list. They are real calls with a person on them, so they are fair to score later or leave.
 
 ## Voices
 
 - Narrator: Orpheus-3B (Canopy Labs, Apache 2.0, built on Llama 3.2), AI-generated. Lines are in [narration.json](narration.json).
-- Caller: Kokoro `am_michael`. Agent: Kokoro `am_adam`. Supervisor's whisper: Orpheus `leah` (made locally on 2026-11-28, because `scripts/demo_caller_wavs.sh` needs a `podman run` the recording session may not use; the script's own voice is Kokoro `bf_emma`). All synthetic.
+- Caller: Kokoro `am_michael`. Agent: Kokoro `am_adam`. Supervisor's whisper: Orpheus `leah`, made locally because `scripts/demo_caller_wavs.sh` needs a `podman run` the recording session may not use (that script's voice is Kokoro `bf_emma`). All synthetic. Nobody has listened to the whisper yet.
 - The audio is what the supervisor hears: silence until Listen in, then the call, then the supervisor's own whisper.
 
 ## Demo data
@@ -96,9 +86,33 @@ Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on
 
 ## Timing notes
 
-Filled in after the take. Known waits, each covered by a line: the chat reaching the queue (`queue-empty`), the Long wait alert 30 s after queueing (six beats on the Queue page cover it), the agent accepting before the take-over (`takeover-wait`), the phone call reaching the agent (`wall-wait`, `wait-join`). A wait that outlasts its line clears the caption. `scripts/check_demo_gaps.mjs` lists every narration-free stretch over 3 s; copy them here.
+Waits covered by a line: the chat reaching the queue (`queue-empty`), the Long wait alert 30 s after queueing (six beats on the Queue page cover it), the agent accepting before the take-over (`takeover-wait`), the phone call reaching the agent (`wall-wait`, `wait-join`). The offscreen work after the take-over (the customer ends the chat, the agent's desk is reloaded and set Ready) runs under the next chapter card and line.
 
-Length: about 7 minutes, over the strategy's 5 minute target, with every assigned feature covered. It stays one demo (owner ruling). At about 10 KB per second the MP4 may pass 4 MB: the commit that adds the MP4 raises the cap for j4 only to 6 MB in `scripts/check_demo_assets.py`, with its guard test. The cap is not changed before then.
+`scripts/check_demo_gaps.mjs` on take 4: smallest quiet 1.10 s, no caption over 10 s. Three narration-free stretches pass 3 s, each filled by the call itself (measured with `volumedetect`, no clipping):
+
+| Stretch | Length | What is heard |
+|---|---|---|
+| `agent-turn` to `caller-turn` | 5.8 s | The agent's greeting, about -18 dB mean |
+| `caller-turn` to `stop-listen` | 5.8 s | The caller's reason, about -24 dB mean |
+| `talking` to `stop` | 5.6 s | The supervisor's whisper, about -19 dB mean |
+
+## Takes (2026-11-28)
+
+Each scored take saves a permanent quality score on its own phone call (see "The quality score is permanent").
+
+| Run | Result | Change after it |
+|---|---|---|
+| Rehearsal 1 | Stopped at chapter 2: `Ready agents` value not found | The tile value is `.stat-v` (shared StatTile) |
+| Rehearsals 2, 3 | Stopped at chapter 3: the agent's Accept on the chat failed | Product defect, fixed on main (below) |
+| Rehearsal 4 | Partial (chapters 1, 4, 5, 6 phone call, 8) behind a temporary guard | `routing-done` lit a screen-reader-only status: it now lights the option marked "(Current)". `queue-agent` names "the agent on shift" (two agents are listed) |
+| Rehearsal 5 | Passed | Silent stretches removed: the desk cleanup runs under the next chapter, a shorter reply, queue checks after their beat, a longer `queue-empty` line. Five lines reworded where the ASR check heard slurred words. Cut-outs: Sent. centred, the own-call note, whole routing options |
+| Rehearsal 6 | Passed, gap check clean apart from call audio | None |
+| Take 1 (scored, ..b193) | Rejected: the `score` cut-out was taller than the viewport and ran under the top bar | The score region is zoomed to 0.85 for that beat |
+| Take 2 (scored, ..3767) | Rejected: after Save the region re-rendered without the zoom and the `save` light sat on an empty spot for about 1.5 s | The zoom is dropped before Save |
+| Take 3 (scored, ..1afc) | Rejected: 3.3 s silent before `whisper-open` (an offscreen desk-banner check ran before the beat) | That check runs after the beat |
+| Take 4 (scored, ..4953) | Accepted | |
+
+Also fixed on the way: the lock prep answers the assistant's "Is that okay?" once, and waits for the date field (`isVisible()` does not wait, so chats 2 and 3 had quit early). The mask now hides all-letter refs such as "Call ref EBHD".
 
 ## Reproduce
 
@@ -136,6 +150,8 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Defects found
 
+- Fixed on main 2d4bc389 (console image 2a293ba8b21d): the desk could not accept a chat. The accept answer's history gave the assistant's lines `role: "assistant"`, and the desk parser took only `caller`, `agent` or `person`. The console now maps `assistant` to `agent` for accept, restore and take-over. Proven live before the takes: accept shows the chat with its history, a reload restores it, the supervisor's take-over lands on their desk with the history.
+- Fixed on main the same day: the desk's first heartbeat after sign-in answered 403 `csrf_invalid` once, and the Quality list named a call by another id than the wall (it now uses the last 8 characters of the call id, as the wall does).
 - Fixed on this branch: Settings had no nav link for a supervisor, though the role holds `routing.mode` (Call routing). The nav entry now shows for `users.manage` or `routing.mode` (`synapse/console/routes_table.py`), so the take reaches Settings from the nav on the same page load.
 
 ## Docs rule
@@ -145,7 +161,3 @@ The outline-approval step of the docs rule was skipped: this package was prepare
 ## Specs this replaces
 
 Old specs 26, 30, 31, 32, 33, 34 and 36 are source material.
-
-## Unverified until the first take
-
-The whole live path. In particular: the take-over panel's accessible name (the spec accepts a region or a panel with that heading), the supervisor's desk restoring the chat after the jump, "You are offline" after the taker's wrap-up, the agent's desk after a reload, both calls in the Unreviewed list, the own-call note on open, the Customer locks row text, and the MP4 size. Proven live in rehearsal 4: the routing panel's radio names, both Settings and Quality from the nav, the listen and whisper status lines, the phone call in the Unreviewed list.

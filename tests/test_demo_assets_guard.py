@@ -43,13 +43,19 @@ def test_j7_may_reach_6_mb():
     j7 = "demos/j7-build-and-publish-a-flow/j7-build-and-publish-a-flow-demo.mp4"
     assert problems([(j7, 5_900_000)]) == []
     assert problems([(j7, 6_100_000)])
-    assert problems([("demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4", 5_000_000)])  # the 6 MB cap is j5's and j7's only
+    assert problems([("demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4", 5_000_000)])  # the 6 MB cap is j4's, j5's and j7's only
 
 
 def test_j5_may_reach_6_mb():
     j5 = "demos/j5-answers-from-documents/j5-answers-from-documents-demo.mp4"
     assert problems([(j5, 5_900_000)]) == []
     assert problems([(j5, 6_100_000)])
+
+
+def test_j4_may_reach_6_mb():
+    j4 = "demos/j4-supervisor-shift/j4-supervisor-shift-demo.mp4"
+    assert problems([(j4, 5_900_000)]) == []
+    assert problems([(j4, 6_100_000)])
 
 
 def test_narration_json_and_readme_are_allowed_narrator_audio_is_not():

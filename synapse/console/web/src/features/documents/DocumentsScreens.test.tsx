@@ -365,7 +365,7 @@ it('when the document list fails, the approve dialog says the Replaces picker is
   expect(within(dialog).queryByRole('combobox', { name: 'Replaces (optional)' })).toBeNull();
 });
 
-describe('a slow write (result not known)', { timeout: 30_000 }, () => {
+describe('a slow write (result not known)', () => {
   const openApprove = async () => {
     mountDetail('wire-fees');
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));

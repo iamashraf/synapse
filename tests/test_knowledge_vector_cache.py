@@ -207,3 +207,23 @@ def test_the_service_approve_and_withdraw_embed_only_the_changed_document(tmp_pa
     assert len(np.load(tmp_path / "data" / "passage-vectors.npz")["keys"]) == 1
     app()   # a restart
     assert seen == []
+
+
+def test_mid_rebuild_a_read_shows_the_draft_until_the_approve_is_done(tmp_path):
+    """The console's re-read after a result not known counts `approved` as done: the draft must be what a read finds while the
+    approve's rebuild runs. A withdraw already reads withdrawn then (the move is its commit point), and a failed rebuild moves it back."""
+    from synapse.knowledge.docstore import DocStore
+    store = DocStore(*(tmp_path / d for d in ("bank", "drafts", "approved", "withdrawn")))
+    for d in ("bank", "drafts"):
+        (tmp_path / d).mkdir()
+    draft = lambda doc_id: (tmp_path / "drafts" / f"{doc_id}.md").write_text(
+        f"---\naudience: public\napproved_by: draft\neffective_date: 2026-01-01\n---\n# {doc_id}\n\nSome text.\n", encoding="utf-8")
+    seen = []
+    read = lambda doc_id: lambda: seen.append(store.get(doc_id)["status"])
+    draft("old-doc")
+    store.approve("old-doc", "admin.one", read("old-doc"))
+    draft("new-doc")
+    store.approve("new-doc", "admin.one", lambda: seen.extend([store.get("new-doc")["status"], store.get("old-doc")["status"]]), supersedes="old-doc")
+    store.withdraw("new-doc", "admin.one", read("new-doc"))
+    assert seen == ["draft", "draft", "withdrawn", "withdrawn"]
+    assert store.get("old-doc")["status"] == "withdrawn" and store.get("new-doc")["status"] == "withdrawn"

@@ -204,7 +204,11 @@ def chat_secret(text: str) -> bool:
             or any(m["y"] and not _DATE_YEAR.fullmatch(m["y"].strip(" ,.-'")) for m in _DATE.finditer(text)))
 
 
-def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False) -> str:
+# A plain year for `years=True`: exactly four digits, 1900..2100, and the whole run (so a card, phone or "12/2025" is never one).
+_PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
+
+
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
@@ -221,7 +225,9 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     A year-less date ("14 March") is withheld when `dates` is set or the line talks about a birth.
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
-    and homophones ("for", "to")."""
+    and homophones ("for", "to").
+    `years` keeps a plain year readable ("the 2025 edition") on a line that names no secret, no birth and no "card"/"code" run:
+    only for staff-facing document titles and previews, never for what a caller said."""
     text = _normalise(text)
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
@@ -262,7 +268,14 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     text = _DATE.sub(date, text)
     text = "\n".join(_DAYMONTH.sub("[number withheld]", l) if dates or _BIRTH.search(l) else l for l in text.split("\n"))  # what _DATE left: no year
     index(text)
-    return _RUN.sub(mask, text)
+    if not years:
+        return _RUN.sub(mask, text)
+    lines = text.split("\n")
+
+    def year_or_mask(m):  # only the final pass: a cued line ("PIN 2025", "code 2025") lost its numbers above
+        i = bisect_right(starts, m.start()) - 1
+        return m.group() if _PLAIN_YEAR.fullmatch(m.group()) and not facts[i][1] and not _NEAR_CUE.search(lines[i]) else mask(m)
+    return _RUN.sub(year_or_mask, text)
 
 
 _B64 = r"[A-Za-z0-9_-]"
@@ -349,15 +362,16 @@ class _CueState:
 cue_state = _CueState()
 
 
-def mask_display(text: str, call_id: str | None = None) -> str:
+def mask_display(text: str, call_id: str | None = None, *, years: bool = False) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
     With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
-    live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable."""
+    live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable.
+    `years`: see redact_keypad (staff-facing document titles and previews only)."""
     try:
         strict = bool(call_id) and cue_state.step(call_id, text)
     except Exception:  # unknown state: mask (fail closed); nothing about the text is logged
         strict = True
-    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict))
+    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict))

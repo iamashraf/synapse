@@ -206,6 +206,12 @@ def test_preview_is_masked_and_short(env):
     assert set(d) >= {"id", "title", "status", "audience", "chars", "sha256", "preview"}
 
 
+def test_a_year_in_the_title_and_preview_stays_readable(env):
+    env.up(name="fees-cards-2025.md", content="# Card fees (2025 edition)\n\nThis replaces the 2025 edition.\nCall back on card 4111 1111 1111 1111.")
+    d = env("GET", "/documents/fees-cards-2025").json()
+    assert d["title"] == "Card fees (2025 edition)" and "the 2025 edition" in d["preview"] and "4111" not in d["preview"]
+
+
 # ---- hostile uploads ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",

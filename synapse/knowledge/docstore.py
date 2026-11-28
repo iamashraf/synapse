@@ -78,12 +78,21 @@ def _tags(meta: dict) -> list[str]:
     return sorted(set(meta.get("tags", "").replace(",", " ").split()))
 
 
+def _preview(body: str) -> str:
+    """Mask, then cut: a cut first could leave "2025" of a card as a plain year. Only a window 4x the preview is masked, so the cost
+    is bounded; a number straddling the window edge starts past the cut, and a run reaching from before the cut to past the edge
+    still holds 4+ digits inside the window, so it is withheld. A placeholder the cut splits ("[numb") is dropped whole.
+    shortcut: a cue far down the same line (past the window) no longer reaches a year before the cut; document text only."""
+    text = mask_display(body.strip()[:PREVIEW * 4], years=True)[:PREVIEW]
+    return text[:text.rfind("[")] if text.rfind("[") > text.rfind("]") else text
+
+
 def _meta(path: Path) -> dict:
     meta, title, sections = passages._parse(path)
     body = path.read_text(encoding="utf-8").split("---\n", 2)[2]
     return {"id": path.stem, "title": mask_display(title, years=True), "audience": meta["audience"], "effective_date": meta["effective_date"], "tags": _tags(meta),
             "approved_by": meta["approved_by"], "chars": len(body), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "sections": len(sections), "preview": mask_display(body.strip()[:PREVIEW], years=True)}  # staff-facing: a plain year ("2025 edition") stays readable
+            "sections": len(sections), "preview": _preview(body)}
 
 
 class DocStore:

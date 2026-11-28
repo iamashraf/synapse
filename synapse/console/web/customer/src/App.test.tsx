@@ -171,8 +171,10 @@ describe('chat', () => {
   });
   it.each([
     ['refused', 'Message not sent', 'shield', 'Check it for private details such as card numbers'],
+    ['rate', 'Too many messages', 'clock', 'You are sending messages too fast'],
+    ['too_long', 'Message too long', 'chat', 'That message is too long'],
     ['unavailable', 'We could not reach chat', 'wifi', 'Your message was not sent'],
-  ] as const)('a %s send is titled for what happened, with its own icon: a refusal is not a connection error', async (code, title, icon, text) => {
+  ] as const)('a %s send is titled for what happened, with its own icon: a refusal or a limit is not a connection error', async (code, title, icon, text) => {
     const { transport, user, open } = setup();
     open('chat');
     transport.send.mockRejectedValueOnce(new TransportError(code));

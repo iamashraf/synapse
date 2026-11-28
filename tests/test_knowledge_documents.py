@@ -212,6 +212,32 @@ def test_a_year_in_the_title_and_preview_stays_readable(env):
     assert d["title"] == "Card fees (2025 edition)" and "the 2025 edition" in d["preview"] and "4111" not in d["preview"]
 
 
+def test_a_card_number_cut_by_the_preview_length_is_masked_whole(env):
+    head = "# Wire fees\n\n"
+    pad = "x " * ((docstore.PREVIEW - len(head.strip()) - 10) // 2)  # the cut lands inside the number: "the 2025 |3847 ..."
+    env.up(content=head + pad + "the 2025 3847 5566 7788 more")
+    p = env("GET", "/documents/wire-fees").json()["preview"]
+    assert "2025" not in p and "3847" not in p and p.endswith("x the ")  # the cut placeholder is dropped whole, never the number shown
+
+
+def test_a_short_preview_is_the_whole_body_and_a_closed_bracket_stays():
+    assert docstore._preview("# Wire fees\n\nSee [the table] for the 2025 fees.\n") == "# Wire fees\n\nSee [the table] for the 2025 fees."
+    assert docstore._preview("# Wire fees\n\nNo brackets here.") == "# Wire fees\n\nNo brackets here."
+
+
+def test_the_preview_masks_a_bounded_window_and_a_run_past_it_never_shows(env, monkeypatch):
+    seen = []
+    real = docstore.mask_display
+    monkeypatch.setattr(docstore, "mask_display", lambda text, **kw: seen.append(len(text)) or real(text, **kw))
+    head = "# Wire fees\n\n"
+    # a card straddling the window edge sits past the cut: its prefix is far beyond the first PREVIEW characters
+    edge = "y " * ((docstore.PREVIEW * 4 - len(head.strip()) - 10) // 2) + "the 2025 3847 5566 7788 "
+    env.up(content=head + "x " * 270 + " 4 " * 1500 + edge + "z " * 50000)  # and a digit run from before the cut to past the window
+    p = env("GET", "/documents/wire-fees").json()["preview"]
+    assert max(seen) <= docstore.PREVIEW * 4  # the title and the window, never the whole 100 kB body
+    assert not any(c.isdigit() for c in p) and "[number withheld]" in p and len(p) <= docstore.PREVIEW
+
+
 # ---- hostile uploads ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",

@@ -17,7 +17,7 @@
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES, pickOptionByLabel } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
+import { pause, demoTag, clearPointer, typeSlow, pointAt } from './ui.mjs';
 import { logWrite } from './desk-common.mjs';
 
 const ID = 'j5-answers-from-documents';
@@ -92,6 +92,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
     chatOpen = false;
   };
   const docRow = (p, name) => p.getByRole('table', { name: 'Knowledge documents' }).getByRole('row').filter({ has: p.getByRole('cell', { name, exact: true }) });
+  const banner = (p, text) => p.locator('[aria-live="polite"]').filter({ has: text }); // the whole banner, not only its bold title (rehearsal 4: the second line was cut)
   const confirmBox = (dialog) => dialog.getByLabel(/^Type .+ to confirm$/);
   const typeName = async (p, dialog, name) => { await confirmBox(dialog).click(); await typeSlow(p, name); };
   const upload = (p, name, days) => p.getByLabel('File', { exact: true }).setInputFiles({ name: `${name}.md`, mimeType: 'text/markdown', buffer: Buffer.from(body(days)) });
@@ -146,7 +147,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await na.show('audience', who, () => everyone.click(), { actAt: 2600, hold: 1500 });
       await expect(everyone).toHaveAttribute('aria-pressed', 'true');
       const topic = a.getByRole('checkbox', { name: TOPIC });
-      await na.show('topic', topic, () => topic.check(), { actAt: 1800, hold: 1500 });
+      await na.show('topic', a.locator('label').filter({ has: topic }), () => topic.check(), { actAt: 1800, hold: 1500 }); // the label: the box alone left the word Service at the cut's edge
       await expect(topic).toBeChecked();
       const send = a.getByRole('button', { name: 'Upload as draft' });
       logWrite(kase.dir, `upload ${DOC1}.md as a draft, audience Everyone, topic ${TOPIC}`);
@@ -181,12 +182,10 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       logWrite(kase.dir, `approve ${DOC1}`);
       await na.show('confirm', yes, async () => { await clearPointer(a); await yes.click(); }, { actAt: 1300, hold: 800 }); // released first: the dialog closes on the click
       const done = a.getByText('Approved. The knowledge agent can now find it.');
-      // approving rebuilds the search index: a wait line only if the banner is not up in 3 s, then the caption clears so none stays over 10 s
-      if (!(await done.waitFor({ timeout: 3000 }).then(() => true, () => false))) { await na.say('wait-approve'); await na.clearCaption(); }
-      await expect(done).toBeVisible({ timeout: 60000 });
+      await expect(done, 'the approve answers at once (about 0.1 s live)').toBeVisible({ timeout: 5000 });
       await expect(a.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
       await kase.shot(a, '02-approved');
-      await na.point('approved', done, { hold: 3000 });
+      await na.point('approved', banner(a, done), { hold: 3000 });
     });
 
     await test.step('3 a customer asks', async () => {
@@ -227,8 +226,8 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
     });
 
     await test.step('4 check the answer, 5 review it', async () => {
-      // off camera: the agent posts the answer record when its job exits, about 5 min after End chat (rehearsal 2: 4 min 41 s); reload until it is there, before this seat's marker
-      if (!FIXTURES) await expect(async () => { await s.reload(); await expect(answers).toBeVisible({ timeout: 15000 }); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 480000, intervals: [5000] });
+      // off camera: the answer row is written when the chat ends (about 1 s); reload until it is there, before this seat's marker
+      if (!FIXTURES) await expect(async () => { await s.reload(); await expect(answers).toBeVisible({ timeout: 15000 }); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 60000, intervals: [2000] });
       await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
       await mark(s);
       await s.bringToFront();
@@ -279,15 +278,15 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await ne.point('pol-page', e.getByRole('heading', { name: 'Policies', level: 1 }), { hold: 1500 });
       const topk = general.getByLabel('Passages per answer (top-k)');
       const old = await topk.inputValue();
-      await ne.show('pol-topk', topk, async () => { await topk.fill(''); await typeSlow(e, BAD_TOPK); }, { actAt: 4000, hold: 800 });
+      await ne.show('pol-topk', topk, async () => { await topk.fill(''); await typeSlow(e, BAD_TOPK); }, { actAt: 4000, hold: 800, pad: 4 }); // pad 4: a wider ring crossed the label and help text
       const save = general.getByRole('button', { name: 'Save settings for General help' });
-      await ne.show('pol-save', save, () => save.click(), { actAt: 1000, hold: 800 });
+      await ne.show('pol-save', save, async () => { await save.click(); await clearPointer(e); }, { actAt: 1000, hold: 800 }); // released on the click: the refusal pushes the button down (take 7: the light drifted)
       const refused = general.getByText('Passages per answer must be a whole number from 1 to 6.');
       await expect(refused).toBeVisible();
       if (!FIXTURES) expect(await generalTopK(), 'nothing was saved').toBe(origTopK);
       await kase.shot(e, '06-topk-refused');
       await ne.point('pol-refused', refused, { hold: 3000 });
-      await ne.show('pol-back', topk, async () => { await topk.fill(''); await typeSlow(e, old); }, { actAt: 1500, hold: 1000 }); // not saved: the value is the stored one
+      await ne.show('pol-back', topk, async () => { await topk.fill(''); await pointAt(e, topk, { pad: 4 }); await typeSlow(e, old); }, { actAt: 1500, hold: 300, pad: 4 }); // not saved: the value is the stored one. Re-lit after clearing: the refusal goes and the field moves up
       await expect(topk).toHaveValue(old);
     });
 
@@ -326,20 +325,20 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       const done = e.getByText(`Approved. ${OLD} is withdrawn and the knowledge agent now finds this edition.`);
       await expect(done).toBeVisible({ timeout: 60000 });
       await kase.shot(e, '07-edition');
-      await ne.point('ed-done', done, { hold: 3000 });
+      await ne.point('ed-done', banner(e, done), { hold: 3000 });
       const oldRow = docRow(e, OLD);
       await ne.show('ed-old', nav(e, 'Documents'), async () => {
         await clearPointer(e); await nav(e, 'Documents').click();
         await expect(oldRow.getByText('Withdrawn', { exact: true })).toBeVisible({ timeout: 30000 });
-        await oldRow.scrollIntoViewIfNeeded();
         await oldRow.getByRole('cell', { name: OLD, exact: true }).click();
-      }, { actAt: 3500, hold: 1000 });
-      await expect(e.getByRole('heading', { name: OLD })).toBeVisible({ timeout: 30000 });
+        await expect(e.getByRole('heading', { name: OLD })).toBeVisible({ timeout: 30000 });
+        await pointAt(e, e.locator('.page-h-title')); // the name and its Withdrawn pill. Not the list row: the Documents table is wider than 1280 and cuts its Status column
+      }, { actAt: 1200, hold: 1200 });
       const by = e.locator('dt').filter({ hasText: /^Replaced by$/ });
       const link = by.locator('xpath=following-sibling::dd[1]').getByRole('link', { name: DOC2 });
       await expect(link, 'the old edition links its replacement').toBeVisible();
       await ne.point('ed-link', by.locator('xpath=..'), { hold: 2500 });
-      await ne.show('wd-open', link, () => link.click(), { actAt: 2200, hold: 1000 });
+      await ne.show('wd-open', link, async () => { await clearPointer(e); await link.click(); }, { actAt: 2200, hold: 1000 }); // released first: the page changes on the click
       await expect(e.getByRole('heading', { name: DOC2 })).toBeVisible({ timeout: 30000 });
     });
 
@@ -359,7 +358,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await expect(done).toBeVisible({ timeout: 30000 });
       if (!FIXTURES) expect((await docs()).filter((d) => mine.has(d.id)).map((d) => d.status), 'both editions withdrawn').toEqual(['withdrawn', 'withdrawn']);
       await kase.shot(e, '08-withdrawn');
-      await ne.point('wd-done', done, { hold: 3000 });
+      await ne.point('wd-done', banner(e, done), { hold: 3000 });
     });
 
     await test.step('close: recap, then what this does not show', async () => {

@@ -98,7 +98,8 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
         else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
-        await page.waitForTimeout(300); await pointAt(page, queue, { glide: 300 }); // the Issues list opens above and pushes the field down: follow it
+        if (!FIXTURES) await expect(inspector(page).getByRole('list', { name: 'Issues' })).toBeVisible({ timeout: 15000 }); // the server's check opens the Issues list above and pushes the field down
+        await page.waitForTimeout(200); await pointAt(page, queue, { glide: 300 }); // follow the field
       }, { actAt: 1500 });
     });
 
@@ -208,7 +209,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
         await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
       }, { actAt: 1800 });
       const box = page.getByLabel('Your message to the bank');
-      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
+      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 0 }); // hold 0: the typing already ran past the line
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
       await n.say('wait'); await n.clearCaption(); // always: the reply streams in for a few seconds even when it starts at once
       await expect(replies.first()).toBeVisible({ timeout: 120000 });

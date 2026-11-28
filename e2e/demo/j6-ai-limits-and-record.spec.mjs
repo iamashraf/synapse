@@ -16,6 +16,8 @@
 // The chain setup (off camera, before the marker): Verify chain must read "Chain verified." with this take's tool call on it. The chain is written
 // only by registered connector tools (synapse/workers/connector_tools.py), so the spec makes one real call: a demo_crm tool (found, or created
 // as branch_lookup and moved to canary by API), its canary share set to 100 for one setup chat that asks for a branch lookup, then put back.
+// Separation of duties (ADR 0140): a tool's author cannot move it. An off-camera author seat (roster `demo-admin-1`, not muxed) drafts both
+// tools; the staff seat moves them. A leftover tool the staff seat drafted is moved by the author seat instead.
 // It asserts the chain's row count grew. Needs the owner's connector file (README prerequisites).
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no stranger chat and no call page: chapters 1 and 2 are skipped;
 // the fixture tool "Order status" stands in for the practice tool).
@@ -101,8 +103,9 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
   const botSays = (text) => bots.filter({ hasText: text });
   const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
   const secret = (text) => async () => { await page.locator('#secret').click(); await page.locator('#secret').pressSequentially(text, { delay: 60 }); };
-  let made = false, disabled = false, csrf = '', hdr = null, chainRows = 0;
+  let made = false, disabled = false, csrf = '', hdr = null, chainRows = 0, author = null, authorHdr = null;
   const api = (method, path, data) => staff.context.request.fetch(`${CONSOLE}/api${path}`, { method, headers: hdr, ...(data ? { data } : {}) });
+  const authorApi = (method, path, data) => author.context.request.fetch(`${CONSOLE}/api${path}`, { method, headers: authorHdr, ...(data ? { data } : {}) });
   const verifyNow = async () => (await (await api('GET', '/audit/verify')).json());
   // one real connector tool call before the marker, so Verify chain checks a chain this take wrote to. Returns the chain's row count after it
   const chainSetup = async () => {
@@ -111,17 +114,18 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
     const tools = (await (await api('GET', '/tools')).json()).items;
     let t = tools.find((x) => x.connector === CONNECTOR && ['canary', 'active'].includes(x.state)) ?? tools.find((x) => x.name === CHAIN_TOOL);
     if (!t) {
-      const r = await api('POST', '/tools', { name: CHAIN_TOOL, title: 'Branch lookup', connector: CONNECTOR });
+      const r = await authorApi('POST', '/tools', { name: CHAIN_TOOL, title: 'Branch lookup', connector: CONNECTOR });
       if (r.status() === 403) throw new Error(`refused: ${CONNECTOR} is not registered. Install the owner's connector file first (README prerequisites).`);
       expect(r.status(), `create ${CHAIN_TOOL}`).toBe(201);
-      logWrite(`chain setup: create tool ${CHAIN_TOOL} on ${CONNECTOR} (draft)`);
-      t = { name: CHAIN_TOOL, connector: CONNECTOR, state: 'draft' };
+      logWrite(`chain setup: create tool ${CHAIN_TOOL} on ${CONNECTOR} (draft, author seat)`);
+      t = { name: CHAIN_TOOL, connector: CONNECTOR, state: 'draft', yours: false };
     }
     if (t.connector !== CONNECTOR) throw new Error(`refused: the tool ${t.name} is not on ${CONNECTOR}. The chain setup changed nothing; this take's practice tool may already exist (writes.json).`);
+    const mover = t.yours ? authorApi : api; // `yours` is the staff seat's view: never the author's own step (ADR 0140)
     for (const [verb, to] of [['approve', 'approved'], ['canary', 'canary']]) {
       if (ORDER.indexOf(t.state) >= ORDER.indexOf(to)) continue;
-      expect((await api('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
-      logWrite(`chain setup: ${t.name} ${verb}`); t.state = to;
+      expect((await mover('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
+      logWrite(`chain setup: ${t.name} ${verb} (${t.yours ? 'author' : 'staff'} seat)`); t.state = to;
     }
     // the share is 100 percent for about a minute: no other call may be live, checked right before it is raised and again before the chat
     const noLiveCalls = async (when) => {
@@ -175,17 +179,19 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
   const row = s.getByRole('row').filter({ hasText: NAME });
 
   try {
-    // off camera: the staff seat signs in from the roster and creates this take's practice tool (tools cannot be deleted: a new name each take)
+    // off camera: the staff seat signs in from the roster; the author seat creates this take's practice tool (tools cannot be deleted: a new name each take)
     let tool = { name: 'order_status', title: 'Order status' }; // fixture: a draft tool stands in
     if (!FIXTURES) {
       csrf = await signIn(staff.context, 'demo-admin-sup');
       hdr = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
+      author = await kase.open('author'); // its own window: not muxed
+      authorHdr = { 'x-csrf-token': await signIn(author.context, 'admin'), origin: new URL(CONSOLE).origin };
       const names = (await (await staff.context.request.get(`${CONSOLE}/api/tools`)).json()).items.map((t) => t.name);
       const k = 1 + Math.max(0, ...names.filter((n) => /^demo_j6_\d+$/.test(n)).map((n) => Number(n.slice(8))));
       tool = { name: `demo_j6_${k}`, title: `Practice tool ${k}` };
-      const r = await staff.context.request.post(`${CONSOLE}/api/tools`, { headers: hdr, data: { name: tool.name, title: tool.title } }); // no connector: never offered to a call
+      const r = await authorApi('POST', '/tools', { name: tool.name, title: tool.title }); // no connector: never offered to a call
       expect(r.status(), `create the practice tool ${tool.name}`).toBe(201);
-      logWrite(`create tool ${tool.name} (draft, no connector)`);
+      logWrite(`create tool ${tool.name} (draft, no connector, author seat demo-admin-1)`);
       chainRows = await chainSetup();
     }
     await s.goto(`${CONSOLE}/wall`); // open before the chat starts: the wall lists an ended chat only if it was open while the chat was live

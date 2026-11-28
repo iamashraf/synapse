@@ -4,15 +4,16 @@ import type { FixtureLayer, TransportRequest } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 
 export type ToolsScenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden';
-interface FixtureTool { name: string; title: string; connector: string | null; state: string; builtin: boolean }
+interface FixtureTool { name: string; title: string; connector: string | null; state: string; builtin: boolean; yours: boolean }
 
 const seed = (): FixtureTool[] => [
-  { name: 'order_status', title: 'Order status', connector: 'orders_api', state: 'draft', builtin: false },
-  { name: 'refund_lookup', title: 'Refund lookup', connector: 'orders_api', state: 'approved', builtin: false },
-  { name: 'loyalty_points', title: 'Loyalty points', connector: 'loyalty_api', state: 'canary', builtin: false },
-  { name: 'store_hours', title: 'Store hours', connector: null, state: 'active', builtin: false },
+  { name: 'order_status', title: 'Order status', connector: 'orders_api', state: 'draft', builtin: false, yours: false },
+  { name: 'refund_lookup', title: 'Refund lookup', connector: 'orders_api', state: 'approved', builtin: false, yours: false },
+  { name: 'loyalty_points', title: 'Loyalty points', connector: 'loyalty_api', state: 'canary', builtin: false, yours: false },
+  { name: 'store_hours', title: 'Store hours', connector: null, state: 'active', builtin: false, yours: false },
+  { name: 'branch_hours', title: 'Branch hours', connector: null, state: 'draft', builtin: false, yours: true }, // the signed-in admin drafted it (ADR 0140)
 ];
-const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up card', connector: null, state: 'active', builtin: true }];
+const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up card', connector: null, state: 'active', builtin: true, yours: false }];
 const CONNECTORS = [{ id: 'orders_api', host: 'orders.example.com', port: 443 }, { id: 'loyalty_api', host: 'loyalty.example.com', port: 443 }];
 
 /** Tests and dev tools choose the state here. `calls` lists "METHOD path" for every request that is not a plain read. */
@@ -74,6 +75,7 @@ const routes = routeLayer([
     const t = fixtureControl.tools.find((x) => x.name === m[1]);
     const to = TO[m[2] ?? ''] ?? '';
     if (!t) throw fail(404, 'not_found');
+    if (t.yours) throw fail(403, 'separation_of_duties');
     if (ORDER.indexOf(t.state) + 1 !== ORDER.indexOf(to)) throw fail(409, 'illegal_transition');
     t.state = to;
     return { name: t.name, state: to };

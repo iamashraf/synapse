@@ -132,6 +132,29 @@ describe('tools page: lifecycle buttons', () => {
     expect(await screen.findByText(/Not moved. You cannot change tools/)).toBeTruthy();
   });
 
+  it('your own tool: the next step is blocked and says someone else must take it (mutant: an author moves their own tool)', async () => {
+    await open();
+    const row = await rowOf('Branch hours');
+    for (const v of verbs) expect(disabled(buttonOf(row, v, 'Branch hours')), v).toBe(true);
+    expect(buttonOf(row, 'Approve', 'Branch hours').getAttribute('aria-describedby')).toBeTruthy();
+    expect(within(row).getAllByText('Someone else must approve a tool you created.').length).toBeGreaterThan(0);
+    await userEvent.click(buttonOf(row, 'Approve', 'Branch hours'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fixtureControl.calls).toEqual([]);
+    expect(within(await rowOf('Order status')).queryByText(/Someone else must/)).toBeNull(); // not yours: no note
+  });
+
+  it('on 403 separation_of_duties says another administrator must move it, not that you lack the role', async () => {
+    await open();
+    await userEvent.click(buttonOf(await rowOf('Order status'), 'Approve', 'Order status'));
+    const dialog = await screen.findByRole('dialog');
+    const t = fixtureControl.tools.find((x) => x.name === 'order_status');
+    if (t) t.yours = true; // the list was read before: the server's answer is the guard
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve Order status' }));
+    expect(await screen.findByText('Not moved. You created this tool.')).toBeTruthy();
+    expect(screen.queryByText(/You cannot change tools/)).toBeNull();
+  });
+
   it('never shows action buttons without tools.transition (mutant: activate shown to a non-admin)', async () => {
     asPermissions(['tools.read']);
     await open();

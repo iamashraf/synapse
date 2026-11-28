@@ -158,7 +158,7 @@ All rows need a supervisor login.
 | F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | [j6](#recordings) | Admin | `features/agents/` |
 | F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolsScreen.tsx` |
 | F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | [j6](#recordings) | Admin | spec 21 |
-| F6 Tool lifecycle | Draft, approve, canary, active; no delete | Move a throwaway tool along | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolDetail.tsx` |
+| F6 Tool lifecycle | Draft, approve, canary, active; no delete. The author cannot move their own tool (ADR 0140) | Move a throwaway tool another admin drafted | `/tools` | [j6](#recordings) | Admin | `features/tools/ToolDetail.tsx` |
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | [j6](#recordings) | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [j6](#recordings) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
 | F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [j6](#recordings), [j8](#recordings) (Verify chain only) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |

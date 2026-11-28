@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from console_fixtures import Env
+from console_fixtures import PW, Env
 from fake_llm import call, say
 from session_harness import lost_card_harness
 from synapse.audit.keys import keygen
@@ -83,7 +83,9 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, *
         monkeypatch.delenv("TOOLS_AUDIT_JSONL")
         monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
         monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
-    env.admin.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=env.admin.h)
+    env.app.state.ctx.users.add_user("bea", PW, "admin")  # the author: env.admin moves the tool, never its own (ADR 0140)
+    author = env.session("bea")
+    author.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=author.h)
     return w, env
 
 

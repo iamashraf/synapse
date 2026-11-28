@@ -2,6 +2,21 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Tools separation of duties (branch `feat/gaps-final`)
+
+A tool's author can no longer approve, canary or activate it (ADR 0140).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Tool lifecycle | `POST /api/tools/{name}/approve`, `/canary` and `/activate` answer 403 `separation_of_duties` to the tool's author, with an audit row `refused` `own_tool_move`. Tools drafted before the upgrade keep their author | Make sure a second admin exists before moving a custom tool. Scripts that draft and move a tool with one login now fail on the first step |
+| Tools list | Each row has `yours` (boolean) | None |
+
+### Rollback
+
+Redeploy the previous console image. Nothing is stored differently.
+
 ## Flow editor demo fixes (branch `feat/demo-j7`)
 
 Owner ruling 2026-11-23: a test call is a real call through the flow's real tools.

@@ -32,6 +32,10 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 - It shows no card id, customer id or refusal reason. Each view writes one audit row (`calls.watch`, reason `ok`).
 - It does not prove anything. It is not a check of the audit chain.
 
+## Tools
+
+An admin moves a custom tool one step at a time: draft, approved, canary, active. The admin who drafted a tool cannot approve, canary or activate it (ADR 0140). Another admin must, and the Tools page says so on that row. A refused step writes one audit row (`tools.approve`, `refused`, `own_tool_move`). The superuser has no tools permission.
+
 ## Privacy page
 
 The superuser's Privacy page erases one customer. Call-state deletes their memory first, then their voiceprint and voice consent. Transcripts and Langfuse traces are not erased.

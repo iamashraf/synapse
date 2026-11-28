@@ -162,48 +162,6 @@ test('captionTop moves the caption to the other edge only when it overlaps the l
   assert.equal(captionTop(cap, { x: 600, y: 0, width: 100, height: 720 }, vp), null, 'both edges overlap: leave it');
 });
 
-for (const id of ['j3-person-takes-over', 'j4-supervisor-shift', 'j5-answers-from-documents', 'j6-ai-limits-and-record', 'j7-build-and-publish-a-flow', 'j8-trace-one-call', 'j9-everyday-requests']) {
-  test(`${id.split('-')[0]} narration: every line is 20 words or fewer, and every line the spec speaks exists and is used`, async () => {
-    const { readFileSync } = await import('node:fs');
-    const { loadLines } = await import('../demo/narrate.mjs');
-    const lines = loadLines(id);
-    for (const l of lines) assert.ok(l.text.split(/\s+/).length <= 20, `${l.id}: ${l.text.split(/\s+/).length} words`);
-    const spec = readFileSync(new URL(`../demo/${id}.spec.mjs`, import.meta.url), 'utf8');
-    // ids reach the narrator directly (n.say/show/point, any narrator name), through a card's `say`, or as an argument of a spec helper that speaks it
-    const spoken = new Set([
-      ...spec.matchAll(/\bn[a-z0-9]*\.(?:say|show|point)\('([a-z0-9-]+)'/g),
-      ...spec.matchAll(/\b(?:go|waitUnder|settle|waitOffer|switchTo|pickLine|ask|endChat)\((?:'[^']*', |[^'(),]+, )*'([a-z0-9-]+)'/g),
-      ...spec.matchAll(/say: (?:'([a-z0-9-]+)'|\[([^\]]+)\])/g),
-      ...spec.matchAll(/\bverify\(\[([^\]]+)\]/g), // j9: the private-field check's lines, in order
-    ].flatMap((m) => (m[2] ?? m[1]).split(',').map((s) => s.trim().replace(/'/g, ''))));
-    assert.deepEqual([...spoken].filter((x) => !lines.some((l) => l.id === x)), [], 'spoken ids missing from narration.json');
-    assert.deepEqual(lines.map((l) => l.id).filter((x) => !spoken.has(x)), [], 'narration lines the spec never speaks');
-  });
-}
-
-for (const id of ['j1-lost-card-chat', 'j2-lost-card-call']) {
-  test(`${id} narration: lines of 20 words or fewer with a short caption, and every line the spec speaks exists and is used`, async () => {
-    const { readFileSync } = await import('node:fs');
-    const { loadLines } = await import('../demo/narrate.mjs');
-    const lines = loadLines(id);
-    for (const l of lines) assert.ok(l.text.split(/\s+/).length <= 20, `${l.id}: ${l.text.split(/\s+/).length} words`);
-    for (const l of lines) assert.ok(l.caption && l.caption.length <= 60, `${l.id}: a caption of 60 characters or fewer`);
-    assert.doesNotMatch(JSON.stringify(lines), /—|–/, 'no dashes');
-    assert.doesNotMatch(lines.map((l) => l.text).join(' '), /\b(he|she|his|her|hers|him|man|woman|sir|madam|guys)\b/i, 'no gendered words');
-    const spec = readFileSync(new URL(`../demo/${id}.spec.mjs`, import.meta.url), 'utf8');
-    // nc.say / ns.show / call.point ..., typed(nc, 'id', ...), card(..., { say: 'id' | ['a', 'b'] }), and the voice tries list
-    const ids = (m) => (m[2] ?? m[1]).split(',').map((s) => s.trim().replace(/'/g, ''));
-    const spoken = new Set([
-      ...[...spec.matchAll(/\.(?:say|show|point)\('([a-z0-9-]+)'/g)].flatMap(ids),
-      ...[...spec.matchAll(/typed\(\w+, '([a-z0-9-]+)'/g)].flatMap(ids),
-      ...[...spec.matchAll(/say: (?:'([a-z0-9-]+)'|\[([^\]]+)\])/g)].flatMap(ids),
-      ...[...spec.matchAll(/const tries = \[([^\]]+)\]/g)].flatMap(ids),
-    ]);
-    assert.deepEqual([...spoken].filter((s) => !lines.some((l) => l.id === s)), [], 'spoken ids missing from narration.json');
-    assert.deepEqual(lines.map((l) => l.id).filter((s) => !spoken.has(s)), [], 'narration lines the spec never speaks');
-  });
-}
-
 test('fitPad keeps the cut-out inside the viewport', async () => {
   const { fitPad } = await import('../demo/ui.mjs');
   const vp = { width: 1280, height: 720 };

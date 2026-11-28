@@ -1,7 +1,7 @@
 """Fail if git tracks big or video/audio demo files. Run by hand: python3 scripts/check_demo_assets.py
 
 Limits: 300 KB per file under demos and e2e/demo, 3 MB total under demos, 1 MB per file anywhere.
-Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, at most 4 MB (6 MB for j4, j5 and j7, 6.7, 5.4 and 5.3 minute demos kept whole). Text a demo adds is only narration.json and README.md, plus edl.json for h0 (an edit of the other demos); the 300 KB limit applies. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
+Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, at most 4 MB unless MP4_CAP names a bigger cap. Text a demo adds is only narration.json and README.md; the 300 KB limit applies. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
 """
 import re
@@ -14,7 +14,7 @@ ALLOW_BIG: dict[str, str] = {}
 BANNED = (".webm", ".mp4", ".mov", ".wav", ".mp3", ".zip")
 DEMO = ("demos/", "e2e/demo/")
 DEMO_MP4 = re.compile(r"demos/[^/]+/[^/]+-demo\.mp4")
-MP4_CAP = {"j4-supervisor-shift": 6_000_000, "j5-answers-from-documents": 6_000_000, "j7-build-and-publish-a-flow": 6_000_000}  # demo folder -> cap in bytes; default 4 MB
+MP4_CAP: dict[str, int] = {}  # demo folder -> cap in bytes; default 4 MB
 
 
 def problems(files: list[tuple[str, int]]) -> list[str]:

@@ -67,6 +67,7 @@ class EscalationStore:
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")  # every staff call read asks it
             if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:  # owners from before this table
                 self.conn.execute("INSERT OR IGNORE INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL")
+                self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner ON escalations(owner, queued_at)")  # the desk's own rows: mine, wrap-up, My calls
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")  # the chat stream's person_state, every 0.5 s
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]

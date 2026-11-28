@@ -27,7 +27,7 @@ const readBase64 = (file: File): Promise<string> => new Promise((resolve, reject
 
 const size = (chars: number) => `${chars.toLocaleString('en-GB')} chars`;
 const columns: readonly Column<DocRow>[] = [
-  { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono">{r.id}</span> },
+  { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono dc-name trunc" title={r.id}>{r.id}</span> },
   { id: 'title', header: m.list.columns.title, cell: (r) => <span className="tbl-prose"><UntrustedText text={r.title} /></span> },
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },

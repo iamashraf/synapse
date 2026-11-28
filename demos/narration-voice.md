@@ -47,8 +47,8 @@ No one has listened to the Orpheus output yet; the numbers are objective only. M
 ## Regenerate
 
 ```sh
-scripts/demo_narration.sh j1-lost-card-chat                 # Orpheus
-NARRATOR_ENGINE=kokoro PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh j1-lost-card-chat
+scripts/demo_narration.sh <id>                 # Orpheus
+NARRATOR_ENGINE=kokoro PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh <id>
 ```
 
-This writes `$DEMO_OUT/j1-lost-card-chat/narration/<id>.wav` and `durations.json`. Longer clips shift the demo's timing, so re-record the demo after.
+This writes `$DEMO_OUT/<id>/narration/<id>.wav` and `durations.json`. Longer clips shift the demo's timing, so re-record the demo after.

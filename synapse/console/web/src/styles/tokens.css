@@ -81,7 +81,7 @@
   --editor-bar-h: 44px; --dock-w: 320px; --dock-min: 280px; --dock-max: 480px; --flyout-w: 240px; --flyout-sheet-h: min(70dvh, 480px);
   --toast-w: 340px; --dialog-w: 480px; --dialog-max: 92vw; --tip-gap: 6px;
   --main-max: 1600px; --page-pad-x: var(--s-5); --page-pad-wide: var(--s-7);
-  --nowrap-cell-max: 240px; --kv-label-w: 96px; --field-max: 640px; --card-min: 360px; --grid-sm: 12rem; --grid-md: 16rem; --grid-lg: 22rem;
+  --nowrap-cell-max: 240px; --prose-cell-min: 6rem; --kv-label-w: 96px; --field-max: 640px; --card-min: 360px; --grid-sm: 12rem; --grid-md: 16rem; --grid-lg: 22rem;
   --z-top: 20; --z-overlay: 40; --z-pop: 50; --z-toast: 60; --z-skip: 100; /* --z-pop: every portaled popup (ui/Popup.css), above overlays, below toasts */
   --pop-min-w: 160px; --pop-max-h: 320px; --pop-panel-w: 320px; --pop-menu-w: 280px; --pop-row-h: 32px; /* popup rows: one height everywhere, even inside the compact flow editor */ /* popup surface: min width and list height cap (ui/Popup.css) */
   --delay-flash: 2.4s; --delay-spin: 800ms; --delay-shimmer: 1.4s; --delay-pulse: 1.6s;

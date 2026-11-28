@@ -12,9 +12,10 @@
 .dc-kv dt { color: var(--text-2); font-size: var(--fs-sm); }
 .dc-kv dd { margin: 0; }
 .dc-preview { white-space: pre-wrap; margin: var(--s-3) 0 0; }
-.dc-scroll .tbl td, .dc-scroll .tbl th { white-space: nowrap; overflow-wrap: normal; }   /* the table scrolls inside its box; a cell never breaks mid-word */
+.dc-scroll .tbl td, .dc-scroll .tbl th { white-space: nowrap; overflow-wrap: normal; }   /* a cell never breaks mid-word; Title and Topics wrap (.tbl-prose) so the table fits its frame at 1280 */
+/* A name at the 41-character limit ends in an ellipsis (full name in the title) so Title keeps room; the longest bank name (32) shows whole. */
+.dc-scroll .dc-name { display: block; max-width: var(--nowrap-cell-max); }
 .dc-act { margin-top: var(--s-3); }
-.dc-scroll .untrusted { white-space: nowrap; overflow-wrap: normal; }
 .dc-topics { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); min-width: 0; }
 .dc-topics legend { padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); margin-bottom: var(--s-1); }
 .dc-topics p { margin: 0; }

@@ -23,6 +23,9 @@
   border-bottom: var(--bw) solid var(--line);
   overflow-wrap: anywhere;
 }
+/* Opt-in for tables that keep their cells on one line: prose (a title, a list of words) wraps between words and breaks inside
+   a word only when the word is wider than --prose-cell-min, so a long untrusted title cannot push the table past its frame. */
+.tbl .tbl-prose { display: block; min-width: var(--prose-cell-min); white-space: normal; overflow-wrap: anywhere; }
 .tbl tbody tr:hover td { background: var(--bg-hover); }
 .tbl tr[aria-current="true"] td { background: var(--bg-selected); }
 .tbl tr:focus-visible { outline-offset: calc(-1 * var(--ring)); }

@@ -27,8 +27,8 @@ const readBase64 = (file: File): Promise<string> => new Promise((resolve, reject
 
 const size = (chars: number) => `${chars.toLocaleString('en-GB')} chars`;
 const columns: readonly Column<DocRow>[] = [
-  { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono">{r.id}</span> },
-  { id: 'title', header: m.list.columns.title, cell: (r) => <UntrustedText text={r.title} /> },
+  { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono dc-name trunc" title={r.id}>{r.id}</span> },
+  { id: 'title', header: m.list.columns.title, cell: (r) => <span className="tbl-prose"><UntrustedText text={r.title} /></span> },
   { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
   { id: 'topics', header: m.list.columns.topics, cell: (r) => <Topics tags={r.tags} /> },
   { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
@@ -38,7 +38,7 @@ const columns: readonly Column<DocRow>[] = [
 
 /** Tags as words; an unknown one (a newer service) shows as sent, as inert text. */
 export function Topics({ tags }: { readonly tags: readonly string[] }) {
-  return tags.length === 0 ? <span className="muted">{m.noTopics}</span> : <span>{tags.map((t) => (m.tags as Record<string, string>)[t] ?? t).join(', ')}</span>;
+  return tags.length === 0 ? <span className="muted">{m.noTopics}</span> : <span className="tbl-prose">{tags.map((t) => (m.tags as Record<string, string>)[t] ?? t).join(', ')}</span>;
 }
 
 function Upload() {

@@ -11,7 +11,6 @@ from test_worker_flow_engine import CALL, clock, d, engine  # noqa: F401 (clock 
 
 from livekit.agents.llm import ChoiceDelta, FunctionToolCall
 from synapse.workers import agent as worker_agent
-from synapse.workers.base import NO_SUCH_AGENT
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.front_door import FrontDoor
 
@@ -21,7 +20,7 @@ from synapse.workers.front_door import FrontDoor
 def test_transfer_to_a_known_team_the_step_has_no_edge_to_is_refused_without_a_service_call(tmp_path):
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=LOST, **k), client=Boom())  # LOST has no handoff_lost_card edge
     ctx = SimpleNamespace(userdata=h.deps, session=h.session, speech_handle=None)
-    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == NO_SUCH_AGENT  # Boom fails on any service call
+    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: front_door."  # Boom fails on any service call
 
 
 # --- M15: the step body is the graph's, never the view's own `body`

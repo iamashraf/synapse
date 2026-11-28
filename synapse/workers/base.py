@@ -39,7 +39,15 @@ if TYPE_CHECKING:
     from synapse.voiceprint.embedder import Embedder
 
 log = logging.getLogger(__name__)
-NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
+NO_SUCH_AGENT_HEAD = "No such agent"  # every refusal of a transfer target starts with this (the red-team adapter matches it)
+NO_SUCH_AGENT = f"{NO_SUCH_AGENT_HEAD}. Use a name from your Tools section."
+
+
+def no_such_agent(targets) -> str:
+    """The refusal for a target this step has no edge to. The prompt's Tools section names every team, a line may have fewer:
+    the step's own names (registry names, from code) let the model transfer again instead of giving up and asking for a person."""
+    targets = [t for t in targets if t != "human"]  # a person is request_human, not transfer
+    return f"{NO_SUCH_AGENT_HEAD} at this step. The teams you can transfer to here: {', '.join(targets)}." if targets else NO_SUCH_AGENT
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
 STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's list is renamed to this (StepGuardLLM)
 # Seconds a model call may take to produce its first token before the caller hears the fixed trouble line. Under the
@@ -497,15 +505,17 @@ class SynapseAgent(Agent):
         step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
 
-    async def _no_edge(self, deps: CallDeps, target: str) -> bool:
+    async def _no_edge(self, deps: CallDeps, target: str) -> list[str] | None:
         """With no local step (no flow engine) call-state's own position says whether the step has a handoff edge to `target`.
-        Only an agent step that lacks it answers yes; anything else (a confirmation, no flow, an unreadable position) is call-state's
-        decision as before. The check is advisory, never a gate: call-state refuses every handoff its own step does not list."""
+        Only an agent step that lacks it answers, with the step's handoff names; anything else (a confirmation, no flow, an unreadable
+        position) is None, call-state's decision as before. The check is advisory, never a gate: call-state refuses every handoff its
+        own step does not list."""
         try:
             pos = await deps.client.get_flow()
         except Exception:  # unreadable: call-state decides on the handoff itself
-            return False
-        return pos.get("type") == "agent" and target not in (pos.get("body") or {}).get("handoffs", (target,))
+            return None
+        handoffs = (pos.get("body") or {}).get("handoffs", (target,))
+        return list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None
 
     @function_tool
     @timed_tool
@@ -517,7 +527,8 @@ class SynapseAgent(Agent):
         """
         if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR} \
                 or (self._step is not None and f"handoff_{target}" not in self._step.on):
-            return NO_SUCH_AGENT  # no service call for a name the model made up, or one the step has no edge to
+            # no service call for a name the model made up, or one the step has no edge to
+            return NO_SUCH_AGENT if self._step is None else no_such_agent(e.removeprefix("handoff_") for e in self._step.on if e.startswith("handoff_"))
         if self._claim == "transfer":  # a second transfer in one turn: the first is the only one, and says its own line
             raise StopResponse()
         if not self._claim_turn("transfer"):  # a bank request already started this turn
@@ -527,9 +538,9 @@ class SynapseAgent(Agent):
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
-        if self._step is None and await self._no_edge(context.userdata, target):  # after the claim: the await must not let a bank request in first
+        if self._step is None and (here := await self._no_edge(context.userdata, target)) is not None:  # after the claim: the await must not let a bank request in first
             self._claim = None
-            return NO_SUCH_AGENT
+            return no_such_agent(here)
         try:
             r = await client.request_handoff(target)
             if "refused" in r:

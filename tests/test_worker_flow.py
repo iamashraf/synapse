@@ -15,7 +15,7 @@ from livekit.agents.llm import ChatChunk, ChoiceDelta, CompletionUsage, Function
 from synapse.callstate.app import create_app
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
-from synapse.workers.base import NO_SUCH_AGENT, STEP_REFUSED, STEP_REFUSED_TOOL
+from synapse.workers.base import STEP_REFUSED, STEP_REFUSED_TOOL
 from synapse.workers.common import CallStateClient
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM, make_engine
 from synapse.workers.front_door import FrontDoor
@@ -108,7 +108,7 @@ def test_transfer_to_target_not_in_step_gives_no_such_agent_without_service_call
     agent = h.session.current_agent
     ctx = SimpleNamespace(userdata=h.deps, session=h.session, speech_handle=None)
     for target in ("front_door", "lost_card_typo"):
-        assert h.runner.run(agent.transfer(ctx, target)) == NO_SUCH_AGENT  # Boom fails the test on any service call
+        assert h.runner.run(agent.transfer(ctx, target)) == "No such agent at this step. The teams you can transfer to here: lost_card."  # Boom fails the test on any service call
 
 
 def test_step_none_path_is_the_old_behaviour(tmp_path):

@@ -84,6 +84,17 @@ describe('requests', () => {
       expect(gw.count('GET /customer/verification')).toBe(4);
     } finally { vi.useRealTimers(); }
   });
+  it('a new chat after hangup follows the new session stream and its messages reach the page', async () => {
+    const open = (text: string) => new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode(text)); } }), { status: 200 });
+    const second = 'event: message\nid: 0\ndata: {"seq":0,"role":"caller","text":"loan rate?","ts":1}\n\n';
+    const { gw, transport, events } = make({ 'GET /customer/events': (n) => (n === 1 ? open(': ping\n\n') : open(second)), 'POST /customer/end': () => json(200, {}) });
+    await transport.start('chat', 'main');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(1); });
+    await transport.hangup();
+    await transport.start('chat', 'product');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(2); });
+    await vi.waitFor(() => { expect(events).toContainEqual({ type: 'message', id: 's0', from: 'you', text: 'loan rate?' }); });
+  });
   it('a chat call does not poll the tier', async () => {
     vi.useFakeTimers();
     try {

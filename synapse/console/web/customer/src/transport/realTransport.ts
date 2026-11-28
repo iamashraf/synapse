@@ -31,7 +31,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
   const emit = (event: TransportEvent) => {
     listeners.forEach((l) => { l(event); });
   };
-  const abort = new AbortController();
+  let abort = new AbortController(); // one per session: hangup aborts it, the next start makes a fresh one
   let room: RoomHandle | undefined;
   let channel: Channel | undefined;
   let following = false;
@@ -65,9 +65,10 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
   function startPoll() {
     if (polling) return;
     polling = true;
+    const { signal } = abort;
     let last: Tier | undefined;
     const timer = setInterval(() => {
-      if (abort.signal.aborted) { clearInterval(timer); return; }
+      if (signal.aborted) { clearInterval(timer); return; }
       if (channel !== 'call') return;
       void api('/customer/verification', 'GET').then(async (res) => {
         const { verification } = (await res.json()) as { verification?: unknown };
@@ -120,6 +121,11 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
     async start(ch, line, toNumber) {
       const res = await api('/customer/session', 'POST', toNumber === undefined ? { line, channel: ch } : { to_number: toNumber, channel: ch });
       const made = (await res.json().catch(() => ({}))) as { ref?: unknown };
+      // a new session (after hangup or a server end) drops the old stream and poll and follows its own
+      abort.abort();
+      abort = new AbortController();
+      following = false;
+      polling = false;
       channel = ch;
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });
       // a voice-only call has no chat stream upstream (409), so it must not be followed

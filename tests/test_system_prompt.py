@@ -199,7 +199,7 @@ def test_prompt_has_four_parts_in_order(agent):
 
 def test_fixture_checks_use_the_format_the_real_loader_accepts():
     from registry_fixture import FIXTURE_PROMPTS
-    for agent, counts in (("front_door", (4, 4)), ("lost_card", (5, 8))):  # (fixture, real)
+    for agent, counts in (("front_door", (4, 5)), ("lost_card", (5, 8))):  # (fixture, real)
         for root, count in zip((FIXTURE_PROMPTS, PROMPTS_ROOT), counts):
             cases = load_cases(agent, root)
             assert len(cases) == count and all(c.turns for c in cases), (agent, root)

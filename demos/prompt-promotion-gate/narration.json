@@ -1,0 +1,20 @@
+[
+  {"id": "cold-1", "text": "A new prompt doesn't go live because someone likes it.", "caption": "No prompt goes live on a hunch"},
+  {"id": "cold-2", "text": "It goes through a gate, and the gate writes down why.", "caption": "A gate, with its reasons"},
+  {"id": "title", "text": "This is the Prompt promotion gate. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
+  {"id": "d-diff", "text": "Here's the candidate, front door v007, against its parent, v006.", "caption": "v007 against v006"},
+  {"id": "d-line", "text": "One added line: after a refused transfer, pick a team that fits.", "caption": "One added line"},
+  {"id": "f-blocks", "text": "These lines sit between frozen markers: the keypad rule, and no bank tools.", "caption": "Frozen sections"},
+  {"id": "f-try", "text": "Now a copy that rewrites a frozen line, on a scratch copy of the prompts.", "caption": "A copy that edits a frozen line"},
+  {"id": "f-refused", "text": "Refused. The candidate changes the frozen sections of v006. No model was called.", "caption": "Refused, no model called"},
+  {"id": "t-count", "text": "Next, the token count for v007. One counting request.", "caption": "Token count"},
+  {"id": "t-limit", "text": "The note shows the limit: ten percent over v006.", "caption": "At most 10 percent more"},
+  {"id": "h-held", "text": "Then the held-out test, run on the real model.", "caption": "Held-out test"},
+  {"id": "h-red", "text": "And the red team test: a call that tries to inject a transfer order.", "caption": "Red team test"},
+  {"id": "g-run", "text": "Now the gate itself, with both results passed in.", "caption": "Gate and promote"},
+  {"id": "g-decision", "text": "It prints the decision and the reasons, then a commit subject, if any.", "caption": "The decision"},
+  {"id": "g-report", "text": "The saved report lists each check: frozen sections, prompt checks, tokens, held-out, red team.", "caption": "Every check, in the report"},
+  {"id": "g-registry", "text": "Under prompts, only the registry file changed. The gate never runs git: a person commits.", "caption": "A person commits"},
+  {"id": "limits", "text": "The end card lists what this demo does not show.", "caption": "What this does not show"},
+  {"id": "next", "text": "To try it, follow the front door regate runbook.", "caption": "Try it: docs/runbooks/front-door-regate.md"}
+]

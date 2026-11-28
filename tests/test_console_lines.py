@@ -71,7 +71,7 @@ def test_bind_moves_the_line_audits_and_emits(tmp_path):
     assert r.status_code == 200
     d = r.json()
     assert (d["id"], d["flow"], d["version"], d["number"], d["label"]) == ("main", NAME, "v002", "+442071234567", "Main line")
-    assert d["by"] == f"u{env.admin.id}" and pins(env) == {"main": (NAME, "v002")}
+    assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}  # the stored actor is u<id>, shown by name
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
     assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
@@ -215,7 +215,7 @@ def test_lock_timeout_after_the_bind_commits_still_reports_it_done_and_emits(tmp
     monkeypatch.setattr(lines, "list_lines", list_busy_after)
     r = bind(env.admin)
     assert r.status_code == 200 and (r.json()["flow"], r.json()["version"]) == (NAME, "v002") and "secret" not in r.text
-    assert r.json()["bound_at"] is None and r.json()["by"] == f"u{env.admin.id}"
+    assert r.json()["bound_at"] is None and r.json()["by"] == "alice"
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
 

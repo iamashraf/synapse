@@ -88,7 +88,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         return rows, chain
 
     @r.get("/audit")
-    async def audit_list(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
+    async def audit_list(request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
                    actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
                    outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
                    _: Subject = Depends(require("audit.read"))):
@@ -96,8 +96,12 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
         (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows), _refusals(calls))
         rows += more
-        want = {"actor": actor, "action": action, "outcome": outcome, "resource": resource}
-        rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())]
+        # staff names only: a console row's actor is a user id or a staff id
+        names = {k: u.name for u, _, _ in await asyncio.to_thread(request.app.state.ctx.users.all) for k in (str(u.id), u.staff_id) if k}
+        rows = [{**x, "actor_name": names.get(x["actor"])} for x in rows]
+        want = {"action": action, "outcome": outcome, "resource": resource}
+        rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())
+                and (actor is None or actor in (x["actor"], x["actor_name"]))]
         rows.sort(key=lambda x: str(x["ts"]), reverse=True)
         rows = rows[:MAX_ROWS]
         return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain,

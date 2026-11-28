@@ -264,6 +264,20 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
         ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
     last = json.loads(store._audit_lines(env.root)[-1])
     assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
+    # the stored actor stays u<id>; the list shows the console user's name
+    assert env.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
+
+
+def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
+    env = Env(tmp_path)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root,
+                        prompts_root=env.prompts)  # a shell user who happens to be called u<n>
+    assert env.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
+    draft(env.admin, example_graph(), base_of(env))
+    assert env.sup.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
+    gone = Env(tmp_path / "other")  # an id this console does not have falls back to the stored actor
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, prompts_root=gone.prompts)
+    assert gone.sup.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
 
 
 def test_publish_sha_mismatch_is_409_and_changes_nothing(tmp_path):

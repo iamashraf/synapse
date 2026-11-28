@@ -59,10 +59,25 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
     r = e.sup.get("/api/audit?actor=worker")
     assert r.status_code == 200
     (row,) = r.json()["items"]
-    assert set(row) == {"ts", "actor", "action", "resource", "outcome", "reason", "call_id"}
+    assert set(row) == {"ts", "actor", "actor_name", "action", "resource", "outcome", "reason", "call_id"}
+    assert row["actor_name"] is None
     raw = r.text
     assert "C1001" not in raw and "4111" not in raw and "SECRET" not in raw and "1234" not in raw and "a" * 32 not in raw
     assert row["resource"] == "[customer]" and row["ts"] == "2026-01-01T00:00:00Z"
+
+
+def test_a_staff_actor_is_shown_by_name_and_found_by_id_or_name(tmp_path):  # mutants: name not resolved, filter on id only
+    e = plain(tmp_path)
+    users = e.app.state.ctx.users
+    alice = users.get_any(e.admin.id)
+    for i, actor in enumerate((e.admin.id, alice.staff_id, 999)):  # a user id, a staff id, nobody
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:t{i}", "success", reason="ok")
+    rows = {i["resource"]: i for i in e.sup.get("/api/audit?action=tools.canary_set").json()["items"]}
+    assert [rows[f"tool:t{i}"]["actor_name"] for i in range(3)] == ["alice", "alice", None]
+    assert rows["tool:t0"]["actor"] == str(e.admin.id)  # the stored id is kept for developers
+    by_name = e.sup.get("/api/audit?action=tools.canary_set&actor=alice").json()
+    by_id = e.sup.get(f"/api/audit?action=tools.canary_set&actor={e.admin.id}").json()
+    assert by_name["total"] == 2 and by_id["total"] == 1
 
 
 def test_page_size_is_capped_and_filters_apply(tmp_path):  # mutants: le=100 removed, filter ignored
@@ -168,9 +183,9 @@ def test_refusal_rows_merged_and_filtered(tmp_path):
     assert j["refusals"] == "ok" and j["chain"] == "off"
     mine = [i for i in j["items"] if i["actor"] == "callstate"]
     assert mine == [{"ts": "2026-11-23T10:00:02Z", "actor": "callstate", "action": "otp_verify", "resource": "call:~7e8f90",
-                     "outcome": "refused", "reason": None, "call_id": None},
+                     "outcome": "refused", "reason": None, "call_id": None, "actor_name": None},
                     {"ts": "2026-11-23T10:00:01Z", "actor": "callstate", "action": "handoff", "resource": "call:~123456",
-                     "outcome": "refused", "reason": None, "call_id": None}]
+                     "outcome": "refused", "reason": None, "call_id": None, "actor_name": None}]
     only = e.sup.get("/api/audit?actor=callstate").json()
     assert only["total"] == 2 and [i["action"] for i in only["items"]] == ["otp_verify", "handoff"]
     assert ("refusals_all", 500) in e.cs.requests

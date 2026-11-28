@@ -128,7 +128,7 @@ const routes: readonly Route[] = [
   route('GET', '/api/audit', ({ empty, scenario }) => {
     const items = empty ? [] : [
       { ts: '2026-11-22T10:01:05.000000Z', actor: 'callstate', action: 'voice_verify', resource: 'call:~a1b2c3', outcome: 'refused', reason: null },
-      { ts: '2026-11-22T10:00:12.000000Z', actor: 'u-sup-1', action: 'answers.review', resource: 'answer:a-1', outcome: 'success', reason: 'reviewed' },
+      { ts: '2026-11-22T10:00:12.000000Z', actor: 'u-sup-1', actor_name: 'Sol Supervisor', action: 'answers.review', resource: 'answer:a-1', outcome: 'success', reason: 'reviewed' },
     ];
     return { status: 200, body: { items, total: items.length, limit: 25, offset: 0, chain: 'ok', refusals: scenario === 'refusals_unavailable' ? 'unavailable' : scenario === 'refusals_off' ? 'off' : 'ok' } };
   }, 'audit.read'),

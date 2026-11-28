@@ -107,12 +107,12 @@ export function useParams<P extends string>(pattern: P): RouteParams<P> {
   return scope.params as RouteParams<P>;
 }
 
-type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { readonly to: string };
+type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { readonly to: string; readonly current?: boolean };
 
-/** In-app link. Marks itself `aria-current="page"` on its own page and on pages below it. */
-export function Link({ to, onClick, ...rest }: LinkProps) {
+/** In-app link. Marks itself `aria-current="page"` on its own page and on pages below it, unless `current` decides. */
+export function Link({ to, onClick, current, ...rest }: LinkProps) {
   const { path, navigate } = useRouter();
-  const active = path === to || path.startsWith(`${to}/`);
+  const active = current ?? (path === to || path.startsWith(`${to}/`));
   const handle = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;

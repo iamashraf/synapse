@@ -84,7 +84,8 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
       />
     </>
   );
-  const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
+  // the longest match: /desk/calls is My calls, not Desk below it
+  const current = me.nav.filter((entry) => path === entry.path || path.startsWith(`${entry.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
   // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
   // Below 1024 px the sidebar is a drawer; CSS decides when. At wide widths this state is never set.
   const [navOpen, setNavOpen] = useState(false);
@@ -161,7 +162,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
               <h4>{group}</h4>
               {items.map((entry) => {
                 const link = (
-                  <Link to={entry.path} className="nav" onClick={closeNav}>
+                  <Link to={entry.path} className="nav" onClick={closeNav} current={entry === current}>
                     <Icon name={iconFor(entry.icon)} />
                     <span>{entry.label}</span>
                   </Link>

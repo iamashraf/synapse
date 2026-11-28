@@ -24,6 +24,14 @@ describe('shell', () => {
     expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('marks only the most specific nav entry as current: My calls, not Desk, on /desk/calls', async () => {
+    renderApp('/desk/calls');
+    await screen.findByRole('heading', { name: 'My calls', level: 1 });
+    expect(screen.getByRole('link', { name: 'My calls' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('My work / My calls');
+  });
+
   it('shrinks the navigation to a rail on the flow editor only, with every link still named', async () => {
     setFixtureUser('admin');
     renderApp('/flows');

@@ -156,3 +156,15 @@ def test_a_failure_without_a_body_logs_none_not_a_crash(tmp_path, caplog):
     with caplog.at_level("WARNING", logger=base.log.name):
         h.run("hi")
     assert any("status=None" in r.getMessage() for r in caplog.records)
+
+
+def test_no_configured_voice_attempt_timeout_cuts_under_the_deadline():
+    """A fallback list's attempt timeout is the voice entry's timeout_s, else 5 s (providers/factory.py): any set value
+    keeps 0.5 s after the first-token deadline, so the caller is still told first. None is set in deploy/providers.toml today."""
+    from synapse.providers.config import load_config
+    from synapse.providers.roles import role_def
+    cfg = load_config(env={})
+    voice = {k: b for k, b in cfg.roles.items() if k == "voice" or k.startswith("voice.")}
+    entries = {cfg.default} | {n for b in voice.values() for n in ([b.provider] if b.provider else []) + b.fallback}
+    set_ = [b.timeout_s for b in voice.values()] + [cfg.providers[n].timeout_s for n in entries] + [role_def("voice").timeout_s]
+    assert all(t is None or t >= DEADLINE + 0.5 for t in set_), set_

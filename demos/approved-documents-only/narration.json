@@ -12,7 +12,7 @@
   {"id": "wait-reply", "text": "Watch what the reply says about its sources.", "caption": "Watch the sources"},
   {"id": "before-none", "text": "The reply is tagged Not in my sources. The draft was not used.", "caption": "Not in my sources"},
   {"id": "before-other", "text": "Sources lists other documents. The draft is not among them.", "caption": "The draft is not a source"},
-  {"id": "before-plain", "text": "There's no Sources list under this reply. The draft is not named.", "caption": "The draft is not named"},
+  {"id": "before-plain", "text": "This reply has no Sources list. The draft is not named.", "caption": "The draft is not named"},
   {"id": "end-chat", "text": "The customer ends the chat.", "caption": "End chat"},
   {"id": "approve", "text": "Back on the admin's screen, they press Approve.", "caption": "Approve"},
   {"id": "type-name", "text": "To confirm, they type the document's name and approve again.", "caption": "Type the name to confirm"},

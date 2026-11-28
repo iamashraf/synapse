@@ -25,19 +25,19 @@ You need three browser windows: the supervisor console, the agent desk (a second
    Expect: a row "Queued, Asked for a person", Ready agents 0. If no row appears within a minute, type "Please connect me with a person." in the customer chat.
 7. Wait about 30 seconds (the queue's target).
 8. Supervisor window: open Alerts.
-   Expect: "Long wait. The caller has waited a long time for a person."
-9. Press Open call.
-   Expect: the chat's page, State "Live", and "I want to talk to a person" in the transcript.
-10. Agent window: press Ready, then Accept on the chat offer.
-    Expect: the chat opens on the desk.
+   Expect: a row "Long wait", "The caller has waited a long time for a person."
+9. Agent window: press Ready, then Accept on the chat offer.
+   Expect: the chat opens on the desk. On Alerts the row stays and gains "Resolved" (the list is fixed when the page loads).
+10. Supervisor window: press Open call on the row.
+    Expect: the chat's page, State "Live", and "I want to talk to a person." in the transcript.
 11. Agent window: press Hand back to AI, pick Resolved under How did it end, press Save wrap-up, then set Offline.
 12. Customer window: press End chat and confirm.
-    Expect on the supervisor's chat page: "Chat ended".
+    Expect on the supervisor's chat page: "Chat ended. Customer ended the chat. This call is over. The path and transcript below are final."
 13. Supervisor window: open Quality.
     Expect: "No AI verdict exists yet. Your score is the record." and the chat as Unreviewed. Open it.
     Expect: "Opening this review is recorded in the audit log."
 14. Score the five items, then press Save score. **This is permanent.**
-    Expect: "Scored by" with your name and the time.
+    Expect: "Score saved" and "Scored by" with your name and the time, for example "Scored by demo-sup-1, 17:26".
 
 ## Reset
 

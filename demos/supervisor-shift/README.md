@@ -1,8 +1,8 @@
 # supervisor-shift: A supervisor's shift
 
-> Status: not recorded. The spec and `narration.json` are ready; nothing here has run against the live stack. Times are filled in after the first accepted take.
+> Status: recorded 2026-11-28, take 1 after rehearsals 1 to 4 (2:38, 2.2 MB, `DEMO_SCORE=1`): [supervisor-shift-demo.mp4](supervisor-shift-demo.mp4).
 
-A supervisor watches the service through one chat. They read the team's service level and speed of answer, see the chat appear on the Live wall, watch it wait in the queue until it raises a Long wait alert, open it from the alert, and score it on Quality once it ends. One seat on camera: the supervisor's console, loaded once. About 2.5 to 3 minutes (30 lines, 299 words).
+A supervisor watches the service through one chat. They read the team's service level and speed of answer, see the chat appear on the Live wall, watch it wait in the queue until it raises a Long wait alert, open it from the alert, and score it on Quality once it ends. One seat on camera: the supervisor's console, loaded once. 2:38 (30 lines, 299 words).
 
 **The take saves a permanent quality score** (`DEMO_SCORE=1` only). A score cannot be deleted. Rehearse without it first.
 
@@ -20,13 +20,13 @@ The narration names only what the supervisor's screen shows. The agent and custo
 
 | Time | Chapter | Proof on screen | Function ids |
 |---|---|---|---|
-| tbd | Cold open | Title card | |
-| tbd | 1 The team's numbers | Team: the state strip, tiles "Service level" and "Average speed of answer", "Refreshes every 10 seconds", Not ready up by one | SV6, SV7 |
-| tbd | 2 A chat arrives | Live wall: "No live calls", then a new row, Type "Chat", state live | SV1 |
-| tbd | 3 Someone is waiting | Queue and agents: the row "Queued, Asked for a person", Waited, "Ready agents 0", Longest wait | SV8 |
-| tbd | 4 A long wait | Alerts: "Long wait, The caller has waited a long time for a person.", Open call, the chat's page with State "Live", the transcript line "I want to talk to a person", then "Chat ended" | SV9, SV2 |
-| tbd | 5 Score the chat | Quality: "No AI verdict exists yet. Your score is the record.", the chat Unreviewed, "Opening this review is recorded in the audit log.", five items, Save score, "Scored by" | SV10 |
-| tbd | Close | End card "What this does not show" | |
+| 0:00 | Cold open | Title card | |
+| 0:10 | 1 The team's numbers | Team: the state strip, tiles "Service level" and "Average speed of answer", "Refreshes every 10 seconds", Not ready up by one | SV6, SV7 |
+| 0:38 | 2 A chat arrives | Live wall: "No live calls", then a new row, Type "Chat", state live | SV1 |
+| 0:58 | 3 Someone is waiting | Queue and agents: the row "Queued, Asked for a person", Waited, "Ready agents 0", Longest wait | SV8 |
+| 1:26 | 4 A long wait | Alerts: "Long wait, The caller has waited a long time for a person." (by Open call the row also reads Resolved: the agent accepted offscreen), Open call, the chat's page with State "Live", the transcript line "I want to talk to a person", then "Chat ended" | SV9, SV2 |
+| 1:59 | 5 Score the chat | Quality: "No AI verdict exists yet. Your score is the record.", the chat Unreviewed, "Opening this review is recorded in the audit log.", five items, Save score, "Scored by" | SV10 |
+| 2:35 | Close | End card "What this does not show" | |
 
 The spec asserts each narrated claim, and through the API: the Not ready count, the one new live call, the queued row for this chat, the alert for this chat, the opened page is this chat, the review opened is this chat, no "You handled this call" lock, and no full call or customer id on screen at each checked beat.
 
@@ -80,14 +80,22 @@ There is no fixture dry run: the story needs a real chat, queue and alert. The r
 
 ## Reused from j4
 
-Selectors, the id mask, the queue nudge after 45 s, the Alerts-list-is-fixed wait and the score zoom come from the recorded j4 (`git show 85d2e387:e2e/demo/j4-supervisor-shift.spec.mjs`). For j4's two cut-out imperfections, `pad: 2` is applied on the Waited cell and the State value (unverified). The offscreen order is j4's proven one: the person hands the chat back to the AI and saves the wrap-up before the customer ends the chat.
+Selectors, the id mask, the queue nudge after 45 s, the Alerts-list-is-fixed wait and the score zoom come from the recorded j4 (`git show 85d2e387:e2e/demo/j4-supervisor-shift.spec.mjs`). For j4's two cut-out imperfections, `pad: 2` is applied on the Waited cell and the State value (clean on take 1). The offscreen order is j4's proven one: the person hands the chat back to the AI and saves the wrap-up before the customer ends the chat.
 
-## Unverified until the first take
+## Takes
 
-- Timing: the voice is about 115 s; with cards, gaps and waits the estimate is 2.5 to 3 minutes. The Long wait alert needs 30 s after queueing; four queue beats and the target line cover most of it.
-- A short silent stretch (about 3 to 6 s) after `wall-empty`, while the customer page starts the chat. The line is said first on purpose, so it is still true while it plays.
-- The agent accepting and handing back while the Alerts and call page beats play (j4 proved each step, not this timing). The Alerts list is pinned at its first load (`AlertsScreen.tsx`), so the row stays when the chat is answered.
-- The chat transcript on the call page holding "I want to talk to a person" as the topic button sends it.
-- The chat reaching Unreviewed after an agent accepted and handed it back (j4 proved it for a chat a supervisor took over and handed back).
+| Run | Result |
+|---|---|
+| Rehearsal 1 | Passed. 4.4 s of quiet after `wall-empty` while the offscreen chat started. The spec now starts the chat during the line |
+| Rehearsal 2 | Passed. Started 1.5 s into the line, the row came mid-line under the lit "No live calls". The spec now waits for the clip |
+| Rehearsal 3 | Passed. Started at the clip's end, the row came 0.5 s under the fading light. The spec now adds the 1.1 s tail |
+| Rehearsal 4 | Passed, clean. The caption "No live calls" stayed over the row until the next line; the spec now clears it |
+| Take 1 | Accepted: 2:38, 2,205,120 bytes, `DEMO_SCORE=1`. Gaps ok (smallest 1.12 s; quiet stretches 3.1 s before `wall-row` and 3.3 s before `chat-ended`, each while the screen changes). Chat ..81b8 scored by `demo-sup-1` |
+
+Each rehearsal left one ended chat with a wrap-up and no score (..1871, ..df88, ..953d, ..a232).
+
+## Proven by take 1
+
+Take 1 proved what was open before it: the length, the agent accepting and handing back while the Alerts and call page beats play, the transcript line "I want to talk to a person.", and the chat reaching Unreviewed after the hand-back. The Alerts list is pinned at its first load (`AlertsScreen.tsx`), so the row stays when the chat is answered; it gains a Resolved pill.
 
 The docs rule's outline approval step was skipped: this package was prepared unattended.

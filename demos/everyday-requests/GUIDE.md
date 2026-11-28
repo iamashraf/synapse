@@ -26,8 +26,8 @@ The two documents must be approved for Everyone. Do the Owner steps in [README.m
 5. Pick **Loans and rates**. Type `What is the interest rate on a personal loan?` and press Enter.
    Expect a reply with a rate as a percentage and a **Sources** list.
 6. End the chat and start a new one, as in step 4.
-7. Pick **Balance and recent activity**. Type `What is my balance, please?` and press Enter.
-   Expect the assistant to ask for a Customer ID, and a private field labelled Customer ID.
+7. Pick **Balance and recent activity**. Type `What is my balance? I can confirm who I am.` and press Enter.
+   Expect the assistant to ask for a Customer ID, and a private field labelled Customer ID. (Not met on 2026-11-28: the line answered "I can't check balances from here". See the README status.)
 8. Type Cy Demo's Customer ID in the private field and press Enter.
    Expect your message to read "[customer ID withheld]" and a Date of birth field.
 9. Type Cy Demo's date of birth and press Enter.

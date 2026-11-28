@@ -9,6 +9,7 @@
 // Refuses before any write when a document about braille is already approved (an earlier take's): it would answer the question before approval.
 // Every refusal comes before the approve. `finally` deletes this take's draft if it was never approved, and never withdraws anything.
 // Live writes: one upload, one approve (permanent), two chats (model calls), one answer review (permanent).
+// Rehearse without DEMO_APPROVE=1 first: one upload (deleted again), two chats, no approve, no review. The take sets DEMO_APPROVE=1.
 // Live only: the customer page has no fixture. Refuses without DEMO_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/approved-documents-only.spec.mjs
 // Mux: see the README (seats admin, customer, approver, customer2, supervisor).
@@ -24,7 +25,10 @@ const PREFIX = 'braille-statements-';
 // one word per take, never a digit: titles pass the display masker and the loader's heading rule (an identifier in a heading must be in the file name)
 const WORDS = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fern', 'garnet', 'hazel', 'iris', 'juniper', 'kestrel', 'linden', 'maple',
   'nutmeg', 'olive', 'pine', 'quartz', 'rowan', 'sage', 'thyme', 'umber', 'violet', 'willow', 'yarrow', 'zinnia'];
-const QUESTION = 'Can I get my bank statements in braille?'; // j5's recorded question: it found j5's document of the same topic
+const QUESTION = 'Can I get my bank statements in braille?';
+// the approve is the write that lasts: only DEMO_APPROVE=1 clicks it. Without it (the rehearsal) the dialog is cancelled after the typed name,
+// finally deletes the draft, customer2 asks again (still unapproved) and the supervisor seat shows the Answers page, so the five-seat mux order is still tested
+const APPROVE_FOR_GOOD = process.env.DEMO_APPROVE === '1'; // j5's recorded question: it found j5's document of the same topic
 // no digits in the body: the preview hides numbers
 const body = (title) => `# ${title}
 
@@ -209,6 +213,15 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       await expect(dialog.getByText(/becomes searchable now for Everyone/)).toBeVisible();
       const box = dialog.getByLabel(/^Type .+ to confirm$/);
       const yes = dialog.getByRole('button', { name: 'Approve', exact: true });
+      if (!APPROVE_FOR_GOOD) { // rehearsal: the name is typed, the dialog is cancelled, nothing is approved
+        await n.show('type-name', box, async () => { await box.click(); await typeSlow(p, DOC); }, { actAt: 1500, hold: 800 });
+        await expect(yes).toBeEnabled();
+        await clearPointer(p);
+        await p.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        console.log('rehearsal: stopped before the approve (DEMO_APPROVE=1 approves for good)');
+        return;
+      }
       logWrite(kase.dir, `approve ${DOC} (permanent: stays approved)`);
       await n.show('type-name', box, async () => { await box.click(); await typeSlow(p, DOC); await clearPointer(p); await yes.click(); approved = true; }, { actAt: 1500, hold: 800 }); // released before the click: the dialog closes on it
       const done = p.getByText('Approved. The knowledge agent can now find it.');
@@ -220,6 +233,12 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
 
     let after = null;
     await test.step('4 the same question after approval', async () => {
+      if (!APPROVE_FOR_GOOD) { // rehearsal: the same question again, still unapproved; only the lines true either way are said
+        const r = await customerChat('customer2', { chapter: { num: 4, title: 'Ask again', subtitle: 'The customer\'s screen, a new chat' }, ask: 'ask-2', wait: 45000 });
+        console.log(`rehearsal: the second chat's reply showed: ${r.seen}`);
+        await r.n.show('end-chat', r.endBtn, () => r.end(), { actAt: 900, hold: 1500 });
+        return;
+      }
       after = await customerChat('customer2', { chapter: { num: 4, title: 'Ask again', subtitle: 'The customer\'s screen, a new chat' }, ask: 'ask-2', wait: 120000 });
       const { c, n, seen, sources, reply } = after;
       expect(seen, 'a reply that lists Sources (a refusal or a reply without them fails the take; it is not retried on camera)').toBe('sourced');
@@ -231,6 +250,17 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     });
 
     await test.step('5 the supervisor reviews', async () => {
+      if (!APPROVE_FOR_GOOD) { // rehearsal: the seat's marker, card and end card only (no answer cites a draft, so there is nothing to review)
+        await s.goto(`${CONSOLE}/knowledge/answers`);
+        await mark(s);
+        await s.bringToFront();
+        const n = say(s, 'supervisor');
+        await n.marker();
+        await chapterCard(s, n, { num: 5, title: 'Check and review the answer', subtitle: 'The supervisor\'s screen. A different seat.' }, { ms: 2400 });
+        await n.point('sv-list', s.getByRole('heading', { name: 'Answers', level: 1 }), { hold: 1500 });
+        await card(s, { title: 'Approved documents only', subtitle: 'Rehearsal: nothing was approved or reviewed.', tag: 'Demo data' }, { ms: 2000, keep: true });
+        return;
+      }
       // off camera, before this seat's marker: the answer records of both chats (written about 1 s after each chat ends), the API proof
       const recs = async (call) => (await getJson(sup.context, CONSOLE, `/api/answers?call_id=${call}`)).answers;
       const citesDoc = (x) => x.cited.some((pid) => pid.startsWith(`${DOC}#`));

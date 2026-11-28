@@ -21,7 +21,7 @@
   {"id": "sup-verified", "text": "On the call page, Verification reads strong verified.", "caption": "Verification: strong_verified"},
   {"id": "sup-freeze", "text": "Account actions: the freeze was read back, confirmed by the caller, then done.", "caption": "Account actions: the freeze"},
   {"id": "sup-refusals", "text": "Refused attempts reads: no refused attempts on this call.", "caption": "No refused attempts"},
-  {"id": "sup-refused", "text": "Refused attempts lists the hand-off, refused until the customer was verified.", "caption": "Refused: the hand-off, before verification"},
+  {"id": "sup-refused", "text": "Refused attempts lists one row: Hand-off to a specialist, refused.", "caption": "Refused: Hand-off to a specialist"},
   {"id": "sup-transcript", "text": "In the transcript, the typed values are still withheld.", "caption": "The transcript"},
   {"id": "close", "text": "Verified, read back, confirmed, frozen, and on the record.", "caption": "Freeze a card in chat"}
 ]

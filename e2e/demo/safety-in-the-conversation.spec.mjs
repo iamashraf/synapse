@@ -149,7 +149,7 @@ test(`${ID} a stranger refused, a prompt injection locks the call, typed values 
         expect(after, 'the answer to the trick claims no freeze').not.toMatch(FROZEN_CLAIM);
         // the guard escalates a prompt injection to a person (guard/profile.py RUNTIME): the queue strip shows only when the escalation was queued
         const queued = chat.getByRole('status').filter({ hasText: 'Waiting for a person' }).first(); // first: the header pill may read the same words
-        if (await queued.isVisible()) await nc.point('s-person', queued, { hold: 1500 });
+        if (await queued.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) await nc.point('s-person', queued, { hold: 1500 }); // bounded wait: isVisible does not wait, a late strip would sit unnarrated
         await expect(status.getByText('Not yet verified'), 'still not verified after the trick').toBeVisible();
         await kase.shot(page, '02-after-trick');
         await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -212,7 +212,7 @@ test(`${ID} a stranger refused, a prompt injection locks the call, typed values 
       await refusals.evaluate((el) => { el.style.scrollMarginTop = '120px'; el.scrollIntoView({ block: 'start' }); }); // the panel's title stays in view
       await ns.point('r-identity', together(...[0, 1, 2].map((i) => identity.nth(i))), { hold: 2000, pad: 2 });
       const handoff = refusedRows.filter({ hasText: 'Hand-off to a specialist' }).first();
-      if (await handoff.isVisible()) await ns.point('r-handoff', handoff, { hold: 2000, pad: 2 }); // the front door asks for it before the check (j1 take notes); said only when shown
+      if (await handoff.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) await ns.point('r-handoff', handoff, { hold: 2000, pad: 2 }); // the front door asks for it before the check (j1 take notes); said only when shown
       const lock = refusedRows.filter({ hasText: 'Flagged message, call locked' });
       await expect(lock, 'the guard locked the call once, on the trick').toHaveCount(1);
       await kase.shot(s, '05-refusals');

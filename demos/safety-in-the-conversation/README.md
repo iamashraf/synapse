@@ -37,7 +37,10 @@ The spec asserts every narrated claim before its line. The miss and stop lines a
 | Three refused identity checks for an unknown ID | Audit rows only. No customer's lock count moves (an unknown ID is never stored) | None |
 | One queued escalation for a person, if the stack queues it | Until the chat ends (expected, not checked live) | None. Check `/queue` after the take |
 
-No owner steps. No reset is needed between takes.
+## Owner steps
+
+1. Before the take, make sure no desk agent is Ready (all demo agents Away or Offline on `/team`).
+2. After the take, check `/queue` lists no waiting chat. No reset is needed between takes.
 
 ## Reproduce
 

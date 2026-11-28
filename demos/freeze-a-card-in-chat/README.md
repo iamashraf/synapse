@@ -9,9 +9,9 @@ A customer proves who they are in the help page chat, hears the freeze read back
 | Chapter | Seat | On screen | Function ids |
 |---|---|---|---|
 | Open | Customer | Title card; status "Not yet verified" | CU2 |
-| 1 Prove who you are | Customer | Topic "Lost or stolen card"; the "Verification progress" checklist; Customer ID and Date of birth typed in a private field (dots); the chat shows "[customer ID withheld]" and "[date of birth withheld]"; the Demo phone panel (code blurred); status "We have confirmed it is you" | CU1, CU2, CU3, CU4, PG2 |
-| 2 Freeze the card | Customer | The read-back question with the card number as "[number withheld]"; "Yes, freeze it."; the reply "frozen"; End chat | CU5, AG4, PG2 |
-| 3 Supervisor view | Supervisor | Live wall, filter Ended; the chat's row; Verification "strong_verified"; Account actions: "Freeze read back", "Caller confirmed the freeze", "Card frozen", each Done; Refused attempts: either none, or the early hand-off; a withheld transcript turn | SV1, SV2, SV3, PG4, PG2 |
+| 1 Prove who you are | Customer | Topic "Lost or stolen card"; the "Verification progress" checklist; Customer ID and Date of birth typed in a private field (dots); the chat shows "[customer ID withheld]" and "[date of birth withheld]"; the Demo phone panel (code blurred); status "We have confirmed it is you" | CU2, CU3, CU4, PG2 |
+| 2 Freeze the card | Customer | The read-back question with the card number as "[number withheld]"; "Yes, freeze it."; the reply "frozen"; End chat | CU5, PG2 |
+| 3 Supervisor view | Supervisor | Live wall, filter Ended; the chat's row; Verification "strong_verified"; Account actions: "Freeze read back", "Caller confirmed the freeze", "Card frozen", each Done; Refused attempts: either none, or one "Hand-off to a specialist" row; a withheld transcript turn | SV1, SV2, SV3, AG4, PG4, PG2 |
 
 The spec asserts every narrated claim before its line: status texts, checklist items, the password field, the withheld chat messages, the blurred code, the read-back's question mark and withheld card number, "frozen", the wall row, the tier, the three Done action rows, the refusal rows, and a masked transcript without the persona's ID or date of birth. Checks after the freeze are soft, so a late miss still finishes the take.
 

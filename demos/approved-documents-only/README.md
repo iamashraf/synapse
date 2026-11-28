@@ -1,6 +1,6 @@
 # approved-documents-only
 
-> Status: not recorded. The spec and `narration.json` are ready. No live take has run. Times are tbd.
+> Status: not accepted (2026-11-28). Take 1 passed every assertion and every frame matches its line, but it has 6.7 s of quiet while the second reply arrives (`wait-reply` to `reply-2`, chapter 4). Accepted takes have no stretch over 3 s outside cards. The take is kept outside the repo for the owner to judge: `~/synapse-run/demo-out/approved-documents-only/take1-not-accepted.mp4` (2:27, 2,665,977 bytes). Its document `braille-statements-amber` stays approved and its answer review (Correct) stays. A retake needs the Reset first. Times are tbd.
 
 An admin uploads a short document about statements in braille, as a draft. A customer asks about it in chat, and the reply does not use the draft. The admin approves it. The customer asks the same question in a new chat, and Sources now names the document. A supervisor opens that answer, sees its citation check and passage, and marks it Correct.
 
@@ -45,18 +45,29 @@ Off camera, the spec checks by API that the stored draft has this take's title a
 
 ## Owner steps
 
-None before the first take. Before a retake, do the Reset below: the first take's document stays approved and would answer the question asked before approval.
+Before a retake, do the Reset below: take 1's document `braille-statements-amber` is approved and would answer the question asked before approval. The spec refuses until it is withdrawn. The next take then uses `braille-statements-birch` (a withdrawn name is never reused).
 
 ## State changed and clean up
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| One approved document `braille-statements-<word>` | **For good, searchable.** The spec never withdraws it | Optional: withdraw it (permanent, see Reset). Its name is never reused |
+| One approved document `braille-statements-<word>` (take 1: `amber`) | **For good, searchable.** The spec never withdraws it | Optional: withdraw it (permanent, see Reset). Its name is never reused |
 | One answer review (Correct) | For good | None. The review panel has no undo |
-| Two chats (call records, model calls, answer records) | For good | Book them in the demo spend ledger |
+| Two chats (call records, model calls, answer records) | For good | Book them in the demo spend ledger. Each rehearsal adds two more; their pre-approval answers list as Refused (four braille rows after rehearsals 1 and 2 and take 1) |
+| A rehearsal (no `DEMO_APPROVE`) | One upload, deleted again in `finally`; no approve, no review | None |
 | A draft, if the take stops before the approve | Removed | The spec's `finally` deletes this take's draft. It never deletes or withdraws anything else |
 
 Each take uses a new name and title: `braille-statements-amber` with the title "Statements in braille or audio, Amber guide", then `birch`, `cedar` and so on. The spec takes the first word whose name is unused. Words, not digits: document titles pass the display masker and the loader's heading rule.
+
+## Takes
+
+| Run | Result |
+|---|---|
+| Rehearsal 1 (no `DEMO_APPROVE`) | Passed to the cancelled approve. The mux stopped: the customer2 and supervisor seats had no narration cue. Rehearsal mode now asks again in customer2 and says `sv-list` on the supervisor seat |
+| Rehearsal 2 (no `DEMO_APPROVE`) | Passed. All five seats muxed in order: admin, customer, approver, customer2, supervisor. Both replies "Not in my sources"; the draft was deleted again |
+| Take 1 (`DEMO_APPROVE=1`) | Passed, not accepted: 6.7 s quiet before `reply-2` while the sourced answer came (a rehearsal's second chat is a fast refusal, so it never showed this wait). Before approval: "Not in my sources"; after: Sources "Statements in braille or audio, Amber guide, effective 28 November 2026", Citation: Pass, passage Cited, review Correct. Chats ..f65d (before) and ..0fd0 (after) |
+
+Fix for the retake (not written: the spec refuses while amber is approved, so it cannot be rehearsed): j5's pattern, a second wait line said only when no reply has come 2 s after `wait-reply`, for example one naming the on-screen hand-off "Sure, I'll put you through to the team for general questions about the bank."
 
 ## Reset (before a retake)
 
@@ -70,8 +81,10 @@ Each take uses a new name and title: `braille-statements-amber` with the title "
 ```sh
 export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/approved-documents-only
 scripts/demo_narration.sh approved-documents-only
+# rehearsal first: no approve, no review, the draft is deleted again
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md perl -e 'alarm 1200; exec @ARGV' \
   npx playwright test -c demo/playwright.config.mjs --headed demo/approved-documents-only.spec.mjs
+# the take: the same with DEMO_APPROVE=1 (approves the document and saves the review for good)
 cd .. && node scripts/check_demo_gaps.mjs $D
 node scripts/demo_narrated_mux.mjs $D demos/approved-documents-only/approved-documents-only-demo.mp4 \
   --seat admin=$D/admin.webm --seat customer=$D/customer.webm --seat approver=$D/approver.webm \
@@ -85,8 +98,8 @@ The take log `$D/writes.json` lists the upload, the approve and the review.
 
 Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen. Nobody is verified, so no customer ID, date of birth or code is typed. The document body has no digits. On the staff pages, ids longer than 12 hex characters are cut to dots and their last 4.
 
-## Not yet proven live
+## Proven live by take 1
 
-- What the reply says before approval. The code shows "Not in my sources" when the search falls below the gate floor (`synapse/workers/knowledge.py`). A bank document above the floor would give a Sources list without the draft instead. The spec handles all three outcomes and narrates the one on screen.
-- Whether the first chat's answer is on the list as Refused. The `sv-before` line is said only when it is.
-- The whole flow on this stack. The document and answer selectors come from j5's recorded take; the five-seat order is new.
+- Before approval the reply was tagged "Not in my sources" (all three runs).
+- The first chat's answer is listed as Refused, so `sv-before` is said.
+- The whole flow and the five-seat order. Only the length of the sourced reply's wait is still open (see Takes).

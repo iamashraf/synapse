@@ -115,7 +115,7 @@ h1, h2, h3 { overflow-wrap: anywhere; }
 }
 @media (max-width: 767.98px) {
   .brand { width: auto; }
-  .crumb { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .crumb { flex: 1 1 auto; min-width: 0; } /* its own width first: the top-end wraps to the next row rather than squeeze the trail */
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }
 

@@ -271,6 +271,28 @@ describe('tools page: canary allow-list (real GET/PUT /api/tools/{name}/canary)'
     expect(await screen.findByText('Allow-list for Loyalty points saved.')).toBeTruthy();
   });
 
+  it('your own tool: the allow-list cannot be saved and says why (mutant: an author sets the share of their own tool)', async () => {
+    await open();
+    const d = await detailsOf('Branch hours');
+    await within(d).findByLabelText('Share of calls (percent)');
+    const save = within(d).getByRole('button', { name: 'Save allow-list' });
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(within(d).getByText('Someone else must set the canary of a tool you created.')).toBeTruthy();
+    await userEvent.click(save);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a 403 separation_of_duties on save says another administrator must set it', async () => {
+    await open();
+    const d = await detailsOf('Loyalty points');
+    await within(d).findByLabelText('Share of calls (percent)');
+    await userEvent.click(within(d).getByRole('button', { name: 'Save allow-list' }));
+    const t = fixtureControl.tools.find((x) => x.name === 'loyalty_points');
+    if (t) t.yours = true;
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save allow-list for Loyalty points' }));
+    expect(await screen.findByText('Not saved. You created this tool.')).toBeTruthy();
+  });
+
   it('does not send a share that is not a whole number from 0 to 100, or a bad call id', async () => {
     await open();
     const d = await detailsOf('Loyalty points');

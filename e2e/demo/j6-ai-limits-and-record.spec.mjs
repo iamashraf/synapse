@@ -17,7 +17,7 @@
 // only by registered connector tools (synapse/workers/connector_tools.py), so the spec makes one real call: a demo_crm tool (found, or created
 // as branch_lookup and moved to canary by API), its canary share set to 100 for one setup chat that asks for a branch lookup, then put back.
 // Separation of duties (ADR 0140): a tool's author cannot move it. An off-camera author seat (roster `demo-admin-1`, not muxed) drafts both
-// tools; the staff seat moves them. A leftover tool the staff seat drafted is moved by the author seat instead.
+// tools; the staff seat moves them and sets the setup minute's canary share. A leftover tool the staff seat drafted is moved, and its share set, by the author seat instead.
 // It asserts the chain's row count grew. Needs the owner's connector file (README prerequisites).
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no stranger chat and no call page: chapters 1 and 2 are skipped;
 // the fixture tool "Order status" stands in for the practice tool).
@@ -121,7 +121,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
       t = { name: CHAIN_TOOL, connector: CONNECTOR, state: 'draft', yours: false };
     }
     if (t.connector !== CONNECTOR) throw new Error(`refused: the tool ${t.name} is not on ${CONNECTOR}. The chain setup changed nothing; this take's practice tool may already exist (writes.json).`);
-    const mover = t.yours ? authorApi : api; // `yours` is the staff seat's view: never the author's own step (ADR 0140)
+    const mover = t.yours ? authorApi : api; // `yours` is the staff seat's view: never the author's own step or canary share (ADR 0140)
     for (const [verb, to] of [['approve', 'approved'], ['canary', 'canary']]) {
       if (ORDER.indexOf(t.state) >= ORDER.indexOf(to)) continue;
       expect((await mover('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
@@ -136,7 +136,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
     };
     // puts the share back and reads it back: a failure is loud, never only a log line
     const putBack = async () => {
-      const r = await api('PUT', `/tools/${t.name}/canary`, restore).catch(() => null);
+      const r = await mover('PUT', `/tools/${t.name}/canary`, restore).catch(() => null);
       const now = await api('GET', `/tools/${t.name}/canary`).then((x) => (x.status() === 200 ? x.json() : null), () => null);
       const ok = r?.status() === 200 && now?.share === restore.share && JSON.stringify(now?.calls) === JSON.stringify(restore.calls);
       logWrite(`chain setup: ${t.name} canary share back to ${restore.share}: ${ok ? 'done, read back' : 'FAILED'}`);
@@ -154,7 +154,7 @@ test(`${ID} what the AI may do: a stranger refused, the limits, the record`, asy
         expect(Number.isInteger(old.share) && Array.isArray(old.calls), 'a canary setting to put back').toBe(true);
         await noLiveCalls('before the share is raised');
         restore = { share: old.share, calls: old.calls };
-        expect((await api('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
+        expect((await mover('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
         logWrite(`chain setup: ${t.name} canary share 100 (was ${restore.share})`);
       } else await noLiveCalls('before the setup chat'); // an active tool: the share is not touched
       ({ page: p } = await kase.open('setup')); // its own window: not muxed

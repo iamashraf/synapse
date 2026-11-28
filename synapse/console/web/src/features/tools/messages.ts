@@ -87,8 +87,10 @@ export const messages = {
     consequence: (share: number, n: number) => `${String(share)}% of calls and ${String(n)} listed call ids will be allowed. This is recorded in the audit log.`,
     saved: (title: string) => `Allow-list for ${title} saved.`,
     error: { title: 'Could not load the allow-list.', body: 'Nothing was changed.' },
+    own: 'Someone else must set the canary of a tool you created.',
     problem: {
       forbidden: { title: 'Not saved. You cannot change the allow-list.', body: 'Changing it needs an administrator.' },
+      own: { title: 'Not saved. You created this tool.', body: 'Someone else must set the canary of a tool you created. Ask another administrator.' },
       conflict: { title: 'Not saved. The tool changed since you opened it.', body: 'The allow-list is reloaded: check it and try again.' },
       invalid: { title: 'Not saved. The server refused the values.', body: 'Share is 0 to 100. Call ids are up to 50 of 1 to 64 characters.' },
       notFound: { title: 'Not saved. This tool no longer exists.', body: 'The list is refreshed.' },

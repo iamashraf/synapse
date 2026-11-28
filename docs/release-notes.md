@@ -26,7 +26,7 @@ A tool's author can no longer approve, canary or activate it (ADR 0140).
 
 | What | Effect | Action |
 |---|---|---|
-| Tool lifecycle | `POST /api/tools/{name}/approve`, `/canary` and `/activate` answer 403 `separation_of_duties` to the tool's author, with an audit row `refused` `own_tool_move`. Tools drafted before the upgrade keep their author | Make sure a second admin exists before moving a custom tool. Scripts that draft and move a tool with one login now fail on the first step |
+| Tool lifecycle | `POST /api/tools/{name}/approve`, `/canary`, `/activate` and `PUT /api/tools/{name}/canary` (the share) answer 403 `separation_of_duties` to the tool's author, with an audit row `refused` `own_tool_move`. Tools drafted before the upgrade keep their author | Make sure a second admin exists before moving a custom tool. Scripts that draft and move a tool with one login now fail on the first step |
 | Tools list | Each row has `yours` (boolean) | None |
 
 ### Rollback

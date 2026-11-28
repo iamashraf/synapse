@@ -57,6 +57,7 @@ const routes = routeLayer([
   { method: 'PUT', path: /^\/api\/tools\/([a-z_0-9]+)\/canary$/, make: (r, m) => {
     note(r, m[0]);
     if (fixtureControl.refuseCanary) throw fail(fixtureControl.refuseCanary, 'refused');
+    if (fixtureControl.tools.find((x) => x.name === m[1])?.yours) throw fail(403, 'separation_of_duties');
     const body = JSON.parse(typeof r.body === 'string' ? r.body : '{}') as { share: number; calls: string[] };
     fixtureControl.bodies.push(body);
     fixtureControl.canary[m[1] ?? ''] = body;

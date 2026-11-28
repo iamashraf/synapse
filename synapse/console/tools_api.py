@@ -255,7 +255,9 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         ctx, res = request.app.state.ctx, f"tool:{name}"
         audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
-            tool_row(c, name)
+            if tool_row(c, name)[4] == who.user.id:  # the share decides how far a canary reaches: the author's own tool, as a step (ADR 0140)
+                audit(ctx, who.user.id, "tools.canary_set", res, "refused", "own_tool_move")
+                raise ApiError(403, "separation_of_duties", "You created this tool, so another administrator must set its canary.")
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")

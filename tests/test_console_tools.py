@@ -113,7 +113,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
     e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), audit_files=(tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
-    mk(e.admin)
+    mk(seat(e))  # another admin's tool: the author cannot set its canary (ADR 0140)
     body = {"share": 25, "calls": ["c-9", "c-10"]}
     r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)
     assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}  # the route stores the ids sorted and unique
@@ -165,3 +165,16 @@ def test_the_list_says_which_tools_are_yours_and_nothing_else_about_the_author(e
     theirs = next(t for t in seat(env).get("/api/tools").json()["items"] if t["name"] == "lookup_crm")
     assert mine["yours"] is True and theirs["yours"] is False and "created_by" not in mine
     assert all(t["yours"] is False for t in env.admin.get("/api/tools").json()["items"] if t["builtin"])
+
+
+def test_the_author_cannot_set_the_canary_share_or_list_of_their_own_tool(env):
+    """Else an author could set 100 percent on their own draft, and another admin's Start canary would open it to every call."""
+    author, other = env.admin, seat(env)
+    mk(author)
+    body = {"share": 100, "calls": ["c-1"]}
+    r = author.put("/api/tools/lookup_crm/canary", json=body, headers=author.h)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "separation_of_duties"
+    assert author.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}
+    assert [(x["outcome"], x["reason"]) for x in rows(env, "tools.canary_set")][-2:] == [("attempt", "ok"), ("refused", "own_tool_move")]
+    assert other.put("/api/tools/lookup_crm/canary", json=body, headers=other.h).status_code == 200
+    assert author.put("/api/tools/nope/canary", json=body, headers=author.h).status_code == 404

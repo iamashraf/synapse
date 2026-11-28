@@ -38,7 +38,7 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 
 ## Tools
 
-An admin moves a custom tool one step at a time: draft, approved, canary, active. The admin who drafted a tool cannot approve, canary or activate it (ADR 0140). Another admin must, and the Tools page says so on that row. A refused step writes one audit row (`tools.approve`, `refused`, `own_tool_move`). The superuser has no tools permission.
+An admin moves a custom tool one step at a time: draft, approved, canary, active. The admin who drafted a tool cannot approve, canary or activate it, or set its canary share (ADR 0140). Another admin must, and the Tools page says so on that row. A refused step writes one audit row (`tools.approve`, `refused`, `own_tool_move`). The superuser has no tools permission.
 
 ## Privacy page
 

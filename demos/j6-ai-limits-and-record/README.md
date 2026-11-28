@@ -143,7 +143,7 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Known limits
 
-- A `branch_lookup` left by an earlier take that `demo-admin-sup` drafted is moved by the author seat instead (the tools list says `yours`). Built, not verified live.
+- The chain setup's canary share (100 for one minute, then put back) is set by the staff seat `demo-admin-sup` on a tool the author seat drafted. A `branch_lookup` left by an earlier take that `demo-admin-sup` drafted is moved, and its share set, by the author seat instead (the tools list says `yours`). Built, not verified live.
 
 ## Fixed while preparing
 

@@ -2,7 +2,9 @@
 
 > Status: not recorded. The spec and `narration.json` are ready; nothing has run against the live stack. Times are filled in after the first accepted take.
 
-A verified customer asks, in one chat, for letters in large print. In a later chat, verified again, they ask whether the bank has a note of how to send their letters, and the reply says large print. A supervisor then reads both chats on the call page. About 2.5 minutes, narrated, three seats in turn. It reuses the memory chapters of the removed j9 (`git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs`).
+A verified customer asks, in one chat, for letters in large print. In a later chat, verified again, they ask whether the bank has a note of how to send their letters, and the reply says large print. A supervisor then reads both chats on the call page.
+
+Three seats in turn, narrated, about 2.5 to 3 minutes: 27 lines (about 130 s with their pauses), three chapter cards, and about 30 s of assistant replies. It reuses the memory chapters of the removed j9 (`git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs`).
 
 ## Seats
 
@@ -12,22 +14,22 @@ A verified customer asks, in one chat, for letters in large print. In a later ch
 | customer2 | A fresh browser, the same customer, chat 2 | `customer2.webm` |
 | supervisor | Console call page, the supervisor role | `supervisor.webm` |
 
-The chats are typed, so there is no call audio.
+The chats are typed, so there is no call audio. The customer seat ends on a still "Later" card: the mux does not trim a seat's tail, and `mpdecimate` drops the frames of a still one, so the off-camera wait is not in the video.
 
 ## Chapters
 
 | Time | Chapter | Seat | On screen | Function ids |
 |---|---|---|---|---|
 | tbd | Open | customer | Title cards | |
-| tbd | 1 Say it once | customer | Line "Balance and recent activity", the question, Customer ID and date of birth as dots, the demo phone (code blurred), "We have confirmed it is you", the balance, the large-print request, the reply, Chat ended | CU1, CU2, CU3, CU4, CU8 |
-| tbd | 2 The next chat | customer2 | A "Later" card, the same line, verified again, the balance, the letters question, a reply with "large print" | CU13, ME1 |
+| tbd | 1 Say it once | customer | Line "Balance and recent activity", the question, Customer ID and date of birth as dots, the demo phone (code blurred), "We have confirmed it is you", the balance, the large-print request, Chat ended, a "Later" card | CU1, CU2, CU3, CU4, CU8 |
+| tbd | 2 The next chat | customer2 | The same line, verified again in one beat, the letters question, a reply with "large print" | CU13, ME1 |
 | tbd | 3 On the record | supervisor | Chat 1's call page with the request; chat 2's call page: Verification strong_verified, the question, the reply naming large print, the values withheld | SV2, PG2 |
 
 The spec asserts every narrated claim: the withheld placeholders and the blurred, never echoed code in both chats, "We have confirmed it is you", a balance with a figure, "large print" in chat 2's reply while the question does not say it, chat 1's transcript holding the request, chat 2's strong_verified, the reply turn after the question, both "withheld" turns, and no customer ID or date of birth in either transcript.
 
 ## Off camera: the memory gate
 
-No product screen shows memory, so the video narrates none of it. Between chat 1 and chat 2 the spec waits, not filmed, until the memory audit log on the host (`results/stack/memory/audit.jsonl`, read only) holds a `fact_add` or `fact_update` row for chat 1. The wait is about 30 to 90 s and is cut: the "Later" card starts the next seat. If no fact is written the take stops before chat 2, so a failed recall is never filmed.
+No product screen shows memory, so the video narrates none of it. Between chat 1 and chat 2 the spec waits, not filmed, until the memory audit log on the host (`results/stack/memory/audit.jsonl`, read only) holds a `fact_add` or `fact_update` row for chat 1. The wait is about 30 to 90 s and is not in the video: the customer seat ends on its still "Later" card. If no fact is written the take stops before chat 2, so a failed recall is never filmed.
 
 | Message | Meaning | Action |
 |---|---|---|

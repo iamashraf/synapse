@@ -21,7 +21,7 @@ import { keypadPersona } from './persona.mjs';
 import { narrator, loadLines, loadDurations, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
-import { statusButton, setStatus, offerField, logWrite } from './desk-common.mjs';
+import { statusButton, setStatus, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
 const ID = 'chat-becomes-a-call';
@@ -143,12 +143,10 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
     await nc.marker();
 
     await test.step('open', async () => {
-      await card(page, { title: 'A chat becomes a call', subtitle: 'The customer types, then talks. A person answers, a supervisor listens.', tag: 'Demo data' }, { n: nc, say: ['cold-1', 'cold-2'] });
+      await card(page, { title: 'A chat becomes a call', subtitle: 'The customer types, then talks. A person answers, a supervisor listens.', tag: 'Demo data' }, { n: nc, say: 'cold-1' });
       expect(await page.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize), 'captions are 22 px').toBe('22px');
       await card(page, { title: 'Chat becomes a call', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: nc, say: ['title', 'voice'] });
       await expect(status.getByText('Not yet verified')).toBeVisible();
-      await centre(status);
-      await nc.point('status', status, { hold: 1500 });
     });
 
     await test.step('1 start in chat', async () => {
@@ -191,13 +189,13 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       await said(/confirmed it is you/i, m2, 'the voice matched the enrolled voiceprint');
       await expect(page.getByRole('group', { name: 'Enter your PIN on this keypad' }), 'no keypad on a voice match').toBeHidden();
       expect(squash(await page.locator('body').innerText()), 'the caller page does not show the spoken ID').not.toContain(squash(persona.id));
-      await call.say('voice-ok');
       await expect(status.locator('.pill', { hasText: 'Partly verified' }), 'the caller page shows the voice match').toBeVisible({ timeout: 30000 });
       await expect(status.getByText('Your voice matches.', { exact: false })).toBeVisible();
       await kase.shot(page, '01-partly-verified');
       await centre(status);
       await call.point('partly', status, { hold: 2000 });
-      expect(await save(page, 'call-audio-customer'), 'the customer audio was recorded').toBeGreaterThan(10000); // the customer seat ends here; the mic keeps working
+      await card(page, { title: 'Next: the agent\'s desk', tag: 'Demo data' }, { ms: 1500, keep: true }); // a still end: mpdecimate drops the frames after it, so the seat ends here
+      expect(await save(page, 'call-audio-customer'), 'the customer audio was recorded').toBeGreaterThan(10000); // the mic keeps working for the later lines
     });
 
     await test.step('3 a person takes the call', async () => {
@@ -244,12 +242,11 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       logWrite(kase.dir, 'the voice call accepted and joined on the desk');
       await asking;
       await kase.shot(desk, '03-on-call');
-      await nd.point('on-call', joined, { hold: 1200 });
-      await quietOn(desk); await nd.say('desk-hello');
+      await quietOn(desk); await nd.say('desk-talk');
       await speak(desk, page, pwav('staff-hello'), 'staff-hello');
-      await quietOn(desk); await nd.say('desk-caller');
       await speak(page, desk, pwav('reason'), 'reason');
       expect(await desk.evaluate(() => window.__mix.heardMs), 'the agent heard the caller').toBeGreaterThan(1000);
+      await card(desk, { title: 'Next: the supervisor', tag: 'Demo data' }, { ms: 1500, keep: true }); // a still end, as the customer seat
       expect(await save(desk, 'call-audio-desk'), 'the desk audio was recorded').toBeGreaterThan(10000);
     });
 
@@ -270,8 +267,7 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       await expect(row, 'the call is on the wall').toBeVisible({ timeout: 30000 });
       await expect(row, 'the wall row says Chat and call').toContainText('Chat and call');
       await kase.shot(s, '04-wall');
-      await ns.point('wall-row', row, { hold: 2000, pad: 2 });
-      await ns.show('open-row', row, async () => { await clearPointer(s); await row.click(); }, { actAt: 900, hold: 1200 });
+      await ns.show('wall-row', row, async () => { await clearPointer(s); await row.click(); }, { actAt: 3800, hold: 1200, pad: 2 }); // the click after "opens it"
       await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
       const fact = (label) => { const dt = s.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
       const ver = fact('Verification');
@@ -290,7 +286,6 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       const panel = s.getByRole('region', { name: 'Monitor this call' });
       await expect(panel.getByText('Listen is silent: the caller and the agent cannot hear or see you.', { exact: false })).toBeVisible();
       await panel.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); });
-      await ns.point('monitor-panel', panel, { hold: 1500 });
       const monStatus = panel.locator('span[role="status"]');
       const listenBtn = panel.getByRole('button', { name: /^Listen in/ });
       await ns.show('listen', listenBtn, async () => { await clearPointer(s); await listenBtn.click(); }, { actAt: 1100, hold: 800 });
@@ -299,17 +294,16 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       await kase.shot(s, '05-listening');
       await ns.point('listening', monStatus, { hold: 1500 });
       const heard0 = await s.evaluate(() => window.__mix.heardMs);
-      await quietOn(s); await ns.say('agent-turn');
+      await quietOn(s); await ns.say('sup-hears');
       await speak(desk, page, pwav('staff-help'), 'staff-help');
-      await quietOn(s); await ns.say('caller-turn');
       await speak(page, desk, pwav('thanks'), 'thanks');
       expect(await s.evaluate(() => window.__mix.heardMs) - heard0, 'the supervisor heard the call').toBeGreaterThan(1000);
       await quietOn(s);
       const stop = panel.getByRole('button', { name: 'Stop monitoring' });
       await ns.show('stop', stop, async () => { await clearPointer(s); await stop.click(); }, { actAt: 1500, hold: 800 });
       await expect(listenBtn, 'monitoring stopped').toBeVisible({ timeout: 15000 });
-      const end = { title: 'Chat becomes a call', subtitle: 'Typed, then spoken, then answered by a person. The voices are synthetic.', tag: 'Demo data' };
-      await card(s, end, { n: ns, say: ['limits', 'next'], keep: true }); // the video ends on it
+      const end = { title: 'Chat becomes a call', subtitle: 'Typed, then spoken, then answered by a person. The voices are synthetic. Try it: GUIDE.md', tag: 'Demo data' };
+      await card(s, end, { n: ns, say: 'limits', keep: true }); // the video ends on it
       await pause(s, 800);
       expect(await save(s, 'call-audio-supervisor'), 'the supervisor audio was recorded').toBeGreaterThan(10000); // last: it spans the whole seat
     });
@@ -317,7 +311,12 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
     writeCueLog(kase.dir, log); // one cue log for the three seats
     try {
       for (const [p, name] of [[page, 'call-audio-customer'], [desk, 'call-audio-desk'], [s, 'call-audio-supervisor']]) await save(p, name).catch(() => {}); // a failed take keeps its audio
+      // a kept end card would take the clicks below: let them through without a new frame (removing it would stretch the seat)
+      for (const p of [page, desk, s]) await p?.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
       if (s) await s.getByRole('button', { name: 'Stop monitoring' }).click({ timeout: 2000 }).catch(() => {}); // the lease would end it within 90 s anyway
+      // the customer side first, each on its own: a live chat or call left behind fails the next take's preflight
+      await callPanel.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 3000 }).catch(() => {});
+      await endCallerChat(page);
       if (desk) { // hand the call back, save the wrap-up, prove Offline: nothing is left Ready
         await statusButton(desk, 'Hand back to AI').click({ timeout: 3000 }).catch(() => {});
         const saveWrap = desk.getByRole('button', { name: 'Save wrap-up' });
@@ -329,7 +328,6 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
         }
         if (await statusButton(desk, 'Offline').getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, 'Offline');
       }
-      await callPanel.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 5000 }).catch(() => {});
     } finally {
       await api.dispose();
     }

@@ -16,7 +16,8 @@ import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
-import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
+import { liveIds, newLiveCall } from './sv-lib.mjs';
+import { endCallerChat } from './desk-common.mjs';
 
 const ID = 'it-remembers-you';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -136,13 +137,15 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
     };
     let lastCode = '';
-    const verify = async (ids) => { // { id, dob, phone?, code, verified }: line ids
+    // a secret typed in its own beat when it has a line id; without one it is typed straight after (an earlier line named it)
+    const enter = async (id, text, o) => { if (id) return typed(id, secretForm, '#secret', text, o); await page.locator('#secret').pressSequentially(text, { delay: 60 }); await page.keyboard.press('Enter'); };
+    const verify = async (ids) => { // { id, dob?, phone?, code?, verified? }: line ids
       await field('Customer ID');
       await typed(ids.id, secretForm, '#secret', persona.id);
       await expect(page.getByText('[customer ID withheld]').last()).toBeVisible({ timeout: 30000 });
       await settle();
       await field('Date of birth');
-      await typed(ids.dob, secretForm, '#secret', persona.dob);
+      await enter(ids.dob, persona.dob);
       await expect(page.getByText('[date of birth withheld]').last()).toBeVisible({ timeout: 30000 });
       await settle();
       const phone = page.getByRole('group', { name: /^Demo phone/ });
@@ -155,12 +158,11 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       lastCode = digits;
       if (ids.phone) await n.point(ids.phone, phone, { hold: 1500 });
       await field('One-time code');
-      await typed(ids.code, secretForm, '#secret', digits, { hold: 1200 });
+      await enter(ids.code, digits, { hold: 1200 });
       await expect(status.getByText('We have confirmed it is you'), 'the chat is verified').toBeVisible({ timeout: 120000 });
       await expect(page.getByText(digits), 'the code is not echoed in the chat').toHaveCount(0);
       for (const v of [persona.id, persona.dob]) await expect(chat.getByText(v), 'no typed secret is shown in the chat').toHaveCount(0);
-      await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await n.point(ids.verified, status, { hold: 2500 });
+      if (ids.verified) { await status.evaluate((el) => el.scrollIntoView({ block: 'center' })); await n.point(ids.verified, status, { hold: 2500 }); }
     };
     return { bots, status, reply, pickLine, ask, endChat, verify };
   };
@@ -175,10 +177,12 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
     if (await tab.isVisible()) await tab.click();
     await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible({ timeout: 30000 });
     await page.bringToFront();
+    pages.push(page);
     return page;
   };
 
   let call1 = '', call2 = '', ch = 0;
+  const pages = [];
   try {
     await signIn(apiCtx, 'supervisor');
     const page = await open('customer');
@@ -187,7 +191,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
     await n1.marker();
 
     await test.step('open', async () => {
-      await card(page, { title: 'It remembers you', subtitle: 'Said once in one chat. Remembered in the next.', tag: 'Demo data' }, { n: n1, say: ['cold-1', 'cold-2'] });
+      await card(page, { title: 'It remembers you', subtitle: 'Said once in one chat. Remembered in the next.', tag: 'Demo data' }, { n: n1, say: 'cold-1' });
       expect(await page.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize), 'captions are 22 px').toBe('22px');
       await card(page, { title: 'It remembers you', subtitle: 'Synapse Bank and its customers are fictional.', tag: 'Demo data' }, { n: n1, say: 'title' });
     });
@@ -205,8 +209,9 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await n1.point('balance-reply', c.bots.last(), { hold: 2000 });
       const b = await c.ask('ask-pref', PREF);
       await c.reply(/./, 'a reply to the preference', b);
-      await n1.point('pref-reply', c.bots.last(), { hold: 2000 });
       await c.endChat('end-chat');
+      // a still end: mpdecimate drops the frames after it, so the off-camera wait below is not in the video
+      await card(page, { title: 'Later', subtitle: 'The same customer, a fresh browser', tag: 'Demo data' }, { n: n1, say: 'later', keep: true });
     });
 
     // off camera, a gate, not narrated: chat 2 can prove recall only if chat 1 left a fact. The customer seat ends on "Chat ended"
@@ -231,17 +236,15 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       const n2 = narrator(kase, lines, { page: p2, seat: 'customer2', ...opts });
       const c2 = seat(p2, n2);
       await n2.marker();
-      await card(p2, { title: 'Later', subtitle: 'The same customer, a fresh browser', tag: 'Demo data' }, { n: n2, say: 'later' });
       await chapterCard(p2, n2, { num: ++ch, title: 'The next chat', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       await expect(c2.status.getByText('Not yet verified'), 'the new chat starts unverified').toBeVisible();
       await c2.pickLine('line-2');
       const live = await liveIds(apiCtx, CONSOLE);
       await c2.ask('ask-balance-2', ASK2);
       call2 = await newLiveCall(apiCtx, CONSOLE, live);
-      await c2.verify({ id: 'id-2', dob: 'dob-2', code: 'code-2', verified: 'verified-2' });
+      await c2.verify({ id: 'id-2' }); // one line names all three steps
       // the balance first, as in chat 1: by then the recall pack (fetched in the background once verified) is in the record
       await c2.reply(BALANCE, 'the balance reply in chat 2', (await c2.bots.count()) - 1);
-      await n2.point('balance-reply-2', c2.bots.last(), { hold: 1500 });
       const b = await c2.ask('ask-recall', RECALL);
       const w = await n2.say('wait-reply', { wait: false });
       const r = await c2.reply(/large print|letter/i, 'the recall reply', b);
@@ -277,6 +280,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await ns.point('sup-first', asked, { hold: 2000 });
 
       await s.goto(`${CONSOLE}/wall/${call2}`); // the cover hides the page until the card
+      await mark(s); // a new page load: padding and the Demo data tag again
       await card(s, { title: 'The next chat', subtitle: 'Its call page', tag: 'Demo data' }, { n: ns, say: 'sup-cut' });
       await expect(turns.first(), 'chat 2\'s transcript is shown').toBeVisible({ timeout: 30000 });
       const dt = s.locator('dt').filter({ hasText: /^Verification$/ }), dd = dt.locator('xpath=following-sibling::dd[1]');
@@ -300,12 +304,16 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await expect(turns.filter({ hasText: /date of birth withheld/i }).first(), 'the date of birth shows as withheld').toBeVisible();
       await withheld.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await ns.point('sup-withheld', withheld, { hold: 2000 });
-      const end = { title: 'It remembers you', subtitle: 'Said once in a verified chat, recalled in the next verified chat.', tag: 'Demo data' };
-      await card(s, end, { n: ns, say: ['limits', 'next'], keep: true }); // the video ends on it
+      const end = { title: 'It remembers you', subtitle: 'Said once in a verified chat, recalled in the next verified chat. Try it: GUIDE.md', tag: 'Demo data' };
+      await card(s, end, { n: ns, say: 'limits', keep: true }); // the video ends on it
       await pause(s, 800);
     });
   } finally {
     writeCueLog(kase.dir, log); // one cue log for the three seats
+    for (const p of pages) { // a live chat left behind fails the next take's call-id lookups
+      await p.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
+      await endCallerChat(p);
+    }
     await api.dispose();
   }
 });

@@ -39,7 +39,11 @@ describe('grounding in the chat', () => {
       grounding: { status: 'answered', sources: [{ document: SRC.document, headings: [SRC.heading_path, 'International payment fees > SEPA'], effectiveDate: '2026-01-01' }] } });
     const list = screen.getByRole('list', { name: 'Sources' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(list).getByText(/International payment fees/)).toHaveAttribute('title', `${SRC.heading_path}\nInternational payment fees > SEPA`);
+    const item = within(list).getByRole('listitem');
+    expect(item).toHaveAttribute('title', `${SRC.heading_path}\nInternational payment fees > SEPA`);
+    // the headings reach a screen reader too (a title alone does not): visually hidden text inside the item
+    expect(item).toHaveTextContent(`sections: ${SRC.heading_path}; International payment fees > SEPA`);
+    expect(within(item).getByText(/sections:/).className).toBe('sr');
     expect(list).toHaveTextContent('effective 1 January 2026');
     expect(screen.queryByText('Not in my sources')).toBeNull();
   });

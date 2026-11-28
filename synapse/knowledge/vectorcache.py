@@ -18,10 +18,10 @@ log = logging.getLogger("synapse.knowledge")
 
 
 class VectorCache:
-    def __init__(self, path: Path | None = None, model_id: str | None = None):
-        """Without both a path and a model id the cache lives in memory only."""
-        self._path = Path(path) if path is not None and model_id else None
-        self._model = model_id
+    def __init__(self, path: Path | None = None, model_id: str | None = None, dim: int | None = None):
+        """`dim` is the embedder's vector width. Without a path, a model id and a width the cache lives in memory only."""
+        self._path = Path(path) if path is not None and model_id and dim else None
+        self._model, self._dim = model_id, dim
         self._lock = threading.Lock()
         self._vectors: dict[str, np.ndarray] = self._read()
 
@@ -51,7 +51,8 @@ class VectorCache:
         try:
             with np.load(self._path, allow_pickle=False) as z:
                 model, keys, vectors = str(z["model"]), z["keys"], z["vectors"]
-            if model != self._model or keys.ndim != 1 or vectors.ndim != 2 or len(keys) != len(vectors) or vectors.dtype != np.float32:
+            if (model != self._model or keys.ndim != 1 or vectors.ndim != 2 or len(keys) != len(vectors) or vectors.dtype != np.float32
+                    or vectors.shape[1] != self._dim):
                 raise ValueError("shape")
             return {str(k): v for k, v in zip(keys, vectors)}
         except Exception:   # best effort: a full embed instead (fixed text, the file is never echoed)

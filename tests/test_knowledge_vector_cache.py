@@ -71,7 +71,7 @@ def test_the_key_is_the_embedded_text_so_a_heading_change_is_embedded_again(bank
 
 def test_a_withdrawn_document_leaves_the_cache_and_the_file(bank, tmp_path):
     path = tmp_path / "data" / "passage-vectors.npz"
-    cache = VectorCache(path, "model-a")
+    cache = VectorCache(path, "model-a", 64)
     write(bank, "giraffe-fees", "public", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.")
     index = build(bank, FakeEmbedder(), cache)
     giraffe = {VectorCache.key(passage_text(p)) for p in index._passages if p.doc_id == "giraffe-fees"}
@@ -84,7 +84,7 @@ def test_a_withdrawn_document_leaves_the_cache_and_the_file(bank, tmp_path):
 
 def test_the_drop_after_a_failed_rollback_also_drops_the_vectors(bank, tmp_path):
     path = tmp_path / "passage-vectors.npz"
-    cache = VectorCache(path, "model-a")
+    cache = VectorCache(path, "model-a", 64)
     index = build(bank, FakeEmbedder(), cache)
     wire = {VectorCache.key(passage_text(p)) for p in index._passages if p.doc_id == "wire-fees"}
     smaller = index.without("wire-fees")
@@ -94,7 +94,7 @@ def test_the_drop_after_a_failed_rollback_also_drops_the_vectors(bank, tmp_path)
 
 def test_the_file_holds_hashes_and_vectors_only_owner_only(bank, tmp_path):
     path = tmp_path / "passage-vectors.npz"
-    build(bank, FakeEmbedder(), VectorCache(path, "model-a"))
+    build(bank, FakeEmbedder(), VectorCache(path, "model-a", 64))
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     with np.load(path, allow_pickle=False) as z:
         assert set(z.files) == {"model", "keys", "vectors"}
@@ -105,11 +105,11 @@ def test_the_file_holds_hashes_and_vectors_only_owner_only(bank, tmp_path):
 
 def test_a_restart_reuses_the_file_and_another_model_does_not(bank, tmp_path):
     path = tmp_path / "passage-vectors.npz"
-    cold = build(bank, FakeEmbedder(), VectorCache(path, "model-a"))
+    cold = build(bank, FakeEmbedder(), VectorCache(path, "model-a", 64))
     spy = Spy()
-    same(build(bank, spy, VectorCache(path, "model-a")), cold)
+    same(build(bank, spy, VectorCache(path, "model-a", 64)), cold)
     assert spy.seen == []
-    build(bank, spy, VectorCache(path, "model-b"))
+    build(bank, spy, VectorCache(path, "model-b", 64))
     assert len(spy.seen) == len(cold)
 
 
@@ -118,7 +118,7 @@ def test_an_unreadable_file_means_a_full_embed_never_a_failed_start(bank, tmp_pa
     path = tmp_path / "passage-vectors.npz"
     path.write_bytes(content)
     spy = Spy()
-    same(build(bank, spy, VectorCache(path, "model-a")), build(bank, FakeEmbedder()))
+    same(build(bank, spy, VectorCache(path, "model-a", 64)), build(bank, FakeEmbedder()))
     assert len(spy.seen) == len(load_corpus(bank, count_words))
 
 
@@ -127,13 +127,13 @@ def test_a_file_whose_shape_is_wrong_is_ignored(bank, tmp_path):
     keys = [VectorCache.key(passage_text(p)) for p in load_corpus(bank, count_words)]
     np.savez(path, model=np.array("model-a"), keys=np.array(keys), vectors=np.zeros((len(keys) - 1, 64), np.float32))
     spy = Spy()
-    build(bank, spy, VectorCache(path, "model-a"))
+    build(bank, spy, VectorCache(path, "model-a", 64))
     assert len(spy.seen) == len(load_corpus(bank, count_words))
 
 
 def test_a_failed_save_never_fails_the_build_and_leaves_no_stale_file(bank, tmp_path, monkeypatch, caplog):
     path = tmp_path / "passage-vectors.npz"
-    cache = VectorCache(path, "model-a")
+    cache = VectorCache(path, "model-a", 64)
     write(bank, "giraffe-fees", "public", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.")
     build(bank, FakeEmbedder(), cache)
     assert path.exists()
@@ -227,3 +227,14 @@ def test_mid_rebuild_a_read_shows_the_draft_until_the_approve_is_done(tmp_path):
     store.withdraw("new-doc", "admin.one", read("new-doc"))
     assert seen == ["draft", "draft", "withdrawn", "withdrawn"]
     assert store.get("old-doc")["status"] == "withdrawn" and store.get("new-doc")["status"] == "withdrawn"
+
+
+@pytest.mark.parametrize("vectors", [np.zeros((3, 7), np.float32), np.zeros((3, 64), np.float64), np.zeros((3, 64, 1), np.float32)])
+def test_a_file_of_the_wrong_width_or_type_is_a_miss_never_a_failed_build(bank, tmp_path, vectors):
+    path = tmp_path / "passage-vectors.npz"
+    keys = [VectorCache.key(passage_text(p)) for p in load_corpus(bank, count_words)]
+    assert len(keys) == 3
+    np.savez(path, model=np.array("model-a"), keys=np.array(keys), vectors=vectors)
+    spy = Spy()
+    same(build(bank, spy, VectorCache(path, "model-a", 64)), build(bank, FakeEmbedder()))
+    assert len(spy.seen) == 3

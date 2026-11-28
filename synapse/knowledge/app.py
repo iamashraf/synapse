@@ -284,7 +284,7 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
         embedder = embed.BgeEmbedder(embed.model_dir())
         # a document change embeds only its own passages (ADR 0150); the file sits beside the answer log, in the data volume
         cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
-                            embed.model_id(embed.model_dir()))
+                            embed.model_id(embed.model_dir()), embedder.dim)
         rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type, cache=cache)
         return rebuild(), embedder.count_tokens, rebuild
     counter = embed.TokenCounter(embed.model_dir())

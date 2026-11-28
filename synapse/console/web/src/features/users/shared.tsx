@@ -14,12 +14,12 @@ export function StatusCell({ user }: { readonly user: UserItem }) {
   if (user.status === 'active') return <Pill tone="verified" icon="check">{m.active}</Pill>;
   const expires = timeMs(user.inviteExpiresAt ?? null);
   if (expires !== null && expires <= now) {
-    return <><Pill tone="warning">{m.expired}</Pill> <span className="sm muted">{formatDateTime(expires)}</span></>;
+    return <><Pill tone="warning">{m.expired}</Pill> <span className="sm muted tbl-prose">{formatDateTime(expires)}</span></>;
   }
   return (
     <>
       <Pill tone="unverified" icon="clock">{m.invited}</Pill>
-      {expires !== null && <> <span className="sm muted">{messages.expiresIn(formatDurationWords((expires - now) / 1000))}</span></>}
+      {expires !== null && <> <span className="sm muted tbl-prose">{messages.expiresIn(formatDurationWords((expires - now) / 1000))}</span></>}
     </>
   );
 }

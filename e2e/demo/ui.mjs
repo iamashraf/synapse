@@ -46,9 +46,9 @@ export function captionTop(cap, cut, vp, edge = 12) {
 // teal accent and a dark take would recolour it, and the tag must look the same in every video (j1 to j9).
 export const demoTag = (page, text = 'Demo data') => page.evaluate(([t, look]) => {
   if (document.getElementById('demo-tag')) return;
-  const strip = document.createElement('style'); strip.id = 'demo-tag-strip';
-  strip.textContent = 'body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}';
-  document.head.append(strip);
+  // a constructed sheet, not a <style> element: the console's CSP (style-src 'self') blocks injected <style>, not CSSOM
+  const strip = new CSSStyleSheet(); strip.replaceSync('body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, strip];
   const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
   el.style.cssText = `position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:${look.accentBg};color:${look.accent};border:1px solid ${look.border};font:600 13px system-ui;padding:3px 10px;border-radius:999px`;
   document.body.append(el);

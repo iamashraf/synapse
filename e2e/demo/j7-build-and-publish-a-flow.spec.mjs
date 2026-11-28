@@ -98,7 +98,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const queue = field(page, 'Queue');
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
-        else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
+        else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); await clearPointer(page); } // the value commits on blur; the light fades while the field moves
         if (!FIXTURES) await inspector(page).getByRole('list', { name: 'Issues' }).waitFor({ state: 'visible', timeout: 15000 }); // event-driven, not expect's widening poll: the server's check opens the Issues list above and pushes the field down
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await pointAt(page, queue, { glide: 250 }); // after layout: follow the field
       }, { actAt: 1500 });
@@ -229,7 +229,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       }, { actAt: 2000 });
       await n.show('restore-pick', page.getByRole('button', { name: `Change the version that ${label} runs` }), async () => {
         await clearPointer(page);
-        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/, DWELL);
+        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/); // no dwell: the lists were shown in the change beat, and a dwell here leaves 4 s unspoken
         W.add({ what: 'UI bind (back)', line: LINE, to: usual });
         await back.confirm.click();
         await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold

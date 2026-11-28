@@ -79,7 +79,7 @@ export const messages = {
     noChecks: 'No gate checks were returned.',
     checksLabel: 'Gate checks',
     /** The gateway's check names in words; an unknown name is shown as sent. */
-    checkNames: { validation: 'Flow is valid', prompts_active: 'Prompts are active', walk: 'Every path reaches an end' } as Readonly<Partial<Record<string, string>>>,
+    checkNames: { validation: 'Flow is valid', prompts_active: 'Prompts are active', walk: 'Every route can be walked' } as Readonly<Partial<Record<string, string>>>,
     passed: 'Passed',
     failed: 'Failed',
     gateFailed: 'Some gate checks did not pass.',

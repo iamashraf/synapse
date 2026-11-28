@@ -25,7 +25,7 @@ describe('publish, reject and compare', () => {
     const checks = within(done).getByRole('list', { name: 'Gate checks' });
     expect(within(checks).getByText('Flow is valid').getAttribute('title')).toBe('validation');
     expect(within(checks).getByText('Prompts are active').getAttribute('title')).toBe('prompts_active');
-    expect(within(checks).getByText('Every path reaches an end').getAttribute('title')).toBe('walk');
+    expect(within(checks).getByText('Every route can be walked').getAttribute('title')).toBe('walk');
     expect(within(checks).queryByText('prompts_active')).toBeNull();
     await userEvent.click(within(done).getByRole('button', { name: 'Close' }));
     await waitFor(() => { expect(screen.getByText('Published', { selector: '.pill' })).toBeTruthy(); });

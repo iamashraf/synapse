@@ -11,7 +11,7 @@ A supervisor watches the service through one chat. They read the team's service 
 | Seat | Login (roster role) | On camera |
 |---|---|---|
 | Supervisor console | supervisor (`demo-sup-1`) | yes |
-| Agent desk | agent (`demo-agent-1`) | no: goes Away, then Ready, accepts the chat, saves the wrap-up, ends Offline |
+| Agent desk | agent (`demo-agent-1`) | no: goes Away, then Ready, accepts the chat, hands it back to the AI, saves the wrap-up, ends Offline |
 | Customer page | none | no: presses "Talk to a person", ends the chat |
 
 The narration names only what the supervisor's screen shows. The agent and customer steps are asserted, never narrated.
@@ -80,14 +80,14 @@ There is no fixture dry run: the story needs a real chat, queue and alert. The r
 
 ## Reused from j4
 
-Selectors, the id mask, the queue nudge after 45 s, the Alerts-list-is-fixed wait and the score zoom come from the recorded j4 (`git show 85d2e387:e2e/demo/j4-supervisor-shift.spec.mjs`). j4's known imperfections are fixed here with `pad: 2` on the Waited cell and the State value.
+Selectors, the id mask, the queue nudge after 45 s, the Alerts-list-is-fixed wait and the score zoom come from the recorded j4 (`git show 85d2e387:e2e/demo/j4-supervisor-shift.spec.mjs`). For j4's two cut-out imperfections, `pad: 2` is applied on the Waited cell and the State value (unverified). The offscreen order is j4's proven one: the person hands the chat back to the AI and saves the wrap-up before the customer ends the chat.
 
 ## Unverified until the first take
 
 - Timing: the voice is about 115 s; with cards, gaps and waits the estimate is 2.5 to 3 minutes. The Long wait alert needs 30 s after queueing; four queue beats and the target line cover most of it.
 - A short silent stretch (about 3 to 6 s) after `wall-empty`, while the customer page starts the chat. The line is said first on purpose, so it is still true while it plays.
-- The agent accepting the chat while the Alerts and call page beats play (j4 proved the accept, not this timing).
+- The agent accepting and handing back while the Alerts and call page beats play (j4 proved each step, not this timing). The Alerts list is pinned at its first load (`AlertsScreen.tsx`), so the row stays when the chat is answered.
 - The chat transcript on the call page holding "I want to talk to a person" as the topic button sends it.
-- A chat a person accepted and the customer ended reaching Unreviewed (j4 proved it for a chat that was taken over and handed back).
+- The chat reaching Unreviewed after an agent accepted and handed it back (j4 proved it for a chat a supervisor took over and handed back).
 
 The docs rule's outline approval step was skipped: this package was prepared unattended.

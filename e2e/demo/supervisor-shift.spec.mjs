@@ -82,7 +82,7 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
   };
 
-  let ch = 0, chatting = false, chatId = null, wrapped = Promise.resolve();
+  let ch = 0, chatting = false, chatId = null;
   try {
     // preflight: every new row, alert and review is this take's
     await signIn(context, 'supervisor');
@@ -182,7 +182,8 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       const alert = s.getByTestId('alert-row').filter({ hasText: 'Long wait' });
       await expect(alert, 'one Long wait alert').toHaveCount(1);
       await expect(alert).toContainText('The caller has waited a long time for a person.');
-      // offscreen, under the next beats (the list is already loaded): the agent comes back Ready and accepts the chat
+      // offscreen, under the next beats (the Alerts list is pinned at load): the agent comes back Ready, accepts the chat, hands it back to the AI
+      // and saves the wrap-up, then goes Offline. j4's proven order: the person hands back before the customer ends the chat
       const taking = (async () => {
         await setStatus(desk, kase.dir, 'Ready');
         const offer = desk.getByRole('group', { name: 'Chat offer' });
@@ -190,6 +191,9 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
         await offer.getByRole('button', { name: 'Accept' }).click();
         await expect(desk.getByTestId('desk-active')).toBeVisible({ timeout: 30000 });
         logWrite(kase.dir, 'the agent accepted the waiting chat');
+        await deskBtn('Hand back to AI').click();
+        await deskSettle('Offline');
+        logWrite(kase.dir, 'the agent handed the chat back to the AI and is Offline');
       })();
       taking.catch(() => {}); // awaited below
       await idsHidden('alerts');
@@ -210,9 +214,6 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       const ended = s.getByTestId('call-detail-ended');
       await expect(ended, 'the chat page says Chat ended').toContainText('Chat ended', { timeout: 60000 });
       await expect(ended).toContainText('The path and transcript below are final.');
-      // offscreen, under the next beats: the agent's wrap-up (it may open a moment after the chat ends), then Offline
-      wrapped = (async () => { await deskBtn('Save wrap-up').waitFor({ state: 'visible', timeout: 30000 }).catch(() => {}); await deskSettle('Offline'); })();
-      wrapped.catch(() => {}); // awaited after the score
       await n.point('chat-ended', ended, { hold: 2000 });
     });
 
@@ -254,7 +255,6 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       await n.point('saved', by, { hold: 2500 });
     });
 
-    await wrapped; // the agent's wrap-up saved and the agent Offline before the end card
     await test.step('close', async () => {
       const tail = { title: 'What this does not show', subtitle: 'The agent\'s and the customer\'s screens. Listening in, whispering and taking over a call. An AI quality verdict. A guard lock alert.', tag: 'Demo data' };
       await card(s, tail, { n, say: 'next', keep: true }); // the video ends on it

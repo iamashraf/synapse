@@ -30,9 +30,9 @@ You need three browser windows: the supervisor console, the agent desk (a second
    Expect: the chat's page, State "Live", and "I want to talk to a person" in the transcript.
 10. Agent window: press Ready, then Accept on the chat offer.
     Expect: the chat opens on the desk.
-11. Customer window: press End chat and confirm.
+11. Agent window: press Hand back to AI, pick Resolved under How did it end, press Save wrap-up, then set Offline.
+12. Customer window: press End chat and confirm.
     Expect on the supervisor's chat page: "Chat ended".
-12. Agent window: pick Resolved under How did it end, press Save wrap-up, then set Offline.
 13. Supervisor window: open Quality.
     Expect: "No AI verdict exists yet. Your score is the record." and the chat as Unreviewed. Open it.
     Expect: "Opening this review is recorded in the audit log."
@@ -41,4 +41,4 @@ You need three browser windows: the supervisor console, the agent desk (a second
 
 ## Reset
 
-Nothing to reset. The agent ends Offline (step 12). The chat record, its wrap-up, the audit rows and the score stay for good.
+Nothing to reset. The agent ends Offline (step 11). The chat record, its wrap-up, the audit rows and the score stay for good.

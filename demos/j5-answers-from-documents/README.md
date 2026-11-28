@@ -114,6 +114,8 @@ What the rehearsals showed:
 - The reply opens without an uncited sentence, so the citation check passes. The bubble repeats its sources inline ("That's from our ... document", "Sources: ...") and the Sources list shows the document once per cited passage (twice).
 - Gaps in take 3, besides the bypassed waits: 3.3 s after the question (typing outlasts the line) and 4.9 s before the reply. The spec now holds nothing after typing and says the second wait line when no reply is in 2 s after the first. Not yet checked in a take.
 
+Frames at each cue +1.5 s of rehearsal 3 (muxed outside git with the bypass: 6 min 6 s, 5.3 MB, so a take will need the 6 MB cap for j5): every beat lights its target, except the customer's reply and Sources, which sat at the bottom edge with the list cut. The spec now scrolls the Sources list into view first; not yet checked in a take.
+
 Fixed in the spec: the document list is read from `documents`, not `items` (the start check and the clean up in `finally` threw). The take logs the chat's reply bubbles and shoots the Checks panel before it asserts "Citation: Pass".
 
 ## Unverified until the first take

@@ -218,6 +218,8 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       logWrite(kase.dir, `bot bubbles: ${JSON.stringify(await c.locator('.msg.bot').allInnerTexts())}`); // read off camera: a "Sorry" bubble before the reply means a retake
       await expect(sources, 'Sources names the approved document').toContainText(TITLE);
       await kase.shot(c, '03-sources');
+      await sources.evaluate((el) => el.scrollIntoView({ block: 'end' })); // rehearsal 3: the reply and Sources sat at the fold, the list cut by the Demo data strip
+      await c.evaluate(() => window.scrollBy(0, 60));
       await nc.point('reply', reply.locator('.b'), { hold: 1500 });
       await nc.point('sources', sources, { hold: 3000 });
       const endBtn = c.getByRole('button', { name: 'End chat', exact: true }).first();

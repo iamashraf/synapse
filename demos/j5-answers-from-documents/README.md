@@ -97,6 +97,14 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 Old specs 16 (upload and approve), 17 (search settings) and 18 (answers) were written but never recorded. They stay as source material.
 
+## Take notes
+
+| Take | Stack | Result |
+|---|---|---|
+| 1 (rehearsal, 2026-11-28) | b7ea2045b4b5 | Failed at chapter 2. The approve took about 20 s in the knowledge service (full index rebuild, 1 CPU). The page gives up after 10 s and shows "The result is not known. Check the document list before trying again." The document was approved anyway. `finally` withdrew `large-print-1` (checked by API); that withdraw also took about 19 s |
+
+Blocked until approve and withdraw answer inside the page's 10 s limit (`DEFAULT_TIMEOUT_MS` in `synapse/console/web/src/api/client.ts`). Chapters 7 and 8 hit the same limit. Fixed in the spec: the document list is read from `documents`, not `items` (the start check and the clean up in `finally` would have thrown). The take also logs the chat's reply bubbles and shoots the Checks panel before it asserts "Citation: Pass".
+
 ## Unverified until the first take
 
 The whole live path. The fixture dry run cannot check: Main line handing this question to General help on the first message, the reply's Sources and the Grounded outcome, the answer row appearing within a minute, the review panel on a live answer, the Replaces list naming the first edition (it lists approved uploads only), the "Replaced by" link, the edition banner text with a live id, and whether the chat panel and Sources read well at full zoom. The docs rule's outline approval step was skipped because this was prepared unattended.

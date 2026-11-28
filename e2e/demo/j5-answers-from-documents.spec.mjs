@@ -76,7 +76,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
   let hdr = null, chatOpen = false;
   const mine = new Set(); // documents this take uploaded
   const api = (path, init = {}) => adm.context.request.fetch(`${CONSOLE}/api${path}`, { headers: hdr, ...init });
-  const docs = async () => (await (await api('/documents')).json()).items;
+  const docs = async () => (await (await api('/documents')).json()).documents;
   const generalTopK = async () => (await (await api('/retrieval/settings')).json()).items.find((x) => /general/.test(x.scope)).settings.top_k;
   // off camera, in finally: this take's own drafts are deleted and its approved uploads withdrawn (never reused, never searchable again)
   const tidy = async (keep) => {
@@ -215,6 +215,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await pause(c, 1000); // a second reply may follow the first
       expect(await sources.count(), 'one reply with sources').toBe(1);
       const reply = c.locator('.msg.bot').filter({ has: sources });
+      logWrite(kase.dir, `bot bubbles: ${JSON.stringify(await c.locator('.msg.bot').allInnerTexts())}`); // read off camera: a "Sorry" bubble before the reply means a retake
       await expect(sources, 'Sources names the approved document').toContainText(TITLE);
       await kase.shot(c, '03-sources');
       await nc.point('reply', reply.locator('.b'), { hold: 1500 });
@@ -239,6 +240,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await ns.show('sv-open', row, async () => { await clearPointer(s); await row.getByRole('cell').nth(1).click(); }, { actAt: 1200, hold: 1200 }); // released first: the page changes on the click
       await expect(s.getByRole('heading', { name: 'Checks' })).toBeVisible({ timeout: 30000 });
       await ns.point('sv-said', s.getByRole('region', { name: 'What the agent said' }), { hold: 2000 });
+      await kase.shot(s, '04-checks'); // before the assertion: a failed take still shows which checks failed
       const citation = s.locator('#main').getByText('Citation: Pass', { exact: true }); // #main: the caption band may read the same words
       await expect(citation, 'the citation check passed').toBeVisible();
       await ns.point('sv-citation', citation, { hold: 2000 });

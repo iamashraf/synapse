@@ -12,6 +12,8 @@ test('the Demo data tag covers no page content: the console shell and a page tha
       const pages = {
         // the console: a 100vh shell whose own area scrolls, its last line at the bottom of the viewport
         shell: '<style>body{margin:0}.app{height:100vh;display:flex;flex-direction:column}.main{flex:1;overflow:auto;padding:0 8px}</style><div class="app"><div class="main"><div style="height:2000px"></div><p id="last">Roll back makes a new draft</p></div></div>',
+        // the same shell under the console's CSP (style-src 'self', set after the page's own style): an injected <style> is blocked
+        csp: '<style>body{margin:0}.app{height:100vh;display:flex;flex-direction:column}.main{flex:1;overflow:auto;padding:0 8px}</style><meta http-equiv="Content-Security-Policy" content="style-src \'self\'"><div class="app"><div class="main"><div style="height:2000px"></div><p id="last">Roll back makes a new draft</p></div></div>',
         // a customer page: the body scrolls
         body: '<style>body{margin:0}</style><div style="height:2000px"></div><p id="last" style="margin:0">Roll back makes a new draft</p>',
       };

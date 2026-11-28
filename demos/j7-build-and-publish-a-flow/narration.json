@@ -38,6 +38,7 @@
   {"id": "reply", "text": "And here's the answer, on the line that now runs this flow.", "caption": "The answer"},
   {"id": "end-chat", "text": "The admin presses End chat.", "caption": "End chat"},
   {"id": "restore", "text": "Back on Lines, the number goes back to its usual flow.", "caption": "The number goes back"},
+  {"id": "restore-pick", "text": "They pick that flow and version again, and confirm.", "caption": "Its usual flow"},
   {"id": "audit-filter", "text": "It's on record. In the Audit log, the admin filters Action for sim dot create.", "caption": "Audit log: sim.create"},
   {"id": "audit-row", "text": "Here is the test chat: who placed it, on which line, and that it was allowed.", "caption": "The test chat, on record"},
   {"id": "versions-tab", "text": "Suppose the change was wrong. Back in the flow, the admin opens Versions.", "caption": "Versions"},

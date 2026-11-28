@@ -39,6 +39,13 @@ def test_one_small_combined_demo_video_is_allowed():
     assert problems([("demos/j1-lost-card-chat/caller.mp4", 10), ("demos/x/a-demo.webm", 10)])  # only *-demo.mp4
 
 
+def test_j7_alone_may_reach_6_mb():
+    j7 = "demos/j7-build-and-publish-a-flow/j7-build-and-publish-a-flow-demo.mp4"
+    assert problems([(j7, 5_900_000)]) == []
+    assert problems([(j7, 6_100_000)])
+    assert problems([("demos/j1-lost-card-chat/j1-lost-card-chat-demo.mp4", 5_000_000)])  # the 6 MB cap is j7's only
+
+
 def test_narration_json_and_readme_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])

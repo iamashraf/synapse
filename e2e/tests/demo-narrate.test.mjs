@@ -203,3 +203,11 @@ for (const id of ['j1-lost-card-chat', 'j2-lost-card-call']) {
     assert.deepEqual(lines.map((l) => l.id).filter((s) => !spoken.has(s)), [], 'narration lines the spec never speaks');
   });
 }
+
+test('fitPad keeps the cut-out inside the viewport', async () => {
+  const { fitPad } = await import('../demo/ui.mjs');
+  const vp = { width: 1280, height: 720 };
+  assert.equal(fitPad({ x: 100, y: 100, width: 300, height: 100 }, vp, 8), 8);
+  assert.equal(fitPad({ x: 1130, y: 100, width: 144, height: 30 }, vp, 16), 4);
+  assert.equal(fitPad({ x: 1000, y: 100, width: 280, height: 30 }, vp, 8), 0);
+});

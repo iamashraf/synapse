@@ -11,7 +11,7 @@
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { demoTag, clearPointer, typeSlow } from './ui.mjs';
+import { demoTag, clearPointer, typeSlow, pointAt } from './ui.mjs';
 import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, field, saveButton, getLine, restoreLine, changeLine, nav, noProblems } from './flows-lib.mjs';
 import { J7_FLOW, J7_STARTER, J7_ADDED, j7EndState, sameShape } from './flows-graph.mjs';
 
@@ -20,6 +20,7 @@ const FLOW = FIXTURES ? 'lost_card_line' : J7_FLOW;
 const HELP = FIXTURES ? 'front' : 'help';
 const QUEUE = FIXTURES ? 'cards' : 'general'; // live: a free text name; fixture: a Select with its own queues
 const LINE = process.env.DEMO_LINE ?? (FIXTURES ? 'main' : 'general'); // a public number; live `general` is "Branch hours and fees"
+const DWELL = { dwell: 900 }; // an open list stays 0.9 s so it can be read (j7 only)
 const QUESTION = 'What are your branch opening hours?';
 const REASON = 'Turn limit too low for real calls.';
 const short = (v) => `v${Number(v.slice(1))}`; // formatVersion: v007 -> v7
@@ -97,7 +98,9 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const queue = field(page, 'Queue');
       await n.show('queue', queue, async () => {
         if (FIXTURES) await pickOption(page, queue, QUEUE);
-        else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); } // the value commits on blur
+        else { await queue.click(); await typeSlow(page, QUEUE); await queue.press('Tab'); await clearPointer(page); } // the value commits on blur; the light fades while the field moves
+        if (!FIXTURES) await inspector(page).getByRole('list', { name: 'Issues' }).waitFor({ state: 'visible', timeout: 15000 }); // event-driven, not expect's widening poll: the server's check opens the Issues list above and pushes the field down
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await pointAt(page, queue, { glide: 250 }); // after layout: follow the field
       }, { actAt: 1500 });
     });
 
@@ -121,7 +124,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await expect(row).toBeVisible();
       await n.point('timeout-row', row, { hold: 1500 });
       const goesTo = row.getByRole('combobox', { name: 'Goes to', exact: true });
-      await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED), { actAt: 2000 });
+      await n.show('repoint', goesTo, () => pickOption(page, goesTo, J7_ADDED, DWELL), { actAt: 2000 });
       await expect(connection(page, 'timeout', J7_ADDED)).toBeVisible();
       const none = noProblems(page);
       await expect(none).toBeVisible({ timeout: 15000 });
@@ -157,8 +160,9 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const publish = page.getByRole('group', { name: 'Review actions' }).getByRole('button', { name: /^Publish v\d+$/ });
       await n.show('publish', publish, () => publish.click(), { actAt: 1800 });
       const dialog = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
-      const nobody = dialog.getByText(/^No caller gets v\d+ yet\./);
-      await expect(nobody).toBeVisible({ timeout: 15000 });
+      await expect(dialog.getByText(new RegExp(`^1 step added \\(${J7_ADDED}\\)\\.$`))).toBeVisible({ timeout: 15000 });
+      if (!FIXTURES) await expect(dialog.getByText(/^No caller gets v\d+ yet\./)).toBeVisible(); // j7_help_line is bound to no number before the test, so no table
+      await expect(dialog.getByText(/^To undo: open Versions, then Roll back to v\d+\.$/)).toBeVisible();
       await n.point('impact', dialog, { hold: 2500 });
       W.guard();
       const confirm = dialog.getByRole('button', { name: /^Publish v\d+$/ });
@@ -181,7 +185,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('lines-page', railName, async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000, pad: 12 });
       const change = page.getByRole('button', { name: `Change the version that ${label} runs` });
       let bind;
-      await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/); }, { actAt: 1500 });
+      await n.show('change', change, async () => { await clearPointer(page); bind = await changeLine(page, label, FLOW, edited, /^Switch to/, DWELL); }, { actAt: 1500 });
       await expect(bind.dialog.getByText(/This switches it to a different flow\./)).toBeVisible();
       W.guard();
       W.add({ what: 'UI bind', line: LINE, from: orig ?? null, to: { flow: FLOW, version: edited } });
@@ -193,7 +197,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
 
       await n.show('sim', await litNav('Caller simulator'), async () => { await clearPointer(page); await nav(page, 'Caller simulator'); await expect(page.getByRole('heading', { name: 'Set up your test' })).toBeVisible({ timeout: 30000 }); }, { actAt: 1800 });
       const radio = page.getByRole('radio', { name: new RegExp(`${label}.*${FLOW}`) });
-      await n.show('sim-line', radio, async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
+      await n.show('sim-line', radio.locator('xpath=ancestor::label[1]'), async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
       const startChat = page.getByRole('button', { name: 'Start chat' });
       const warning = page.getByRole('dialog', { name: 'Place a real test call?' });
       await n.show('start', startChat, async () => { await startChat.click(); await expect(warning).toBeVisible(); }, { actAt: 1000 });
@@ -206,12 +210,13 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
         await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
       }, { actAt: 1800 });
       const box = page.getByLabel('Your message to the bank');
-      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
+      await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 0 }); // hold 0: the typing already ran past the line
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
-      if (!(await replies.first().waitFor({ timeout: 3000 }).then(() => true, () => false))) { await n.say('wait'); await n.clearCaption(); }
+      await n.say('wait'); await n.clearCaption(); // always: the reply streams in for a few seconds even when it starts at once
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
       await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
-      await n.point('reply', replies.first(), { hold: 3000 });
+      await replies.first().evaluate((e) => e.scrollIntoView({ block: 'start' })); // the log is short at 720 px: show the reply from its first line
+      await n.point('reply', page.getByRole('log', { name: 'Your chat' }), { hold: 3000 });
       const end = page.getByRole('button', { name: 'End chat' });
       await n.show('end-chat', end, async () => { await clearPointer(page); await end.click(); chatOpen = false; }, { actAt: 1200 });
     });
@@ -221,11 +226,14 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('restore', await litNav('Lines'), async () => {
         await clearPointer(page); await nav(page, 'Lines');
         await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
-        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
+      }, { actAt: 2000 });
+      await n.show('restore-pick', page.getByRole('button', { name: `Change the version that ${label} runs` }), async () => {
+        await clearPointer(page);
+        back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/); // no dwell: the lists were shown in the change beat, and a dwell here leaves 4 s unspoken
         W.add({ what: 'UI bind (back)', line: LINE, to: usual });
         await back.confirm.click();
         await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold
-      }, { actAt: 2500 });
+      }, { actAt: 1200 });
       await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(usual.flow);
     });
 
@@ -291,12 +299,13 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const helpCard = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${HELP}, `) });
       await n.show('reject-edit', helpCard, async () => {
         await clearPointer(page); await selectStep(page, HELP); await stepTab(page, 'Parameters');
-        const limit = field(page, 'Turn limit'); await limit.fill('5'); await limit.press('Tab'); // the value commits on blur
-      }, { actAt: 2500, hold: 1500 });
+        const limit = field(page, 'Turn limit'); await pointAt(page, limit); // the light follows to the field as it is named
+        await limit.fill(''); await limit.click(); await typeSlow(page, '5'); await limit.press('Tab'); // the value commits on blur
+      }, { actAt: 2000, hold: 1500 });
       const save = saveButton(page);
       await expect(save).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
       W.guard();
-      await n.show('reject-save', save, async () => { await save.click(); await expect(page.getByText('Draft saved.').last()).toBeVisible({ timeout: 20000 }); }, { actAt: 1000 });
+      await n.show('reject-save', save, async () => { await save.click(); await expect(page.getByText('Draft saved.').last()).toBeVisible({ timeout: 20000 }); await clearPointer(page); }, { actAt: 1000 }); // the bar re-renders on save: Save draft moves, so the light goes
       const rejectButton = page.getByRole('toolbar', { name: 'Flow' }).getByRole('button', { name: 'Reject…' });
       await n.show('reject-button', rejectButton, () => rejectButton.click(), { actAt: 2200 });
       const dialog = page.getByRole('dialog', { name: /^Reject .+ v\d+\?$/ });

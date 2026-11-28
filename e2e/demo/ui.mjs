@@ -4,7 +4,7 @@ export const pause = (page, ms) => page.waitForTimeout(ms);
 export const THINK = 2500; // a viewer's beat after each agent reply
 // slow, deterministic typing: 55..95 ms per key, no randomness
 export async function typeSlow(page, text) {
-  for (const [i, ch] of [...text].entries()) await page.keyboard.type(ch, { delay: 55 + ((i * 37) % 41) });
+  await page.keyboard.type(text, { delay: 70 }); // one call: slowMo (250 ms) is added per call, so a call per key made 34 characters take 11 s of silence
 }
 export async function caption(page, text, { bottom = 12, top } = {}) { // top: place the band at the top instead (for pages whose bottom holds content)
   await page.evaluate(([t, b, tp]) => {
@@ -30,6 +30,8 @@ export function cursorSpot(b, vp, pad = spotPad(b), arrow = { w: 22, h: 30 }) {
   const right = b.x + b.width + pad, bottom = b.y + b.height + pad;
   return { x: right + arrow.w > vp.width ? b.x - pad : right, y: bottom + arrow.h > vp.height ? b.y - pad : bottom, flipX: right + arrow.w > vp.width, flipY: bottom + arrow.h > vp.height };
 }
+// Shrinks the pad so the cut-out and its ring stay 2 px inside the viewport (a dock field at the right edge was cut off). Pure, for node --test.
+export const fitPad = (b, vp, pad) => Math.max(0, Math.min(pad, b.x - 2, b.y - 2, vp.width - 2 - b.x - b.width, vp.height - 2 - b.y - b.height));
 // The caption covers no lit target: when its band overlaps the cut-out it moves to the other edge (returns the new top in px), else null. Pure, for node --test.
 export function captionTop(cap, cut, vp, edge = 12) {
   const hit = (r) => r.x < cut.x + cut.width && cut.x < r.x + r.width && r.y < cut.y + cut.height && cut.y < r.y + r.height;
@@ -44,9 +46,9 @@ export function captionTop(cap, cut, vp, edge = 12) {
 // teal accent and a dark take would recolour it, and the tag must look the same in every video (j1 to j9).
 export const demoTag = (page, text = 'Demo data') => page.evaluate(([t, look]) => {
   if (document.getElementById('demo-tag')) return;
-  const strip = document.createElement('style'); strip.id = 'demo-tag-strip';
-  strip.textContent = 'body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}';
-  document.head.append(strip);
+  // a constructed sheet, not a <style> element: the console's CSP (style-src 'self') blocks injected <style>, not CSSOM
+  const strip = new CSSStyleSheet(); strip.replaceSync('body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, strip];
   const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
   el.style.cssText = `position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:${look.accentBg};color:${look.accent};border:1px solid ${look.border};font:600 13px system-ui;padding:3px 10px;border-radius:999px`;
   document.body.append(el);
@@ -56,7 +58,7 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
   const b = await target.boundingBox();
   if (!b) return;
   const vp = page.viewportSize?.() ?? { width: 1280, height: 720 };
-  const pad = padOpt ?? spotPad(b), tip = cursorSpot(b, vp, pad);
+  const pad = fitPad(b, vp, padOpt ?? spotPad(b)), tip = cursorSpot(b, vp, pad);
   const cap = await page.evaluate(() => { const e = document.getElementById('demo-caption'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
   const top = captionTop(cap, { x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad }, vp);
   if (typeof top === 'number') await page.evaluate((t) => { const e = document.getElementById('demo-caption'); if (e) { e.style.top = `${t}px`; e.style.bottom = 'auto'; } }, top);

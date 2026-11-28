@@ -128,11 +128,11 @@ export async function restoreLine(a, W, id, orig) {
   expect(`${back.flow}@${back.version}`, 'the line is back where it was').toBe(`${orig.flow}@${orig.version}`);
 }
 // Open a phone number's Change dialog and pick a flow and version. Returns the dialog and its confirm button (`confirm`: Switch to / Roll back to).
-export async function changeLine(page, label, flow, version, confirm) {
+export async function changeLine(page, label, flow, version, confirm, opts) { // opts: { dwell } for pickOption
   await page.getByRole('button', { name: `Change the version that ${label} runs` }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  if ((await dialog.getByLabel('Flow').innerText()).trim() !== flow) await pickOption(page, dialog.getByLabel('Flow'), flow); // the trigger shows the flow name (its option label)
-  await pickOption(page, dialog.getByLabel('Version'), version);
+  if ((await dialog.getByLabel('Flow').innerText()).trim() !== flow) await pickOption(page, dialog.getByLabel('Flow'), flow, opts); // the trigger shows the flow name (its option label)
+  await pickOption(page, dialog.getByLabel('Version'), version, opts);
   return { dialog, confirm: dialog.getByRole('button', { name: confirm }) };
 }

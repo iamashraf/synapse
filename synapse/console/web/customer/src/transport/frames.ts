@@ -15,14 +15,20 @@ function grounding(v: unknown): Grounding | undefined {
   const g = v as Frame;
   const status = str(g['status']);
   if (status !== 'answered' && status !== 'refused_below_floor') return undefined;
-  const sources = (Array.isArray(g['sources']) ? (g['sources'] as unknown[]) : []).flatMap((s) => {
+  // the worker sends one entry per cited passage: the page lists each document (and version) once, in first-cited order
+  const docs = new Map<string, { document: string; headings: string[]; effectiveDate?: string }>();
+  for (const s of Array.isArray(g['sources']) ? (g['sources'] as unknown[]) : []) {
     const o = typeof s === 'object' && s !== null ? (s as Frame) : {};
     const document = str(o['document']);
     const headingPath = str(o['heading_path']);
     const effectiveDate = str(o['effective_date']);
-    return document !== undefined && headingPath !== undefined ? [{ document, headingPath, ...(effectiveDate === undefined ? {} : { effectiveDate }) }] : [];
-  });
-  return { status, sources };
+    if (document === undefined || headingPath === undefined) continue;
+    const key = JSON.stringify([document, effectiveDate]);
+    const doc = docs.get(key);
+    if (!doc) docs.set(key, { document, headings: [headingPath], ...(effectiveDate === undefined ? {} : { effectiveDate }) });
+    else if (!doc.headings.includes(headingPath)) doc.headings.push(headingPath);
+  }
+  return { status, sources: [...docs.values()] };
 }
 
 /**

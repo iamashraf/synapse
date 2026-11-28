@@ -24,10 +24,10 @@ export type From = 'assistant' | 'agent' | 'you' | 'system';
 /** The server's word on voice recognition (call-state voice_status). opted_out covers declined and erased. */
 export type VoiceStatus = 'not_enrolled' | 'enrolled' | 'opted_out';
 
-/** What backed an assistant reply: the documents it cited, or that none had the answer. */
+/** What backed an assistant reply: the documents it cited (each once, with the headings of its cited passages), or that none had the answer. */
 export interface Grounding {
   readonly status: 'answered' | 'refused_below_floor';
-  readonly sources: readonly { readonly document: string; readonly headingPath: string; readonly effectiveDate?: string }[];
+  readonly sources: readonly { readonly document: string; readonly headings: readonly string[]; readonly effectiveDate?: string }[];
 }
 
 export type TransportEvent =

@@ -11,9 +11,18 @@ describe('grounding frames', () => {
   it('carries a valid grounding and drops a malformed one', () => {
     const ok = frame({ grounding: { status: 'answered', gate_score: 0.9, sources: [SRC, { document: 3 }] } });
     expect(ok).toEqual([{ type: 'message', id: 's2', from: 'assistant', text: 'A SWIFT payment costs 15 pounds.',
-      grounding: { status: 'answered', sources: [{ document: SRC.document, headingPath: SRC.heading_path, effectiveDate: '2026-01-01' }] } }]);
+      grounding: { status: 'answered', sources: [{ document: SRC.document, headings: [SRC.heading_path], effectiveDate: '2026-01-01' }] } }]);
     expect(frame({ grounding: { status: 'bogus', sources: [] } })[0]).not.toHaveProperty('grounding');
     expect(frame({})[0]).not.toHaveProperty('grounding');
+  });
+  it('lists each document once, in order of its first passage, with every cited heading', () => {
+    const p = (document: string, heading_path: string, effective_date = '2026-01-01') => ({ document, heading_path, effective_date });
+    const [m] = frame({ grounding: { status: 'answered', sources: [
+      p('Fees', 'Fees > SWIFT'), p('Limits', 'Limits > Daily'), p('Fees', 'Fees > SEPA'), p('Fees', 'Fees > SWIFT'), p('Fees', 'Fees > Old', '2025-01-01')] } });
+    expect(m).toMatchObject({ grounding: { sources: [
+      { document: 'Fees', headings: ['Fees > SWIFT', 'Fees > SEPA'], effectiveDate: '2026-01-01' },
+      { document: 'Limits', headings: ['Limits > Daily'], effectiveDate: '2026-01-01' },
+      { document: 'Fees', headings: ['Fees > Old'], effectiveDate: '2025-01-01' }] } }); // another version of a document is another source
   });
 });
 
@@ -27,9 +36,10 @@ describe('grounding in the chat', () => {
   it('shows the cited sources under a grounded answer', () => {
     const fake = chat();
     fake.emit({ type: 'message', id: 's1', from: 'assistant', text: 'A SWIFT payment costs 15 pounds.',
-      grounding: { status: 'answered', sources: [{ document: SRC.document, headingPath: SRC.heading_path, effectiveDate: '2026-01-01' }] } });
+      grounding: { status: 'answered', sources: [{ document: SRC.document, headings: [SRC.heading_path, 'International payment fees > SEPA'], effectiveDate: '2026-01-01' }] } });
     const list = screen.getByRole('list', { name: 'Sources' });
-    expect(within(list).getByText(/International payment fees/)).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(list).getByText(/International payment fees/)).toHaveAttribute('title', `${SRC.heading_path}\nInternational payment fees > SEPA`);
     expect(list).toHaveTextContent('effective 1 January 2026');
     expect(screen.queryByText('Not in my sources')).toBeNull();
   });

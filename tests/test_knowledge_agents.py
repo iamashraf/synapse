@@ -171,17 +171,20 @@ def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placeme
     assert log["status"] == "cited" and log["passages"] == ["fees-international-payments#2"] and log["model_calls"] == 1
 
 
-def test_chat_answer_ends_with_the_cited_sources_by_number_and_heading(tmp_path, placement):
+def test_chat_answer_names_its_documents_once_and_leaves_the_list_to_the_page(tmp_path, placement):
+    """The page lists the cited documents under the reply (the grounding), so the text says only the dated source sentence
+    the voice answer says: no second "Sources:" line of headings in the bubble."""
     swift = ok(psg("fees-international-payments#2", "International payment fees > SWIFT", "A SWIFT payment costs £15.",
                    document="International payment fees"))
     h = kharness(tmp_path, knowledge={Q: swift, "premier swift fee": PREMIER}, channel="chat",
                  responses=[call(Q, "search_knowledge", query="premier swift fee"),
                             say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
     h.run(Q)
-    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: International payment fees > SWIFT, H")
-    from synapse.workers.lines import CHAT
-    same = [{**SWIFT_P, "n": 3, "heading_path": "A"}, {**PREMIER_P, "n": 1, "heading_path": "B"}, {**ISA_P, "n": 2, "heading_path": "A"}]
-    assert CHAT.source_line(same).endswith("\nSources: B, A")  # in n order, a shared heading once
+    text = h.assistant_texts()[-1]
+    assert text.endswith("effective 1 January 2026.") and "Sources:" not in text and "\n" not in text
+    assert text.count("International payment fees") == 1
+    from synapse.workers.lines import CHAT, source_line
+    assert CHAT.source_line is source_line
 
 
 def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):

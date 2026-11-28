@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from session_harness import harness
 
 from synapse.flow import lines as flow_lines, store
-from synapse.workers.base import NO_SUCH_AGENT, SynapseAgent
+from synapse.workers.base import SynapseAgent
 
 
 def product_line(tmp, version="v001"):
@@ -33,7 +33,7 @@ def engineless(tmp_path):
 
 def test_engineless_transfer_the_pinned_step_does_not_list_is_refused_by_the_worker_without_a_service_call(tmp_path):
     h, ctx, asked = engineless(tmp_path)
-    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == NO_SUCH_AGENT
+    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: products_loans."  # call-state's handoffs for the step
     assert asked == []  # no 403 round trip, no "not in this step" row for a request the worker can see is not offered
 
 

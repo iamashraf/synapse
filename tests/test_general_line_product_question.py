@@ -1,0 +1,62 @@
+"""A voice call on the general line (general_line v002, the version the live stack binds) asks "What are your mortgage rates?".
+The v006 front door prompt names three teams, but this front step has one transfer edge, general_help. The model picks
+products_loans, the worker refuses it, and before the fix the refusal pointed back at the prompt's Tools section, so the model
+could only give up and call request_human, which spoke the "no one on the team free" line. The refusal now names the teams this
+step has. The scripted model below does what that refusal lets it do: transfer to a team the refusal names, or give up."""
+import shutil
+
+from fake_llm import FakeLLM, call, say
+from session_harness import harness
+from test_knowledge_agents import FakeKnowledge, ok, psg
+from test_worker_flow import flow_now, settle_posts
+
+from synapse.flow import lines as flow_lines, store
+from synapse.workers.base import NO_SUCH_AGENT_HEAD
+from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE
+from synapse.workers.knowledge import GeneralHelp
+from synapse.workers.lines import CONTINUE, REGULATED_OFFER, transfer_line
+
+QM = "What are your mortgage rates?"
+MORTGAGE = ok(psg("mortgage-fixed-rate#2", text="A 2 year fix up to 75% LTV is 4.49%.", document="Fixed Rate Mortgage"))
+
+
+class RefusalReader(FakeLLM):
+    """After a refused transfer: a team the refusal names, else request_human (what the real model did on the live call)."""
+
+    def next_response(self, key):
+        if key.startswith(NO_SUCH_AGENT_HEAD):
+            return call(key, "transfer", target="general_help") if "general_help" in key \
+                else call(key, "request_human", reason="cannot_help")
+        return super().next_response(key)
+
+
+def general_line(tmp_path):
+    root = tmp_path / "flows"
+    shutil.copytree(store.FLOWS_ROOT, root)
+    v002 = root / "general_line" / "v002.yaml"  # committed as a file, registered only in the owner's working copy: register it here
+    text = v002.read_text()
+    v002.unlink()
+    store.add_candidate("general_line", text, fmt="yaml", actor="tester", channel="shell", root=root)
+    store.publish("general_line", "v002", actor="tester", channel="shell", approval=None, reason="test", root=root)
+    flow_lines.bind("main", "general_line", "v002", number=None, label="Main line", exposure="public", approval=None,
+                    actor="tester", channel="shell", root=root)
+    return root
+
+
+def test_a_voice_mortgage_rate_question_on_the_general_line_reaches_general_help_with_a_cited_answer(tmp_path):
+    model = RefusalReader([call(QM, "transfer", target="products_loans"),
+                           say(CONTINUE, "A 2 year fix up to 75% LTV is 4.49% [1].")])
+    h = harness(tmp_path, engine=True, flows_root=general_line(tmp_path), llm=model)  # channel voice, unverified
+    fk = FakeKnowledge({QM: MORTGAGE})
+    h.deps.knowledge = fk.client(h.call_id, "front_door")
+    h.run(QM)
+    settle_posts(h)
+
+    refused = next(o for o in h.tool_outputs() if o.startswith("No such"))
+    assert refused == "No such agent at this step. The teams you can transfer to here: general_help."  # not the human edge
+    said = h.assistant_texts()
+    assert not any(t in said for t in (ESCALATION["nobody"], ESCALATION["queued"], UNAVAILABLE, REGULATED_OFFER))
+    assert type(h.session.current_agent) is GeneralHelp and flow_now(h)["step"] == "help"
+    assert transfer_line("general_help") in said
+    assert [q for q, _ in fk.calls] == [QM]  # the question asked at the front door, searched once
+    assert said[-1].startswith("A 2 year fix up to 75% LTV is 4.49%.")

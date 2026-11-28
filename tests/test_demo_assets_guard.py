@@ -53,6 +53,12 @@ def test_build_and_publish_a_flow_capped_at_4_mb():
     assert problems([(mp4, 4_100_000)])
 
 
+def test_two_people_per_tool_capped_at_2_mb():
+    mp4 = "demos/two-people-per-tool/two-people-per-tool-demo.mp4"
+    assert problems([(mp4, 1_900_000)]) == []
+    assert problems([(mp4, 2_100_000)])
+
+
 def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000), ("demos/x/GUIDE.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])

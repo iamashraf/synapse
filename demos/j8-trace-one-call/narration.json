@@ -10,6 +10,7 @@
   {"id": "t-health", "text": "The console and Langfuse each answer their health route with 200.", "caption": "Health routes: 200"},
   {"id": "t-certs", "text": "Every hop between services uses mutual TLS. Certificate status lists when each certificate expires.", "caption": "Certificates and their expiry"},
   {"id": "t-certs-note", "text": "Renewing them restarts services, so this take only reads the dates.", "caption": "Only the dates are read"},
+  {"id": "o-overview", "text": "An admin's console opens on Overview. Each card sums up one area and opens its page.", "caption": "Overview: one card per area"},
   {"id": "c-line", "text": "Now one call. On the customer page, the developer picks the line Loans and rates.", "caption": "Line: Loans and rates"},
   {"id": "c-call", "text": "Then the developer presses Call us. A recorded test voice plays the caller.", "caption": "Call us, with a test voice"},
   {"id": "c-ask", "text": "Here the test voice asks about loan rates.", "caption": "The caller asks about rates"},

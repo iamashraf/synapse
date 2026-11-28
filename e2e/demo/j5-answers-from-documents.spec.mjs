@@ -202,7 +202,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await expect(status.getByText('Not yet verified')).toBeVisible();
       await nc.point('status', status, { hold: 2000 });
       const msg = c.locator('#msg');
-      await nc.show('ask', msg, async () => { await msg.click(); await typeSlow(c, QUESTION); }, { actAt: 1500, hold: 600 });
+      await nc.show('ask', msg, async () => { await msg.click(); await typeSlow(c, QUESTION); }, { actAt: 1500, hold: 0 }); // typing outlasts the line: no hold (rehearsal 3: 3.3 s quiet)
       await c.keyboard.press('Enter'); // after the line: the question stays lit while it is named
       const sources = c.getByRole('list', { name: 'Sources' });
       const typing = c.locator('.typing');
@@ -210,7 +210,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       const state = async () => ((await c.locator('.msg .nosrc').count()) ? 'refused' : (await sources.count()) && !(await typing.count()) ? 'sourced' : 'wait');
       const soon = (ms) => expect.poll(state, { timeout: ms, intervals: [300] }).not.toBe('wait').then(() => true, () => false);
       await nc.say('wait-1');
-      if (!(await soon(6000))) { await nc.say('wait-2'); await nc.clearCaption(); } // one more line only if no reply 6 s after the first, so no caption stays up over 10 s
+      if (!(await soon(2000))) { await nc.say('wait-2'); await nc.clearCaption(); } // one more line if no reply 2 s after the first (rehearsal 3: 4.9 s quiet with a 6 s threshold)
       await expect.poll(state, { message: 'a reply that lists sources (a refusal or a reply without sources fails the take; it is not retried on camera)', timeout: 120000, intervals: [500] }).toBe('sourced');
       await pause(c, 1000); // a second reply may follow the first
       expect(await sources.count(), 'one reply with sources').toBe(1);
@@ -225,8 +225,8 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
     });
 
     await test.step('4 check the answer, 5 review it', async () => {
-      // off camera: the answer row is written after the chat; reload until it is there, before this seat's marker
-      if (!FIXTURES) await expect(async () => { await s.reload(); await expect(answers).toBeVisible({ timeout: 15000 }); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 60000, intervals: [2000] });
+      // off camera: the agent posts the answer record when its job exits, about 5 min after End chat (rehearsal 2: 4 min 41 s); reload until it is there, before this seat's marker
+      if (!FIXTURES) await expect(async () => { await s.reload(); await expect(answers).toBeVisible({ timeout: 15000 }); expect(await asked().count()).toBeGreaterThan(before); }).toPass({ timeout: 480000, intervals: [5000] });
       await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
       await mark(s);
       await s.bringToFront();

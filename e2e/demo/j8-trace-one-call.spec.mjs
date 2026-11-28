@@ -194,7 +194,7 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       await chapterCard(s, ns, { num: 3, title: 'Find the call', subtitle: 'The console, signed in as a supervisor' }, { say: 's-seat' });
       const filter = (name) => s.getByRole('button', { name, exact: true });
       await ns.show('s-ended', filter('Ended'), () => filter('Ended').click(), { actAt: 2500, hold: 1500, pad: 1 });
-      const row = s.getByTestId('wall-row').first(); // newest first
+      const row = FIXTURES ? s.getByTestId('wall-row').filter({ hasText: 'g8c4' }) : s.getByTestId('wall-row').first(); // newest first; offline, the fixture's ended call with a trace link
       await expect(row, 'the ended call is on the wall').toBeVisible({ timeout: 60000 });
       await ns.show('s-row', row, async () => { await clearPointer(s); await row.click(); }, { actAt: 3000, hold: 1500, pad: 1 });
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });

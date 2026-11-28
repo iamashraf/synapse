@@ -1,0 +1,38 @@
+[
+  {"id": "cold-1", "text": "A supervisor sees a chat wait too long, opens it, and then scores it.", "caption": "A supervisor's shift"},
+  {"id": "seat", "text": "Only the supervisor's screen is shown. The agent and the customer are not.", "caption": "Only the supervisor's screen is shown"},
+
+  {"id": "team-strip", "text": "The Team page counts the supervisor's own team by state.", "caption": "Agents by state"},
+  {"id": "team-sl", "text": "This tile is Service level. It is the share of waits answered in time.", "caption": "Service level"},
+  {"id": "team-asa", "text": "Next to it, Average speed of answer: how long a customer waits for a person.", "caption": "Average speed of answer"},
+  {"id": "team-refresh", "text": "The page refreshes every 10 seconds.", "caption": "Refreshes every 10 seconds"},
+  {"id": "team-not-ready", "text": "There. The Not ready count has gone up by one.", "caption": "Not ready: up by one"},
+
+  {"id": "wall-open", "text": "Now the Live wall. It lists calls and chats as they happen.", "caption": "Live wall"},
+  {"id": "wall-empty", "text": "Right now it says No live calls. Calls appear here as they start.", "caption": "No live calls"},
+  {"id": "wall-row", "text": "A new row. Its type says Chat, and it is live.", "caption": "Type: Chat"},
+
+  {"id": "queue-open", "text": "Next, the supervisor opens Queue and agents.", "caption": "Queue and agents"},
+  {"id": "queue-row", "text": "The chat is waiting. The row says Queued, Asked for a person.", "caption": "Queued: Asked for a person"},
+  {"id": "queue-waited", "text": "Waited shows how long the customer has been waiting.", "caption": "Waited"},
+  {"id": "queue-ready", "text": "Ready agents reads zero. Nobody can take the chat.", "caption": "Ready agents: 0"},
+  {"id": "queue-longest", "text": "Longest wait keeps counting.", "caption": "Longest wait"},
+  {"id": "queue-target", "text": "A wait that passes the queue's target raises an alert.", "caption": "Past the target: an alert"},
+
+  {"id": "alerts-open", "text": "The supervisor opens Alerts.", "caption": "Alerts"},
+  {"id": "alert-row", "text": "Long wait. The caller has waited a long time for a person.", "caption": "Long wait"},
+  {"id": "alert-open", "text": "The supervisor presses Open call.", "caption": "Open call"},
+  {"id": "alert-page", "text": "This is that chat's own page. Its state is Live.", "caption": "The chat's page: Live"},
+  {"id": "alert-transcript", "text": "In the transcript, the customer's words: I want to talk to a person.", "caption": "The customer's request"},
+  {"id": "chat-ended", "text": "Now the page says Chat ended. The path and transcript are final.", "caption": "Chat ended"},
+
+  {"id": "quality-open", "text": "Next, the supervisor opens Quality.", "caption": "Quality"},
+  {"id": "quality-note", "text": "It says No AI verdict exists yet. Your score is the record.", "caption": "Your score is the record"},
+  {"id": "quality-row", "text": "The chat that waited is on the list, Unreviewed. The supervisor opens it.", "caption": "The chat that waited"},
+  {"id": "review-audit", "text": "Opening this review is recorded in the audit log.", "caption": "Recorded in the audit log"},
+  {"id": "score", "text": "The supervisor scores five items, from Verification respected to Tone.", "caption": "Five items"},
+  {"id": "save", "text": "Then Save score.", "caption": "Save score"},
+  {"id": "saved", "text": "The page says Scored by, with the supervisor's name and the time.", "caption": "Scored by"},
+
+  {"id": "next", "text": "The end card lists what this demo does not show.", "caption": "What this does not show"}
+]

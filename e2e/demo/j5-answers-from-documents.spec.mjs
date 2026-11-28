@@ -13,7 +13,7 @@
 // Clips: scripts/demo_narration.sh j5-answers-from-documents
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/j5-answers-from-documents.spec.mjs
 // Mux: see the README (four seats: admin, customer, supervisor, editor).
-// UNVERIFIED until a live take: the whole live path (see the README).
+// Recorded live 2026-11-28 (take notes in the README).
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES, pickOptionByLabel } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -157,10 +157,10 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       await expect(waiting).toBeVisible({ timeout: 30000 });
       await kase.shot(a, '01-draft');
       await na.point('waiting', waiting, { hold: 2000 });
-      const row = docRow(a, DOC1);
+      const row = docRow(a, DOC1); // a cell or pill is lit, never the row: the Documents table is wider than 1280, so a lit row's ring runs off the right edge
       await expect(row.getByText('Draft', { exact: true }), 'the new row is a draft').toBeVisible({ timeout: 30000 });
       await expect(row, 'the row lists its topic').toContainText(TOPIC);
-      await na.show('open-draft', row, async () => { await clearPointer(a); await row.getByRole('cell', { name: DOC1, exact: true }).click(); }, { actAt: 2200, hold: 1200 }); // released first: the page changes on the click
+      await na.show('open-draft', row.getByText('Draft', { exact: true }), async () => { await clearPointer(a); await row.getByRole('cell', { name: DOC1, exact: true }).click(); }, { actAt: 2200, hold: 1200 }); // released first: the page changes on the click
       await expect(a.getByRole('heading', { name: DOC1 })).toBeVisible({ timeout: 30000 });
     });
 
@@ -286,7 +286,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       if (!FIXTURES) expect(await generalTopK(), 'nothing was saved').toBe(origTopK);
       await kase.shot(e, '06-topk-refused');
       await ne.point('pol-refused', refused, { hold: 3000 });
-      await ne.show('pol-back', topk, async () => { await topk.fill(''); await pointAt(e, topk, { pad: 4 }); await typeSlow(e, old); }, { actAt: 1500, hold: 300, pad: 4 }); // not saved: the value is the stored one. Re-lit after clearing: the refusal goes and the field moves up
+      await ne.show('pol-back', topk, async () => { await topk.fill(''); await pointAt(e, topk, { pad: 4 }); await typeSlow(e, old); }, { actAt: 1500, hold: 0, pad: 4 }); // not saved: the value is the stored one. Re-lit after clearing: the refusal goes and the field moves up
       await expect(topk).toHaveValue(old);
     });
 
@@ -305,7 +305,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
         await expect(e.getByText(`${DOC2} is waiting for approval.`, { exact: false })).toBeVisible({ timeout: 30000 });
       }, { actAt: 3000, hold: 1200 });
       const row = docRow(e, DOC2);
-      await ne.show('ed-open', row, async () => { await clearPointer(e); await row.getByRole('cell', { name: DOC2, exact: true }).click(); }, { actAt: 1000, hold: 1000 });
+      await ne.show('ed-open', row.getByRole('cell', { name: DOC2, exact: true }), async () => { await clearPointer(e); await row.getByRole('cell', { name: DOC2, exact: true }).click(); }, { actAt: 1000, hold: 1000 });
       await expect(e.getByRole('heading', { name: DOC2 })).toBeVisible({ timeout: 30000 });
       const preview = e.getByRole('region', { name: 'Preview' });
       if (!FIXTURES) await expect(preview).toContainText('five working days');
@@ -338,7 +338,7 @@ test(`${ID} answers from approved documents: upload, approve, a customer asks, r
       const link = by.locator('xpath=following-sibling::dd[1]').getByRole('link', { name: DOC2 });
       await expect(link, 'the old edition links its replacement').toBeVisible();
       await ne.point('ed-link', by.locator('xpath=..'), { hold: 2500 });
-      await ne.show('wd-open', link, async () => { await clearPointer(e); await link.click(); }, { actAt: 2200, hold: 1000 }); // released first: the page changes on the click
+      await ne.show('wd-open', link, async () => { await clearPointer(e); await link.click(); }, { actAt: 2200, hold: 200 }); // released first: the page changes on the click. Short hold: the chapter card follows
       await expect(e.getByRole('heading', { name: DOC2 })).toBeVisible({ timeout: 30000 });
     });
 

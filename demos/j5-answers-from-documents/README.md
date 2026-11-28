@@ -1,6 +1,6 @@
 # j5: Answers from approved documents
 
-> Status: recorded 2026-11-28 on the live demo stack (app image 7d2c2d36817c, main ec2a3e54), take 8, reviewed frame by frame at every cue (+1.5 s and +3.5 s). Video: [j5-answers-from-documents-demo.mp4](j5-answers-from-documents-demo.mp4), 5 min 21 s, 5.2 MB. Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
+> Status: recorded 2026-11-28 on the live demo stack (app image 7d2c2d36817c, main ec2a3e54), take 9, reviewed frame by frame at every cue (+1.5 s and +3.5 s). Video: [j5-answers-from-documents-demo.mp4](j5-answers-from-documents-demo.mp4), 5 min 21 s, 5.2 MB (5,162,452 bytes). Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
 
 An admin uploads a short document with a topic, as a draft, and approves it. A customer who is not verified asks about it in chat, and the reply lists the document under Sources. A supervisor opens that answer, checks its citation and marks it Correct. The admin then sees search settings refuse a bad value, approves a new edition that replaces the first, and withdraws it. Four parts in order: the admin, the customer, the supervisor, the admin again. 5 min 21 s (59 lines, 606 words).
 
@@ -46,7 +46,7 @@ First frame of each chapter card in the accepted take.
 | 1:08 | Approve it |
 | 1:42 | A customer asks |
 | 2:19 | Check the answer |
-| 2:50 | Review the answer |
+| 2:51 | Review the answer |
 | 3:08 | How many passages an answer reads |
 | 3:38 | A new edition |
 | 4:38 | Withdraw a document |
@@ -84,8 +84,10 @@ scripts/demo_narration.sh j5-answers-from-documents
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md perl -e 'alarm 1200; exec @ARGV' \
   npx playwright test -c demo/playwright.config.mjs --headed demo/j5-answers-from-documents.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $D
-node scripts/demo_narrated_mux.mjs $D demos/j5-answers-from-documents/j5-answers-from-documents-demo.mp4 \
+node scripts/demo_narrated_mux.mjs $D $D/take.mp4 \
   --seat admin=$D/admin.webm --seat customer=$D/customer.webm --seat supervisor=$D/supervisor.webm --seat editor=$D/editor.webm
+# cut the silent end card 2 s after the last line ends (take 9: 320.5 s)
+ffmpeg -i $D/take.mp4 -t 320.5 -c copy -movflags +faststart demos/j5-answers-from-documents/j5-answers-from-documents-demo.mp4
 python3 scripts/check_demo_assets.py
 ```
 
@@ -101,14 +103,14 @@ Old specs 16 (upload and approve), 17 (search settings) and 18 (answers) were wr
 
 Read from frames at each cue plus 1.5 s and plus 3.5 s of the accepted take.
 
-- The Documents table is wider than the page at 1280 (1279 px in a 1032 px frame), so its Status column is cut ("Withdra..."). The old edition's beat therefore lights the document's own header, where the name and the Withdrawn pill read in full, not the list row.
+- The Documents table is wider than the page at 1280 (1279 px in a 1032 px frame), so its Status column is cut ("Withdra...") and a lit row's ring runs off the right edge. The take lights a cell or a pill instead: the new row's Draft pill, the new edition's name cell, and for the old edition its own header, where the name and the Withdrawn pill read in full.
 - The supervisor's chapters and the edition dialogs read in full. Dialogs are native modals above the spotlight: they show undimmed with no ring.
-- The three chapter cards of the admin's second part (3:08, 3:38, 4:38) sit in 3.6 to 4.6 s of quiet, the 2.4 s card included. Elsewhere no narration-free stretch passes 3 s; the smallest gap between lines is 1.1 s.
-- The video ends 2 s after the last line, on the end card (the muxed file was cut there; the seat recording ran 9 s longer).
+- Quiet over 3 s comes only at chapter cards (the 2.4 s card included): 3.6 s at 0:27, 4.0 s at 1:08, 3.7 s at 1:42, 4.0 s at 2:51, 3.5 s at 3:08, 4.3 s at 3:38, 4.0 s at 4:38 (`silencedetect`, -45 dB). j7's cards run 3.2 to 3.9 s. Elsewhere no stretch passes 3 s (the longest is 3.0 s, before the reply); the smallest gap between lines is 1.1 s.
+- The video ends 2 s after the last line, on the end card. The mux output runs about 7 s longer on the silent end card, so the committed file is cut with `ffmpeg -t 320.5 -c copy` (see Reproduce).
 
 ## Take notes
 
-Eight live takes on 2026-11-28, one at a time. Every take ended with both of its documents Withdrawn (checked by API), so `large-print-1` to `large-print-14` are used. No owner document was touched.
+Nine live takes on 2026-11-28, one at a time. Every take ended with both of its documents Withdrawn (checked by API), so `large-print-1` to `large-print-16` are used. No owner document was touched.
 
 | Take | Stack | Result |
 |---|---|---|
@@ -117,8 +119,9 @@ Eight live takes on 2026-11-28, one at a time. Every take ended with both of its
 | 5 | 7d2c2d36817c | Passed; 4.0 s quiet in the old-row beat, 3.0 s after the old value, a light left on the old link's place after the click |
 | 6 | 7d2c2d36817c | Passed; the old row's Status was cut to "Withdra" (the table is wider than 1280) |
 | 7 | 7d2c2d36817c | Passed; scrolling the table to show Status cut the names instead, and the Save settings light drifted when the refusal pushed the button down |
-| 8 | 7d2c2d36817c | Accepted. No narration-free stretch over 3 s outside the chapter cards, every cue frame reads |
+| 8 | 7d2c2d36817c | Passed and read well, but the new row and the new edition's row were lit whole, so their rings ran off the right edge; the cards at 3:38 and 4:38 were quiet 4.4 and 4.6 s |
+| 9 | 7d2c2d36817c | Accepted. Every cue frame reads, no ring leaves the screen, quiet over 3 s only at chapter cards |
 
-On the fixed stack the approve showed its banner at once in every take (5 of 5), and the answer row was there before the supervisor's part began (the spec reloads for up to 60 s off camera). The customer's reply opened without an uncited sentence in every take, so "Citation: Pass" held and two passages of the document were Cited. Sources shows one entry for the document. The first reply of one chat in seven (take 2, before the fix) was "Sorry, I'm having trouble getting an answer" (Main line first token 4.502 s against a 4.5 s deadline); takes 3 to 8 had none.
+On the fixed stack the approve, edition approve and withdraw showed their banners at once in every take (18 of 18 clicks, none "The result is not known"), and the answer row was there before the supervisor's part began (the spec reloads for up to 60 s off camera). The customer's reply opened without an uncited sentence in every take, so "Citation: Pass" held and two passages of the document were Cited. Sources shows one entry for the document although two of its passages were cited, so the grouping by document is exercised. The first reply of one chat in eight (take 2, before the fix) was "Sorry, I'm having trouble getting an answer" (Main line first token 4.502 s against a 4.5 s deadline); takes 3 to 9 had none. Take 9's reply: "Yes, any customer can ask for statements in braille, and there is no charge for it. ... arrives within ten working days. ... That's from our Statements in large print, braille or audio document, effective 28 November 2026."
 
-Fixed in the spec while recording: the document list is read from `documents`, not `items` (the start check and the clean up in `finally` threw); the whole banner is lit, not its bold title; the top-k field is lit with a 4 px ring and lit again after it moves; lights are released before a click that changes the page or the layout; the topic's label is lit, not its 13 px box; the reply and Sources are scrolled clear of the fold; the second chat wait line comes after 2 s; the approve wait line is gone. Narration changed for one line (`ed-old`); `wait-approve` was removed.
+Fixed in the spec while recording: the document list is read from `documents`, not `items` (the start check and the clean up in `finally` threw); the whole banner is lit, not its bold title; the top-k field is lit with a 4 px ring and lit again after it moves; lights are released before a click that changes the page or the layout; the topic's label is lit, not its 13 px box; table rows are never lit whole; the reply and Sources are scrolled clear of the fold; the second chat wait line comes after 2 s; the approve wait line is gone. Narration changed for one line (`ed-old`); `wait-approve` was removed.

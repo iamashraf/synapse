@@ -331,3 +331,28 @@ def test_a_held_turn_does_not_spin_the_poll(tmp_path, monkeypatch, how):  # the 
             await r.run()
     h.runner.run(go())
     assert len(sleeps) >= len(polls) - 1 and all(t >= 1 for t in sleeps)  # one sleep per held round: at most 1 poll a second
+
+
+def _status(code):
+    return httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(code))
+
+
+@pytest.mark.parametrize("code", [404, 409])
+def test_an_ended_call_stops_the_reader_and_calls_on_ended_once(code):
+    """call-state answers 409 (ended) or 404 (gone) to the poll: the reader leaves and ends the job, it does not poll on."""
+    polls, ended = [], []
+
+    class Src(Fake):
+        async def chat_inbound(self, after, wait):
+            polls.append(after)
+            if len(polls) == 1:
+                raise _status(500)  # a passing failure is retried
+            raise _status(code)
+
+    async def on_ended():
+        ended.append(True)
+
+    async def go():
+        await asyncio.wait_for(ChatReader(Src(), None, lambda w, t: True, on_ended=on_ended).run(), 5)
+    asyncio.run(go())
+    assert ended == [True] and len(polls) == 2

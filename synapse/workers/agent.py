@@ -563,8 +563,13 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
+        async def call_over() -> None:
+            # nobody leaves a chat's room, so LiveKit would close it only at its empty_timeout, minutes later: end the job now,
+            # the last answer record first (the shutdown runs the same save, summary and closed report a voice hang-up does)
+            await bounded("answer record", ANSWER_BUDGET, flush_answer)
+            ctx.shutdown("call ended")
         deps.chat_gate = chat_verify_gate(channel, client, post)
-        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate).run()))
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
 
 
 def _running() -> bool:

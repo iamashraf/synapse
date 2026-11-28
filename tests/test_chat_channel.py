@@ -1,8 +1,10 @@
 """Worker chat text mode: the channel comes from dispatch metadata only; chat words and no audio; the same safety."""
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from synapse.workers import lines
@@ -478,3 +480,80 @@ def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_e
     ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
     asyncio.run(agent.entrypoint(ctx))
     assert ctx.sids == ["PA_early"] and ctx.client.caller_sid == "PA_early"
+
+
+def _ending_chat_job(monkeypatch, hold_post=False):
+    """agent.entrypoint for a chat call whose current agent is a real KnowledgeAgent holding an unposted answer record
+    (its real _take and _flushing). The long-poll parks until `ended` is set, then answers 409. hold_post: the record's
+    post waits for `release`."""
+    from synapse.workers import agent
+    from synapse.workers.knowledge import KnowledgeAgent, _no_tokens
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    ctx.ended, ctx.release, ctx.stored = asyncio.Event(), asyncio.Event(), []
+
+    class Client(agent.CallStateClient):  # the harness's fake, with the long-poll
+        async def chat_inbound(self, after, wait):
+            await ctx.ended.wait()
+            raise httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(409))
+    monkeypatch.setattr(agent, "CallStateClient", Client)
+
+    class Knowledge:
+        async def record(self, rec):
+            if hold_post:
+                await ctx.release.wait()
+            ctx.stored.append(rec["answer_id"])
+            ctx.events.append("answer record")
+    ka = KnowledgeAgent.__new__(KnowledgeAgent)
+    ka._open, ka._flushing, ka._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), _no_tokens()
+    ka._deps = SimpleNamespace(knowledge=Knowledge())
+    ctx.knowledge_agent = ka
+    shutdown = ctx.shutdown
+    ctx.shutdown = lambda reason="": ctx.events.append(f"shutdown: {reason}") or shutdown(reason)
+    return ctx
+
+
+def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_ending(monkeypatch):
+    """A chat call has no participant to leave the room, so LiveKit would close it only at its empty_timeout (minutes):
+    the worker ends its own job when call-state says the call ended, and posts the last answer record first."""
+    from synapse.workers import agent
+    from tests.session_harness import run_shutdown
+    ctx = _ending_chat_job(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.session.current_agent = ctx.knowledge_agent
+        await asyncio.sleep(0.2)
+        assert ctx.shutdown_reason is None  # a live chat keeps its job
+        t = time.monotonic()
+        ctx.ended.set()
+        while ctx.shutdown_reason is None and time.monotonic() - t < 3:
+            await asyncio.sleep(0.01)
+        assert ctx.shutdown_reason == "call ended" and time.monotonic() - t < 1
+        await run_shutdown(ctx)  # the job's exit: the record is not posted a second time
+    asyncio.run(go())
+    i = ctx.events.index("answer record")
+    assert ctx.events[i + 1] == "shutdown: call ended" and ctx.stored == ["a1"]
+    assert {"save", "closed"} <= set(ctx.events[i + 2:])  # the job's exit still saves the call and reports it closed
+
+
+def test_room_gone_while_the_early_flush_posts_still_stores_the_record_once(monkeypatch):
+    """call-state deletes the chat room at the end: the job can shut down (room disconnected) while call_over is posting.
+    The shutdown cancels the reader mid-post; the post goes on and the shutdown's flush waits for it."""
+    from synapse.workers import agent
+    from tests.session_harness import run_shutdown
+    ctx = _ending_chat_job(monkeypatch, hold_post=True)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.session.current_agent = ctx.knowledge_agent
+        ctx.ended.set()
+        await asyncio.sleep(0.2)  # call_over has taken the record and is posting it
+        assert ctx.knowledge_agent._open is None and ctx.stored == []
+        shutting = asyncio.create_task(run_shutdown(ctx))  # the room disconnected: finish cancels the reader
+        await asyncio.sleep(0.2)
+        ctx.release.set()
+        await asyncio.wait_for(shutting, 5)
+    asyncio.run(go())
+    assert ctx.stored == ["a1"] and "save" in ctx.events and "closed" in ctx.events

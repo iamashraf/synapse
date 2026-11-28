@@ -149,6 +149,23 @@ test(`${ID} run it and trace one call: health, one voice call, its call page, co
       await kase.shot(t, '01-terminal');
     });
 
+    await test.step('1b the Overview page (an admin console)', async () => {
+      const ov = await kase.open('overview', { initScript: BLUR_IDS });
+      const o = ov.page;
+      pages.push(o);
+      await signIn(ov.context, 'demo-admin-sup'); // admin + supervisor: the cost, quality and audit cards need the supervisor role
+      await o.goto(`${CONSOLE}/overview`);
+      await useRole(o, 'demo-admin-sup');
+      await expect(o.getByRole('heading', { name: 'Overview', level: 1 }), 'the Overview page').toBeVisible({ timeout: 30000 });
+      await mark(o);
+      await o.bringToFront();
+      const no = narrator(kase, lines, { page: o, seat: 'overview', ...opts });
+      await no.marker();
+      await no.point('o-overview', o.getByRole('main'), { hold: 2500 });
+      await kase.shot(o, '01b-overview');
+      await card(o, { title: 'Next: one call', tag: 'Demo data' }, { ms: 1200, keep: true }); // a still end for this seat
+    });
+
     if (!FIXTURES) await test.step('2 one call (the customer page)', async () => {
       const cp = await kase.open('caller', { initScript: MIXER_INIT + COVER + RELABEL });
       const page = callPage = cp.page;

@@ -237,3 +237,30 @@ def test_pure_chat_call_state_read_and_handoff_pass_without_a_sid(tmp_path):
     assert c.h.runner.run(cs.get_state())
     assert c.h.runner.run(cs.request_handoff("front_door")) != {"refused": "caller not joined"}
     c.h.runner.run(cs.aclose())
+
+
+def test_ending_the_chat_stops_the_real_reader_within_a_second(tmp_path):
+    """The real client against the real route: the parked poll answers 409 when the caller ends the chat, and the
+    reader hands over to on_ended (the entrypoint's job end) instead of polling on."""
+    c = Chat(tmp_path)
+    c.start()
+    c.stop()  # the fixture's own reader: this test runs one with on_ended
+    ended = asyncio.Event()
+
+    async def on_ended():
+        ended.set()
+
+    async def go():
+        cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
+                             transport=httpx.ASGITransport(app=c.app))
+        task = asyncio.create_task(ChatReader(cs, c.h.session, lambda w, t: True, on_ended=on_ended).run())
+        await asyncio.sleep(0.5)  # parked in the long-poll
+        assert not ended.is_set()
+        t = asyncio.get_running_loop().time()
+        r = await c.h.http.post(f"/calls/{c.cid}/end", headers={"X-Keypad-Token": c.call["keypad_token"]})
+        assert r.status_code == 200
+        await asyncio.wait_for(ended.wait(), 3)
+        assert asyncio.get_running_loop().time() - t < 1.0
+        await asyncio.wait_for(task, 1)  # the reader has returned
+        await cs.aclose()
+    c.h.runner.run(go())

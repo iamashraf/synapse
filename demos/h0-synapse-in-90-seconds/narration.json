@@ -1,0 +1,19 @@
+[
+  {"id": "cold", "text": "A lost card, frozen. Read back, confirmed, done.", "caption": "Frozen, and on record"},
+  {"id": "title", "text": "Synapse in 90 seconds. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "overview", "text": "An admin's Overview shows one card per area.", "caption": "Admin: Overview, one card per area"},
+  {"id": "verified", "text": "Proof of identity first: We have confirmed it is you.", "caption": "Customer: identity confirmed"},
+  {"id": "frozen", "text": "After a yes, the reply says: Done. The card is now frozen.", "caption": "Customer: frozen after a yes"},
+  {"id": "keypad", "text": "On a call, a voice that does not match gets a PIN keypad.", "caption": "Caller: PIN on the keypad"},
+  {"id": "recall", "text": "A later chat remembers: the reply says large print.", "caption": "Customer: the next chat remembers"},
+  {"id": "path", "text": "The call page lists each step the chat took.", "caption": "Supervisor: the call's path"},
+  {"id": "offer", "text": "Asking for a person sends the desk an offer with a summary.", "caption": "Agent desk: an offer with a summary"},
+  {"id": "listen", "text": "A supervisor listens in: You are listening. Nobody can hear you.", "caption": "Supervisor: listening in"},
+  {"id": "sources", "text": "Answers name their approved document under Sources.", "caption": "Customer: Sources under the reply"},
+  {"id": "refused", "text": "Refused attempts lists a stranger's trick: Flagged message, call locked.", "caption": "Staff: refused attempts"},
+  {"id": "roles", "text": "Roles decide which pages open. This account gets Not available.", "caption": "Staff: Not available for this role"},
+  {"id": "chain", "text": "Verify chain reads Chain verified: tool calls are intact.", "caption": "Owner: Chain verified"},
+  {"id": "publish", "text": "An admin publishes a flow, the assistant's script, once every gate check reads Passed.", "caption": "Admin: gate checks passed"},
+  {"id": "trace", "text": "And a developer opens each call's trace in Langfuse.", "caption": "Developer: the call's trace"},
+  {"id": "next", "text": "Each area has its own demo. The end card lists the gaps.", "caption": "What this does not show"}
+]

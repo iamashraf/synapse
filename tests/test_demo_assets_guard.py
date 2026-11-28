@@ -48,5 +48,6 @@ def test_j7_alone_may_reach_6_mb():
 
 def test_narration_json_and_readme_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000)]) == []
+    assert problems([("demos/h0-synapse-in-90-seconds/edl.json", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])
     assert problems([("demos/x/narration.webm", 10)])

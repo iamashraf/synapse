@@ -32,6 +32,7 @@ from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.providers.secrets import SecretFileError, read_secret_file
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
+from synapse.knowledge.vectorcache import VectorCache
 from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.knowledge")
@@ -275,15 +276,18 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
 
 def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
     docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
-    from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
+    from synapse.knowledge import embed   # a missing model file stops startup
     index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
     if index_type not in INDEX_TYPES:
         raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
-        embedder = BgeEmbedder(model_dir())
-        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type)
+        embedder = embed.BgeEmbedder(embed.model_dir())
+        # a document change embeds only its own passages (ADR 0150); the file sits beside the answer log, in the data volume
+        cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
+                            embed.model_id(embed.model_dir()), embedder.dim)
+        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type, cache=cache)
         return rebuild(), embedder.count_tokens, rebuild
-    counter = TokenCounter(model_dir())
+    counter = embed.TokenCounter(embed.model_dir())
     rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))
     return rebuild(), counter.count_tokens, rebuild
 

@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. The spec and `narration.json` are ready. The terminal and console parts pass a fixture dry run; the call and Langfuse parts are live only. Times, the video link and the timing notes are filled in after the first accepted take.
 
-A developer checks a local stack: the start commands, `stack.sh status`, two health routes and the certificate expiries. They make one voice call on the customer page with a test voice. On the console they find the call, read its flow and version, its path, its trace link and its cost, then press Verify chain on the Audit log. In Langfuse they open the call's trace and read the span names. Four screens in order: terminal, customer page, console, Langfuse. About 37 lines and 440 words: under 3 minutes of voice, likely 5 to 6 minutes with the call and the waits.
+A developer checks a local stack: the start commands, `stack.sh status`, two health routes and the certificate expiries, then glances at the console's Overview page as an admin. They make one voice call on the customer page with a test voice. On the console they find the call, read its flow and version, its path, its trace link and its cost, then press Verify chain on the Audit log. In Langfuse they open the call's trace and read the span names. Five screens in order: terminal, Overview (an admin's console), customer page, console, Langfuse. About 38 lines and 490 words: under 3 minutes of voice, likely 5 to 6 minutes with the call and the waits.
 
 ## Who it is for
 
@@ -13,6 +13,7 @@ A developer checks a local stack: the start commands, `stack.sh status`, two hea
 | Chapter | Screen | Proof on screen | demo.md features |
 |---|---|---|---|
 | 1 Start it and check it | Terminal | The three start commands (`setup.sh`, `stack.sh up`, `stack.sh seed`) marked "Not run in this take". Real `stack.sh status` output, every line "running healthy". Real `curl` of `/api/health` (console) and `/api/public/health` (Langfuse, with the local CA), both 200. Real `pki.py status` output: each certificate and its expiry | H2, H3 (read only) |
+| 1 Start it and check it | Console, admin with supervisor rights | The Overview page: one card per area (flows, phone numbers, specialist agents, LLM cost, quality, recent audit) and the console health pill. One beat, about 6 s, no chapter card: the line names the seat | G8 |
 | 2 Make one call | Customer page | Line "Loans and rates", Call us, "On a call", the test voice's question, the spoken answer, End call, "Call ended" | A4 (as the developer's test call) |
 | 3 Find the call | Console, supervisor | Live wall, Ended, the newest row. The call page: Flow `product_line@vN`, the Path card, Trace id and Open trace, the LLM cost panel. The LLM cost page, By role. The Audit log, Verify chain, "Chain verified." | D1, D2, D10, F9, H1 (the link) |
 | 4 Read its trace | Langfuse | The trace behind Open trace. The session id (the call id, cut to its last 4 by this video). Spans `agent_session`, `eou_detection`, `llm_node` (clicked) and `function_tool`. A value shown as `[number withheld]` | H1 |
@@ -45,7 +46,7 @@ Synapse masks every exported string that is not on an allow list (`synapse/traci
 
 - The live demo stack, `STACK_DEMO=1 STACK_MTLS=1`, healthy. The local CA trusted by the browser (tutorial 03): the spec's browser contexts do not ignore certificate errors on the Langfuse page.
 - `j6` recorded first, or at least its chain setup run: Verify chain must read "verified". The spec checks before its first frame and refuses on "empty". It makes no chain call of its own.
-- The roster user `demo-sup-1` in `secrets/demo-roster.md` (or `DEMO_ROSTER`): the supervisor role has the Live wall, LLM cost and Audit log.
+- The roster users `demo-sup-1` and `demo-admin-sup` in `secrets/demo-roster.md` (or `DEMO_ROSTER`): the supervisor role has the Live wall, LLM cost and Audit log; `demo-admin-sup` (admin and supervisor) sees every Overview card.
 - The Langfuse admin password in `.secrets/langfuse/admin_password` (or `DEMO_LANGFUSE_PASSWORD_FILE`). The spec reads it from the file into the password field before that screen's marker. It is never printed, logged or filmed.
 - The test caller `e2e/demo/wav/caller-loans.wav` (committed). No WAVs to make.
 - The approved loan documents in the knowledge base, so the answer cites one.
@@ -99,6 +100,7 @@ Filled in after the take (first full frame of each chapter card).
 | Time | Chapter |
 |---|---|
 | tbd | Start it and check it |
+| tbd | (inside chapter 1) The Overview page, an admin's console |
 | tbd | Make one call |
 | tbd | Find the call |
 | tbd | Read its trace |
@@ -121,7 +123,7 @@ cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md \
 cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/j8-trace-one-call
 D=$DEMO_OUT/j8-trace-one-call
 node scripts/demo_narrated_mux.mjs $D demos/j8-trace-one-call/j8-trace-one-call-demo.mp4 \
-  --seat terminal=$D/terminal.webm --seat caller=$D/caller.webm,$D/call-audio.webm --seat console=$D/console.webm --seat langfuse=$D/langfuse.webm
+  --seat terminal=$D/terminal.webm --seat overview=$D/overview.webm --seat caller=$D/caller.webm,$D/call-audio.webm --seat console=$D/console.webm --seat langfuse=$D/langfuse.webm
 python3 scripts/check_demo_assets.py
 ```
 

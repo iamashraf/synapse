@@ -190,6 +190,21 @@ class LiveKitDispatcher:
                     raise
         self._run(use)
 
+    def create_room(self, room, empty_timeout):
+        """Create (or update) a room with its own empty timeout. A chat's room has only the agent, which LiveKit does not
+        count as a participant, so the server default (300 s from creation) would close a live chat (ADR 0151)."""
+        self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout)))
+
+    def delete_room(self, room):
+        """Delete a room, disconnecting everyone in it. A room that is already gone is success; any other error raises."""
+        async def use(lk):
+            try:
+                await lk.room.delete_room(api.DeleteRoomRequest(room=room))
+            except api.TwirpError as e:
+                if e.code != "not_found":
+                    raise
+        self._run(use)
+
     def list_participants(self, room):
         """Identities in a room, hidden ones included. A room that does not exist is empty; any other error raises."""
         names = []
@@ -207,6 +222,13 @@ class LiveKitDispatcher:
     def set_room_metadata(self, room, metadata):
         self._run(lambda lk: lk.room.update_room_metadata(api.UpdateRoomMetadataRequest(room=room, metadata=metadata)))
 
+
+
+def _best_effort(fn, room, call_id) -> None:
+    try:
+        fn(room)
+    except Exception as e:  # the type only
+        log.warning("call %s: room not deleted: %s", call_id, type(e).__name__)
 
 
 def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, sleeps=(0.3, 0.9), sleep=time.sleep) -> None:
@@ -1363,6 +1385,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             return json.dumps(m)
 
+        if calls[cid].get("channel", "voice") != "voice" and (create := getattr(dispatcher, "create_room", None)):
+            try:  # before the dispatch, whose implicit room would get the 300 s default; best effort: without it the chat still runs
+                create(f"call-{cid}", int(CHAT_MAX_SECONDS))
+            except Exception as e:
+                log.warning("call %s: chat room not created: %s", cid, type(e).__name__)
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
 
     def set_worker(c, token):
@@ -2482,6 +2509,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(c, action, "allowed", detail)
             if reason == "expired":
                 system(c, "call.end", "expired")
+        store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
+        if call.get("channel", "voice") != "voice" and (delete := getattr(dispatcher, "delete_room", None)):
+            # a chat room lives up to CHAT_MAX_SECONDS: delete it now, off the request (some callers hold the lock), never failing the end
+            threading.Thread(target=_best_effort, args=(delete, call["room"], call["id"]), daemon=True).start()
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 

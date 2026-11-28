@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, bool, literal, nullable, num, object, request, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, bool, isApiError, literal, nullable, num, object, request, str, type Endpoint } from '@/api';
 
 const item = {
   id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, tags: arrayOf(str),
@@ -34,13 +34,42 @@ if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await i
 export const useDocumentList = () => useQuery({ queryKey: ['documents', 'list'], queryFn: ({ signal }) => request(listGet, { signal }).then((r) => r.documents) });
 export const useDocument = (id: string) => useQuery({ queryKey: ['documents', 'detail', id], queryFn: ({ signal }) => request(detailGet, { params: { doc_id: id }, signal }) });
 
+// Above the console's 45 s wait on the knowledge service (synapse/console/__main__.py), so the server's own answer comes first.
+const WRITE_TIMEOUT_MS = 50_000;
+
+/** A write that timed out or lost the network may have landed: only a refusal says nothing changed. */
+export const outcomeUnknown = (error: unknown) => isApiError(error) && (error.code === 'outcome_unknown' || error.kind === 'timeout' || error.kind === 'network');
+
+/** On a result not known, read the document again: if it already reads `landed`, that is the outcome; otherwise the error stands. */
+async function settle<R>(write: Promise<R>, id: string, landed: (d: DocDetail) => boolean): Promise<R | DocDetail> {
+  try {
+    return await write;
+  } catch (error) {
+    if (!outcomeUnknown(error)) throw error;
+    const now = await request(detailGet, { params: { doc_id: id } }).catch(() => undefined);
+    if (now !== undefined && landed(now)) return now;
+    throw error;
+  }
+}
+
 function useChanging<V, R>(fn: (v: V) => Promise<R>) {
   const client = useQueryClient();
   return useMutation({ mutationFn: fn, onSettled: async () => { await client.invalidateQueries({ queryKey: ['documents'] }); } });
 }
-export const useUpload = () => useChanging((body: UploadBody) => request(uploadPost, { body }));
+export const useUpload = () => {
+  const client = useQueryClient();
+  return useChanging((body: UploadBody) => {
+    const id = body.filename.replace(/\.[a-z]+$/, '');
+    const before = client.getQueryData<DocRow[]>(['documents', 'list']);
+    // A draft under this name is this upload only if the name was not listed before: names are never reused.
+    const absent = before !== undefined && !before.some((r) => r.id === id);
+    return settle(request(uploadPost, { body, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => absent && d.status === 'draft');
+  });
+};
 /** `supersedes` makes the draft a new edition: that approved upload is withdrawn in the same step. */
 export const useApprove = () => useChanging(({ id, supersedes }: { id: string; supersedes?: string | undefined }) =>
-  request(approvePost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id, ...(supersedes === undefined ? {} : { supersedes }) } }));
+  settle(request(approvePost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id, ...(supersedes === undefined ? {} : { supersedes }) }, timeoutMs: WRITE_TIMEOUT_MS }),
+    id, (d) => d.status === 'approved'));   // the draft is found first until the rebuild is done, so approved means done
 export const useReject = () => useChanging((id: string) => request(rejectDelete, { params: { doc_id: id } }));
-export const useWithdraw = () => useChanging((id: string) => request(withdrawPost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id } }));
+export const useWithdraw = () => useChanging((id: string) =>
+  settle(request(withdrawPost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id }, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => d.status === 'withdrawn'));

@@ -162,7 +162,7 @@ All rows need a supervisor login.
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | [j6](#recordings) | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [j6](#recordings) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
 | F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [j6](#recordings), [j8](#recordings) (Verify chain only) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
-| F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | [h0](#recordings) | Each login | `api/nav-by-roles.json` |
+| F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | [j6](#recordings) (the Privacy gate only), [h0](#recordings) | Each login | `api/nav-by-roles.json` |
 | F11 Own settings | Password, theme and density | Open Settings | `/settings` | None | Any login | `features/settings/SettingsScreen.tsx` |
 
 ### G. Builder
@@ -178,7 +178,7 @@ All rows need an admin login. Restore line bindings after a take.
 | G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [j7](#recordings) | `features/lines/` |
 | G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | [j7](#recordings) | `features/simulator/` |
 | G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | [j7](#recordings) | `features/builder/` |
-| G8 Overview | One card per area, recent audit rows | Open it | `/overview` | [h0](#recordings) | spec 43 |
+| G8 Overview | One card per area, recent audit rows | Open it | `/overview` | [j8](#recordings) (one beat), [h0](#recordings) | spec 43 |
 
 ### H. Operations
 
@@ -206,11 +206,11 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 | j5 | Answers from approved documents | `demos/j5-answers-from-documents/` | Not recorded: blocked on the live stack. Approve and Withdraw take about 20 s and the console page gives up at 10 s ("The result is not known"). Three rehearsals 2026-11-28; the third passed every chapter with that wait bypassed (see the j5 README) | E1 to E8 |
 | j6 | What the AI may do, and the record | `demos/j6-ai-limits-and-record/` | Spec, narration and README ready (fixture dry run, about 8 min); not recorded. Erase and Verify chain need the owner at the machine; the take makes its own chain call first | B4, D3, F1 to F9, the F10 gate on Privacy. A11 pending an owner decision; D9 is j4's |
 | j7 | Build and publish a flow | `demos/j7-build-and-publish-a-flow/` | Recorded 2026-11-28 on the final stack: [j7-build-and-publish-a-flow-demo.mp4](j7-build-and-publish-a-flow/j7-build-and-publish-a-flow-demo.mp4) (5 min 18 s, 5.3 MB; 6 MB cap for j7 only) | G1, G2, G4 (publish and reject), G5 (bind and roll back), G6 (a test chat after the real-call warning); G3 as the Changes view. Not B2 or G7 (see the j7 README) |
-| j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Spec, narration and README ready (terminal and console parts dry-run on fixtures; the call and Langfuse live only; about 5 to 6 min); not recorded. Needs `j6`'s chain call first | A4 (the test call), D1, D2, D10, F9 (Verify chain), H1, H2, H3 (expiries only). Not H3 rotation, H4 to H6, OpenTelemetry (see the j8 README) |
+| j8 | Run it and trace one call | `demos/j8-trace-one-call/` | Spec, narration and README ready (terminal and console parts dry-run on fixtures; the call and Langfuse live only; about 5 to 6 min); not recorded. Needs `j6`'s chain call first | A4 (the test call), D1, D2, D10, F9 (Verify chain), G8 (one beat), H1, H2, H3 (expiries only). Not H3 rotation, H4 to H6, OpenTelemetry (see the j8 README) |
 | j9 | Everyday requests and memory | `demos/j9-everyday-requests/` | Spec, narration and README ready (live only, about 6 to 7 min); not recorded. Starts at least 1 hour after the last erase of C2001, with no memory facts held (README, take order) | A1, A2, A8 (the queue place), A9 (general help, products and loans, balance and recent activity, dispute handed to a person; replace card is j1), A12, E4, F2 |
-| h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Not recorded yet | Cuts from j1 to j4, F10, G8 |
+| h0 | Synapse in 90 seconds | `demos/h0-synapse-in-90-seconds/` | Narration, edit list and cut script ready (dry cut on j7's MP4); not cut. Needs j1 to j6, j8 and j9 accepted first | One clip per area A to H, cut from j1 to j9: A1 to A4, A6, A8, A12, B2 to B4, C2, D2 to D4, E4, F9, F10 (the Privacy gate only), G4, G8 (j8's Overview beat), H1 |
 
-Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`. j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8 and j9 have `e2e/demo/<folder>.spec.mjs`; j8 dry-runs on fixtures (terminal and console parts), j9 is live only. h0 has none.
+Specs: j1 to j6 have `e2e/demo/<folder>.spec.mjs`. j4 needs `e2e/demo/j4-lock-prep.spec.mjs` before each take. j3 to j6 were rebuilt and pass a fixture dry run. j7 has `e2e/demo/j7-build-and-publish-a-flow.spec.mjs`; specs 05 to 09 were refreshed for the new editor and stay as source material. j8 and j9 have `e2e/demo/<folder>.spec.mjs`; j8 dry-runs on fixtures (terminal and console parts), j9 is live only. h0 has no spec: `scripts/demo_h0_cut.mjs` cuts it from the recorded demos (see its README).
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

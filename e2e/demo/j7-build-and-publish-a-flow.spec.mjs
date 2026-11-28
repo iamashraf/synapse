@@ -11,7 +11,7 @@
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { demoTag, clearPointer, typeSlow } from './ui.mjs';
+import { demoTag, clearPointer, typeSlow, pointAt } from './ui.mjs';
 import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, stepTab, connection, inspector, field, saveButton, getLine, restoreLine, changeLine, nav, noProblems } from './flows-lib.mjs';
 import { J7_FLOW, J7_STARTER, J7_ADDED, j7EndState, sameShape } from './flows-graph.mjs';
 
@@ -157,8 +157,9 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const publish = page.getByRole('group', { name: 'Review actions' }).getByRole('button', { name: /^Publish v\d+$/ });
       await n.show('publish', publish, () => publish.click(), { actAt: 1800 });
       const dialog = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
-      const nobody = dialog.getByText(/^No caller gets v\d+ yet\./);
-      await expect(nobody).toBeVisible({ timeout: 15000 });
+      // live /api/flows sends no bindings, so the dialog shows its "does not list phone numbers" line, not "No caller gets vN yet."
+      await expect(dialog.getByText(new RegExp(`^1 step added \\(${J7_ADDED}\\)\\.$`))).toBeVisible({ timeout: 15000 });
+      await expect(dialog.getByText(/^To undo: open Versions, then Roll back to v\d+\.$/)).toBeVisible();
       await n.point('impact', dialog, { hold: 2500 });
       W.guard();
       const confirm = dialog.getByRole('button', { name: /^Publish v\d+$/ });
@@ -193,7 +194,7 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
 
       await n.show('sim', await litNav('Caller simulator'), async () => { await clearPointer(page); await nav(page, 'Caller simulator'); await expect(page.getByRole('heading', { name: 'Set up your test' })).toBeVisible({ timeout: 30000 }); }, { actAt: 1800 });
       const radio = page.getByRole('radio', { name: new RegExp(`${label}.*${FLOW}`) });
-      await n.show('sim-line', radio, async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
+      await n.show('sim-line', radio.locator('xpath=ancestor::label[1]'), async () => { await page.getByRole('radio', { name: /Chat with us/ }).check(); await radio.check(); }, { actAt: 2500 });
       const startChat = page.getByRole('button', { name: 'Start chat' });
       const warning = page.getByRole('dialog', { name: 'Place a real test call?' });
       await n.show('start', startChat, async () => { await startChat.click(); await expect(warning).toBeVisible(); }, { actAt: 1000 });
@@ -208,10 +209,11 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const box = page.getByLabel('Your message to the bank');
       await n.show('ask', box, async () => { await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500 });
       const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
-      if (!(await replies.first().waitFor({ timeout: 3000 }).then(() => true, () => false))) { await n.say('wait'); await n.clearCaption(); }
+      if (!(await replies.first().waitFor({ timeout: 1000 }).then(() => true, () => false))) { await n.say('wait'); await n.clearCaption(); }
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
       await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
-      await n.point('reply', replies.first(), { hold: 3000 });
+      await replies.first().evaluate((e) => e.scrollIntoView({ block: 'start' })); // the log is short at 720 px: show the reply from its first line
+      await n.point('reply', page.getByRole('log', { name: 'Your chat' }), { hold: 3000 });
       const end = page.getByRole('button', { name: 'End chat' });
       await n.show('end-chat', end, async () => { await clearPointer(page); await end.click(); chatOpen = false; }, { actAt: 1200 });
     });
@@ -221,11 +223,14 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       await n.show('restore', await litNav('Lines'), async () => {
         await clearPointer(page); await nav(page, 'Lines');
         await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
+      }, { actAt: 2000 });
+      await n.show('restore-pick', page.getByRole('button', { name: `Change the version that ${label} runs` }), async () => {
+        await clearPointer(page);
         back = await changeLine(page, label, usual.flow, usual.version, /^(Switch|Roll back) to/);
         W.add({ what: 'UI bind (back)', line: LINE, to: usual });
         await back.confirm.click();
         await expect(page.getByText(`${label} updated.`).last()).toBeVisible({ timeout: 20000 }); // inside the beat: the toast may be gone after the hold
-      }, { actAt: 2500 });
+      }, { actAt: 1200 });
       await expect(page.getByRole('row').filter({ hasText: label }).first()).toContainText(usual.flow);
     });
 
@@ -291,8 +296,9 @@ test(`${ID} add a step, check, review, publish, test in a chat, roll back, rejec
       const helpCard = page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${HELP}, `) });
       await n.show('reject-edit', helpCard, async () => {
         await clearPointer(page); await selectStep(page, HELP); await stepTab(page, 'Parameters');
-        const limit = field(page, 'Turn limit'); await limit.fill('5'); await limit.press('Tab'); // the value commits on blur
-      }, { actAt: 2500, hold: 1500 });
+        const limit = field(page, 'Turn limit'); await pointAt(page, limit); // the light follows to the field as it is named
+        await limit.fill(''); await limit.click(); await typeSlow(page, '5'); await limit.press('Tab'); // the value commits on blur
+      }, { actAt: 2000, hold: 1500 });
       const save = saveButton(page);
       await expect(save).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
       W.guard();

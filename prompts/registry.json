@@ -674,6 +674,23 @@
           ],
           "token_model": null,
           "model_gates": {}
+        },
+        "v006": {
+          "parent": "v005",
+          "run": "balance-line",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-28T23:38:05Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {}
         }
       },
       "transitions": [
@@ -760,6 +777,13 @@
           "to_state": "retired",
           "at": "2026-11-13T20:17:56Z",
           "reason": "replaced by v005"
+        },
+        {
+          "version": "v006",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-28T23:38:05Z",
+          "reason": "candidate from run balance-line"
         }
       ]
     },

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText } from '../../scripts/demo_narrated_mux.mjs';
+import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow } from '../../scripts/demo_narrated_mux.mjs';
 import { cueSeconds, seatsOf, parseCueLog } from '../demo/narrate.mjs';
 import { muxArgs } from '../demo/mux.mjs';
 
@@ -120,6 +120,44 @@ test('three seats (j5): seats in marker order, two cross-fades, chapter times on
   assert.deepEqual(chapterTimes(three, [30, 20, 10], 0.5).map((c) => +c.at.toFixed(2)), [0.4, 30.9, 50.4]);
 });
 
+test('seatWindow: a non-final seat ends at its last line (+ tail + fade), the final seat runs to its video end, --cut cues override', () => {
+  const durs = { a: 1, b: 2 };
+  // customer cue a at part time 11 - 10 - 0.6 = 0.4 s; ends 0.4 + 1 + 0.4 tail + 0.5 fade
+  assert.deepEqual(seatWindow(two, 'customer', durs, { fade: 0.5 }), { start: 0, end: 2.3 });
+  assert.deepEqual(seatWindow(two, 'supervisor', durs, { last: true, fade: 0.5 }), { start: 0, end: undefined });
+  // cut by cue id, any seat's cue: from b (supervisor's cue, 52 - 10 - 0.6 = 41.4 s on the customer clock) minus the fade; to a
+  assert.deepEqual(seatWindow(two, 'customer', durs, { to: 'a', fade: 0.5 }), { start: 0, end: 0.4 });
+  assert.deepEqual(seatWindow(two, 'supervisor', durs, { from: 'b', last: true, fade: 0.5 }), { start: 0.9, end: undefined });
+  assert.throws(() => seatWindow(two, 'customer', durs, { from: 'nope' }), /no cue "nope"/);
+  assert.throws(() => seatWindow(two, 'customer', durs, { from: 'b', to: 'a' }), /ends before it starts/);
+});
+
+test('joinArgs trims a cut part (video and audio) and the offsets follow the cut lengths; chapter times shift by the cut start', () => {
+  const a = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [10, 20], starts: [2, undefined], fade: 0.5, out: 'o.mp4' }).join(' ');
+  assert.match(a, /\[0:v\]fps=10,format=yuv420p,trim=start=2:end=12,setpts=PTS-STARTPTS\[v0\]/);
+  assert.match(a, /\[0:a\][^;]*atrim=start=2:end=12,asetpts=PTS-STARTPTS,apad=whole_dur=10\[a0\]/);
+  assert.match(a, /\[1:v\]fps=10,format=yuv420p,setpts=PTS-STARTPTS\[v1\]/);
+  assert.match(a, /offset=9.5/);
+  const held = joinArgs({ parts: ['c.mp4', 's.mp4'], durs: [10, 20], vdurs: [11, 20], starts: [2], fade: 0.5, out: 'o.mp4' }).join(' ');
+  assert.match(held, /\[0:v\][^;]*tpad=stop_mode=clone:stop_duration=1.2\[v0\]/); // 9 s of video from 2 s, the part is 10 s
+  assert.deepEqual(chapterTimes(two, [30, 20], 0.5, [0, 1]).map((c) => +c.at.toFixed(2)), [0.4, 29.9]); // 29.5 + 2 - 0.6 - 1
+});
+
+test('--cut parses FROM..TO cue ids per seat; the dry-run join trims the cut seat', () => {
+  const d = mkdtempSync(`${tmpdir()}/nmux4-`);
+  mkdirSync(`${d}/narration`);
+  writeFileSync(`${d}/narration/durations.json`, JSON.stringify({ a: 1, b: 1 }));
+  writeFileSync(`${d}/cues.json`, JSON.stringify(two));
+  const logged = [], orig = console.log;
+  console.log = (x) => logged.push(x);
+  try { run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'supervisor=b..', '--dry-run']); } finally { console.log = orig; }
+  const join = logged.filter((l) => l.startsWith('ffmpeg')).at(-1);
+  assert.match(join, /\[0:v\][^;]*trim=start=0:end=2.3,/); // the non-final seat ends after its last line
+  assert.match(join, /\[1:v\][^;]*trim=start=0.9:/);
+  assert.throws(() => run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'nobody=a..', '--dry-run']), /--cut names seat "nobody"/);
+  assert.throws(() => run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'customer=a', '--dry-run']), /--cut wants/);
+});
+
 test('two-seat dry run muxes each seat with its own cues, then joins', () => {
   const d = mkdtempSync(`${tmpdir()}/nmux2-`);
   mkdirSync(`${d}/narration`);
@@ -148,6 +186,7 @@ test('two-seat mux end to end with real ffmpeg', { skip: hasFfmpeg ? false : 'ff
     cues: [{ id: 'a', start: 2000, seat: 'customer' }, { id: 'b', start: 91000, seat: 'supervisor' }], chapters: [{ title: 'Check', start: 90500, seat: 'supervisor' }] }));
   run([d, `${d}/out.mp4`, '--seat', `customer=${d}/c.webm`, '--seat', `supervisor=${d}/s.webm`, '--fade', '0.5'], { exec: (c, a, o) => spawnSync(c, a, o?.stdio === 'inherit' ? { ...o, stdio: 'ignore' } : o) });
   const dur = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', `${d}/out.mp4`], { encoding: 'utf8' }).stdout);
-  assert.ok(Math.abs(dur - (4.4 + 4.4 - 0.5)) <= 0.6, `duration ${dur}`);
-  assert.match(readFileSync(`${d}/chapters.txt`, 'utf8'), /^0:03 Check$/m); // 3.9 + 0.5 - 0.6 = 3.8 s
+  // the customer seat ends after its last line: 0.4 + 1 + 0.4 tail + 0.5 fade = 2.3 s of its 4.4 s
+  assert.ok(Math.abs(dur - (2.3 + 4.4 - 0.5)) <= 0.6, `duration ${dur}`);
+  assert.match(readFileSync(`${d}/chapters.txt`, 'utf8'), /^0:01 Check$/m); // 1.8 + 0.5 - 0.6 = 1.7 s
 });

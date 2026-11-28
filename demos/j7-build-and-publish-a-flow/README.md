@@ -1,8 +1,8 @@
 # j7: Build and publish a flow
 
-> Status: recorded 2026-11-27 on the live demo stack (image f4e6e95ca6b8), take 5 of 5, reviewed frame by frame at every cue. Video: [j7-build-and-publish-a-flow-demo.mp4](j7-build-and-publish-a-flow-demo.mp4), 5 min 19 s, 5.3 MB. Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
+> Status: recorded 2026-11-28 on the final demo stack (app image b7ea2045b4b5, main f0cf225b), take 7, reviewed frame by frame at every cue. Video: [j7-build-and-publish-a-flow-demo.mp4](j7-build-and-publish-a-flow-demo.mp4), 5 min 18 s, 5.3 MB. Narration is AI-generated and nobody has listened to it yet; the owner should listen once.
 
-An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. The console warns before the test that it is a real call. Then they roll back to the old steps, publish that, and reject a further draft with a reason. 5 min 19 s (56 lines, 658 words), narrated, one screen.
+An admin adds a step to a small call flow, sees the editor refuse to save while the step is unreached, connects it and saves a draft. They review the changes, publish through the gate checks, and test the flow in a real chat on a phone number bound for the take. The console warns before the test that it is a real call. Then they roll back to the old steps, publish that, and reject a further draft with a reason. 5 min 18 s (56 lines, 660 words), narrated, one screen.
 
 That is over the 5 minute target with everything covered; it stays one demo. The MP4 is 5.3 MB, so `scripts/check_demo_assets.py` allows 6 MB for j7 only (4 MB for every other demo).
 
@@ -21,7 +21,7 @@ A flow is the script the assistant follows on a phone line. Each version is numb
 | Add a step | "Add a step" list in plain words, the new step `escalate_1`, Queue "general" |
 | The editor stops a broken flow | The step's Issues list, Save draft off with "Fix 1 error before saving.", the problem count |
 | Connect it and save | The "timeout to bye" row re-pointed to `escalate_1`, "No problems", "Draft saved.", the Draft pill |
-| Review, then publish | "Changes from vX to vY", the step tagged Added after its change card is clicked, the publish dialog with what is in vY ("1 step added (escalate_1).") and how to undo it, every gate check "Passed" |
+| Review, then publish | "Changes from vX to vY", the step tagged Added after its change card is clicked, the publish dialog with what is in vY ("1 step added (escalate_1).") and "No caller gets vY yet.", the gate checks "Flow is valid", "Prompts are active", "Every route can be walked", each "Passed" |
 | Test it in a chat | The dialog "Place a real test call?" ("This is a real call on Branch hours and fees, not a rehearsal. Every tool in its flow really runs"), "Branch hours and fees updated.", the simulator line naming the flow, the reply, the number put back, the `sim.create` row in the Audit log marked "allowed" |
 | Roll back | Versions table, "Roll back to vX?" with "Nothing changes for callers until you publish it.", the new draft published, state "Published" |
 | Reject a draft | Turn limit set to 5 and saved, "Reject vY" with a typed reason, state "Rejected" |
@@ -30,7 +30,7 @@ The spec asserts each claim through the console API as well: the saved draft has
 
 ## Editor functions each chapter covers
 
-Every click sits inside a narrated beat (`n.show` or `n.point`): the line starts, the target is lit, then the click runs. Bare lines are only the cold open, the title, the close and one wait line while the model answers (always spoken: the reply streams in for a few seconds even when it starts at once). Some beats run more than one click under one line: opening the newest version (Show versions, Open), picking the step then Tidy, Change version (dialog, flow, version), the number put back (dialog, flow, version, confirm), the Audit log filter (page, type, Apply), Versions (Flows, Show versions, Open, Versions tab), the roll back confirm, and the second publish (Publish, confirm).
+Every click sits inside a narrated beat (`n.show` or `n.point`): the line starts, the target is lit, then the click runs. Bare lines are only the cold open, the title, the close and one wait line while the model answers (always spoken: the reply streams in for a few seconds even when it starts at once). Some beats run more than one click under one line: opening the newest version (Show versions, Open), picking the step then Tidy, Change version (dialog, flow, version), the number put back (dialog, flow, version, confirm; split over two lines), the Audit log filter (page, type, Apply), Versions (Flows, Show versions, Open, Versions tab), the roll back confirm, and the second publish (Publish, confirm).
 
 | Chapter | Editor functions used on camera |
 |---|---|
@@ -86,7 +86,7 @@ First frame of each chapter card in the accepted take.
 | 1:47 | Review, then publish |
 | 2:24 | Test it in a chat |
 | 3:51 | Roll back |
-| 4:32 | Reject a draft |
+| 4:33 | Reject a draft |
 
 ## Voices
 
@@ -137,25 +137,22 @@ Old specs 04 to 13 are source material. 05 to 08 were updated for the redesigned
 
 ## Take notes
 
-Five live takes on 2026-11-27, one at a time, each passing its API checks except the first. Every take put `general` back on `general_line` v2 (checked after each).
+Seven live takes, one at a time. Every take put `general` back on `general_line` v2 (checked after each).
 
-| Take | Result |
-|---|---|
-| 1 | Failed at the publish dialog: the live server lists no phone numbers there (see below). The spec and the `impact` line now say what the live dialog shows |
-| 2 | Passed. Silent stretches up to 15 s while text was typed; clipped spotlights; the reply opened with "Sorry, I'm having trouble getting an answer" (first token 4.14 s against a 4.0 s deadline) |
-| 3 | Passed, reply clean (2.0 s). The light drifted off Queue and sat on Publish after the second save |
-| 4 | Passed, reply clean (3.0 s). 3.6 s quiet while the question was typed |
-| 5 | Accepted. No narration-free stretch over 3 s, smallest gap 1.1 s, reply clean (first token 2.1 s) |
+| Take | Stack | Result |
+|---|---|---|
+| 1 | f4e6e95ca6b8 | Failed at the publish dialog: that build listed no phone numbers there |
+| 2 to 4 | f4e6e95ca6b8 | Passed; fixed silent typing, clipped spotlights and a drifting light. Take 2's reply opened with "Sorry, I'm having trouble getting an answer" (first token 4.14 s, deadline then 4.0 s) |
+| 5 | f4e6e95ca6b8 | Accepted then, replaced by take 7 |
+| 6 | b7ea2045b4b5 | Rehearsal on the final stack: passed, 4.1 s quiet after the put-back, and the Demo data strip did not apply (below) |
+| 7 | b7ea2045b4b5 | Accepted. No narration-free stretch over 3 s, smallest gap 1.1 s, reply clean (first token 2.0 s) |
 
-After the take, two clips whose speech check had misheard words were made again (`queue`, and `repoint`, sped 1.19 times to fit its slot) and the video was mixed again; the gap check still passes (smallest gap 1.1 s).
+The final stack fixed what takes 1 to 5 showed: the publish dialog now lists the numbers bound to the flow (none here, so it says "No caller gets vY yet."), the gate checks read in words, the tables show staff names, and the first-token deadline is 4.5 s.
 
-On screen but not re-shot: each Base UI list (Goes to, Flow, Version) is open for about 0.3 s, because the shared `pickOption` picks at once; the filled-in field stays on screen after. In Roll back the Demo data tag covers the first words of the hint under the Versions table.
+Fixed in the spec and demo helpers for take 7:
 
-Each take adds versions to `j7_help_line` (now v1 to v18) and one `sim.create` audit row. The accepted take wrote v015 (seed) to v018 (rejected).
+- The Demo data strip (`demoTag`, `e2e/demo/ui.mjs`) injected a `<style>` element, which the console's CSP (`style-src 'self'`) blocks. It now adds a constructed style sheet; `e2e/tests/demo-tag.test.mjs` covers a page under that CSP.
+- Each list (Goes to, Flow, Version) stays open 0.9 s before the pick: `pickOption(..., { dwell })`, used by j7 only. The put-back beat picks without it, or the line leaves 4 s unspoken.
+- The Queue light fades when Tab commits the value and returns once the Issues list has pushed the field down.
 
-What the live product shows that a viewer may notice, left as is (product, not spec):
-
-- The publish dialog reads "This server does not list phone numbers here." `GET /api/flows` (`synapse/console/flows_api.py`, `list_flows`) sends no `bindings`, so `PublishImpact` always takes its fallback, the Versions table reads "Not listed by this server", and the Call flows page (0:22) shows Phone numbers "None" even for flows the Lines page shows bound.
-- The gate result lists raw check names: `validation`, `prompts_active`, `walk`.
-- The Audit log shows the actor as `19` and the Lines and Versions tables as `u19`, not a user name.
-- The first chat reply can open with the fixed line "Sorry, I'm having trouble getting an answer..." before the real answer, when the model's first token misses the 4 s deadline (`FIRST_TOKEN_DEADLINE`, `synapse/workers/base.py`). Seen once in four chats.
+Each take adds versions to `j7_help_line` (now v1 to v26) and one `sim.create` audit row. Take 7 wrote v023 (seed) to v026 (rejected). The flow stays until the owner removes it.

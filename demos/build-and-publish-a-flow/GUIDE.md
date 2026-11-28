@@ -42,8 +42,8 @@ Expect `201`. If the flow already has a published version with `escalate_1`, the
 10. Open **Lines**. On Branch hours and fees press **Change version...**, pick `publish_demo_line` and the new version, press **Switch to publish_demo_line vN**. Expect "Branch hours and fees updated. It now runs publish_demo_line vN." Note the flow and version it had before.
 11. Open **Caller simulator**. Pick **Chat with us**, then the Branch hours and fees line, which now reads "Answered by publish_demo_line vN". Press **Start chat**.
 12. Expect "Place a real test call?". Press **Place the test call**.
-13. Type "What are your branch opening hours?" and press Send. Expect an answer within a minute. Press **End chat**.
-14. Open the chat's call page: http://127.0.0.1:8900/wall/ followed by the Ref shown in the simulator (the Live wall lists live calls only, so an ended chat has no row there). Expect "Chat ended", the Flow fact `publish_demo_line@vNNN` and the **Path taken** list with `help`.
+13. Type "What are your branch opening hours?" and press Send. Expect an answer within a minute. Note the chat's **Ref** at the top (a 32 character id), then press **End chat**.
+14. Open the chat's call page: http://127.0.0.1:8900/wall/ followed by the Ref from step 13 (the Live wall lists live calls only, so an ended chat has no row there). Expect "Chat ended", the Flow fact `publish_demo_line@vNNN` and the **Path taken** list with `help`.
 
 ## Reset
 

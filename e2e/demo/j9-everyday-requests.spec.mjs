@@ -206,7 +206,7 @@ test(`${ID} everyday requests and memory: hours, a rate, a dispute, a balance, t
       const w = await n1.say('wait-reply', { wait: false });
       const r = await c.sourced(before, 'hours');
       await w.done();
-      expect(r.text, 'the reply gives Saturday hours').toMatch(/\b(9|nine)\b/i);
+      expect(r.text, 'the reply gives Saturday hours').toMatch(/(?<!\d)9(?!\d)|\bnine\b/i); // "9am", "9:00" or "nine"
       await kase.shot(page, '01-hours');
       await n1.point('hours-reply', c.bots.last(), { hold: 2000 });
       await n1.point('hours-sources', r.sources, { hold: 3000 });

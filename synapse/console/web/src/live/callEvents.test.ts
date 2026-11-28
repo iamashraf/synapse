@@ -154,6 +154,28 @@ describe('call events: cache', () => {
     expect(client.getQueryState(listKey())?.isInvalidated).toBe(false);
   });
 
+  it('call.ended keeps its end time when the reread detail has none (an older row): the length never reverts to the last step', async () => {
+    const detailBefore = fixtureCallDetails.find((d) => d.id === 'a210');
+    if (!detailBefore) throw new Error('no fixture detail');
+    client = testQueryClient();
+    client.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
+    client.setQueryData(listKey(), callList(fixtureCalls));
+    client.setQueryData(detailKey('a210'), detailBefore);
+    setTransport(() => Promise.resolve(new Response(JSON.stringify(wireCallDetail({ ...detailBefore, state: 'ended', endedAt: null, tier: 'strong_verified' })))));
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: AT, reason: 'hangup' }));
+    await vi.waitFor(() => { expect(row('a210')?.tier).toBe('strong_verified'); });
+    expect(detail('a210')?.endedAt).toBe(AT);
+    expect(row('a210')?.endedAt).toBe(AT);
+  });
+
+  it('call.ended gives its time to a row that is already ended without one, and never replaces a known end time', () => {
+    client.setQueryData(listKey(), (l) => (l ? { ...l, items: l.items.map((c) => (c.id === 'a210' ? { ...c, state: 'ended' as const, endedReason: 'hangup', endedAt: null } : c)) } : l));
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: AT, reason: 'closed' }));
+    expect(row('a210')).toMatchObject({ endedAt: AT, endedReason: 'hangup' });
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: '2026-11-13T15:00:00Z', reason: 'closed' }));
+    expect(row('a210')?.endedAt).toBe(AT);
+  });
+
   it('call.started puts a new call on top and ignores a duplicate', () => {
     const [first] = fixtureCalls;
     if (!first) throw new Error('no fixture call');

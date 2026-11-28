@@ -4,19 +4,21 @@ The staff token proves the gateway; X-Staff-User is the session's user name, nev
 Presence, accept, decline, say, end, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
+import hashlib
 import json
 import logging
 import re
 import time
 import unicodedata
+from collections import OrderedDict
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from . import masking
 from .auth import Subject, audit, require
-from .calls_api import CallsConfig, _cause, _down as _calls_down
+from .calls_api import SEEN_MAX, CallsConfig, Name, Stamp, _cause, _down as _calls_down
 from .callstate_client import OWN_REFUSALS, REFUSALS, CallStateDown, Refused
 from .errors import ApiError
 from .throttle import RateLimit
@@ -98,6 +100,32 @@ class Target(BaseModel):
 
 class Targets(BaseModel):
     queues: list[Target] = Field(max_length=20)
+
+
+class HandledItem(BaseModel):
+    """One row of My calls, as call-state's /staff/escalations/handled sends it: no eid, customer, reason or summary text.
+    A field call-state adds is dropped here, never passed on."""
+    call: masking.safe(r"[0-9a-f]{4}")  # the call id's last 4
+    channel: Literal["voice", "chat"]
+    line: Name = None
+    at: Stamp = None
+    seconds: StrictInt | None = Field(None, ge=0, le=2 ** 31 - 1)
+    state: Literal["live", "ended"]
+    disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"] | None = None
+    taken_over: StrictBool
+    not_connected: StrictBool
+    summary: StrictBool
+    transferred_to: masking.safe(r"[A-Za-z0-9][A-Za-z0-9 _.:&'-]{0,63}", lenient=True, mask=True) = None  # a queue name: staff text with spaces
+
+
+class HandledPage(BaseModel):
+    items: list[HandledItem] = Field(max_length=20)
+    total: StrictInt = Field(ge=0)
+    offset: StrictInt = Field(ge=0)
+    limit: StrictInt = Field(ge=1, le=20)
+
+
+masking.check_models([HandledPage])
 
 
 def _down(*a) -> ApiError:
@@ -275,6 +303,31 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @mon.delete("/api/calls/{call_id}/monitor")
     async def monitor_stop(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
         return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who), call_id=call_of(call_id))
+
+    calls_reads = RateLimit(time.time, limit=20)  # per session: paging a few times a minute; a GET skips the shared write limit
+    # shortcut: first views live in this process only (a restart audits a view again, the safe direction), as calls_api's
+    calls_seen: OrderedDict[str, None] = OrderedDict()
+
+    @r.get("/calls", response_model=HandledPage)
+    async def my_calls(request: Request, offset: int = Query(0, ge=0, le=10_000), who: Subject = Depends(require(ACTION))):
+        """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched user name only;
+        nothing the browser sends names a person. The first view in a console session writes one audit row (ADR 0094)."""
+        ctx, action = request.app.state.ctx, "agent.calls_read"
+        if not calls_reads.allow(who.sid):
+            audit(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
+        out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action)
+        try:
+            page = HandledPage.model_validate(out).model_dump()
+        except ValidationError:
+            raise _down(request, who, None, "down", action) from None
+        key = hashlib.sha256(who.sid.encode()).hexdigest()  # the session's hash, never in the row
+        if key not in calls_seen:
+            audit(ctx, who.user.id, action, request.url.path, "success", "ok")  # a failed write is a 503: nothing is returned
+            calls_seen[key] = None
+            if len(calls_seen) > SEEN_MAX:
+                calls_seen.popitem(last=False)
+        return page
 
     @r.get("/aside")
     async def aside(request: Request, who: Subject = Depends(require(ACTION))):

@@ -1412,6 +1412,152 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HandledItem": {
+        "description": "One row of My calls, as call-state's /staff/escalations/handled sends it: no eid, customer, reason or summary text.\nA field call-state adds is dropped here, never passed on.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "call": {
+            "title": "Call",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "voice",
+              "chat"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "enum": [
+                  "resolved",
+                  "callback_needed",
+                  "transferred",
+                  "no_answer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disposition"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "not_connected": {
+            "title": "Not Connected",
+            "type": "boolean"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "boolean"
+          },
+          "taken_over": {
+            "title": "Taken Over",
+            "type": "boolean"
+          },
+          "transferred_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transferred To"
+          }
+        },
+        "required": [
+          "call",
+          "channel",
+          "state",
+          "taken_over",
+          "not_connected",
+          "summary"
+        ],
+        "title": "HandledItem",
+        "type": "object"
+      },
+      "HandledPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HandledItem"
+            },
+            "maxItems": 20,
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "HandledPage",
+        "type": "object"
+      },
       "HeartbeatOut": {
         "properties": {
           "ok": {
@@ -2633,6 +2779,68 @@
         "title": "ToolIn",
         "type": "object"
       },
+      "ToolItem": {
+        "description": "One row of the tools list: the response model drops anything else, so the author's id can never leave.",
+        "properties": {
+          "builtin": {
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "yours": {
+            "title": "Yours",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "connector",
+          "state",
+          "builtin",
+          "yours"
+        ],
+        "title": "ToolItem",
+        "type": "object"
+      },
+      "ToolList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ToolItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ToolList",
+        "type": "object"
+      },
       "ToolOut": {
         "additionalProperties": false,
         "properties": {
@@ -3628,6 +3836,49 @@
           }
         },
         "summary": "Aside"
+      }
+    },
+    "/api/agent/calls": {
+      "get": {
+        "description": "My calls: the session user's own handled calls, newest first. call-state keys them on the vouched user name only;\nnothing the browser sends names a person. The first view in a console session writes one audit row (ADR 0094).",
+        "operationId": "my_calls_api_agent_calls_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandledPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Calls"
       }
     },
     "/api/agent/escalations/mine": {
@@ -6592,7 +6843,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolList"
+                }
               }
             },
             "description": "Successful Response"

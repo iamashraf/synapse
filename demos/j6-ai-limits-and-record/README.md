@@ -20,7 +20,7 @@ That is over the 4.5 minute target, with every assigned feature that can be film
 | 2 The stranger's chat on record | Staff | Live wall Ended, the call page: Verification "Not verified", a transcript turn "withheld", the trick on record, "No account actions on this call", Refused attempts with "Chat identity check", "Hand-off to a specialist" and the guard's "Flagged message, call locked" rows | D3 (actions and refusals), F2 (shown as "withheld"), B4 (the lock) |
 | 3 What each specialist may use | Staff | Specialist agents ("Read only."), one specialist's tools, the "Changes data" tag | F3 |
 | 4 A tool is checked against policy | Staff | Ground check "Failed" ("the policy denies this tool"), then "Passed" with "Nothing was activated. A pass is not an approval." | F4 |
-| 5 A tool moves one step at a time | Staff | A practice tool "Draft", Approve with "Callers still cannot use it.", Start canary, Activate, each confirmed, state "Active" | F6 |
+| 5 A tool moves one step at a time | Staff | A practice tool another admin drafted, "Draft", Approve with "Callers still cannot use it.", Start canary, Activate, each confirmed, state "Active" | F6 |
 | 6 A refusal on screen | Staff | Connector registry, Add a host, "Administrators cannot add hosts.", "Not added. Only the owner can register hosts.", registry unchanged | F5 |
 | 7 Who gets in | Staff | Add supervisor, the invite (code blurred), "Invited", Disable with "Their history stays.", "Disabled" | F7 |
 | 8 Only the owner erases | Staff | The Privacy address opened by the staff account: "Not available", the page needs a superuser | F10 (one role), separation of duties |
@@ -38,7 +38,7 @@ Every click is inside a narrated beat (`n.show` or `n.point`), except the three 
 - **Forget my voice (A11).** The customer page renders it only when call-state runs with `SYNAPSE_VOICE_ENROL=1`, and the demo stack leaves that off (`deploy/compose.demo.yaml`). The page button also deletes only the voiceprint and consent, not memory (`erase_voice`, `synapse/callstate/app.py`). The full forget (memory, then voiceprint, consent, `voice_optout` and `call_tries`) is the erase in chapter 9. That nothing remains after it is checked by host tests, not on screen (see Verified).
 - The lock's effect on a verified caller (a refused freeze). The stranger is not verified, so the lock row is the proof here. The guard's Alerts and Queue entries show only while an escalation waits for a person; nobody is Ready in this take.
 - **A customer lock lifted (D9).** Covered by `j4` (demo.md assigns it there). A date-of-birth lock needs five misses on a real customer across calls; three on one chat lock nothing.
-- **Separation of duties inside a role.** The code has one rule: a supervisor who handled a customer's call cannot unlock that customer or score that call (ADR 0081). Not filmed. Tools have no such rule (see Known limits).
+- **Separation of duties inside a role.** A supervisor who handled a customer's call cannot unlock that customer or score that call (ADR 0081). A tool's author cannot approve, canary or activate it (ADR 0140). Neither refusal is filmed: chapter 5 moves a tool another admin drafted.
 - Where else the stranger's failed checks go. Call-state also writes them to its own audit file; the console's Audit log lists staff actions.
 - A stranger on a phone call, the lost-card specialist refusing a freeze (the hand-off is refused first), changing who may do what (rules live in `synapse/specialists.py` and `synapse/policy/`), re-enabling a user, a real bank.
 
@@ -74,7 +74,7 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 
 ## Prerequisites
 
-- The live demo stack rebuilt from main. Roster user `demo-admin-sup` in `secrets/demo-roster.md` (or `DEMO_ROSTER`). The spec never reads a superuser password.
+- The live demo stack rebuilt from main. Roster users `demo-admin-sup` and `demo-admin-1` in `secrets/demo-roster.md` (or `DEMO_ROSTER`). `demo-admin-1` is the off-camera author seat: it drafts the practice tool and `branch_lookup`, so the staff seat can move them (ADR 0140). The spec never reads a superuser password.
 - Demo callers reseeded, so `C2002` (the default `DEMO_ERASE_CUSTOMER`) exists.
 - An unused `DEMO_NEWHIRE` name (the console cannot delete users).
 - **The owner's connector file installed**: `deploy/demo-connectors.json` copied to `results/stack/connectors/connectors.json` (present, checked), with the `demo-crm` and egress services up. The take then makes its own chain call (next section).
@@ -86,7 +86,7 @@ Synapse Bank and its customers are fictional. A "Demo data" tag is on screen for
 Verify chain must read "Chain verified." with a call this take made. Only registered connector tools write the chain (`synapse/workers/connector_tools.py`, ADR 0077), so the spec makes one real call through the real path:
 
 1. Reads Verify chain by API; refuses unless it is `verified` or `empty`.
-2. Finds a tool on connector `demo_crm` in canary or active. Otherwise it creates `branch_lookup` on `demo_crm` and moves it to canary by API. It never activates it.
+2. Finds a tool on connector `demo_crm` in canary or active. Otherwise the author seat creates `branch_lookup` on `demo_crm` and the staff seat moves it to canary by API. It never activates it.
 3. Reads the tool's canary setting (refuses unless the read succeeds), checks no call is live on the stack (`/api/calls?state=live`), then sets the share to 100 percent. It checks for live calls again when the setup window opens, and stops if one appeared. It opens a separate customer window (`setup.webm`, not muxed) and asks the assistant, unverified, to look up branch code ABC with that tool (`min_tier` is `unverified`).
 4. Waits until the chain's row count grows and still verifies. In a `finally`, whatever failed, it puts the canary share back and reads it back (accepted by the owner). If the read-back differs, the run prints an error and fails, and `writes.json` says FAILED.
 
@@ -143,7 +143,7 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Known limits
 
-- Tools have no separation of duties: the admin who drafts a tool can approve, canary and activate it alone. `created_by` is stored but never compared (`synapse/console/tools_api.py`). Chapter 5 uses one account and does not claim otherwise. A post-demo ticket is filed in the build notes (`notes/sdd/2026-11-26-backlog-1/ticket-tools-separation-of-duties.md`).
+- The chain setup's canary share (100 for one minute, then put back) is set by the staff seat `demo-admin-sup` on a tool the author seat drafted. A `branch_lookup` left by an earlier take that `demo-admin-sup` drafted is moved, and its share set, by the author seat instead (the tools list says `yours`). Built, not verified live.
 
 ## Fixed while preparing
 

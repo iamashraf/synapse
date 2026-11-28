@@ -11,11 +11,15 @@ Open http://localhost:8900/simulator after signing in. It places a chat or voice
 | Role | Opens on | Pages |
 |---|---|---|
 | agent | Desk | Desk, My calls |
-| supervisor | Live wall | Live wall, Audit log, LLM cost, Team, Queue and agents, Alerts, Quality, Answers, Flows, Lines, Users |
+| supervisor | Live wall | Desk, My calls, Live wall, Audit log, LLM cost, Team, Queue and agents, Alerts, Quality, Answers, Flows, Lines, Users |
 | admin | Overview | Overview, Specialist agents, Flows, Lines, Policies, Tools, Settings, Documents, Caller simulator, Builder chat, Users |
 | superuser | Overview | Audit log, Overview, Specialist agents, Flows, Lines, Settings, Caller simulator, Privacy, Users |
 
 A user with two roles sees both sets. The Caller simulator places real test calls, so only roles that may draft flows (admin, superuser) see it. The source of truth is `synapse/console/web/src/api/nav-by-roles.json`.
+
+## My calls
+
+My calls lists the calls and chats you handled, newest first, 20 a page. Agents and supervisors each see only their own, including a call a supervisor took over from them (marked "Taken over by a supervisor"), and an accepted call whose connection ran out ("Not connected"). It shows the call id's last 4 characters, the line, the length and how it ended. It shows no customer, transcript or summary text. The first view in a session writes one audit row (`agent.calls_read`).
 
 ## Live wall and listen-in
 
@@ -31,6 +35,10 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 - It shows what call-state recorded when each act ran. It does not read the bank, so a reseed that unfreezes the card does not change the panel.
 - It shows no card id, customer id or refusal reason. Each view writes one audit row (`calls.watch`, reason `ok`).
 - It does not prove anything. It is not a check of the audit chain.
+
+## Tools
+
+An admin moves a custom tool one step at a time: draft, approved, canary, active. The admin who drafted a tool cannot approve, canary or activate it, or set its canary share (ADR 0140). Another admin must, and the Tools page says so on that row. A refused step writes one audit row (`tools.approve`, `refused`, `own_tool_move`). The superuser has no tools permission.
 
 ## Privacy page
 

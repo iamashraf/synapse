@@ -2,6 +2,37 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## My calls (branch `feat/gaps-final`)
+
+`/desk/calls` is a real page: the signed-in agent's or supervisor's own handled calls (ADR 0141).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| New call-state route | `GET /staff/escalations/handled`, console identity only (rule P4D). The policy hash changes | Rebuild and restart call-state, the console and every service that checks the policy hash together |
+| New console route | `GET /api/agent/calls` (`desk.handle`), 20 reads a minute per session, first view audited | None |
+| Navigation | Supervisors now see My calls | None |
+
+### Rollback
+
+Redeploy the previous images together. Nothing is stored differently.
+
+## Tools separation of duties (branch `feat/gaps-final`)
+
+A tool's author can no longer approve, canary or activate it (ADR 0140).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Tool lifecycle | `POST /api/tools/{name}/approve`, `/canary`, `/activate` and `PUT /api/tools/{name}/canary` (the share) answer 403 `separation_of_duties` to the tool's author, with an audit row `refused` `own_tool_move`. Tools drafted before the upgrade keep their author | Make sure a second admin exists before moving a custom tool. Scripts that draft and move a tool with one login now fail on the first step |
+| Tools list | Each row has `yours` (boolean) | None |
+
+### Rollback
+
+Redeploy the previous console image. Nothing is stored differently.
+
 ## Flow editor demo fixes (branch `feat/demo-j7`)
 
 Owner ruling 2026-11-23: a test call is a real call through the flow's real tools.

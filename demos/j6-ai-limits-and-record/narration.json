@@ -34,7 +34,7 @@
   {"id": "g-fail", "text": "The result: Failed. The policy denies this tool.", "caption": "Failed"},
   {"id": "g-change", "text": "Now the rule names a different tool, and the check runs again.", "caption": "A rule for another tool"},
   {"id": "g-pass", "text": "Passed. Nothing was activated. A pass is not an approval.", "caption": "A pass is not an approval"},
-  {"id": "t-row", "text": "Here in the Tools list is a practice tool made for this demo. Its state is Draft.", "caption": "A practice tool: Draft"},
+  {"id": "t-row", "text": "Here in the Tools list is a practice tool another administrator drafted for this demo. Its state is Draft.", "caption": "A practice tool: Draft"},
   {"id": "t-approve", "text": "A tool moves one step at a time. First, Approve.", "caption": "Approve"},
   {"id": "t-dialog", "text": "The dialog says what changes: approved, but callers still cannot use it.", "caption": "Callers still cannot use it"},
   {"id": "t-confirm", "text": "The staff member confirms.", "caption": "Confirm"},

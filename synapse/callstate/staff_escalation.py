@@ -25,7 +25,7 @@ from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine, EscalationRefused
-from synapse.escalation.model import DISPOSITIONS, MediaUnavailable, Reason, Trigger
+from synapse.escalation.model import DISPOSITIONS, OPEN_STATES, MediaUnavailable, Reason, Trigger
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape
 HISTORY_LINES, HISTORY_CHARS = 200, 1000  # what a desk shows of a chat at accept: the newest lines, each cut
+HANDLED_PAGE = 20  # rows a page of My calls
 ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
 TOKEN_TTL = 60
 # code -> (status, fixed message); nothing the caller sent is ever echoed
@@ -102,6 +103,10 @@ class Refused(HTTPException):
     def __init__(self, code: str, audit_reason: str | None = None):
         super().__init__(ERRORS[code][0], code)
         self.audit_reason = audit_reason or AUDIT_REASON.get(code, "invalid request")
+
+
+def _iso(t: float | None) -> str | None:
+    return None if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reason_of(e: BaseException) -> str:
@@ -492,6 +497,33 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     def queue_name(qid):
         return next((q.name for q in eng.store.queues() if q.qid == qid), None)
+
+    @r.get("/staff/escalations/handled")
+    def handled(user: str = Depends(user_of), offset: int = Query(0, ge=0, le=10_000)):
+        """The caller's own handled escalations, newest first, HANDLED_PAGE a page: the call id's last 4, channel, line, accept time,
+        length, the wrap-up disposition (a closed set, nothing else), lost to a take-over or never connected (the connect ran out
+        and the row went back to the queue), and whether a summary went with the offer. Keyed only on the
+        vouched X-Staff-User: no parameter names another person, and a user who handled nothing gets the same empty page."""
+        def item(e, line):
+            att, yours = e.attachment or {}, e.owner == user
+            lost = att.get("taken_from")  # the owners a take-over replaced, in order; a row from before the list has only the mark
+            taken = not yours and (user in lost if isinstance(lost, list) else bool(att.get("taken_over")))  # else the connect ran out (R9)
+            took = yours and isinstance(at := att.get("taken_over_at"), (int, float))  # this person took the row over: their part starts then
+            start = at if took else e.live_at or e.accepted_at
+            when = at if took else e.accepted_at or e.queued_at if yours or taken else e.queued_at  # a lapsed connect: the row's queue time
+            nxt = eng.store.transfer_of(e.eid) if yours and e.outcome == "transferred" else None
+            return {"call": e.call_id[-4:], "channel": "chat" if e.kind == "chat" else "voice", "line": line if isinstance(line, str) else None,
+                    "at": _iso(when),
+                    "seconds": round(e.ended_at - start) if yours and e.ended_at and start and e.ended_at >= start else None,  # a lost call's length is not this person's
+                    "state": "live" if yours and e.state in OPEN_STATES else "ended",  # a row someone else holds now is over for this person
+                    "disposition": e.outcome if yours and e.outcome in DISPOSITIONS else None,  # the engine writes other text there too
+                    "taken_over": taken, "not_connected": not yours and not taken, "summary": bool((e.attachment or {}).get("summary")),
+                    "transferred_to": queue_name(nxt.qid) if nxt else None}
+        def page():
+            with eng.lock:  # one reader of the shared connection at a time, as mine reads
+                rows, total = eng.store.handled_by(user, HANDLED_PAGE, offset)
+                return {"items": [item(e, line) for e, line in rows], "total": total, "offset": offset, "limit": HANDLED_PAGE}
+        return refusing(page)  # a store that cannot be read is 503 unavailable
 
     @r.get("/staff/escalations/{eid}/transfer_targets")
     def transfer_targets(eid: str, user: str = Depends(user_of)):

@@ -53,7 +53,8 @@ export const documentsLayer = routeLayer([
     const id = (body.filename ?? '').replace(/\.[a-z]+$/, '');
     if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');   // never stored; the reads still answer
     if (docs.some((d) => d.id === id)) throw new ApiError('http', 'A document with this name already exists.', 422, 'document_refused');
-    const d = base(id, { title: id, audience: body.audience ?? 'verified', status: 'draft', builtin: false, approved_by: 'draft', chars: (body.content_b64 ?? '').length, preview: 'Uploaded text appears here.', tags: [...new Set(body.tags ?? [])].sort() });
+    const heading = /^# +(.*\S)/m.exec(new TextDecoder().decode(Uint8Array.from(atob(body.content_b64 ?? ''), (c) => c.charCodeAt(0))))?.[1];   // the server takes the title from the '# ' heading
+    const d = base(id, { title: heading ?? id, audience: body.audience ?? 'verified', status: 'draft', builtin: false, approved_by: 'draft', chars: (body.content_b64 ?? '').length, preview: 'Uploaded text appears here.', tags: [...new Set(body.tags ?? [])].sort() });
     docs = [...docs, d];
     if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');   // stored, but the answer came too late
     return { ...d, upload_sha256: 'd'.repeat(64), upload_bytes: (body.content_b64 ?? '').length };

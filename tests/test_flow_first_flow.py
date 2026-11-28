@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from flow_fixtures import EXAMPLE
+from flow_registry_fixtures import head_flows
 from livekit.agents import llm
 from synapse import specialists
 from synapse.flow import gate, lines, loader, simulate, store
@@ -20,7 +21,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import GeneralHelp, ProductsLoans
 from synapse.workers.lost_card import LostCard
 
-FLOWS = Path(__file__).resolve().parents[1] / "flows"
+FLOWS = head_flows()  # the committed data at HEAD: a checkout may hold uncommitted flow state
 AGENT_CLASSES = {"front_door": FrontDoor, "lost_card": LostCard}
 
 
@@ -33,7 +34,7 @@ def committed_doc(version="v002"):
 def test_registry_loads_and_flow_is_active():
     reg = store.load_registry(FLOWS)
     assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "retired", "v002": "active"}
-    assert FLOWS == store.FLOWS_ROOT
+    assert store.FLOWS_ROOT == Path(store.__file__).resolve().parents[2] / "flows"  # the default root is the repo's flows/
 
 
 def test_the_committed_file_is_the_documented_flow():

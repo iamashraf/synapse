@@ -2,14 +2,14 @@
 door hands a products question to products_loans. The real call-state app in process, a scripted model, a scripted
 knowledge service. What only a live run shows: the real model choosing the transfer, and the real knowledge index."""
 import json
-import shutil
 
 from fake_llm import call, say
+from flow_registry_fixtures import committed_flows
 from session_harness import harness
 from test_knowledge_agents import ISA, QI, FakeKnowledge
 from test_worker_flow import flow_now, settle_posts
 
-from synapse.flow import lines as flow_lines, store
+from synapse.flow import lines as flow_lines
 from synapse.guard import mask_display
 from synapse.workers.knowledge import ProductsLoans
 from synapse.workers.lines import CONTINUE, transfer_line
@@ -19,8 +19,7 @@ SAID = f"My card number is {CARD}"
 
 
 def test_front_door_hands_a_products_question_to_products_loans_with_masked_context(tmp_path):
-    root = tmp_path / "flows"
-    shutil.copytree(store.FLOWS_ROOT, root)
+    root = committed_flows(tmp_path)  # HEAD's flows/, not the working copy
     line = flow_lines.resolve_line(None, root=root)
     assert (line.flow, line.version) == ("main_line", "v004")  # the committed binding the live stack serves
     masked = mask_display(SAID)

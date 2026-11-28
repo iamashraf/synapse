@@ -11,6 +11,8 @@ from livekit.agents._exceptions import APIConnectionError, APIStatusError
 from synapse.workers import base, lines
 from synapse.workers.agent import LLM_CONN
 
+DEADLINE = base.FIRST_TOKEN_DEADLINE  # read at import, before the fixture shortens it
+
 
 class ScriptedStream(FakeLLMStream):
     def __init__(self, *a, step, **kw):
@@ -68,7 +70,9 @@ def spoken(h):
 def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
     assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
-    assert 1.5 < 4.0 < LLM_CONN.timeout  # the real deadline, which the fixture shortens for the other tests
+    # the caller is told before the first attempt gives up (ADR 0046 item 6, ADR 0071): never within 0.5 s of it
+    assert LLM_CONN.timeout - DEADLINE >= 0.5
+    assert DEADLINE == 4.5 and DEADLINE > 1.5  # 4.0 let a slow-but-fine 4.14 s first token say the trouble line (j7)
 
 
 def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_path):

@@ -55,17 +55,19 @@ All commands run from the repo root on a clean commit of this branch. Each step 
    .venv/bin/python -m synapse.evals.regate front_door --provider <entry> --held-out pass --red-team pass
    ```
 
-## Why regate cannot run today
+## When regate is needed
 
-`promote` gates v007 for the model it runs on, `claude-haiku-5-5`. The startup check (step 9, ADR 0069) needs that model only, so steps 1 to 4 are enough for the committed `deploy/providers.toml`.
+`promote` gates v007 for the model it runs on, `claude-haiku-5-5`. The startup check (step 9, ADR 0069) asks only for the models of `voice.front_door` and its fallbacks. With the committed `deploy/providers.toml` that is `claude-haiku-5-5` alone, so steps 1 to 4 are enough. No judge entry needs to be added.
 
-`regate` refuses before any call unless `[roles."eval.judge"]` resolves to an entry other than the subject's. A model does not grade itself. `deploy/providers.toml` has one entry, `claude`, so every role resolves to it. The owner picks one of these options:
+`regate` refuses only when the judge would grade itself: `eval.judge` resolves to the subject's entry, or to one with the same model and base URL. So:
 
-| Option | Cost | Note |
-|---|---|---|
-| No regate (today's setup) | none | Enough while every voice role is on `claude-haiku-5-5` |
-| A second Anthropic entry for the judge, with a different model | the judge's calls at that model's price | Needs its own login or key file |
-| A local judge entry (for example Ollama) | no API cost, local compute | The judge must support forced tool calls; `regate` checks this before any call |
+| Case | What to do |
+|---|---|
+| Every voice role on `claude` (today) | No regate |
+| A new voice entry, for example `ollama-local` | `regate --provider ollama-local`, with the judge left on `claude` |
+| Regate `claude` itself | Needs a judge on another model. Not needed: promote already gates that model |
+
+Leave `[roles."eval.judge"]` on `claude` for steps 1 and 3. `promote` builds its client on the `eval.judge` role, so the subject moves with that role. On another model the v006 count does not count (`counted_tokens`), the gate ends `undecided`, and a promote would gate v007 for the wrong model.
 
 `regate` grades the active version only, so run it after step 4.
 

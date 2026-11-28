@@ -222,5 +222,7 @@ def test_front_door_v007_changes_only_the_tools_section_of_v006_by_one_added_lin
     assert a["Role"] == b["Role"] and frozen_sections(old) == frozen_sections(new)
     added = [line for line in b["Tools"].splitlines() if line not in a["Tools"].splitlines()]
     assert [line for line in b["Tools"].splitlines() if line not in added] == a["Tools"].splitlines()  # v006's lines, in order
+    tools = b["Tools"].splitlines()
+    assert tools[tools.index(added[0]) - 1].startswith("When the caller needs one, call transfer")  # right after the rule it extends
     assert added == ["If a transfer is refused and the reply names the teams you can transfer to here, transfer to the one "
                      "that fits, or to general_help for anything else. Ask for a person only when the caller asks for one."]

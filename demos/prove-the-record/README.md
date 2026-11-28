@@ -40,12 +40,12 @@ The spec asserts each narrated claim: "Not available" naming superuser, the warn
 
 ## Chain setup (off camera, before any marker)
 
-Verify chain needs a chain with rows. Only registered connector tools write it (ADR 0077). The spec reads `/api/audit/verify` as the staff seat first:
+Verify chain needs a chain with rows, and chapter 3 needs a `tools.call` row with `tool_ok`. Both are checked before the erase, which cannot be undone. Only registered connector tools write it (ADR 0077). The spec reads `/api/audit/verify` as the staff seat first:
 
 | Reads | Then |
 |---|---|
-| `verified` with rows | Uses the chain as it is. No setup, no model calls |
-| `empty` (or verified, 0 rows) | Runs the j6 setup: a `demo_crm` tool in canary, share 100 for one setup chat, put back in `finally` |
+| `verified` with rows, and `/api/audit?action=tools.call` has a `tool_ok` row | Uses the chain as it is. No setup, no model calls |
+| `empty`, or verified without such a row | Runs the j6 setup: a `demo_crm` tool in canary, share 100 for one setup chat, put back in `finally`. Then checks the `tool_ok` row exists |
 | anything else | Refuses. Nothing changed |
 
 The setup checks that no call is live before it raises the share and again before the chat. If the model does not call the tool within 2 minutes, the take stops before any marker. Each step is a line in `writes.json`.
@@ -107,4 +107,4 @@ Dry run offline (no stack, no writes): start the fixture console (`cd synapse/co
 
 ## Unverified until the first take
 
-The whole live path: "Not available" for `/admin/privacy` as `demo-admin-sup`, the owner wait and sign-in, the erase on the live stack, the `erasure.run` row text, "Chain verified." and a `tools.call` row with `tool_ok`, the chain setup if it runs, the two-seat mux and the MP4 size. Not run even as a fixture dry run. The docs rule's outline approval step was skipped because this was prepared unattended.
+The whole live path: "Not available" for `/admin/privacy` as `demo-admin-sup`, the owner wait and sign-in, the erase on the live stack, the `erasure.run` row text, "Chain verified." and a `tools.call` row with `tool_ok`, the chain setup if it runs, the pre-check reading `tool_ok` from `/api/audit?action=tools.call` (outcome or reason field), the two-seat mux and the MP4 size. Not run even as a fixture dry run. The docs rule's outline approval step was skipped because this was prepared unattended.

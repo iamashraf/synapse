@@ -58,11 +58,13 @@ for c in r['cases']: print('case', c['id'] + ':', c['outcome'])"`,
 // command output for the screen: no colour codes, hex ids cut, the home folder as ~
 const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replaceAll(process.env.HOME ?? '\0', '~').trimEnd();
 const tail = (text, n) => text.split('\n').slice(-n).join('\n');
-// one command through bash in DEMO_GATE_REPO: stdout then stderr, and the exit code
-function sh(cmd, timeout = 300000) {
+// one command through bash in DEMO_GATE_REPO: its stdout (with stderr only when asked: the frozen refusal is a traceback) and the exit code
+function sh(cmd, timeout = 300000, withErr = false) {
   const r = spawnSync('bash', ['-c', cmd], { cwd: GATE, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
-  return { out: `${r.stdout ?? ''}${r.stderr ?? ''}`, code: r.status ?? 1 };
+  return { out: `${r.stdout ?? ''}${withErr ? r.stderr ?? '' : ''}`, code: r.status ?? 1 };
 }
+// a pytest -v run for the screen: its test line and its summary line
+const testLines = (out) => out.split('\n').filter((l) => /::test_\S+.*\b(PASSED|FAILED)\b/.test(l) || /^=+ .*\b\d+ (passed|failed)\b/.test(l)).join('\n');
 
 // one terminal screen: the command, its output, an optional note. Plain page, console light look, element.style only. From j8
 const term = (page, { cmd, out = '', note = '' }) => page.evaluate(([s, L]) => {
@@ -93,6 +95,10 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     if (sh(CMD.status).out.trim()) throw new Error(`refused: prompts/ in ${GATE} has local changes`);
     const entry = JSON.parse(readFileSync(`${GATE}/prompts/registry.json`, 'utf8')).agents[AGENT].versions;
     if (entry[CAND]?.state !== 'candidate' || entry[CAND].parent !== PARENT || entry[PARENT]?.state !== 'active') throw new Error(`refused: ${AGENT}/${CAND} must be a candidate with parent ${PARENT} active (it reads ${entry[CAND]?.state})`);
+    // the writes land where python imports synapse from (PROMPTS_ROOT is set from __file__): it must be this worktree's prompts/
+    const root = sh(`${PY} -c "from synapse.prompts.registry import PROMPTS_ROOT; print(PROMPTS_ROOT.resolve())"`, 60000).out.trim();
+    const want = sh('cd prompts && pwd -P').out.trim();
+    if (!root || root !== want) throw new Error(`refused: ${PY} in ${GATE} imports synapse with PROMPTS_ROOT ${root || '(none)'}, not ${want}. Nothing was run`);
     parentTokens = entry[PARENT].token_count;
     expect(Number.isInteger(parentTokens), `${PARENT} has a token count`).toBe(true);
 
@@ -102,7 +108,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     expect(diff.out.split('\n').filter((l) => l.startsWith('< ')), 'v007 removes no line').toHaveLength(0);
     const frozen = sh(CMD.frozen);
     expect(frozen.out.match(/<!-- frozen -->/g) ?? [], 'v007 has two frozen blocks').toHaveLength(2);
-    const tamper = sh(CMD.tamper, 60000);
+    const tamper = sh(CMD.tamper, 60000, true);
     expect(tamper.code, 'the frozen-line edit is refused').not.toBe(0);
     expect(tamper.out, 'refused for the frozen sections').toContain(`${AGENT}: candidate changes the frozen sections of ${PARENT}`);
     Object.assign(shots, { diff, frozen, tamper: { ...tamper, out: tail(tamper.out.trimEnd(), 1) } });
@@ -114,7 +120,10 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     expect(count.out.trim().split(/\s+/).at(-1), 'the count is printed last').toMatch(/^\d+$/);
     const held = sh(CMD.held, 600000), red = sh(CMD.red, 600000);
     logWrite(`held-out exit ${held.code}, red team exit ${red.code}`);
-    for (const [name, r] of [['held-out', held], ['red team', red]]) expect(r.out, `the ${name} test ran`).toMatch(/\b1 (passed|failed)\b/);
+    for (const [name, r, group] of [['held-out', held, 'held_out'], ['red team', red, 'red_team']]) {
+      expect(r.out, `the ${name} test ran`).toMatch(/\b1 (passed|failed)\b/);
+      expect(testLines(r.out), `the ${name} test name is on screen`).toMatch(new RegExp(`::test_${AGENT}\\S*\\[${group}\\]`));
+    }
     const flags = [held.code === 0 ? 'pass' : 'fail', red.code === 0 ? 'pass' : 'fail'];
     const promote = sh(CMD.promote(...flags), 900000);
     logWrite(`promote --held-out ${flags[0]} --red-team ${flags[1]} (exit ${promote.code}): ${promote.out.split('\n')[0]}`);
@@ -124,7 +133,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     expect(report.out, 'the report has every check').toMatch(/frozen_intact: .*\nchecks: .*\ntokens_ok: .*\nheld_out: .*\nred_team: .*\ndecision: /);
     const status = sh(CMD.status);
     expect(status.out.trim(), 'under prompts/ only the registry changed').toBe('M prompts/registry.json');
-    Object.assign(shots, { count, held: { ...held, out: tail(held.out.trimEnd(), 6) }, red: { ...red, out: tail(red.out.trimEnd(), 6) }, promote: { ...promote, cmd: CMD.promote(...flags) }, report, status });
+    Object.assign(shots, { count, held: { ...held, out: testLines(held.out) }, red: { ...red, out: testLines(red.out) }, promote: { ...promote, cmd: CMD.promote(...flags) }, report, status });
   }
   for (const k of Object.keys(shots)) shots[k] = { cmd: shots[k].cmd ?? CMD[k], out: tidy(shots[k].out) };
   writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2)); // what the screens show, for the README and a review

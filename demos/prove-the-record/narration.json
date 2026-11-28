@@ -1,5 +1,5 @@
 [
-  {"id": "cold-1", "text": "A customer asked to be forgotten. The owner erased them.", "caption": "A customer erased"},
+  {"id": "cold-1", "text": "The owner erased a demo customer: memory, voiceprint and consent.", "caption": "A customer erased"},
   {"id": "cold-2", "text": "The audit log shows who did it, and the signed chain checks out.", "caption": "On record, and verified"},
   {"id": "title", "text": "This is Prove the record. The bank and its customers are made up.", "caption": "Demo data"},
   {"id": "s-roles", "text": "First, a staff account with the supervisor and admin roles. It is not a superuser.", "caption": "Supervisor and admin, not superuser"},

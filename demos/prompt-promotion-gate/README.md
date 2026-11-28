@@ -46,11 +46,26 @@ Every model step uses the `claude` entry, `claude-haiku-5-5` (`deploy/providers.
 
 | Step | Requests | Tokens | Cost |
 |---|---|---|---|
-| 1 token count | 1 `count_tokens` | none generated | about $0 (token counting is a free endpoint, rate limited; check your plan) |
+| 1 token count | 1 `count_tokens` | none generated | near $0; whether token counting is billed is not confirmed here |
 | 2 held-out, red team | one live session test each, a few requests | not under `--budget`; logged in `results/session-live-requests.log` | under $0.01 (estimate) |
 | 3 gate, six checks with resamples | about 11k tokens (runbook) | hard cap 60,000 (`--budget`) | about $0.002; at most $0.03 at the cap |
 
 Total: under $0.05 per take. Book it in the demo spend ledger (`notes/sdd/reports/demo-spend.md`). The spend gate in `e2e/demo/spend_gate.py` covers chat and voice calls only, not these commands.
+
+## Exact commands (paid ones marked)
+
+All run from the worktree root. The spec runs exactly these, off camera, in this order.
+
+```sh
+diff prompts/front_door/v006.md prompts/front_door/v007.md
+sed -n '/<!-- frozen -->/,/<!-- \/frozen -->/p' prompts/front_door/v007.md
+# free: a frozen-line edit on a temp copy of prompts/ (the GUIDE, step 3, has the full command)
+# PAID, 1 count_tokens request: runbook step 1, as written there (the GUIDE, step 4)
+PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and held_out"   # PAID
+PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and red_team"   # PAID
+.venv/bin/python -m synapse.evals.promote front_door v007 --held-out pass --red-team pass   # PAID; each flag from its test's exit code
+git status --short prompts/
+```
 
 ## Prerequisites
 
@@ -58,10 +73,11 @@ Total: under $0.05 per take. Book it in the demo spend ledger (`notes/sdd/report
 - A throwaway worktree of main, with `.venv` linked from the main checkout. The spec refuses the main checkout:
 
   ```sh
-  git worktree add ~/synapse-run/gate-demo main
+  git worktree add --detach ~/synapse-run/gate-demo main
   ln -s ~/github_space/synapse/.venv ~/synapse-run/gate-demo/.venv
   ```
 
+- The spec refuses unless `.venv/bin/python` in that worktree imports `synapse` with `PROMPTS_ROOT` at the worktree's `prompts/`, so no write can reach the main checkout.
 - In that worktree, `front_door/v007` is still `candidate` with parent `v006` active, and `prompts/` is clean.
 - Narration clips: `scripts/demo_narration.sh prompt-promotion-gate`.
 
@@ -69,7 +85,7 @@ Total: under $0.05 per take. Book it in the demo spend ledger (`notes/sdd/report
 
 1. Approve the spend before the take (about $0.05, table above).
 2. After the take, read `$DEMO_OUT/prompt-promotion-gate/outputs.json` and decide about the worktree's `prompts/registry.json`:
-   - **Keep it as the real promotion**: runbook step 4. Commit it with the printed subject on a branch from that worktree, then rebuild the worker image and run the live recheck.
+   - **Keep it as the real promotion**: runbook step 4. In the worktree run `git switch -c prompts/front-door-v007` (it is detached), commit `prompts/registry.json` with the printed subject, then rebuild the worker image and run the live recheck.
    - **Throw it away**: `git -C ~/synapse-run/gate-demo checkout -- prompts/registry.json`, then `git worktree remove ~/synapse-run/gate-demo`.
 3. A re-take needs v007 back to `candidate`. Discard the registry change (step 2, second option) before it.
 

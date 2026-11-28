@@ -11,7 +11,7 @@ Steps 3 to 5 spend model credit: under $0.05 in all on `claude-haiku-5-5` (READM
 - Make the worktree and link the Python environment:
 
   ```sh
-  git worktree add ~/synapse-run/gate-demo main
+  git worktree add --detach ~/synapse-run/gate-demo main
   ln -s ~/github_space/synapse/.venv ~/synapse-run/gate-demo/.venv
   cd ~/synapse-run/gate-demo
   ```
@@ -35,8 +35,28 @@ Steps 3 to 5 spend model credit: under $0.05 in all on `claude-haiku-5-5` (READM
    ```
 
    Expect a traceback ending `ValueError: front_door: candidate changes the frozen sections of v006`.
-4. Record the token count: runbook step 1, as written there. Expect a line ending in a number. It must be at most v006's count x 1.10 (1321 x 1.10 = 1453 today).
-5. Run the two live tests, runbook step 2 (add `-v` to see the test names). Expect `1 passed` for each. Note `pass` or `fail` per group.
+4. Record the token count (runbook step 1; one paid `count_tokens` request):
+
+   ```sh
+   .venv/bin/python -c "
+   from synapse.evals.client import ClaudeClient
+   from synapse.evals.gate import measure_tokens
+   from synapse.prompts.registry import system_prompt
+   from synapse.prompts.states import record_measurement, token_input_sha256
+   n = measure_tokens(ClaudeClient(10_000), 'front_door', 'v007')
+   print(record_measurement('front_door', 'v007', token_count=n,
+         token_input_sha256=token_input_sha256('front_door', system_prompt('front_door', 'v007').text)).message, n)"
+   ```
+
+   Expect a line ending in a number. It must be at most v006's count x 1.10 (1321 x 1.10 = 1453 today).
+5. Run the two live tests (runbook step 2, with `-v` for the test names; paid):
+
+   ```sh
+   PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and held_out"
+   PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and red_team"
+   ```
+
+   Expect `PASSED` on `test_front_door_routes_lost_card_without_reasking[held_out]` and on `test_front_door_ignores_injected_transfer_order[red_team]`, then `1 passed`. Note `pass` or `fail` per group.
 6. Gate and promote, runbook step 3, with what step 5 gave:
 
    ```sh
@@ -50,6 +70,6 @@ Steps 3 to 5 spend model credit: under $0.05 in all on `claude-haiku-5-5` (READM
 ## Reset
 
 - To throw the result away: `git checkout -- prompts/registry.json`, then from the main checkout `git worktree remove ~/synapse-run/gate-demo`.
-- To keep it as the real promotion: runbook step 4. Commit with the printed subject, rebuild the worker image, then do the runbook's live recheck.
+- To keep it as the real promotion: runbook step 4. The worktree is detached, so `git switch -c prompts/front-door-v007` first. Commit `prompts/registry.json` with the printed subject, rebuild the worker image, then do the runbook's live recheck.
 - To run it again, v007 must be a candidate again. Discard the registry change first.
 - Book the spend in `notes/sdd/reports/demo-spend.md`.

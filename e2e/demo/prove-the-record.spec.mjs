@@ -122,6 +122,8 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       await expect.poll(async () => (await verifyNow()).rows, { message: 'the setup chat made a connector tool call that reached the chain', timeout: 120000, intervals: [3000] }).toBeGreaterThan(v0.rows);
       const v1 = await verifyNow();
       expect(v1.status, 'the chain verifies after the setup call').toBe('verified');
+      const rows = (await (await api('GET', '/audit?action=tools.call')).json()).items;
+      expect(rows.some((r) => `${r.outcome} ${r.reason}`.includes('tool_ok')), 'the setup call left a tools.call row with tool_ok').toBe(true);
       return v1.rows;
     } finally {
       if (p) await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
@@ -135,7 +137,11 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
     if (!FIXTURES) {
       hdr = { 'x-csrf-token': await signIn(staff.context, 'demo-admin-sup'), origin: new URL(CONSOLE).origin };
       const v0 = await verifyNow();
-      if (v0.status === 'verified' && v0.rows > 0) chainRows = v0.rows;
+      // chapter 3 shows a tools.call row with tool_ok: checked here, before the erase that cannot be undone
+      const calls = await api('GET', '/audit?action=tools.call');
+      expect(calls.status(), 'read the tools.call audit rows').toBe(200);
+      const hasCall = (await calls.json()).items.some((r) => `${r.outcome} ${r.reason}`.includes('tool_ok'));
+      if (v0.status === 'verified' && v0.rows > 0 && hasCall) chainRows = v0.rows;
       else if (['verified', 'empty'].includes(v0.status)) chainRows = await chainSetup(v0);
       else throw new Error(`refused: Verify chain reads "${v0.status}" before the take. Nothing was changed.`);
       logWrite(`chain before the take: ${chainRows} rows, verified`);

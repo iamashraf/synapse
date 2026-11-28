@@ -338,6 +338,7 @@ def _actor(who: Subject) -> str:
 
 
 _CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
+_ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")  # a name shaped like a user id or a staff id
 
 
 def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
@@ -351,7 +352,9 @@ def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None],
             return actor
         if actor not in seen:
             u = ctx.users.get_any(int(m[1]))
-            seen[actor] = u.name if u and sees(ctx, who.user, u) else actor
+            shown = u and sees(ctx, who.user, u)
+            # a name that reads like another actor's id keeps the stored id beside it
+            seen[actor] = (f"{u.name} ({actor})" if _ID_LIKE.fullmatch(u.name) else u.name) if shown else actor
         return seen[actor]
     return name
 
@@ -716,7 +719,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 log.error(json.dumps({"event": "bind_response_read_failed", "error_type": type(e).__name__}))
             if out is None:  # answer from what we hold (stamp unknown)
                 out = line_item({**current, "flow": body.flow, "version": body.version}, [], who, _namer(request, who))
-                out["by"] = who.user.name
+                out["by"] = _namer(request, who)(_actor(who), CHANNEL)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})
         return out
 

@@ -280,6 +280,13 @@ def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
     assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
 
 
+def test_a_name_that_reads_like_an_actor_id_keeps_the_id_beside_it(tmp_path):
+    env = Env(tmp_path)
+    env.app.state.ctx.users.add_user("u7", PW, "admin")
+    fake = env.session("u7")
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{fake.id}", channel="console", root=env.root, prompts_root=env.prompts)
+    assert fake.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u7 (u{fake.id})"
+
 def test_version_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
     env = Env(tmp_path)
     env.app.state.ctx.users.add_user("zed", PW, "superuser")

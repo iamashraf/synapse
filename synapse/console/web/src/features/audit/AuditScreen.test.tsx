@@ -34,13 +34,12 @@ describe('audit page', () => {
     expect(await screen.findByRole('heading', { name: 'Audit log', level: 1 })).toBeTruthy();
   });
 
-  it('shows a staff actor by name with the stored id as its title, and an unnamed actor as stored', async () => {
-    ok([{ ...row(1), actor: '19', actor_name: 'alice' }, { ...row(2), actor: 'worker', actor_name: null }]);
+  it('shows a staff actor by name with the stored id beside it, so a user named worker never reads as the worker', async () => {
+    ok([{ ...row(1), actor: '19', actor_name: 'worker' }, { ...row(2), actor: 'worker', actor_name: null }]);
     open();
     const table = await screen.findByRole('table', { name: 'Audit log' });
-    expect(within(table).getByText('alice').getAttribute('title')).toBe('19');
-    expect(within(table).queryByText('19')).toBeNull();
-    expect(within(table).getByText('worker')).toBeTruthy();
+    const actors = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]?.textContent);
+    expect(actors.sort()).toEqual(['worker', 'worker 19']);
   });
 
   it('shows Unknown for a refusal row whose time was unreadable and still lists the other rows', async () => {

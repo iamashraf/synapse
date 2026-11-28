@@ -80,6 +80,16 @@ def test_a_staff_actor_is_shown_by_name_and_found_by_id_or_name(tmp_path):  # mu
     assert by_name["total"] == 2 and by_id["total"] == 1
 
 
+def test_a_user_named_like_a_system_actor_keeps_their_id_beside_the_name(tmp_path):
+    e = plain(tmp_path)
+    e.app.state.ctx.users.add_user("worker", PW, "agent")
+    fake = e.app.state.ctx.users.find("worker")
+    for i, actor in enumerate((fake, "worker")):
+        e.app.state.ctx.audit.write(actor, "tools.canary_set", f"tool:t{i}", "success", reason="ok")
+    rows = {i["resource"]: (i["actor"], i["actor_name"]) for i in client(e, "superuser").get("/api/audit?action=tools.canary_set").json()["items"]}
+    assert rows == {"tool:t0": (str(fake), "worker"), "tool:t1": ("worker", None)}  # the page shows both, so they never read alike
+
+
 def test_a_name_is_shown_only_to_a_viewer_who_may_see_that_user(tmp_path):  # mutant: every user named (no visibility filter)
     e = plain(tmp_path)
     users = e.app.state.ctx.users

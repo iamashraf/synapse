@@ -14,6 +14,7 @@ from synapse.knowledge.passages import SHARED, Passage
 
 if TYPE_CHECKING:
     from synapse.knowledge.embed import Embedder
+    from synapse.knowledge.vectorcache import VectorCache
 
 TIER_AUDIENCES = {"unverified": ("public",), "verified": ("public", "verified")}
 STOPWORDS = frozenset(
@@ -46,6 +47,11 @@ class AnnParams(BaseModel):
 INDEX_TYPES = ("flat", "ivf", "hnsw")   # flat is the exact numpy search and the default
 
 
+def passage_text(p: Passage) -> str:
+    """What a passage is embedded and keyword-indexed as; the vector cache keys on it too."""
+    return f"{p.heading_path}\n{p.text}"
+
+
 def rrf(lists: list[list[tuple[Passage, float]]], k: int = 60) -> list[tuple[Passage, float]]:
     """Reciprocal rank fusion: sum of 1 / (k + rank) over the lists, ranks from 1."""
     scores: dict[str, float] = {}
@@ -59,10 +65,10 @@ def rrf(lists: list[list[tuple[Passage, float]]], k: int = 60) -> list[tuple[Pas
 
 class Index:
     def __init__(self, db: sqlite3.Connection, passages: list[Passage], embedder: "Embedder | None" = None,
-                 index_type: str = "flat", ann: AnnParams = AnnParams()):
+                 index_type: str = "flat", ann: AnnParams = AnnParams(), cache: "VectorCache | None" = None):
         if index_type not in INDEX_TYPES:
             raise ValueError(f"unknown index type: {index_type!r}")
-        self._index_type, self._ann, self._ann_cache = index_type, ann, {}
+        self._index_type, self._ann, self._ann_cache, self._cache = index_type, ann, {}, cache
         self._db = db
         self._passages = passages
         self._lock = threading.Lock()
@@ -76,30 +82,41 @@ class Index:
 
     @classmethod
     def build(cls, passages: list[Passage], embedder: "Embedder | None" = None, index_type: str = "flat",
-              ann: AnnParams = AnnParams()) -> "Index":
-        vectors = embedder.embed([f"{p.heading_path}\n{p.text}" for p in passages]) if embedder is not None else None   # passages get no instruction
-        return cls._load(list(passages), vectors, embedder, index_type, ann)
+              ann: AnnParams = AnnParams(), cache: "VectorCache | None" = None) -> "Index":
+        """With `cache`, only passages whose text it does not hold are embedded, and it then holds exactly these passages."""
+        texts = [passage_text(p) for p in passages]
+        cache = cache if embedder is not None else None
+        vectors = None if embedder is None else cache.vectors(texts, embedder.embed) if cache else embedder.embed(texts)   # passages get no instruction
+        index = cls._load(list(passages), vectors, embedder, index_type, ann, cache)
+        if cache:
+            cache.keep(texts, vectors)
+        return index
 
     @classmethod
-    def _load(cls, passages: list[Passage], vectors, embedder, index_type: str, ann: AnnParams) -> "Index":
+    def _load(cls, passages: list[Passage], vectors, embedder, index_type: str, ann: AnnParams,
+              cache: "VectorCache | None" = None) -> "Index":
         db = sqlite3.connect(":memory:", check_same_thread=False)
         db.execute("CREATE VIRTUAL TABLE fts USING fts5(body, audience UNINDEXED, scope UNINDEXED)")
         db.executemany(
             "INSERT INTO fts(rowid, body, audience, scope) VALUES (?, ?, ?, ?)",
-            [(i, f"{p.heading_path}\n{p.text}", p.audience, p.scope) for i, p in enumerate(passages)],
+            [(i, passage_text(p), p.audience, p.scope) for i, p in enumerate(passages)],
         )
         if embedder is not None:
             db.execute("CREATE TABLE vec(rowid INTEGER PRIMARY KEY, v BLOB NOT NULL)")
             db.executemany("INSERT INTO vec(rowid, v) VALUES (?, ?)",
                            [(i, np.asarray(v, dtype=np.float32).tobytes()) for i, v in enumerate(vectors)])
-        return cls(db, passages, embedder, index_type, ann)
+        return cls(db, passages, embedder, index_type, ann, cache)
 
     def without(self, doc_id: str) -> "Index":
         """A new index minus one document's passages, from the stored vectors: no embedding and no file read, so it cannot fail
         the way a rebuild can (a withdraw whose rollback failed). This index is left as it is."""
         keep = [i for i, p in enumerate(self._passages) if p.doc_id != doc_id]
         vectors = None if self._matrix is None else self._matrix[keep]
-        return Index._load([self._passages[i] for i in keep], vectors, self._embedder, self._index_type, self._ann)
+        passages = [self._passages[i] for i in keep]
+        index = Index._load(passages, vectors, self._embedder, self._index_type, self._ann, self._cache)
+        if self._cache and vectors is not None:
+            self._cache.keep([passage_text(p) for p in passages], vectors)   # the dropped document's vectors go too
+        return index
 
     def __len__(self) -> int:
         return len(self._passages)

@@ -138,7 +138,7 @@ class FakeCallState:
                           "step_type": "agent", "agent": "triage", "tier": "unverified", "state": "live",
                           "started_at": "2026-11-13T16:31:00Z", "step_entered_at": "2026-11-13T16:31:00Z",
                           "trace_id": trace_id, "transcript": [], "path": [], "graph_ref": {"flow": "lost_card_line", "version": "v001"},
-                          "ended_reason": None, "handled_by": []}
+                          "ended_reason": None, "ended_at": None, "handled_by": []}
         self.emit("call.started", id, line=line, flow="lost_card_line", version="v001", channel=channel)
 
     def step(self, id, step, event, step_type="agent"):
@@ -152,7 +152,7 @@ class FakeCallState:
         self.emit("call.transcript", id, who=who, text=text)
 
     def end(self, id, reason="hangup"):
-        self.calls[id].update(state="ended", ended_reason=reason)
+        self.calls[id].update(state="ended", ended_reason=reason, ended_at="2026-11-13T16:33:05Z")  # call-state's detail carries it
         self.emit("call.ended", id, reason=reason)
 
     def scenario(self, id=CALL):
@@ -166,7 +166,7 @@ class FakeCallState:
     async def list_calls(self, state="live", limit=50):
         self._go(("list", state))
         rows = [c for c in self.calls.values() if state == "all" or c["state"] == state]
-        return [{k: v for k, v in c.items() if k not in ("transcript", "path", "graph_ref", "ended_reason")} for c in rows][:limit]
+        return [{k: v for k, v in c.items() if k not in ("transcript", "path", "graph_ref", "ended_reason", "ended_at")} for c in rows][:limit]
 
     async def get_call(self, id):
         self._go(("get", id))

@@ -66,7 +66,13 @@ def mask_capped(text: str) -> str:
     return mask_text(text)[:TEXT_MAX]
 
 
+def mask_doc_capped(text: str) -> str:
+    """mask_capped for a document's title and preview (staff-facing, written by staff): a plain year stays readable."""
+    return mask_display(text, years=True)[:TEXT_MAX]
+
+
 Masked = Annotated[str, AfterValidator(mask_capped)]
+DocMasked = Annotated[str, AfterValidator(mask_doc_capped)]
 Safe = Annotated[str, _Safe(None)]  # a bare marker: check_models refuses it (no pattern)
 
 
@@ -91,7 +97,7 @@ def safe(pattern: str, *, lenient: bool = False, mask: bool = False):
 def _bare_str(ann) -> bool:
     if typing.get_origin(ann) is Annotated:
         base, *meta = typing.get_args(ann)
-        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func is mask_capped for m in meta):
+        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func in (mask_capped, mask_doc_capped) for m in meta):
             return False
         return _bare_str(base)
     if ann is str:

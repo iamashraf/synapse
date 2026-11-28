@@ -312,6 +312,23 @@ describe('call detail', () => {
     expect(await screen.findByText('Call ended')).toBeTruthy();
   });
 
+  const callLength = () => within(screen.getByRole('region', { name: 'Details' })).getByText('Call length').nextElementSibling?.textContent;
+  it('an ended call is as long as it ran: start to end, not start to the last step', async () => {
+    await open('g8c4'); // started 900 s ago, last step 700 s ago, ended 640 s ago
+    expect(callLength()).toBe('04:20');
+  });
+
+  it('an older ended row without an end time falls back to its last step', async () => {
+    await open('h9d5');
+    expect(callLength()).toBe('01:40');
+  });
+
+  it('a call that ends while open stops at its end time', async () => {
+    await open('a210'); // started 14:00:11, last step 14:01:31
+    source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
+    await waitFor(() => { expect(callLength()).toBe('02:49'); });
+  });
+
   it('words the end of a chat as a chat, not a call', async () => {
     await open('k1c7');
     expect(screen.queryByText('Chat ended')).toBeNull();

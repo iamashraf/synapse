@@ -27,7 +27,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .calls_api import Stamp, _trace
 from .errors import ApiError
-from .masking import Masked, safe
+from .masking import DocMasked, safe
 from .names import APPROVER, approver_name
 from .throttle import RateLimit
 
@@ -87,7 +87,7 @@ class ApproveIn(ConfirmIn):
 
 class Item(BaseModel):
     id: safe(DOC_ID.pattern)
-    title: Masked
+    title: DocMasked
     audience: Literal["public", "verified"]
     effective_date: safe(r"\d{4}-\d\d-\d\d")
     chars: int = Field(ge=0, le=10**8)
@@ -100,7 +100,7 @@ class Item(BaseModel):
 class Detail(Item):
     approved_by: safe(APPROVER.pattern)
     sections: int = Field(ge=0, le=10**6)
-    preview: Masked
+    preview: DocMasked
     withdrawn_by: safe(APPROVER.pattern) | None = None
     withdrawn_at: Stamp = None
     superseded_by: safe(DOC_ID.pattern) | None = None   # a withdrawn document: the edition that replaced it

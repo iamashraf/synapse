@@ -77,6 +77,7 @@ interface WallCall {
   readonly channel?: 'voice' | 'chat';
   readonly state?: 'live' | 'ended';
   readonly endedReason?: string;
+  readonly endedAgo?: number;
   readonly startedAgo: number;
   readonly enteredAgo: number;
   readonly traced?: 'both' | 'id';
@@ -89,6 +90,7 @@ const wallItem = (w: WallCall, index: number): CallSummary => ({
   tier: w.tier ?? 'unverified', state: w.state ?? 'live', startedAt: ago(w.startedAgo), stepEnteredAt: ago(w.enteredAgo),
   traceId: w.traced === undefined ? null : hex32(0xa00 + index),
   endedReason: w.endedReason ?? null,
+  endedAt: w.endedAgo === undefined ? null : ago(w.endedAgo),
   can: ['calls.read', 'calls.watch'],
 });
 
@@ -117,11 +119,11 @@ const wallCalls: readonly WallCall[] = [
   { id: 'k1c7', channel: 'chat', line: 'main', flow: 'card-lost', version: 'v002', step: 'ask_card', stepType: 'collect', agent: null, startedAgo: 60, enteredAgo: 20,
     transcript: [turn(55, 'caller', 'Hi, I lost my card.'), turn(50, 'agent', 'Sorry to hear that. Which card is it?')], path: [visit(58, 'greet', 'start'), visit(20, 'ask_card', 'done')] },
   { id: 'f7b3', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_01', stepType: 'say', agent: null, startedAgo: 12, enteredAgo: 12 },
-  { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', endedReason: 'hangup', startedAgo: 900, enteredAgo: 700, traced: 'both',
+  { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', endedReason: 'hangup', startedAgo: 900, enteredAgo: 700, endedAgo: 640, traced: 'both',
     transcript: [turn(890, 'caller', 'Thanks, that is all.')], path: [visit(895, 'greet', 'start'), visit(700, 'finish', 'no')] },
   { id: 'h9d5', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'closed', startedAgo: 1200, enteredAgo: 1100,
     transcript: [turn(1190, 'caller', 'Thank you.')], path: [visit(1195, 'step_01', 'start'), visit(1100, 'step_40', 'failed')] },
-  { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400,
+  { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400, endedAgo: 1310,
     transcript: [turn(1490, 'caller', 'Hello?')], path: [visit(1495, 'step_01', 'start'), visit(1400, 'step_40', 'done')] },
   // long-text: a 60-character step, a 40-character agent id, an 80-character unbroken word, a long agent turn
   { id: 'long-text-1', line: 'long-line', flow: 'long-names', version: 'v001', step: LONG_STEP, stepType: 'agent', agent: LONG_AGENT, startedAgo: 200, enteredAgo: 30, traced: 'both',
@@ -147,8 +149,8 @@ export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index
 }));
 
 /** The contract's snake_case wire shape of a call (the fixture transport and the fixture event source send it). */
-export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, ...rest }: CallSummary) => ({
-  ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason,
+export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, endedAt, ...rest }: CallSummary) => ({
+  ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason, ended_at: endedAt,
 });
 export const wireCallList = (list: CallList) => ({ ...list, items: list.items.map(wireCall) });
 export const wireCallDetail = ({ traceRef, traceUrl, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, trace_url: traceUrl, graph_ref: graphRef });

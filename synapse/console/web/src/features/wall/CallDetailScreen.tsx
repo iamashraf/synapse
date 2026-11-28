@@ -110,6 +110,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
   const currentIndex = ended || call.step === null ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
   const started = timeMs(call.startedAt);
   const entered = timeMs(call.stepEnteredAt);
+  const end = timeMs(call.endedAt) ?? entered; // an older ended row has no end time: its last step stands in
 
   const facts = (
     <Panel title={m.factsTitle}>
@@ -123,7 +124,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
         <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
+        <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (end === null ? <span className="muted">{m.none}</span> : <Timer seconds={(end - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} hint={call.traceRef === null} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} hint />}

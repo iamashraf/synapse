@@ -120,6 +120,16 @@ def test_unknown_keys_dropped_and_text_masked(env, up):
         assert s not in t
 
 
+def test_a_year_in_a_title_or_preview_stays_readable_and_secrets_around_it_do_not(env, up):
+    up.routes[("GET", "/documents")] = (200, {"documents": [{**ITEM, "title": "Card fees (2025 edition, superseded)"}]})
+    up.routes[("GET", "/documents/wire-fees")] = (200, {**DETAIL, "title": "Card fees (PIN 2025)", "preview": "replace the 2025 edition.\ncard ending 1985, 4111 1111 1111 1111\nthe 2024 card ending 2023"})
+    assert env.admin.get("/api/documents").json()["documents"][0]["title"] == "Card fees (2025 edition, superseded)"
+    d = env.admin.get("/api/documents/wire-fees").json()
+    assert d["title"] == "Card fees (PIN [number withheld])"
+    assert d["preview"].startswith("replace the 2025 edition.\n") and "1985" not in d["preview"] and "4111" not in d["preview"]
+    assert "2024" not in d["preview"] and "2023" not in d["preview"]  # a line with a card run keeps every number withheld (failing safe)
+
+
 def test_bad_ids_are_404_without_calling_upstream(env, up):
     n = len(up.seen)
     for bad in ("..%2Fx", "A", "x" * 60, "a.b", "%00"):

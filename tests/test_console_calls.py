@@ -12,7 +12,7 @@ from synapse.console.callstate_client import CallStateDown, HttpCallState
 
 ITEM = {"id", "channel", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
         "trace_id", "can"}
-DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason"}
+DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason", "ended_at"}
 
 
 # ---- the client ---------------------------------------------------------------------------------------------------
@@ -108,6 +108,14 @@ def test_detail_shape_and_trace_ref(tmp_path):
     assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
     u = env.sup.get(f"/api/calls/{CALL2}").json()
     assert u["trace_id"] is None and u["trace_ref"] is None and u["ended_reason"] is None
+
+
+def test_an_ended_call_carries_its_real_end_time_and_a_live_one_none(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)  # last step 16:31:30, ended 16:33:05: the length is the end, not the last step
+    env.cs.start(CALL2)
+    assert env.sup.get(f"/api/calls/{CALL}").json()["ended_at"] == "2026-11-13T16:33:05Z"
+    assert env.sup.get(f"/api/calls/{CALL2}").json()["ended_at"] is None
 
 
 def test_a_chat_call_keeps_its_channel_in_list_and_detail(tmp_path):
@@ -297,7 +305,8 @@ def test_extra_upstream_fields_are_ignored(tmp_path):
     env = calls_env(tmp_path)
     env.cs.start(CALL)
     env.cs.calls[CALL].update(deadline_in=5, ended_at="x")
-    assert set(env.sup.get(f"/api/calls/{CALL}").json()) == DETAIL
+    d = env.sup.get(f"/api/calls/{CALL}").json()
+    assert set(d) == DETAIL and d["ended_at"] is None  # a malformed end time is format-checked to null
 
 
 def test_a_100k_hostile_transcript_line_is_bounded_in_time_and_masked_or_capped(tmp_path):

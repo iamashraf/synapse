@@ -169,6 +169,21 @@ describe('chat', () => {
     await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
   });
+  it.each([
+    ['refused', 'Message not sent', 'shield', 'Check it for private details such as card numbers'],
+    ['unavailable', 'We could not reach chat', 'wifi', 'Your message was not sent'],
+  ] as const)('a %s send is titled for what happened, with its own icon: a refusal is not a connection error', async (code, title, icon, text) => {
+    const { transport, user, open } = setup();
+    open('chat');
+    transport.send.mockRejectedValueOnce(new TransportError(code));
+    await user.type(screen.getByLabelText('Message'), 'my card is 4929 3847 5566 7788');
+    await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('b')?.textContent).toBe(title);
+    expect(alert).toHaveTextContent(text);
+    expect(alert.querySelector('use')?.getAttribute('href')).toBe(`#i-${icon}`);
+    expect(alert.classList.contains('danger')).toBe(code === 'unavailable');
+  });
   it('the log is a polite live region and shows the typing row, messages and the inactivity warning', async () => {
     const { emit, open, user } = setup();
     open('chat');

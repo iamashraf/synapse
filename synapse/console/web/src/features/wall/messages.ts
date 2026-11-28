@@ -14,7 +14,7 @@ export const messages = {
   filters: { all: 'All', live: 'Live', ended: 'Ended' },
   columns: { call: 'Call', channel: 'Type', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Time', inStep: 'In step', verification: 'Verification' },
   inStepTitle: 'Time in the current step',
-  endedTitle: 'Time from start to the last step',
+  endedTitle: 'How long the call ran',
   none: '-',
   unknownTier: 'Unknown',
   ended: 'Ended',

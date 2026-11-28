@@ -1,6 +1,6 @@
 /** Plays the demo path with no gateway. Built only under VITE_FIXTURES; the production build drops this module. */
 import { FALLBACK_LINES } from './lines';
-import type { CallerTransport, DemoPhone, From, SecretKind, TransportEvent } from './types';
+import { TransportError, type CallerTransport, type DemoPhone, type From, type SecretKind, type TransportEvent } from './types';
 
 /** The code the fixture phone shows and the fixture accepts. */
 export const FIXTURE_CODE = '482913';
@@ -66,6 +66,8 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       return Promise.resolve();
     },
     send(text) {
+      if (/\d{12}/.test(text.replace(/[\s-]/g, ''))) return Promise.reject(new TransportError('refused')); // a card number: the gateway refuses it unsent
+      if (/^offline$/i.test(text.trim())) return Promise.reject(new TransportError('unavailable')); // shows the connection error
       say('you', text);
       if (/person|human|agent/i.test(text)) {
         assistant(SAY.handoff, () => {

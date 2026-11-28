@@ -109,6 +109,7 @@ class CallDetail(CallItem):
     path: list[PathItem]
     graph_ref: GraphRef | None = None
     ended_reason: Reason = None
+    ended_at: Stamp = None  # null while live, and on an older ended row that has none
 
 
 ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")

@@ -20,7 +20,7 @@ class Specialist:
 
 
 SPECIALISTS: tuple[Specialist, ...] = (
-    Specialist("lost_card", "lost or stolen cards", "synapse.workers.lost_card:LostCard", "strong_verified",
+    Specialist("lost_card", "cards, balances and recent transactions", "synapse.workers.lost_card:LostCard", "strong_verified",
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
                          "open_dispute", "request_order_card", "confirm_order_card", "order_card"}),
                # 7e ruling (spec C2): blocking a card is protective, so an enrolled voice match is enough for it; account data,

@@ -217,6 +217,9 @@ def test_front_door_v007_is_shared_rules_then_its_own_text():
 
 def test_front_door_v007_changes_only_the_tools_section_of_v006_by_one_added_line():
     old, new = (read_bytes("front_door", v).decode() for v in ("v006", "v007"))
+    team, wider = "lost_card, for lost or stolen cards;", "lost_card, for cards, balances and recent transactions;"
+    assert team in old and wider in new  # v007 also widens lost_card's team line (balance-line fix)
+    old = old.replace(team, wider)
     a, b = _sections(old), _sections(new)
     assert a.keys() == b.keys() == {"Role", "Tools"}
     assert a["Role"] == b["Role"] and frozen_sections(old) == frozen_sections(new)

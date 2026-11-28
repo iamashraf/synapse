@@ -887,7 +887,7 @@ def test_two_step_handoff_commits_on_join(env):
     assert record(c, call)["active"] == "front_door"  # requested, not yet joined
     assert joined(c, call, "lost_card").status_code == 200
     r = record(c, call)
-    assert r["active"] == "lost_card" and r["hops"] == 1 and r["intent"] == "lost or stolen cards"
+    assert r["active"] == "lost_card" and r["hops"] == 1 and r["intent"] == "cards, balances and recent transactions"
     assert [(a["action"], a["outcome"], a["reason"]) for a in map(json.loads, audit.read_text().splitlines())][-2:] == \
         [("handoff", "allowed", "lost_card"), ("joined", "allowed", "lost_card")]
 
@@ -1043,7 +1043,7 @@ def test_joined_front_door_clears_the_intent(env):
     c, _, _ = env
     call = mk(c)
     to_specialist(c, call)
-    assert record(c, call)["intent"] == "lost or stolen cards"
+    assert record(c, call)["intent"] == "cards, balances and recent transactions"
     to_specialist(c, call, "front_door")
     assert record(c, call)["intent"] == "" and record(c, call)["active"] == "front_door"
 

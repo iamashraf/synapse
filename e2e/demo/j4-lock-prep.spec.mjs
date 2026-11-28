@@ -35,12 +35,17 @@ test('j4-lock-prep a date-of-birth lock on the demo customer, for j4', async ({ 
       const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
       if (await tab.count()) await tab.click();
       await page.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Lost or stolen card' }).click();
-      await expect(page.getByLabel('Customer ID', { exact: true }), 'the assistant asks for the customer ID').toBeVisible({ timeout: 120000 });
+      const idField = page.getByLabel('Customer ID', { exact: true });
+      if (!(await idField.waitFor({ state: 'visible', timeout: 45000 }).then(() => true, () => false))) { // the assistant may first ask "Is that okay?": say yes once
+        await page.locator('#msg').fill('Yes, please.');
+        await page.keyboard.press('Enter');
+      }
+      await expect(idField, 'the assistant asks for the customer ID').toBeVisible({ timeout: 120000 });
       await page.locator('#secret').fill(cid);
       await page.keyboard.press('Enter');
       for (let tries = 0; tries < 3; tries += 1) {
         const dob = page.getByLabel('Date of birth', { exact: true });
-        if (!(await dob.isVisible({ timeout: 60000 }).catch(() => false))) break; // the chat stopped asking (3 misses end the check)
+        if (!(await dob.waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false))) break; // isVisible() does not wait // the chat stopped asking (3 misses end the check)
         const said = await page.locator('.msg.bot').count();
         await page.locator('#secret').fill(WRONG);
         await page.keyboard.press('Enter');

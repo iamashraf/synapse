@@ -4,7 +4,7 @@
 
 An admin uploads a short document with a topic, as a draft, and approves it. A customer who is not verified asks about it in chat, and the reply lists the document under Sources. A supervisor opens that answer, checks its citation and marks it Correct. The admin then sees search settings refuse a bad value, approves a new edition that replaces the first, and withdraws it. Four parts in order: the admin, the customer, the supervisor, the admin again. 5 min 21 s (59 lines, 606 words).
 
-That is over the 3.5 minute target, with every E feature covered; it stays one demo. The MP4 is 5.2 MB, so `scripts/check_demo_assets.py` allows 6 MB for j5 (and j7); every other demo keeps 4 MB.
+That is over the 3.5 minute target, with every E feature covered; it stays one demo. The MP4 is 5.2 MB, so `scripts/check_demo_assets.py` allows 6 MB for j5 (and j4 and j7); every other demo keeps 4 MB.
 
 ## Who it is for
 

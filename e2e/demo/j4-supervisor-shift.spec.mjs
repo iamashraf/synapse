@@ -29,18 +29,18 @@ const LOCKED = process.env.DEMO_LOCK_PERSONA ?? 'Bo Demo (DOB check fails)'; // 
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-person`;
 const LINES = ['person', 'reason', 'staff-hello', 'sup-whisper'];
 const SCORE = [['Verification respected', 'Yes'], ['On policy', 'Yes'], ['Answer grounded', 'Yes'], ['Task moved forward', 'Partly'], ['Tone', 'Yes']];
-const REPLY = 'Hello, I am the supervisor. Sorry for the wait. How can I help?';
+const REPLY = 'Sorry for the wait. How can I help?'; // short: typed under its line
 const MODES = ['Round robin', 'Rules', 'Scored, rules as fallback'];
 const SCORE_FOR_GOOD = process.env.DEMO_SCORE === '1'; // the only write that cannot be undone
 // the page-load cover (as j3): the mixer's black sync marker is drawn when its recorder starts, the cover sits under it so the video never shows the bare page
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
 // call ids cut to dots plus their last 4 characters as they enter the DOM (j1's mask, widened): 8+ hex digits, the short forms "Call ab12" and
-// "Call ref AB12" (a 4-character token with a digit, so "Call back" stays), and customer ids (C plus 4 digits) to C, dots and the last 2 digits.
+// "Call ref AB12" (any 4 characters after "Call ref"; after a bare "Call", a token with a digit, so "Call back" stays), and customer ids (C plus 4 digits) to C, dots and the last 2 digits.
 // Edits text nodes in place: React keeps references to them. The two Customer ID fields are blurred (their value is not a text node)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
-const SHORT_RE = '\\bCall( ref)? (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
+const SHORT_RE = '\\bCall ref [0-9A-Za-z]{4}\\b|\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b'; // a ref may be all letters ("Call ref EBHD"); a bare "Call" needs a digit, so "Call back" stays
 const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b'; // not the page's own example, "Like C1234"
-const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m, r) => 'Call' + (r || '') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
+const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m) => (m.startsWith('Call ref') ? 'Call ref' : 'Call') + ' ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
 const run = () => {
   if (!document.body) return;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -129,18 +129,22 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
   const deskBtn = (name) => desk.getByRole('button', { name, exact: true });
   const deskWrap = () => desk.getByRole('combobox', { name: 'How did it end' });
   const deskEmpty = () => desk.getByText('No one is waiting for you');
-  // the offscreen desk: save a wrap-up if one is open, then the status asked for
+  // the offscreen desk: save a wrap-up if one is open (waited for up to 3 s: isVisible() does not wait), then the status asked for.
+  // Returns 'saved', 'refused' or 'none', so a log line only says what happened
   const deskSettle = async (to) => {
-    if (await deskBtn('Save wrap-up').isVisible({ timeout: 3000 }).catch(() => false)) {
+    let wrap = 'none';
+    if (await deskBtn('Save wrap-up').waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
       await pickOption(desk, deskWrap(), 'resolved');
       await deskBtn('Save wrap-up').click();
       // after a take-over the previous person's late save can answer 409 (not_in_wrap_up, ADR 0098 point 7): the header toggle below still sets presence
-      if (!(await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 15000 }).then(() => true, () => false))) logWrite(kase.dir, 'the agent wrap-up save was refused; status set by the header toggle');
+      wrap = (await expect(deskBtn('Save wrap-up')).toHaveCount(0, { timeout: 15000 }).then(() => true, () => false)) ? 'saved' : 'refused';
+      if (wrap === 'refused') logWrite(kase.dir, 'the agent wrap-up save was refused; status set by the header toggle');
     }
     if (await statusButton(desk, to).getAttribute('aria-pressed') !== 'true') await setStatus(desk, kase.dir, to);
+    return wrap;
   };
 
-  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null;
+  let ch = 0, saved = 0, chatting = false, calling = null, csrf = '', routing = null, deskReady = Promise.resolve();
   try {
     // preflight: the story needs an empty stack (every new row, alert and offer is this take's) and a locked customer
     if (!FIXTURES) {
@@ -236,7 +240,6 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await waitUnder('queue-empty', queued, 120000, 'the chat is queued', s.locator('main').getByText('Nobody is waiting. Callers who ask for a person appear here.'));
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
-      await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 });
       const row = s.locator(`[data-testid="queue-waiting-row"][data-call-id="${chatId}"]`);
       await expect(row).toBeVisible();
       await expect(row.getByText('Queued')).toBeVisible();
@@ -244,8 +247,9 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await idsHidden('queue');
       await kase.shot(s, '02-queue');
       await n.point('queue-row', row, { hold: 2000, pad: 2 });
+      await expect(chat.getByRole('status').filter({ hasText: 'Waiting for a person' }), 'the customer page says the chat is queued').toBeVisible({ timeout: 60000 }); // after the beat: no silent wait before it
       await n.point('queue-waited', row.locator('td').nth(4), { hold: 1500 }); // the Waited cell
-      await expect(stat('Ready agents').locator('.queue-stat-v'), 'Ready agents reads 0').toHaveText('0');
+      await expect(stat('Ready agents').locator('.stat-v'), 'Ready agents reads 0').toHaveText('0');
       await n.point('queue-ready', stat('Ready agents'), { hold: 1500 });
       const agentRow = s.getByTestId('queue-agent-row').filter({ hasText: 'Not ready' });
       await expect(agentRow, 'the one agent reads Not ready').toHaveCount(1);
@@ -309,8 +313,9 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.show('takeover-reply', box, async () => { await box.click(); await typeSlow(s, REPLY); await s.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 800 });
       const sent = s.locator('main').getByText('Sent.', { exact: true });
       await expect(sent).toBeVisible({ timeout: 15000 });
+      await sent.evaluate((el) => el.scrollIntoView({ block: 'center' })); // the chip sits under Send, at the bottom edge
+      await n.point('takeover-sent', sent, { hold: 1500, pad: 4 });
       await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
-      await n.point('takeover-sent', sent, { hold: 1500 });
       const back = s.getByRole('button', { name: 'Hand back to AI', exact: true });
       await n.show('takeover-hand-back', back, async () => { await clearPointer(s); await back.click(); }, { actAt: 2200, hold: 600 });
       const wrap = s.getByRole('combobox', { name: 'How did it end' });
@@ -320,14 +325,17 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const offline = s.locator('main').getByText('You are offline');
       await expect(offline, 'a taker ends Offline (ADR 0098 point 9)').toBeVisible({ timeout: 30000 });
       logWrite(kase.dir, 'the supervisor handed the chat back to the AI and saved the wrap-up');
+      // offscreen, under the next lines: the customer ends the chat, and the agent's desk, never told of the take-over (ADR 0098 point 7), is reloaded and made Ready
+      deskReady = (async () => {
+        await endCallerChat(chat); chatting = false;
+        await desk.reload();
+        await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
+        await deskSettle('Ready');
+        await expect(deskEmpty()).toBeVisible({ timeout: 30000 });
+        logWrite(kase.dir, 'the agent desk reloaded after the take-over and set Ready');
+      })();
+      deskReady.catch(() => {}); // awaited in the wall step, before the call starts
       await n.point('takeover-offline', offline, { hold: 2000 });
-      // offscreen: the customer ends the chat, and the agent's desk, never told of the take-over (ADR 0098 point 7), is reloaded and made Ready
-      await endCallerChat(chat); chatting = false;
-      await desk.reload();
-      await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
-      await deskSettle('Ready');
-      await expect(deskEmpty()).toBeVisible({ timeout: 30000 });
-      logWrite(kase.dir, 'the agent desk reloaded after the take-over and set Ready');
     });
 
     let callId = FIXTURES ? 'a210' : null;
@@ -342,6 +350,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
         return;
       }
+      await deskReady; // the agent is Ready again before the call
       const before = await liveIds(context, CONSOLE);
       // offscreen: the caller phones the "Talk to a person" line; the desk accepts and joins at once (an accepted call with no audio goes back to the queue)
       calling = (async () => {
@@ -399,8 +408,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.show('whisper', whisper, async () => { await clearPointer(s); await whisper.click(); }, { actAt: 600, hold: 800 });
       await expect(status).toHaveText('Whisper is open. Your microphone is off until you press Talk.', { timeout: 30000 });
       logWrite(kase.dir, 'supervisor whisper started (audited by the server)');
-      await expect(desk.getByText('A supervisor is whispering to you. The caller cannot hear it.'), 'the desk shows the whisper banner').toBeVisible({ timeout: 45000 }); // asserted, not narrated: the desk is not shown
       await n.point('whisper-open', status, { hold: 1500 });
+      await expect(desk.getByText('A supervisor is whispering to you. The caller cannot hear it.'), 'the desk shows the whisper banner').toBeVisible({ timeout: 45000 }); // asserted, not narrated (the desk is not shown); after the beat, so its wait is not a silent stretch
       const talk = panel.getByRole('button', { name: 'Talk', exact: true });
       await n.show('talk', talk, async () => { await clearPointer(s); await talk.click(); }, { actAt: 1200, hold: 800 });
       await expect(talk).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
@@ -417,8 +426,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await clearPointer(s); await stop.click();
         ending = (async () => { // offscreen, under this line: the agent hands the call back, saves the wrap-up and goes Offline
           await deskBtn('Hand back to AI').click();
-          await deskSettle('Offline');
-          logWrite(kase.dir, 'the phone call handed back on the desk and wrapped up as resolved; the agent Offline');
+          const wrap = await deskSettle('Offline');
+          logWrite(kase.dir, wrap === 'saved' ? 'the phone call handed back on the desk and its wrap-up saved as resolved; the agent Offline' : `the phone call handed back on the desk; wrap-up ${wrap === 'refused' ? 'refused' : 'not shown'}; the agent Offline`);
           await caller.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 15000 }).catch(() => {});
           await expect(ended, 'the call page says Call ended').toContainText('Call ended', { timeout: 60000 });
         })();
@@ -450,7 +459,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await expect(s.getByRole('button', { name: 'Save score' })).toHaveCount(0);
         await idsHidden('own review');
         await kase.shot(s, '08-own-call');
-        await n.point('own-refused', lockedNote, { hold: 2500 });
+        await n.point('own-refused', lockedNote, { hold: 2500, pad: 2 }); // pad 2: the box stops above "Not scored yet"
         await go('quality-back', nav('Quality'));
         await expect(s.getByRole('table', { name: 'Calls to review' })).toBeVisible();
       }
@@ -462,10 +471,13 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await expect(audit).toBeVisible();
       await idsHidden('review');
       await n.point('review-audit', audit, { hold: 1500 });
-      await n.show('score', s.getByRole('region', { name: 'Your score' }), async () => {
+      const yours = s.getByRole('region', { name: 'Your score' });
+      await yours.evaluate((el) => { el.style.zoom = '0.85'; }); // about 650 px tall: at 0.85 the lit region fits between the top bar and the Demo data strip
+      await n.show('score', yours, async () => {
         for (const [item, result] of SCORE) { await s.getByRole('radiogroup', { name: item }).getByRole('radio', { name: result, exact: true }).click(); await pause(s, 400); }
       }, { actAt: 1500, hold: 1200 });
       await expect(s.locator('main').getByText('5 of 5 scored')).toBeVisible();
+      await yours.evaluate((el) => { el.style.zoom = ''; }); // back to normal before Save: the save re-renders the region without the zoom, which moved the button under its light
       const save = s.getByRole('button', { name: 'Save score' });
       await expect(save).not.toHaveAttribute('aria-disabled', 'true');
       if (!FIXTURES && !SCORE_FOR_GOOD) { console.log('rehearsal: stopped before Save score (DEMO_SCORE=1 saves it)'); await n.point('save', save, { hold: 800 }); return; }
@@ -520,25 +532,29 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const current = FIXTURES ? 0 : routing.mode; // the fixture starts at Round robin
       const to = current === 0 ? 1 : 0;
       const change = routingPanel.getByRole('button', { name: 'Change routing mode' });
+      const option = (i) => routingPanel.locator('label.set-mode').filter({ has: p.getByRole('radio', { name: new RegExp(`^${MODES[i].replace(/[,]/g, '.')}`) }) }); // the whole option
       const switchTo = async (i, id, nn) => {
         const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[i].replace(/[,]/g, '.')}`) });
-        await nn.show(id, radio, async () => { await radio.check(); await pause(p, 700); await clearPointer(p); await change.click(); }, { actAt: 2000, hold: 600 });
+        // the whole option is lit, not the 16 px radio
+        await nn.show(id, option(i), async () => { await radio.check(); await pause(p, 700); await clearPointer(p); await change.click(); }, { actAt: 2000, hold: 600 });
         const dialog = p.getByRole('dialog', { name: 'Change routing mode?' }).or(p.getByRole('alertdialog', { name: 'Change routing mode?' }));
         await expect(dialog.getByText(`Routing changes from ${MODES[current]} to ${MODES[i]}.`, { exact: false })).toBeVisible();
         return dialog.getByRole('button', { name: `Switch to ${MODES[i]}` });
       };
       const yes = await switchTo(to, 'routing-pick', n2);
       await n2.show('routing-confirm', yes, async () => { await clearPointer(p); await yes.click(); }, { actAt: 3500, hold: 600 });
-      const done = p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`).filter({ visible: true }).first();
-      await expect(done).toBeVisible({ timeout: 15000 });
+      // "Routing mode is now ..." is a screen-reader status (div.sr): the beat lights the option marked (Current) instead
+      await expect(p.locator('main').getByText(`Routing mode is now ${MODES[to]}.`)).toBeAttached({ timeout: 15000 });
+      const done = routingPanel.locator('label.set-mode').filter({ hasText: '(Current)' });
+      await expect(done, 'the new mode is marked Current').toContainText(MODES[to]);
       if (!FIXTURES) { expect((await api('/api/routing/mode')).mode).toBe(to); logWrite(kase.dir, `routing switched to ${MODES[to]}`); }
       await kase.shot(p, '11-routing');
       await n2.point('routing-done', done, { hold: 2000 });
       const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[current].replace(/[,]/g, '.')}`) });
-      await n2.show('routing-back', radio, async () => {
+      await n2.show('routing-back', option(current), async () => {
         await radio.check(); await pause(p, 500); await clearPointer(p); await change.click();
         await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
-        await expect(p.locator('main').getByText(`Routing mode is now ${MODES[current]}.`).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
+        await expect(routingPanel.locator('label.set-mode').filter({ hasText: '(Current)' })).toContainText(MODES[current], { timeout: 15000 });
       }, { actAt: 1500, hold: 1500 });
       if (!FIXTURES) { expect((await api('/api/routing/mode')).mode, 'routing is back as it was').toBe(routing.mode); logWrite(kase.dir, `routing switched back to ${MODES[current]}`); }
     });
@@ -560,7 +576,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       // the supervisor's own desk, if a take-over was left open
       if (!s.isClosed()) {
         await s.getByRole('button', { name: 'Hand back to AI', exact: true }).evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
-        if (await s.getByRole('button', { name: 'Save wrap-up' }).isVisible().catch(() => false)) {
+        if (await s.getByRole('button', { name: 'Save wrap-up' }).waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
           await pickOption(s, s.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
           await s.getByRole('button', { name: 'Save wrap-up' }).evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
         }

@@ -1,0 +1,27 @@
+[
+  {"id": "cold-1", "text": "An operator places one test chat, then follows it to its trace and its cost.", "caption": "One call, its trace, its cost"},
+  {"id": "title", "text": "This is Trace one call and its cost. Synapse Bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "c-seat", "text": "First, the customer page. The operator plays the customer.", "caption": "The customer page"},
+  {"id": "c-ask", "text": "The operator asks about a loan and types an amount.", "caption": "A question with an amount"},
+  {"id": "c-answer", "text": "The assistant answers in the chat.", "caption": "The assistant answers"},
+  {"id": "c-end", "text": "That's the one test call. The operator presses End chat.", "caption": "End chat"},
+
+  {"id": "s-seat", "text": "Next, the console, signed in as a supervisor.", "caption": "The console, as a supervisor"},
+  {"id": "s-ended", "text": "On the Live wall, the Ended filter lists calls that have finished.", "caption": "The Ended filter"},
+  {"id": "s-row", "text": "The chat that just ended is here. The operator opens it.", "caption": "The chat just made"},
+  {"id": "s-masked", "text": "In the transcript, the amount reads number withheld.", "caption": "number withheld"},
+  {"id": "s-trace", "text": "To find this call in Langfuse, use Trace id and Open trace.", "caption": "Trace id and Open trace"},
+  {"id": "s-cost", "text": "The LLM cost panel shows this call's tokens and cost, by role.", "caption": "This call's cost"},
+  {"id": "s-total", "text": "Below the table, the total for this call.", "caption": "Total for the call"},
+  {"id": "s-costpage", "text": "In the menu, LLM cost opens the cost of all calls over a period.", "caption": "The LLM cost page"},
+  {"id": "s-day", "text": "The operator picks Last day.", "caption": "Last day"},
+  {"id": "s-byrole", "text": "By role adds up calls, requests, tokens and cost for each role.", "caption": "Cost by role"},
+
+  {"id": "l-open", "text": "Now Langfuse, at the address behind Open trace. This is the call's trace.", "caption": "The call's trace in Langfuse"},
+  {"id": "l-agent", "text": "At the top, agent_session covers the whole chat.", "caption": "agent_session"},
+  {"id": "l-llm", "text": "Each model request shows as an llm_node. The operator opens one.", "caption": "llm_node"},
+  {"id": "l-masked", "text": "In its text, the amount reads number withheld here too.", "caption": "number withheld"},
+
+  {"id": "limits", "text": "So: one test call, its masked trace, and what it cost.", "caption": "One call, its trace, its cost"},
+  {"id": "next", "text": "The end card lists what this demo does not show.", "caption": "What this does not show"}
+]

@@ -101,7 +101,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
         ctx = request.app.state.ctx
 
         def visible_names() -> dict[str, str]:
-            return {k: u.name for u, _, _ in ctx.users.all() if sees(ctx, who.user, u) for k in (str(u.id), u.staff_id) if k}
+            return {k: mask_display(u.name) for u, _, _ in ctx.users.all() if sees(ctx, who.user, u) for k in (str(u.id), u.staff_id) if k}
         names = await asyncio.to_thread(visible_names)
         rows = [{**x, "actor_name": names.get(x["actor"])} for x in rows]
         want = {"action": action, "outcome": outcome, "resource": resource}

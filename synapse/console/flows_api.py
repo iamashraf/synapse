@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse import specialists
+from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import from_graph_view, graph_view
@@ -354,7 +355,7 @@ def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None],
             u = ctx.users.get_any(int(m[1]))
             shown = u and sees(ctx, who.user, u)
             # a name that reads like another actor's id keeps the stored id beside it
-            seen[actor] = (f"{u.name} ({actor})" if _ID_LIKE.fullmatch(u.name) else u.name) if shown else actor
+            seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
         return seen[actor]
     return name
 

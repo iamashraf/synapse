@@ -90,6 +90,14 @@ def test_a_user_named_like_a_system_actor_keeps_their_id_beside_the_name(tmp_pat
     assert rows == {"tool:t0": (str(fake), "worker"), "tool:t1": ("worker", None)}  # the page shows both, so they never read alike
 
 
+def test_a_name_runs_through_the_masker(tmp_path):  # mutant: mask_display dropped on actor_name
+    e = plain(tmp_path)
+    e.app.state.ctx.users.add_user("abc12345", PW, "agent")
+    e.app.state.ctx.audit.write(e.app.state.ctx.users.find("abc12345"), "tools.canary_set", "tool:t0", "success", reason="ok")
+    (row,) = client(e, "superuser").get("/api/audit?action=tools.canary_set").json()["items"]
+    assert row["actor_name"] and "12345" not in row["actor_name"]
+
+
 def test_a_name_is_shown_only_to_a_viewer_who_may_see_that_user(tmp_path):  # mutant: every user named (no visibility filter)
     e = plain(tmp_path)
     users = e.app.state.ctx.users

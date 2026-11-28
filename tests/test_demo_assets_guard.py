@@ -47,6 +47,12 @@ def test_mp4_cap_override_only_for_named_folders(monkeypatch):
     assert problems([("demos/x/x-demo.mp4", 5_000_000)])  # the default stays 4 MB
 
 
+def test_build_and_publish_a_flow_capped_at_4_mb():
+    mp4 = "demos/build-and-publish-a-flow/build-and-publish-a-flow-demo.mp4"
+    assert problems([(mp4, 3_900_000)]) == []
+    assert problems([(mp4, 4_100_000)])
+
+
 def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000), ("demos/x/GUIDE.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])

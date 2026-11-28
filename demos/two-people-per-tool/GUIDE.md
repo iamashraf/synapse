@@ -34,14 +34,14 @@ The Tools page has no draft form. Use the console API from the signed-in browser
    ```
 
    Expect `[403, "separation_of_duties"]`. Reload: the row is still Draft.
-6. Press **Details** on the row. Expect an **Audit trail** row `tools.approve`, `refused`, `own_tool_move`.
+6. Press **Details** on the row. Expect an **Audit trail** table (Time, Actor, Action, Outcome, Reason) with a row `tools.approve`, `refused`, `own_tool_move`. Each action also has an `attempt` row.
 
 ## A second admin approves
 
 7. In window two, sign in as `demo-admin-2` and open http://127.0.0.1:8900/tools. Expect the same row in Draft, with **Approve** on.
-8. Press **Approve**. Expect the dialog "Approve My tool 1?" saying it moves from draft to approved and callers still cannot use it. Press **Approve My tool 1**.
-9. Expect "My tool 1 is now approved." and the row's state **Approved**.
-10. Press **Details**. Expect `tools.approve` `success` with an actor id different from the refused row's.
+8. Press **Approve**. Expect the dialog "Approve My tool 1?" with "My tool 1 will move from draft to approved. It can then go to canary. Callers still cannot use it. This is recorded in the audit log." Press **Approve My tool 1**.
+9. Expect "My tool 1 is now approved. The change is recorded in the audit log." and the row's state **Approved**.
+10. Press **Details**. Expect `tools.approve` `success` `ok` with an actor id different from the refused row's (in the take: 7, and 6 for the refused row).
 
 ## Reset
 

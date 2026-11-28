@@ -59,6 +59,8 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     await page.goto(`${CONSOLE}/flows`);
     await expect(page.getByRole('button', { name: `Show versions of ${FLOW}` })).toBeVisible({ timeout: 30000 });
     await demoTag(page);
+    // the bar hides the short SHA-256 below 1360 px (Chrome.css) and the take is 1280 px wide: show it, as a wider screen does (a constructed sheet: the CSP may block <style>)
+    await page.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.flows-editor-sha { display: inline !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });
     await n.marker();
 
     await card(page, { title: 'A flow changed, published and tested', subtitle: 'In one admin seat', tag: 'Demo data' }, { n, say: 'cold' });
@@ -198,23 +200,20 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     });
 
     await test.step('5 its path', async () => {
+      // the Live wall lists live calls only (a fresh load after End chat shows none), and leaving the simulator hangs the chat up: open the call page by its id (/wall/<id>)
       const end = page.getByRole('button', { name: 'End chat' });
-      const row = page.locator(`[data-call-id="${callId}"]`);
+      const path = page.getByRole('list', { name: 'Path taken' });
+      const flowFact = page.getByRole('region', { name: 'Details' }).getByRole('definition').filter({ hasText: `${FLOW}@${edited.version}` }); // its text starts with a hidden "Untrusted text:"
       await n.show('wall', end, async () => {
         await clearPointer(page); await end.click(); chatOpen = false;
-        await nav(page, 'Live wall');
-        await expect(row).toBeVisible({ timeout: 30000 });
-        await expect(row).toContainText(`${FLOW}@${edited.version}`); // the Flow column: flow@version
-        await pointAt(page, row, { glide: 400 }); // the light follows to the row as it is named
-      }, { actAt: 900, hold: 1500 });
-      const path = page.getByRole('list', { name: 'Path taken' });
-      await n.show('path', row, async () => {
-        await clearPointer(page); await row.click();
+        await page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')); }, `/wall/${callId}`); // a client-side route change: the caption and tag stay
         await expect(path).toBeVisible({ timeout: 30000 });
-        await expect(page.getByText(`${FLOW}@${edited.version}`)).toBeVisible(); // the Flow fact: the chat ran the published version
-        await expect(path.getByText('help', { exact: true }).first()).toBeVisible(); // one question: the chat stays in help
-        await pointAt(page, path, { glide: 400 });
-      }, { actAt: 600, hold: 2500 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await expect(flowFact).toBeVisible(); // the Flow fact: the chat ran the published version
+        await pointAt(page, flowFact, { glide: 400 }); // the light follows to the fact as it is named
+      }, { actAt: 900, hold: 1500 });
+      await expect(path.getByText('help', { exact: true }).first()).toBeVisible(); // one question: the chat stays in help
+      await n.point('path', path, { hold: 2500 });
     });
 
     await card(page, { title: 'Edit, check, publish, test', subtitle: 'Every version is numbered and fingerprinted', tag: 'Demo data' }, { n, say: 'recap' });
@@ -222,7 +221,7 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       title: 'What this does not show',
       subtitle: 'Compare versions, roll back and reject. Builder chat drafts. The number was put back off camera, after this card.',
       tag: 'Demo data',
-    }, { ms: 4000, keep: true });
+    }, { n, say: 'not-shown', keep: true }); // spoken: the mux ends the video with the last line, so a silent end card would be cut
     await restoreLine(a, W, LINE, orig); // under the end card: no page change
   } finally {
     try {

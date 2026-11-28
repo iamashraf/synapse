@@ -1,6 +1,6 @@
 # everyday-requests
 
-> Status: not recorded. The spec and `narration.json` are ready. No live take has run. Times are tbd.
+> Status: not recorded. Blocked by a customer page defect (2026-11-28, rehearsals 1 and 2): after End chat and Start a new chat, the second chat's log stays empty (no own message, no reply), although the chat runs and answers on the server (calls ..cb17, ..7ab8 on the loans line, both with a cited answer record). Times are tbd.
 
 A customer asks three everyday things in chat, each on its own line: Saturday opening hours, a personal loan rate and a balance. The hours and the rate come from approved documents, with Sources under each reply. The balance comes only after the customer proves who they are. A supervisor then opens the rate answer on the Answers page and sees its citation check and the passage it used.
 

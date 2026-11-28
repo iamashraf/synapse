@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { demoTag, pointAt } from './ui.mjs';
+import { demoTag, pointAt, clearPointer } from './ui.mjs';
 import { api } from './flows-lib.mjs';
 
 const ID = 'two-people-per-tool';
@@ -54,6 +54,7 @@ test(`${ID} the author cannot approve their own tool, a second admin does`, asyn
       await card(page, { title: 'Drafted through the console API', subtitle: `Admin one created the tool "${TITLE}". The Tools page has no draft form.`, tag: 'Off screen' }, { n: an, say: 'drafted' });
       await an.point('tools-page', page.locator('.page-h').filter({ hasText: 'A tool moves one step at a time: draft, approved, canary, active.' }), { hold: 1200 });
       await expect(toolRow(page).getByText('Draft', { exact: true })).toBeVisible();
+      await toolRow(page).evaluate((e) => e.scrollIntoView({ block: 'center' })); // earlier takes' rows push it down: keep its reason line in view
       await an.point('row', toolRow(page), { hold: 1200, pad: 4 });
       const approve = approveIn(page);
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -91,14 +92,17 @@ test(`${ID} the author cannot approve their own tool, a second admin does`, asyn
       await expect(approve).not.toHaveAttribute('aria-disabled', 'true');
       await expect(toolRow(p).getByText(OWN)).toHaveCount(0);
       await expect(toolRow(p).getByText('Draft', { exact: true })).toBeVisible();
+      await toolRow(p).evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await n2.point('approver-row', toolRow(p), { hold: 1500, pad: 4 });
       await n2.show('approve', approve, () => approve.click(), { actAt: 900 });
       const dialog = p.getByRole('dialog', { name: `Approve ${TITLE}?` });
       await expect(dialog.getByText(`${TITLE} will move from draft to approved. It can then go to canary. Callers still cannot use it. This is recorded in the audit log.`)).toBeVisible();
       writes.push({ at: new Date().toISOString(), what: `UI approve ${NAME} as demo-admin-2` }); save();
       await n2.show('dialog', dialog, async () => {
+        await clearPointer(p); // released first: the dialog closes on the click
         await dialog.getByRole('button', { name: `Approve ${TITLE}`, exact: true }).click();
         await expect(p.getByText(`${TITLE} is now approved.`)).toBeVisible({ timeout: 20000 });
+        await pointAt(p, toolRow(p), { glide: 400 }); // the dialog is gone: the light follows to the row, not the empty place it left
       }, { actAt: 5000 });
       const state = toolRow(p).getByText('Approved', { exact: true });
       await expect(state).toBeVisible({ timeout: 15000 });

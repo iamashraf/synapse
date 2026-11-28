@@ -25,7 +25,8 @@
   {"id": "ask", "text": "They place the test call, then type a question about branch opening hours and send it.", "caption": "A test question"},
   {"id": "wait", "text": "The assistant is working out its answer.", "caption": "Waiting for the answer"},
   {"id": "reply", "text": "And here's the answer, on the line that now runs this flow.", "caption": "The answer"},
-  {"id": "wall", "text": "They end the chat. On the Live wall, it's listed with its flow and version.", "caption": "Live wall"},
-  {"id": "path", "text": "Its call page shows the path: each step this chat went through.", "caption": "Path taken"},
-  {"id": "recap", "text": "So: edit, let the live check catch the gap, publish by fingerprint, then test it.", "caption": "Edit, check, publish, test"}
+  {"id": "wall", "text": "They end the chat and open its call page. It names the flow and version the chat ran.", "caption": "The call page"},
+  {"id": "path", "text": "Below, Path taken lists each step this chat went through.", "caption": "Path taken"},
+  {"id": "recap", "text": "So: edit, let the live check catch the gap, publish by fingerprint, then test it.", "caption": "Edit, check, publish, test"},
+  {"id": "not-shown", "text": "Not shown here: comparing versions, rolling back, and rejecting. The number goes back off camera.", "caption": "Not shown here"}
 ]

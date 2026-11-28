@@ -11,7 +11,9 @@ A chat's job ends within seconds of the call ending, and its room lives as long 
 | What | Effect | Action |
 |---|---|---|
 | `GET /calls/{id}/chat/inbound` | Answers 409 for an ended call, and a parked poll returns at the end | Deploy call-state and the agent worker together. An old worker retries the 409 once a second until its room closes |
-| Chat rooms | Call-state creates each chat room with a 7200 s empty timeout before the dispatch and deletes it at the end. Voice rooms are unchanged | None. The LiveKit API key already allows room create and delete |
+| Chat rooms | Call-state creates each chat room with a 7200 s empty timeout before the dispatch. It deletes the room of a `chat` or `chat+voice` call at the end, which also ends a voice leg still connected. Voice rooms are unchanged | None. The LiveKit API key already allows room create and delete |
+| Ended chat's inbound poll | Returns the rows stored before the end first, then 409 | None |
+| Known issue | On a `chat+voice` call, a typed message after 10 minutes without one ends the call (chat idle). The room delete now cuts the voice leg at once | None. ADR 0151 records it and the fix (skip the idle lapse while a voice leg is joined) |
 | Customer Sources | Each cited document is listed once. Chat answers no longer end with a "Sources:" line of headings | None |
 
 ### Rollback

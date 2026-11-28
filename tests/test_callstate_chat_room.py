@@ -90,3 +90,13 @@ def test_livekit_dispatcher_sends_the_timeout_and_treats_a_gone_room_as_deleted(
     d.delete_room("call-x")
     assert isinstance(sent[0], api.CreateRoomRequest) and (sent[0].name, sent[0].empty_timeout) == ("call-x", 7200)
     assert isinstance(sent[1], api.DeleteRoomRequest) and sent[1].room == "call-x"
+
+
+def test_a_chat_plus_voice_call_room_is_deleted_at_the_end_too(tmp_path):
+    """A voice leg on an ended call would talk to a worker call-state now refuses: the room goes with the call (ADR 0151)."""
+    d = RoomDispatcher()
+    app = make_app(tmp_path, dispatcher=d)
+    call = chat_call(app)
+    app.state.calls[call["call_id"]]["channel"] = "chat+voice"  # as the voice-leg route leaves it
+    assert end(app, call).status_code == 200
+    assert deleted(d, f"call-{call['call_id']}")

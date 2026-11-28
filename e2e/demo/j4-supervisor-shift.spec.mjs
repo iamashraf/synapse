@@ -309,7 +309,8 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await n.show('takeover-reply', box, async () => { await box.click(); await typeSlow(s, REPLY); await s.getByRole('button', { name: 'Send', exact: true }).click(); }, { actAt: 1500, hold: 800 });
       const sent = s.locator('main').getByText('Sent.', { exact: true });
       await expect(sent).toBeVisible({ timeout: 15000 });
-      await n.point('takeover-sent', sent, { hold: 1500 });
+      await sent.evaluate((el) => el.scrollIntoView({ block: 'center' })); // the chip sits under Send, at the bottom edge
+      await n.point('takeover-sent', sent, { hold: 1500, pad: 4 });
       await expect(chat.locator('.msg.agent .b').last(), 'the customer got the supervisor\'s reply, as a person').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
       const back = s.getByRole('button', { name: 'Hand back to AI', exact: true });
       await n.show('takeover-hand-back', back, async () => { await clearPointer(s); await back.click(); }, { actAt: 2200, hold: 600 });
@@ -454,7 +455,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
         await expect(s.getByRole('button', { name: 'Save score' })).toHaveCount(0);
         await idsHidden('own review');
         await kase.shot(s, '08-own-call');
-        await n.point('own-refused', lockedNote, { hold: 2500 });
+        await n.point('own-refused', lockedNote, { hold: 2500, pad: 2 }); // pad 2: the box stops above "Not scored yet"
         await go('quality-back', nav('Quality'));
         await expect(s.getByRole('table', { name: 'Calls to review' })).toBeVisible();
       }
@@ -524,9 +525,11 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       const current = FIXTURES ? 0 : routing.mode; // the fixture starts at Round robin
       const to = current === 0 ? 1 : 0;
       const change = routingPanel.getByRole('button', { name: 'Change routing mode' });
+      const option = (i) => routingPanel.locator('label.set-mode').filter({ has: p.getByRole('radio', { name: new RegExp(`^${MODES[i].replace(/[,]/g, '.')}`) }) }); // the whole option
       const switchTo = async (i, id, nn) => {
         const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[i].replace(/[,]/g, '.')}`) });
-        await nn.show(id, radio, async () => { await radio.check(); await pause(p, 700); await clearPointer(p); await change.click(); }, { actAt: 2000, hold: 600 });
+        // the whole option is lit, not the 16 px radio
+        await nn.show(id, option(i), async () => { await radio.check(); await pause(p, 700); await clearPointer(p); await change.click(); }, { actAt: 2000, hold: 600 });
         const dialog = p.getByRole('dialog', { name: 'Change routing mode?' }).or(p.getByRole('alertdialog', { name: 'Change routing mode?' }));
         await expect(dialog.getByText(`Routing changes from ${MODES[current]} to ${MODES[i]}.`, { exact: false })).toBeVisible();
         return dialog.getByRole('button', { name: `Switch to ${MODES[i]}` });
@@ -541,7 +544,7 @@ test(`${ID} a supervisor's shift: team, queue, alert, take over, wall, listen in
       await kase.shot(p, '11-routing');
       await n2.point('routing-done', done, { hold: 2000 });
       const radio = routingPanel.getByRole('radio', { name: new RegExp(`^${MODES[current].replace(/[,]/g, '.')}`) });
-      await n2.show('routing-back', radio, async () => {
+      await n2.show('routing-back', option(current), async () => {
         await radio.check(); await pause(p, 500); await clearPointer(p); await change.click();
         await p.getByRole('button', { name: `Switch to ${MODES[current]}` }).click();
         await expect(routingPanel.locator('label.set-mode').filter({ hasText: '(Current)' })).toContainText(MODES[current], { timeout: 15000 });

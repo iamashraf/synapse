@@ -316,7 +316,8 @@ def test_empty_index_is_refused():
         create_app(index=Index.build([]), callstate=FakeCallState())
 
 
-def test_startup_builds_the_real_corpus(monkeypatch):
+def test_startup_builds_the_real_corpus(monkeypatch, tmp_path):
+    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "answers.db"))   # the answer log and the passage vector cache stay out of the tree
     app = create_app(callstate=FakeCallState())
     assert TestClient(app).get("/healthz").json()["passages"] > 100
 

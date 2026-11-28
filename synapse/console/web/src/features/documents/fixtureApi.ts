@@ -6,7 +6,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError';
+type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown' | 'inUse' | 'rateLimited' | 'needsAttention' | 'noActor' | 'timeout' | 'network' | 'bare' | 'listError' | 'landed' | 'midway' | 'lost';
 export const fixtureControl: { scenario: Scenario; writes: number } = { scenario: 'ok', writes: 0 };
 
 interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved' | 'withdrawn'; builtin: boolean; approved_by: string; sections: number; preview: string; withdrawn_by: string | null; withdrawn_at: string | null; tags: string[]; superseded_by: string | null }
@@ -51,9 +51,11 @@ export const documentsLayer = routeLayer([
     const body = JSON.parse(r.body ?? '{}') as { filename?: string; audience?: 'public' | 'verified'; content_b64?: string; tags?: string[] };
     if (fixtureControl.scenario === 'refuse') throw new ApiError('http', 'The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.', 422, 'document_refused', 'e-4b2d19');
     const id = (body.filename ?? '').replace(/\.[a-z]+$/, '');
+    if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');   // never stored; the reads still answer
     if (docs.some((d) => d.id === id)) throw new ApiError('http', 'A document with this name already exists.', 422, 'document_refused');
     const d = base(id, { title: id, audience: body.audience ?? 'verified', status: 'draft', builtin: false, approved_by: 'draft', chars: (body.content_b64 ?? '').length, preview: 'Uploaded text appears here.', tags: [...new Set(body.tags ?? [])].sort() });
     docs = [...docs, d];
+    if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');   // stored, but the answer came too late
     return { ...d, upload_sha256: 'd'.repeat(64), upload_bytes: (body.content_b64 ?? '').length };
   }) },
   { method: 'POST', path: /^\/api\/documents\/([^/]+)\/approve$/, make: (r, m) => serve(r.signal, () => {
@@ -65,9 +67,11 @@ export const documentsLayer = routeLayer([
     const old = supersedes === undefined ? undefined : docs.find((x) => x.id === supersedes && x.status === 'approved' && !x.builtin);
     if (supersedes !== undefined && old === undefined) throw new ApiError('http', 'not found', 404, 'not_found');
     if (old !== undefined && fixtureControl.scenario === 'inUse') throw new ApiError('http', 'Another document points to this one as its replacement. Withdraw or change that document first.', 422, 'document_refused', undefined, undefined, 'Another document points to this one as its replacement. Withdraw or change that document first.');
+    if (old !== undefined && fixtureControl.scenario === 'midway') { old.status = 'withdrawn'; throw new ApiError('http', 'The result is not known: the service did not answer in time. Check the document list before trying again.', 503, 'outcome_unknown'); }   // mid rebuild
     d.status = 'approved';
     d.approved_by = 'ari';
     if (old !== undefined) Object.assign(old, { status: 'withdrawn', withdrawn_by: 'ari', withdrawn_at: '2026-11-27T10:00:00Z', superseded_by: d.id });
+    if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');
     if (old !== undefined && fixtureControl.scenario === 'needsAttention') throw new ApiError('http', 'Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.', 503, 'edition_needs_attention', 'e-2a61f0', undefined, 'Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.');
     return d;
   }) },
@@ -81,6 +85,7 @@ export const documentsLayer = routeLayer([
     if (d.status !== 'approved' || d.builtin) throw new ApiError('http', 'not found', 404, 'not_found');
     d.status = 'withdrawn';
     [d.withdrawn_by, d.withdrawn_at] = scenario === 'noActor' ? [null, null] : ['ari', '2026-11-25T10:00:00Z'];
+    if (scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');
     if (scenario === 'needsAttention') throw new ApiError('http', 'The document is withdrawn, but the service needs attention.', 503, 'withdrawn_needs_attention', 'e-9d41be', undefined, 'The document is withdrawn, but the service needs attention.');
     return d;
   }) },

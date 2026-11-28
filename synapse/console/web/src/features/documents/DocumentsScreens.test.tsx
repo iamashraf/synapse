@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
 import { MAX_BYTES, precheck } from './DocumentsListScreen';
@@ -363,4 +363,80 @@ it('when the document list fails, the approve dialog says the Replaces picker is
   const dialog = await screen.findByRole('dialog');
   expect(await within(dialog).findByText(/could not load the documents this one could replace/i)).toBeTruthy();
   expect(within(dialog).queryByRole('combobox', { name: 'Replaces (optional)' })).toBeNull();
+});
+
+describe('a slow write (result not known)', () => {
+  const openApprove = async () => {
+    mountDetail('wire-fees');
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    return screen.findByRole('dialog');
+  };
+  it('writes wait 50 s, reads keep 10 s', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const dialog = await openApprove();
+      await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+      await screen.findByText(/Approved\. The knowledge agent can now find it/);
+      expect(spy.mock.calls.map(([ms]) => ms)).toContain(50_000);
+      expect(spy.mock.calls.filter(([ms]) => ms !== 10_000)).toHaveLength(1);   // the approve only; every read stays at 10 s
+    } finally { spy.mockRestore(); }
+  });
+  it('an approve that landed after the timeout reads the document again and shows it approved', async () => {
+    const dialog = await openApprove();
+    fixtureControl.scenario = 'landed';
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/Approved\. The knowledge agent can now find it/)).toBeTruthy();
+    expect(screen.queryByText('The result is not known.')).toBeNull();
+    expect(fixtureControl.writes).toBe(1);   // read again, never sent again
+  });
+  it('an edition that landed after the timeout shows the edition done', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    fixtureControl.scenario = 'landed';
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await screen.findByText('Approved. loan-rates-2025 is withdrawn and the knowledge agent now finds this edition.')).toBeTruthy();
+  });
+  it('an edition still in flight stays not known and keeps Replaces selected', async () => {
+    const dialog = await openApprove();
+    await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
+    fixtureControl.scenario = 'midway';   // the old one already reads as withdrawn, the draft is still a draft
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
+    expect(await within(dialog).findByText('The result is not known.')).toBeTruthy();
+    await waitFor(() => { expect(within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }).textContent).toContain('loan-rates-2025'); });
+    expect(within(dialog).getByText(/loan-rates-2025 is withdrawn for good/)).toBeTruthy();
+    expect(within(dialog).getByRole('textbox')).toHaveProperty('value', 'wire-fees');
+  });
+  it('a withdraw that landed after the timeout shows it withdrawn', async () => {
+    const dialog = await openApprove();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    const second = await screen.findByRole('dialog');
+    fixtureControl.scenario = 'landed';
+    await userEvent.type(within(second).getByRole('textbox'), 'wire-fees');
+    await userEvent.click(within(second).getByRole('button', { name: 'Withdraw document' }));
+    expect(await screen.findByText('Withdrawn. The knowledge agent can no longer find it.')).toBeTruthy();
+  });
+  it('an upload that landed after the timeout shows it stored', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    fixtureControl.scenario = 'landed';
+    await pick('new-policy.md');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
+    expect(await screen.findByText('Uploaded as a draft.')).toBeTruthy();
+  });
+  it('an upload timeout under a name already listed as a draft stays not known, never "not stored"', async () => {
+    mountList();
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    fixtureControl.scenario = 'lost';
+    await pick('wire-fees.md');   // the seed's draft: a draft under this name proves nothing
+    await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
+    expect(await screen.findByText('The result is not known.')).toBeTruthy();
+    expect(screen.queryByText('The document was not stored.')).toBeNull();
+    expect(screen.queryByText('Uploaded as a draft.')).toBeNull();
+  });
 });

@@ -206,6 +206,8 @@ def chat_secret(text: str) -> bool:
 
 # A plain year for `years=True`: exactly four digits, 1900..2100, and the whole run (so a card, phone or "12/2025" is never one).
 _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
+# Not a year when a word that names an identifier comes in the few characters before it ("ID 2025", "account ending 2025", "last 4 are 2025"); "card" and "code" runs are _NEAR_CUE and _CODE_CUE.
+_ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|reference|no|nr|number|customer|phone|tel|ext|extension)(?![a-z])")
 
 
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False) -> str:
@@ -270,11 +272,13 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     index(text)
     if not years:
         return _RUN.sub(mask, text)
-    lines = text.split("\n")
+    near = [bool(_NEAR_CUE.search(line)) for line in text.split("\n")]  # once per line: the pass stays linear
 
     def year_or_mask(m):  # only the final pass: a cued line ("PIN 2025", "code 2025") lost its numbers above
-        i = bisect_right(starts, m.start()) - 1
-        return m.group() if _PLAIN_YEAR.fullmatch(m.group()) and not facts[i][1] and not _NEAR_CUE.search(lines[i]) else mask(m)
+        i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
+        alone = not (a and (text[a - 1].isalnum() or text[a - 1] == "_")) and not (b < len(text) and (text[b].isalnum() or text[b] == "_"))
+        plain = alone and _PLAIN_YEAR.fullmatch(m.group()) and not facts[i][1] and not near[i] and not _ID_WORD.search(text, max(0, a - 24), a)
+        return m.group() if plain else mask(m)
     return _RUN.sub(year_or_mask, text)
 
 

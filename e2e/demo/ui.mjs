@@ -36,9 +36,14 @@ export function captionTop(cap, cut, vp, edge = 12) {
   const top = cap.y < vp.height / 2 ? vp.height - cap.height - edge : edge;
   return hit({ ...cap, y: top }) ? null : top;
 }
-// small "Demo data" tag in the bottom-left corner for the whole video (the console's sidebar and the help page's margin are empty there)
+// small "Demo data" tag in the bottom-left corner for the whole video. It sits in a 40 px strip it keeps free at the
+// bottom, so it never covers content: the console shell (.app, 100vh, its own scroll areas) is made that much shorter,
+// and a page that scrolls itself gets that much end padding.
 export const demoTag = (page, text = 'Demo data') => page.evaluate((t) => {
   if (document.getElementById('demo-tag')) return;
+  const strip = document.createElement('style'); strip.id = 'demo-tag-strip';
+  strip.textContent = 'body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}';
+  document.head.append(strip);
   const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
   el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#E4ECFA;color:#1F5BC4;border:1px solid #D5DAD4;font:600 13px system-ui;padding:3px 10px;border-radius:999px';
   document.body.append(el);

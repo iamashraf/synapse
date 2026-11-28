@@ -306,6 +306,20 @@ describe('desk follows the server presence', () => {
   });
 });
 
+describe('desk heartbeat after sign-in', () => {
+  it('sends the CSRF token on the very first beat (the session sets it before any screen effect runs)', async () => {
+    const beats: TransportRequest[] = [];
+    setTransport((request) => {
+      if (request.url === '/api/agent/heartbeat') beats.push(request);
+      return fixtureTransport(request);
+    });
+    renderApp('/desk');
+    await waitFor(() => { expect(beats.length).toBeGreaterThan(0); });
+    expect(beats[0]?.headers['X-CSRF-Token']).toBeTruthy();
+    expect(beats[0]?.headers['X-CSRF-Token']).toBe(getCsrfToken());
+  });
+});
+
 describe('desk closing the page', () => {
   function watchLeaving() {
     const sent: TransportRequest[] = [];

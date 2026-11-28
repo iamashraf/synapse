@@ -57,6 +57,12 @@ def test_list_row_keys_are_exactly_the_parser_keys(env):
     assert rows[0]["verdict"] == "ok" and rows[0]["flags"] == [] and rows[0]["review_state"] == "unreviewed" and rows[0]["reviewed_by"] is None
 
 
+def test_the_label_ends_as_the_call_id_ends(env):
+    # the wall and My calls name a call by its tail (and the demo narrates the last 4): the label is the id's last 8, not its first
+    rows = env.sup.get("/api/reviews?state=all").json()["reviews"]
+    assert rows[0]["caller_label"] == env.sup.get(f"/api/reviews/{CALL}").json()["caller_label"] == f"Call {CALL[-8:]}" == "Call 6d7e8f90"
+
+
 def test_detail_keys_are_exactly_the_parser_keys(env):
     d = env.sup.get(f"/api/reviews/{CALL}").json()
     assert set(d) == keys_of(QUERIES[QUERIES.index("const parseReview"):QUERIES.index("export type Review =")].replace("...saved,", "scorecard: x, scored_by: x, scored_at: x, version: x,"))

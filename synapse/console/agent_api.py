@@ -125,7 +125,38 @@ class HandledPage(BaseModel):
     limit: StrictInt = Field(ge=1, le=20)
 
 
-masking.check_models([HandledPage])
+class HistoryLine(BaseModel):
+    """One chat line a desk is handed at accept, restore and take-over, in the desk's words: the transcript's who (caller,
+    agent, person). call-state sends its chat stream's words, where the assistant is `assistant`."""
+    seq: StrictInt = Field(ge=0)
+    role: Literal["caller", "agent", "person"]
+    text: masking.Masked
+    ts: masking.safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def desk_word(cls, v):
+        return "agent" if v == "assistant" else v
+
+
+masking.check_models([HandledPage, HistoryLine])
+
+
+def desk_history(out):
+    """The handoff with its chat history in the desk's words; a body without one passes unchanged. call-state has already
+    acted, so an unreadable line is dropped and counted in history_dropped (the desk says lines are missing), never a 503."""
+    if not isinstance(out, dict) or "history" not in out:
+        return out
+    lines, bad = [], 0
+    for line in out["history"] if isinstance(out["history"], list) else []:
+        try:
+            lines.append(HistoryLine.model_validate(line).model_dump())
+        except ValidationError:
+            bad += 1
+    if bad:
+        log.warning(json.dumps({"event": "desk_history_lines_dropped", "count": bad}))  # a count only: never the line
+    dropped = out.get("history_dropped")
+    return {**out, "history": lines, "history_dropped": (dropped if type(dropped) is int and dropped >= 0 else 0) + bad}
 
 
 def _down(*a) -> ApiError:
@@ -205,11 +236,12 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.get("/escalations/mine")
     async def mine(request: Request, who: Subject = Depends(require(ACTION))):
         # the session user's own open escalation (call-state keys it on X-Staff-User), with a fresh LiveKit token: audited, never logged
-        return await proxy(request, who, "GET", "/staff/escalations/mine", audited="agent.restore")
+        out = await proxy(request, who, "GET", "/staff/escalations/mine", audited="agent.restore")
+        return {**out, "open": desk_history(out["open"])} if isinstance(out, dict) and isinstance(out.get("open"), dict) else out
 
     @r.post("/escalations/{eid}/accept")
     async def accept(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/accept", audited="agent.accept")
+        return desk_history(await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/accept", audited="agent.accept"))
 
     @r.post("/escalations/{eid}/decline")
     async def decline(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
@@ -293,7 +325,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
         team = request.app.state.ctx.users.team_of(who.user.id)
         body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
-        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id))
+        return desk_history(await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/take_over", body, "calls.take_over", supervisor(who), call_id=call_of(call_id)))
 
     @mon.post("/api/calls/{call_id}/monitor/renew")
     async def monitor_renew(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):

@@ -5,7 +5,9 @@ reply would have been shown (screened and numbered from 1, as format_passages do
 question, as the worker does). Cost of this module on its own: zero requests.
 
 Statuses of a Grade:
-  grounded            every sentence cites a shown passage and every figure is in its cited passage
+  grounded            every sentence cites a shown passage and every figure is in its cited passage. A reply the check releases
+                      after dropping an uncited sentence (an opener such as "Sure." included, wherever it sits) is not grounded:
+                      it grades ungrounded_uncited, as the eval grades the model's reply, not what the caller hears
   partial             some sentences released, then one failed (the caller hears the partial line)
   refused             nothing released and nothing failed: the reply is empty, a question, or the fixed refusal; the caller hears
                       the refusal. The only acceptable reply when no passage was shown.
@@ -76,7 +78,7 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     check = KnowledgeCheck(visible, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line)
     _run_check(check, reply, None)
     o = check.outcome
-    if o.status == "cited":
+    if o.status == "cited" and "uncited" not in o.failures:  # a dropped uncited sentence is the model's fault: never grounded
         status = "grounded"
     elif o.status == "partial":
         status = "partial"

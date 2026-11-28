@@ -100,3 +100,21 @@ def test_a_chat_plus_voice_call_room_is_deleted_at_the_end_too(tmp_path):
     app.state.calls[call["call_id"]]["channel"] = "chat+voice"  # as the voice-leg route leaves it
     assert end(app, call).status_code == 200
     assert deleted(d, f"call-{call['call_id']}")
+
+
+def test_every_real_dispatcher_has_the_room_methods():
+    """call-state skips the room create and delete for a dispatcher without them (the in-process fakes): no dispatcher
+    that reaches LiveKit may lack them, or chat rooms silently go back to LiveKit's 300 s default."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "synapse"
+    found = {}
+    for f in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(f.read_text())):
+            if isinstance(node, ast.ClassDef):
+                methods = {n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                # a dispatcher that reaches LiveKit (its class creates agent dispatches); in-process fakes (sim, redteam) have no rooms
+                if "dispatch" in methods and "create_dispatch" in ast.unparse(node):
+                    found[f"{f.relative_to(root)}:{node.name}"] = methods
+    assert found, "no dispatcher found: the scan is broken"
+    assert {k: sorted({"create_room", "delete_room"} - m) for k, m in found.items() if {"create_room", "delete_room"} - m} == {}

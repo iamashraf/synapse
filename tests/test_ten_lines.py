@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from flow_registry_fixtures import head_flows
 
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 
-REPO_FLOWS = Path(__file__).resolve().parent.parent / "flows"
+REPO_FLOWS = head_flows()  # the committed data at HEAD, not the working copy
 ORIGIN = "http://127.0.0.1:8800"
 # line -> (dial number, flow, version, entry step). The only alias is loans -> product_line (same specialist).
 EXPECT = {

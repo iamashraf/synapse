@@ -18,6 +18,7 @@ import anyio.to_thread
 import httpx
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
+from flow_registry_fixtures import head_flows
 
 from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
@@ -40,7 +41,7 @@ def main_line_flows() -> Path:
     global _main_line_root
     if _main_line_root is None:
         _main_line_root = Path(tempfile.mkdtemp(prefix="main_line_flows_")) / "flows"
-        shutil.copytree(store.FLOWS_ROOT, _main_line_root)
+        shutil.copytree(head_flows(), _main_line_root)  # HEAD's flows/, not the working copy
         flow_lines.bind("main", "main_line", "v001", number=None, label="Main line", exposure="public",
                         approval=None, actor="tester", channel="shell", root=_main_line_root)
     return _main_line_root

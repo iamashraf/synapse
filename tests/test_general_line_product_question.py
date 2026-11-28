@@ -3,13 +3,10 @@ The v006 front door prompt names three teams, but this front step has one transf
 products_loans, the worker refuses it, and before the fix the refusal pointed back at the prompt's Tools section, so the model
 could only give up and call request_human, which spoke the "no one on the team free" line. The refusal now names the teams this
 step has. The scripted model below does what that refusal lets it do: transfer to a team the refusal names, or give up."""
-import io
-import subprocess
-import tarfile
-
 import pytest
 
 from fake_llm import FakeLLM, call, say
+from flow_registry_fixtures import committed_flows
 from session_harness import harness
 from test_knowledge_agents import FakeKnowledge, ok, psg
 from test_worker_flow import flow_now, settle_posts
@@ -32,14 +29,6 @@ class RefusalReader(FakeLLM):
             return call(key, "transfer", target="general_help") if "general_help" in key \
                 else call(key, "request_human", reason="cannot_help")
         return super().next_response(key)
-
-
-def committed_flows(tmp_path):
-    """flows/ as committed at HEAD, never the working copy: the owner's checkout holds uncommitted flow state."""
-    tar = subprocess.run(["git", "archive", "HEAD", "flows"], cwd=store.FLOWS_ROOT.parent, capture_output=True, check=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-        t.extractall(tmp_path, filter="data")
-    return tmp_path / "flows"
 
 
 def general_line(tmp_path):

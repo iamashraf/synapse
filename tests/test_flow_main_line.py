@@ -1,6 +1,7 @@
 """main_line v001: the front door and every specialist as steps, published but not bound in the committed flows."""
 import shutil
 
+from flow_registry_fixtures import head_flows
 from session_harness import harness, main_line_flows
 from synapse import specialists
 from synapse.flow import gate, lines, simulate, store
@@ -8,7 +9,7 @@ from synapse.flow.__main__ import main as flow_cli
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.model import AgentStep
 
-FLOWS = store.FLOWS_ROOT
+FLOWS = head_flows()  # the committed data at HEAD, not the working copy
 
 
 def run(h, coro):

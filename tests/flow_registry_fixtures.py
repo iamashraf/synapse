@@ -1,5 +1,9 @@
 """Temp flow and prompt roots, a fixed clock, and shortcuts to add and publish the example flow."""
+import io
 import shutil
+import subprocess
+import tarfile
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,6 +17,25 @@ EXAMPLE_V2 = EXAMPLE.replace("Front door, then the lost-card team.", "Front door
 
 def clock() -> datetime:
     return datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+def committed_flows(tmp: Path) -> Path:
+    """flows/ as committed at HEAD, never the working copy: the owner's checkout holds uncommitted flow state."""
+    tar = subprocess.run(["git", "archive", "HEAD", "flows"], cwd=store.FLOWS_ROOT.parent, capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        t.extractall(tmp, filter="data")
+    return tmp / "flows"
+
+
+_head: Path | None = None
+
+
+def head_flows() -> Path:
+    """One read-only snapshot of HEAD's flows/ per test process, for tests that only read the committed flow data."""
+    global _head
+    if _head is None:
+        _head = committed_flows(Path(tempfile.mkdtemp(prefix="flows_head_")))
+    return _head
 
 
 def roots(tmp_path: Path) -> tuple[Path, Path]:

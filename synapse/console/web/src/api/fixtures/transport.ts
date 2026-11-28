@@ -180,7 +180,8 @@ const routes: readonly Route[] = [
     if (!found) return failure(404, 'not_found', 'There is no such flow version.');
     const reasons = refuseReasons(name, version, 'publish');
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
-    const checks = empty ? [] : ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
+    // the gateway's own check names and detail shapes (flows_api.publish)
+    const checks = empty ? [] : [{ name: 'validation', ok: true, detail: 'no issues' }, { name: 'prompts_active', ok: true, detail: 'lost-card-agent@p-2026-11-01' }, { name: 'walk', ok: true, detail: '6 of 6 edges covered' }];
     fixturePublish(name, version);
     return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
   }, 'flows.publish'),

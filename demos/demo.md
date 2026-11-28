@@ -126,7 +126,7 @@ All rows need a supervisor login.
 |---|---|---|---|---|---|
 | D1 Live wall | Calls with line, version, step, tier | Filter Live, then Ended | `/wall` | [j1](#recordings), [j4](#recordings) | `features/wall/WallScreen.tsx` |
 | D2 Call detail | Banner, facts, flow path, masked transcript | Open a wall row | `/wall/:cid` | [j1](#recordings), [j2](#recordings) | `features/wall/CallDetailScreen.tsx` |
-| D3 Actions and refusals | What the AI changed or was refused. Refusals unverified live | Read both panels | `/wall/:cid` | [j1](#recordings), [j6](#recordings) | `features/actions/` |
+| D3 Actions and refusals | What the AI changed or was refused. Refusals seen live in j1 (the early hand-off) | Read both panels | `/wall/:cid` | [j1](#recordings), [j6](#recordings) | `features/actions/` |
 | D4 Listen in and whisper | Silent listening; a whisper only the agent hears | Listen in, Whisper to agent, Talk | `/wall/:cid` | [j4](#recordings) | `features/monitor/MonitorPanel.tsx` |
 | D5 Team | Presence counts per team | Change an agent's status | `/team` | [j4](#recordings) | `features/team/` |
 | D6 Queue | Waiting calls, ready agents, counts | Queue a chat while nobody is Ready | `/queue` | [j4](#recordings) | `features/queue/` |
@@ -199,7 +199,7 @@ Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, `narrati
 
 | Id | Demo | Planned folder | Status | Features |
 |---|---|---|---|---|
-| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Spec, narration and README ready (supervisor chapter dry-run on fixtures, about 4 min); not recorded | A1 to A3, B1, B2, D1 to D3 (Refused attempts empty here), F2 |
+| j1 | Lost card in chat | `demos/j1-lost-card-chat/` | Take 1 recorded 2026-11-28 on the live stack (image 64891d79e0b8, main 20cfea39): [j1-lost-card-chat-demo.mp4](j1-lost-card-chat/j1-lost-card-chat-demo.mp4) (4 min 3 s, 3.4 MB). Not accepted: a light left behind at 1:48 and a late end card at 3:51 (see the j1 README); take 2 needs the owner's reset | A1 to A3, B1, B2, D1 to D3 (Refused attempts: the early hand-off), F2 |
 | j2 | Lost card by phone | `demos/j2-lost-card-call/` | Spec, narration and README ready (live only, about 6 min); not recorded | A1 (chat start), A3 (freeze), A4 to A7, A10, D2, D3 (a refused voice match), F2 |
 | j3 | A person takes over | `demos/j3-person-takes-over/` | Spec, narration and README ready (fixture dry run, both seats); not recorded | A8 (customer seat: queue place, joined, left), B3, C1 (Away with a reason), C2 to C6 (C5 to Specialists), the wrap-up kept across the header toggle. Not C7: My calls was built after this take was prepared (ADR 0141) and is not in it |
 | j4 | A supervisor's shift | `demos/j4-supervisor-shift/` | Spec, narration and README ready (fixture dry run); not recorded | D1, D2, D4 to D9, D11, team metrics (service level, speed of answer), supervisor take-over and hand-back, separation of duties on a score. Not the escalation caps or `memory.extract` (no console screen) |

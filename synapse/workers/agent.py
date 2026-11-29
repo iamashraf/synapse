@@ -397,7 +397,7 @@ async def entrypoint(ctx: JobContext):
             client.seed_seq(record)
             directive_after = int(record.get("directive_after") or 0)
             prior = record.get("summary") or ""
-            first = resumed_agent(record, deps.lines, **kw)
+            first = resumed_agent(record, **({"notes": deps.lines} if deps.channel == "chat" else {}), **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))

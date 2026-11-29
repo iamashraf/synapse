@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow, shiftBy, checkFirstCue, gainTo, parseEbur128, finalFilter, parseSpeech, readDurations, joinAudioArgs, GAP_S } from '../../scripts/demo_narrated_mux.mjs';
+import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow, shiftBy, checkFirstCue, gainTo, parseEbur128, finalFilter, fitPeak, parseSpeech, readDurations, joinAudioArgs, GAP_S } from '../../scripts/demo_narrated_mux.mjs';
 import { lockSha, LOCK_KEY, loadLock } from '../demo/narration-lock.mjs';
 import { cueSeconds, seatsOf, parseCueLog } from '../demo/narrate.mjs';
 import { muxArgs } from '../demo/mux.mjs';
@@ -312,4 +312,17 @@ test('seatWindow and chapterTimes follow a seat\'s holds', () => {
   assert.deepEqual(seatWindow(two, 'customer', { a: 1 }, { fade: 0.5, holds, clips: [{ id: 'a', at: 1, end: 2 }] }), { start: 0, end: 2.3 });
   const late = { ...two, chapters: [{ title: 'Late', start: 12000, seat: 'customer' }] }; // 2 s on the clock, after the hold
   assert.equal(+chapterTimes(late, [30, 20], 0.5, [], [holds, []])[0].at.toFixed(2), 3.4); // 2 + 2 - 0.6
+});
+
+test('fitPeak: the encode is repeated with a lower ceiling until the file is within the lock plus 0.5 dB', () => {
+  const tps = [];
+  const overshoot = (extra) => ({ encode: (tp) => tps.push(tp), measure: () => tps.at(-1) + extra }); // the encode adds `extra` dB
+  assert.deepEqual(fitPeak({ lockTp: -2, ...overshoot(0.4) }), { peak: -1.6, tp: -2, tries: 1 });
+  tps.length = 0;
+  const r = fitPeak({ lockTp: -2, ...overshoot(0.9) }); // the pilot take: -2 landed at -1.1
+  assert.equal(r.tries, 2);
+  assert.ok(r.peak <= -1.5 && r.tp < -2, JSON.stringify(r));
+  tps.length = 0;
+  assert.throws(() => fitPeak({ lockTp: -2, encode: (tp) => tps.push(tp), measure: () => -0.5 }), /true peak -0.5 dBTP after the encode/);
+  assert.equal(tps.length, 3);
 });

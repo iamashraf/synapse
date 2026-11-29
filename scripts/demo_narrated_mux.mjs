@@ -11,7 +11,7 @@
 // Schedule: a line starts at its cue, or later: 250 ms after the previous line, and 250 ms after any call speech it would cover. A late line holds the
 //   seat's video on the frame at its cue for the delay (the call audio gets the same delay after the covered speech), so every later picture, call
 //   sound and chapter moves with it and the line still lands on what it describes. Loudness: call track to -16 LUFS, ducked 12 dB under the
-//   narrator; the final mix gets one linear gain to -16 LUFS and a -2 dBTP limiter (numbers from the lock; the Opus encode adds up to 0.5 dB, so the file stays at or under -1.5 dBTP).
+//   narrator; the final mix gets one linear gain to -16 LUFS and a -2 dBTP limiter (numbers from the lock; the Opus encode adds up to ~1 dB, so the file is measured after the encode and re-encoded with a lower ceiling until it is at or under -1.5 dBTP: fitPeak).
 // DIR is the case dir ($DEMO_OUT/<id>): it holds cues.json (written by the spec) and narration/<line id>.wav + durations.json (scripts/demo_narration.sh).
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -85,6 +85,21 @@ export function parseEbur128(stderr) {
 }
 // a gain, then a 4x oversampled limiter at the true-peak ceiling (alimiter alone is sample-peak)
 export const finalFilter = (gainDb, tp) => `volume=${gainDb}dB,aresample=${rate * 4},alimiter=limit=${(10 ** (tp / 20)).toFixed(4)}:level=disabled:attack=8:release=100,aresample=${rate}`;
+// The limiter's own output lands a little over its ceiling (the 4x resample back down) and the Opus encode adds up to ~1 dB more on dense audio
+// (a synthetic loud-noise check: ceiling -2 gave -1.7 dBTP after the limiter and -0.6 after the encode; the pilot take ended at -1.1). So the
+// file is measured after the encode: the encode runs at the lock's ceiling, and again with a lower one while the file is more than PEAK_SLACK_DB
+// above the lock's true peak (the promise: at or under lock TP + 0.5 = -1.5 dBTP). encode(tp) writes the file, measure() reads its true peak.
+export const PEAK_SLACK_DB = 0.5;
+export function fitPeak({ lockTp, encode, measure, tries = 3 }) {
+  let tp = lockTp;
+  for (let n = 1; ; n++) {
+    encode(tp);
+    const peak = measure();
+    if (peak <= lockTp + PEAK_SLACK_DB) return { peak, tp, tries: n };
+    if (n >= tries) throw new Error(`true peak ${peak} dBTP after the encode, over the lock's ${lockTp} + ${PEAK_SLACK_DB} dB, with the limiter at ${tp.toFixed(1)} dBTP`);
+    tp = +(tp - (peak - lockTp) - 0.1).toFixed(2);
+  }
+}
 // silencedetect stderr + track length -> speech ranges [[a, b]] (bursts under minS dropped)
 export function parseSpeech(stderr, total, minS = 0.15) {
   const out = []; let from = 0;
@@ -153,7 +168,7 @@ export const joinAudioArgs = ({ parts, durs, starts, fade = 0.5, out }) => {
 // vdurs (optional): each part's video stream length; a video shorter than its audio (mpdecimate drops a static tail) is held on its last frame, or xfade would start the next seat after the video ended
 // starts (optional): a cut part (seatWindow) is trimmed to starts[i] .. starts[i] + durs[i] on its own clock; undefined leaves the part whole
 // gainDb: the final linear gain to the lock's loudness (measured on joinAudioArgs' output), then the true-peak limiter
-export function joinArgs({ parts, durs, vdurs = [], starts = [], fade = 0.5, out, gainDb = 0, lock = loadLock(), aac = false }) {
+export function joinArgs({ parts, durs, vdurs = [], starts = [], fade = 0.5, out, gainDb = 0, lock = loadLock(), aac = false, tp = lock.loudness.TP }) {
   const v = [];
   parts.forEach((_, i) => {
     const s = starts[i], cut = s !== undefined ? `trim=start=${+s.toFixed(3)}:end=${+(s + durs[i]).toFixed(3)},` : '';
@@ -167,7 +182,7 @@ export function joinArgs({ parts, durs, vdurs = [], starts = [], fade = 0.5, out
     vl = `x${k}`;
   }
   const { a, al } = joinAudio({ parts, durs, starts, fade });
-  a.push(`[${al}]${finalFilter(gainDb, lock.loudness.TP)}[aout]`);
+  a.push(`[${al}]${finalFilter(gainDb, tp)}[aout]`);
   return ['-y', '-hide_banner', ...parts.flatMap((p) => ['-i', p]), '-filter_complex', [...v, ...a].join(';'), '-map', `[${vl}]`, '-map', '[aout]',
     '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-pix_fmt', 'yuv420p', ...encodeArgs(lock, aac), '-movflags', '+faststart', out];
 }
@@ -229,10 +244,14 @@ function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec, mute = [
   const tag = seat ? '-' + seat : '', raw = `${dir}/narration-raw${tag}.wav`, mixed = `${dir}/narration-mix${tag}.wav`;
   const args = mixArgs({ clips: plan.clips, duck: plan.duck, call, out: raw, mutes, inserts: plan.inserts, callGainDb, duckDb: lock.call_audio.duck_db });
   const gain = dry ? 0 : (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0 ? (() => { throw new Error('ffmpeg mix failed'); })() : gainTo(lock.loudness.I, loudness(exec, raw).I));
-  const fin = ['-y', '-hide_banner', '-loglevel', 'error', '-i', raw, '-af', finalFilter(gain, lock.loudness.TP), '-c:a', 'pcm_s16le', mixed];
-  if (dry) console.log(['ffmpeg', ...args].join(' '));
-  else if (exec('ffmpeg', fin, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg loudness pass failed');
-  mux([video, mixed, out, '--crf', '30', '--fps', '10', ...plan.holds.flatMap(([h, d]) => ['--hold', `${h}:${d}`]), ...(aac ? ['--aac'] : []), ...(dry ? ['--offset', '0', '--dry-run'] : [])], { run: exec }); // a dry run has no video to detect the marker in
+  const fin = (tp) => ['-y', '-hide_banner', '-loglevel', 'error', '-i', raw, '-af', finalFilter(gain, tp), '-c:a', 'pcm_s16le', mixed];
+  const encode = (tp) => {
+    if (dry) console.log(['ffmpeg', ...args].join(' '));
+    else if (exec('ffmpeg', fin(tp), { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg loudness pass failed');
+    mux([video, mixed, out, '--crf', '30', '--fps', '10', ...plan.holds.flatMap(([h, d]) => ['--hold', `${h}:${d}`]), ...(aac ? ['--aac'] : []), ...(dry ? ['--offset', '0', '--dry-run'] : [])], { run: exec }); // a dry run has no video to detect the marker in
+  };
+  if (dry) encode(lock.loudness.TP);
+  else fitPeak({ lockTp: lock.loudness.TP, encode, measure: () => loudness(exec, out).TP });
   return { ...plan, speech };
 }
 
@@ -294,9 +313,13 @@ export function run(argv, { exec = spawnSync } = {}) {
     if (exec('ffmpeg', joinAudioArgs({ parts, durs, starts, fade, out: wav }), { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join audio pass failed');
     gainDb = gainTo(lock.loudness.I, loudness(exec, wav).I);
   }
-  const args = joinArgs({ parts, durs, vdurs: o.dry ? [] : vdurs, starts, fade, out, gainDb, lock, aac: o.aac });
-  if (o.dry) console.log(['ffmpeg', ...args].join(' '));
-  else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join failed');
+  const encode = (tp) => {
+    const args = joinArgs({ parts, durs, vdurs: o.dry ? [] : vdurs, starts, fade, out, gainDb, lock, aac: o.aac, tp });
+    if (o.dry) console.log(['ffmpeg', ...args].join(' '));
+    else if (exec('ffmpeg', args, { stdio: 'inherit' }).status !== 0) throw new Error('ffmpeg join failed');
+  };
+  if (o.dry) encode(lock.loudness.TP);
+  else fitPeak({ lockTp: lock.loudness.TP, encode, measure: () => loudness(exec, out).TP });
   const text = chapterText(chapterTimes(log, durs, fade, starts, plans.map((p) => p.holds)));
   if (!o.dry) {
     writeFileSync(`${dir}/chapters.txt`, text);

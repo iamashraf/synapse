@@ -3,7 +3,7 @@
 Limits: 300 KB per file under demos and e2e/demo, 3 MB total under demos, 1 MB per file anywhere.
 Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, capped by MP4_CAP (the only cap table; others DEFAULT_CAP).
 Each tracked demo MP4 must carry the narration lock's audio (demos/narration.lock.json "encode": codec, the mux's encode tag, bitrate ceiling; ffprobe) at the lock's
-integrated loudness +/- 0.5 LU (ffmpeg ebur128). Either check is skipped, with a note, when its tool is not installed.
+integrated loudness +/- 0.5 LU and a true peak at or under the lock's TP + 0.5 dB, measured after the encode (ffmpeg ebur128 peak=true). Either check is skipped, with a note, when its tool is not installed.
 A demo's text files are narration.json, README.md and GUIDE.md (the steps to redo it by hand); the 300 KB limit applies. The only exception is
 e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 demos/index.html (the file:// demo player) must be rebuilt when demos/*/ or demos/player/ source changes: player_stale().
@@ -34,6 +34,7 @@ MP4_CAP: dict[str, int] = {
 }
 LOCK = ROOT / "demos" / "narration.lock.json"
 LU_TOL = 0.5
+TP_SLACK = 0.5  # dB over the lock's true peak the Opus encode may add (the mux re-encodes lower until the file is inside it)
 BITRATE_MAX = 1.15  # Opus is VBR: the average falls far under its target in quiet stretches (14 kb/s measured on a mostly silent 64k mix), so only
 # the ceiling is read from the file; the target itself is in the comment tag the mux writes (encodeTag in e2e/demo/narration-lock.mjs)
 FFPROBE_CODEC = {"libopus": "opus", "aac": "aac"}
@@ -89,7 +90,13 @@ def loudness(path: Path) -> float:
     return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr[r.stderr.rfind("Summary:"):])[0])
 
 
-def media_problems(paths: list[str], lock: dict, probe=probe_audio, loud=loudness, have=shutil.which) -> tuple[list[str], list[str]]:
+def true_peak(path: Path) -> float:
+    """True peak (dBTP) of the decoded audio by ffmpeg ebur128 peak=true: measured on the final file, after the lossy encode."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True)
+    return float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr[r.stderr.rfind("Summary:"):])[0])
+
+
+def media_problems(paths: list[str], lock: dict, probe=probe_audio, loud=loudness, have=shutil.which, peak=true_peak) -> tuple[list[str], list[str]]:
     """(problems, notes) for the tracked demo MP4s: the lock's codec and bitrate, the lock's loudness. A missing tool is a note, not a problem."""
     out, notes = [], []
     mp4s = [p for p in paths if DEMO_MP4.fullmatch(p)]
@@ -114,6 +121,9 @@ def media_problems(paths: list[str], lock: dict, probe=probe_audio, loud=loudnes
             i = loud(ROOT / p)
             if abs(i - target) > LU_TOL:
                 out.append(f"{p}: {i:.1f} LUFS, the narration lock wants {target} +/- {LU_TOL} LU")
+            tp = peak(ROOT / p)
+            if tp > lock["loudness"]["TP"] + TP_SLACK:
+                out.append(f"{p}: true peak {tp:.1f} dBTP, the narration lock wants {lock['loudness']['TP']} (+{TP_SLACK} dB after the encode): re-mux it with scripts/demo_narrated_mux.mjs")
     return out, notes
 
 

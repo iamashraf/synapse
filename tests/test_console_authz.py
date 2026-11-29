@@ -7,8 +7,8 @@ from synapse.console.authz import ACTIONS, authorize, nav, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read", "desk.handle", "sim.run"},
-    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
+    "agent": {"calls.read", "desk.handle", "approvals.decide", "sim.run"},
+    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "calls.coach", "approvals.decide", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",

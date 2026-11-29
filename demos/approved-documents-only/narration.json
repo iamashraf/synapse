@@ -21,7 +21,7 @@
   {"id": "reply-2", "text": "This time the reply answers it.", "caption": "An answer"},
   {"id": "sources-2", "text": "And Sources names the document approved a moment ago.", "caption": "Sources: the new document"},
   {"id": "sv-list", "text": "On the Answers page, the supervisor sees the answers to that question.", "caption": "The Answers page"},
-  {"id": "sv-before", "text": "The first one, from before the approval, reads Refused.", "caption": "Before approval: Refused"},
+  {"id": "sv-before", "text": "Before the approval, the first one said Refused.", "caption": "Before approval: Refused"},
   {"id": "sv-grounded", "text": "The newer one reads Grounded.", "caption": "After approval: Grounded"},
   {"id": "sv-open", "text": "The supervisor opens it.", "caption": "Open the answer"},
   {"id": "sv-citation", "text": "The citation check reads Pass.", "caption": "Citation: Pass"},

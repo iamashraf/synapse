@@ -17,6 +17,6 @@
   {"id": "end-call", "text": "The caller presses End call.", "caption": "End call"},
   {"id": "sup-verified", "text": "On the supervisor's call page, Verification reads strong verified.", "caption": "Verification: strong_verified"},
   {"id": "sup-refused", "text": "Refused attempts lists the voice match tries, each refused.", "caption": "Refused: Voice match"},
-  {"id": "sup-transcript", "text": "The transcript keeps a placeholder for the spoken ID. No PIN appears in it.", "caption": "Customer ID: a placeholder"},
+  {"id": "sup-transcript", "text": "The transcript keeps the assistant's words. The spoken ID and the PIN are not in it.", "caption": "No ID, no PIN in the transcript"},
   {"id": "close", "text": "The PIN went from the page to the bank. It was never spoken.", "caption": "PIN on the keypad"}
 ]

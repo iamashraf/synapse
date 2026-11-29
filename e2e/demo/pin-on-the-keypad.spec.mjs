@@ -4,7 +4,7 @@
 //   "I couldn't verify you by voice." (VOICE_FAILED) and the PIN keypad opens by itself (the agent's synapse.expect=pin attribute).
 // 2 customer: the Customer ID and last 4 typed into the pad's password fields, the PIN sent as key presses (no digit button is clicked, so no
 //   focus ring or pointer shows a digit), Send PIN, "We have confirmed it is you". The caller says "Done." End call.
-// 3 supervisor: the ended call page: Verification strong_verified, Refused attempts (Voice match rows), no ID, PIN or last 4 in the transcript.
+// 3 supervisor: the ended call page: Verification strong_verified, Refused attempts (Voice match rows), the give-up line; no ID, PIN or last 4 in the transcript.
 // Changes no card and no lock: an unenrolled customer's voice tries move no failure counter (callstate voice_verify); a right PIN resets the PIN count.
 // Refuses without DEMO_CONFIRM=1. Live only (no voice fixture). WAVs: DEMO_WAVS (default $DEMO_OUT/wav-voice-bo, scripts/demo_caller_wavs.sh with
 // DEMO_PERSONA set to Bo Demo's label): id, done; and the ask DEMO_ASK_WAV (default <DEMO_WAVS>/balance.wav, see the README's Caller lines).
@@ -172,10 +172,12 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       await ns.point('sup-refused', together(...Array.from({ length: await voice.count() }, (_, i) => voice.nth(i))), { hold: 2500, pad: 1 });
       const flat = squash((await turns.allInnerTexts()).join(' '));
       for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(flat, `the ${what} is not in the transcript`).not.toContain(squash(v));
-      const placeholder = turns.filter({ hasText: '[customer ID]' }).first(); // lines.ID_PLACEHOLDER: what the transcript keeps of a spoken ID
-      await expect(placeholder, 'the spoken ID is a placeholder in the transcript').toBeVisible();
-      await placeholder.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await ns.point('sup-transcript', placeholder, { hold: 2500 });
+      // the voice step stops each ID turn before the framework records it (verify.py raises StopResponse), so the transcript keeps the
+      // assistant's lines around the tries and no caller turn for them
+      const gaveUp = turns.filter({ hasText: FAILED }).last();
+      await expect(gaveUp, 'the give-up line is in the transcript').toBeVisible();
+      await gaveUp.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await ns.point('sup-transcript', gaveUp, { hold: 2500 });
       await card(s, { title: 'PIN on the keypad', subtitle: 'Typed on the page, sent to the bank, never said. The caller\'s voice is synthetic. Try it: GUIDE.md', tag: 'Demo data' }, { n: ns, say: 'close', keep: true });
       await pause(s, 800);
     });

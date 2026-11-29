@@ -21,10 +21,10 @@ Each seat is one page load, opened when its part starts. The mux plays them in t
 |---|---|---|---|
 | Open | customer | Title cards, "synthetic voice" | |
 | 1 Call and prove who you are | customer | Line "Lost or stolen card", Call us, "On a call", greeting, "Hi, I lost my debit card.", the ID by voice (muted), "We have confirmed it is you.", "Partly verified" | VO1, VO2 |
-| 2 Read back first | customer | "I'll freeze your debit card. Shall I go ahead?", a "Yes." over it, silence, "Yes, freeze it.", "Done. Your debit card is now frozen.", End call | VO6 |
+| 2 Read back first | customer | "I'll freeze your debit card ending (four digits, muted). Shall I go ahead?", a "Yes." over its first words, silence, "Yes, freeze it.", "Done. Your debit card ending (muted) is now frozen.", End call | VO6 |
 | 3 On the record | supervisor | Verification voice_verified, the read-back and one yes in the transcript, Account actions: Freeze read back, Caller confirmed the freeze, Card frozen | SV2 |
 
-The spec asserts every narrated claim through the console API: the voice match line, the pill, no keypad, the confirm step before the early yes, that the early yes ends while the assistant is still speaking, no caller turn and no `confirm_freeze` row after the read-back until the real yes, then three Done rows and "is now frozen". It also checks that the ID and last 4 are not in the transcript.
+The spec asserts every narrated claim through the console API: the voice match line, the pill, no keypad, the confirm step before the early yes, that the early yes ends while the assistant is still speaking, no caller "yes" in the transcript and no `confirm_freeze` row until the real yes, then three Done rows, one caller yes in the whole call, and "is now frozen". It also checks that the ID and the last 4 (as digits or words) are not in the call page's transcript.
 
 ## What it does not show
 
@@ -77,7 +77,8 @@ Make `id.wav` again after each reseed.
 ## Muted audio
 
 - The spoken Customer ID: `--mute-tag id`.
-- Check `call-audio-customer.webm` by speech-to-text for any card digits the agent says on its own. Add one `--mute A-B` per spot.
+- The card's last four, said twice by code: in the read-back and in the frozen line. With `SYNAPSE_VOICE_AS_STRONG=1` a voice match passes `card.last4` (`callstate/app.py`, `specialists.py` `MIN_TIER`), so `lines._card_words` says "ending" and four digit words. Find both by speech-to-text of `call-audio-customer.webm` and add one `--mute A-B` per spot, on the digit words only: the early "Yes." sits in the read-back's first words and must stay audible.
+- Any other digits the agent says on its own: the same way.
 
 ## Reproduce
 
@@ -95,13 +96,15 @@ From a git worktree, set `DEMO_CALLERS` and `DEMO_ROSTER` to the main checkout's
 
 ## Before recording
 
+Every check before the real yes is a hard check; from `yes-freeze` on, every check is soft (`expect.soft`), so a locator miss after the freeze still finishes the take. A rehearsal that stops before the yes would prove every UNVERIFIED item below without freezing the card (plan question Q3).
+
 UNVERIFIED from source. Check on the first rehearsal. Only C2001 is enrolled, so a full rehearsal freezes her card too: reseed before the take.
 
 - The direct voice path (Call us first, no chat) on the lost card line: `verify_caller` then `ASK_CUSTOMER_ID`. Only the chat-then-call path is proven live.
 - The live binding of "Lost or stolen card". This worktree's `flows/` is a stale copy; the guide names v005. The spec needs `verify_caller` on the front door and `request_freeze` on the lost card step.
 - Whether the lost card agent asks first or reads the freeze back at once. The spec handles both (`freeze.wav`).
-- The overlap timing. The spec plays `yes.wav` 0.6 s after the remote audio rises once the call is on the confirm step. If the model speaks before calling the tool, that audio may be the model and not the read-back. Listen to the take: the "Yes." must sit inside "I'll freeze your debit card. Shall I go ahead?".
-- That the read-back says no digits after a voice match (`lines.py` `_card_words`, masked below strong_verified). The tier is voice_verified even with `SYNAPSE_VOICE_AS_STRONG=1`.
+- The overlap timing. The spec plays `yes.wav` 0.6 s after the remote audio rises once the call is on the confirm step (wait and play in one page call, so `slowMo` adds no delay). If the model speaks before calling the tool, that audio may be the model and not the read-back. Listen to the take: the "Yes." must sit inside the read-back's first words.
+- That the console masks the spoken last four on the call page (`guard.mask_display` withholds a card's last four "in any written or spoken form"). The spec checks the digits and the digit words are not in the page's transcript.
 - The call page shows the caller's "Yes, freeze it." as one turn matching `/yes .* freeze/`.
 
 ## Takes

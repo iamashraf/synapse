@@ -20,9 +20,9 @@ Plan row CX04. Function ids VO3 (VO5 heard, not claimed). Estimated length 1:30 
 | Open | customer | Title cards, "synthetic voice, not enrolled" | |
 | 1 The voice check fails | customer | Line "Balance and recent activity", Call us, "What is my balance, please?", the ID said three times (muted), "That didn't match" twice, "I couldn't verify you by voice." and the keypad steps | VO3 |
 | 2 The PIN on the keypad | customer | "Enter your PIN on this keypad" opens by itself, "These keys go straight to the bank", ID and last 4 as dots, PIN as dots only, Send PIN, "We have confirmed it is you", "Done.", End call | VO3 |
-| 3 On the record | supervisor | Verification strong_verified, Refused attempts: Voice match rows, the transcript's "[customer ID]" placeholder | SV2 |
+| 3 On the record | supervisor | Verification strong_verified, Refused attempts: Voice match rows, the give-up line in the transcript | SV2 |
 
-The spec asserts: the voice question, each try refused, the give-up line, the status still "Not yet verified", the pad opening without a click, password fields, the dots' label "N digits entered" with no digit shown, the pad closing with no "That PIN did not match", the pill, no PIN in the page text, an assistant turn after "Done.", the tier and Voice match rows on the call page, and no ID, PIN or last 4 in the transcript.
+The spec asserts: the voice question, each try refused, the give-up line, the status still "Not yet verified", the pad opening without a click, password fields, the dots' label "N digits entered" with no digit shown, the pad closing with no "That PIN did not match", the pill, no PIN in the page text, an assistant turn after "Done.", the tier, the Voice match rows and the give-up line on the call page, and no ID, PIN or last 4 in the transcript.
 
 ## What it does not show
 
@@ -97,7 +97,7 @@ UNVERIFIED from source:
 - The direct voice path on the balance line (Call us first, no chat) asks `ASK_CUSTOMER_ID`. Only the chat-then-call path is proven live.
 - The live binding of "Balance and recent activity" (this worktree's `flows/` is stale).
 - Key presses on the focused Send PIN button reach the pad (`ui/Keypad.tsx` handles keydown on the keys' container). No spec has typed a PIN this way.
-- The call page keeps the spoken ID as `[customer ID]` (`lines.ID_PLACEHOLDER`).
+- That the transcript has no caller turn for the ID tries. The voice step raises StopResponse on each, and the transcript is written from `conversation_item_added` (`workers/agent.py`), so none is expected.
 - The keypad on a voice call sets the tier to strong_verified and the pill follows within about 3 s.
 
 ## Takes

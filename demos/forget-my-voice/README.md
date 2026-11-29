@@ -83,7 +83,7 @@ UNVERIFIED from source, never run live:
 
 - The whole section path (`demos/demo.md` says so too).
 - That the balance line's front door opens the private Customer ID field for this question in chat (rehearsed on C2003 in `everyday-requests`, not on C2001).
-- That the stream's `voice_status` arrives after the chat check, so the section appears within 30 s of "We have confirmed it is you".
+- When the section first appears. From source, the stream reads `voice_status` on every poll once the call has a customer id (`callstate/chat_routes.py` `stream`), so it may appear during the check, disabled, before strong_verified.
 - The confirmation's wording on screen: `priv_done` in `web/messages.ts`.
 
 ## Takes

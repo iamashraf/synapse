@@ -1,7 +1,7 @@
 // Demo lost-card-by-voice, narrated, two seats in turn. Storyboard and owner steps: demos/lost-card-by-voice/README.md.
 // 1 customer (caller page, WAVs as the microphone): the line "Lost or stolen card", Call us, "Hi, I lost my debit card.", the Customer ID said by
 //   voice (the enrolled synthetic voice), "We have confirmed it is you.", the pill "Partly verified".
-// 2 customer: the freeze read-back "I'll freeze your debit card. Shall I go ahead?" (not interruptible, synapse/workers/confirm.py). A "Yes." is
+// 2 customer: the freeze read-back "I'll freeze your debit card ending <4 digit words>. Shall I go ahead?" (not interruptible, workers/confirm.py). A "Yes." is
 //   played while it is still speaking: code drops it (no confirm_freeze row). After the question, "Yes, freeze it.": the card is frozen. End call.
 // 3 supervisor: the ended call page: Verification voice_verified, the transcript (one yes after the read-back), Account actions (three rows Done).
 // FREEZES Ana Demo's (C2001) debit card: the bank has no unfreeze. Owner reseed after (demos/reseed-demo-callers.md). Refuses without DEMO_CONFIRM=1.
@@ -26,7 +26,10 @@ const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // C2001, the only enrol
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`;
 const NEED = ['lost', 'freeze', 'yes', 'yes-freeze', 'id'];
 const LINE = /^Lost or stolen card/;
-const READBACK = /I'll freeze your [\s\S]*Shall I go ahead\?/i; // lines.readback(): "debit card" with no digits after a voice match (call-state masks the last 4)
+// lines.readback(): with SYNAPSE_VOICE_AS_STRONG=1 a voice match passes "card.last4" (callstate/app.py, specialists MIN_TIER), so the last four
+// ARE spoken as words ("debit card ending eight eight two three"). The console masks them on screen (guard.mask_display); mute them in the audio.
+const READBACK = /I'll freeze your [\s\S]*Shall I go ahead\?/i;
+const DIGIT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const ANSWER_WAIT_S = 20; // confirm.py WAIT_SECONDS: the caller must answer this soon after the read-back ends
 
 test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped, the yes after it freezes the card`, async ({ kase }) => {
@@ -39,9 +42,9 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
   const lines = loadLines(ID);
   const dur = loadDurations(`${kase.dir}/narration`);
   const tail = 1.5;
-  // between the read-back's end and the real yes two lines are spoken: they must end well inside the answer window
-  const between = ['early-heard', 'real-yes'].reduce((t, id) => t + dur[id] + tail, 2);
-  if (between > ANSWER_WAIT_S - 5) throw new Error(`the lines after the read-back need ${between.toFixed(1)} s; the caller must answer within ${ANSWER_WAIT_S} s: shorten them`);
+  // after the read-back: 1.2 s to see it end, 1.5 s of checks, two lines, then "Yes, freeze it." (about 1.5 s) and the 1.0 s answer endpointing
+  const between = ['early-heard', 'real-yes'].reduce((t, id) => t + dur[id] + tail, 1.2 + 1.5 + 2.5);
+  if (between > ANSWER_WAIT_S - 3) throw new Error(`the lines after the read-back need ${between.toFixed(1)} s; the caller must answer within ${ANSWER_WAIT_S} s: shorten them`);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
@@ -112,51 +115,67 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       await call.point('partly', status.locator('xpath=..'), { hold: 2000 });
     });
 
-    let rbEnd = 0;
     await test.step('2 read back first', async () => {
       await chapterCard(page, nc, { num: ++ch, title: 'Read back first', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
-      // the front door hands over to the lost-card team; its agent either asks the freeze at once or asks first, then "Please freeze my debit card."
-      const confirmStep = async (ms) => expect.poll(async () => (await call.record()).step_type, { timeout: ms, intervals: [500] }).toBe('confirm').then(() => true, () => false);
-      if (!(await confirmStep(45000))) {
+      // the front door hands over to the lost-card team; its agent either reads the freeze back at once or asks first: then "Please freeze my debit card."
+      // confirmStep: true once the call is on the confirm step; false as soon as the assistant has finished a turn and stayed quiet 3 s without it
+      const confirmStep = async (since, ms) => {
+        const until = Date.now() + ms;
+        while (Date.now() < until) {
+          if ((await call.record()).step_type === 'confirm') return true;
+          if (await page.evaluate((t) => window.__mix.lastLoud > t && window.__mix.quietMs() >= 3000, since)) return (await call.record()).step_type === 'confirm';
+          await pause(page, 400);
+        }
+        return false;
+      };
+      if (!(await confirmStep(Date.now(), 45000))) {
         await call.say('freeze');
-        await mixSay(page, wav('freeze'), 'freeze');
-        expect(await confirmStep(60000), 'the freeze is asked for (the call is on the confirm step)').toBe(true);
+        const f = await mixSay(page, wav('freeze'), 'freeze');
+        expect(await confirmStep(f.end, 60000), 'the freeze is asked for (the call is on the confirm step)').toBe(true);
       }
       expect((await call.actions()).map((a) => a.action), 'nothing confirmed yet').not.toContain('confirm_freeze');
-      const t = Date.now();
-      await page.waitForFunction((since) => window.__mix.lastLoud > since, t - 300, { timeout: 15000, polling: 50 }); // the read-back is playing
-      await pause(page, 600);
-      const early = await mixSay(page, wav('yes'), 'early-yes'); // "Yes." while the question still plays
-      const stillTalking = await page.evaluate(() => window.__mix.quietMs() < 400);
-      console.log(`early yes played ${early.start - t} to ${early.end - t} ms after the read-back began; assistant still speaking at its end: ${stillTalking}`);
-      expect(stillTalking, 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe(true);
+      // in one evaluate (slowMo delays every Playwright call): wait for the read-back to start, 600 ms in, play "Yes." over it
+      const b64 = readFileSync(wav('yes')).toString('base64');
+      const early = await page.evaluate(async ([b, since]) => {
+        const M = window.__mix, t0 = Date.now();
+        while (M.lastLoud <= since) { if (Date.now() - t0 > 15000) return null; await new Promise((r) => setTimeout(r, 20)); }
+        const rose = Date.now();
+        await new Promise((r) => setTimeout(r, 600));
+        const [start, end] = await M.say(b, 'early-yes');
+        return { rose, start, end, talking: M.quietMs() < 400 };
+      }, [b64, Date.now() - 300]);
+      expect(early, 'the read-back started').not.toBeNull();
+      console.log(`early yes ${early.start - early.rose} to ${early.end - early.rose} ms after the read-back began; assistant still speaking at its end: ${early.talking}`);
+      expect(early.talking, 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe(true);
       await page.waitForFunction(() => window.__mix.quietMs() >= 1200, null, { timeout: 30000, polling: 100 });
-      rbEnd = Date.now();
+      const rbEnd = Date.now() - 1200; // the read-back ended when the quiet began
       await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now
       const tr = await call.transcript();
-      const at = tr.findLastIndex((x) => x.who === 'agent' && READBACK.test(x.text));
-      expect(at, 'the full read-back is in the transcript').toBeGreaterThanOrEqual(0);
-      expect(tr.slice(at + 1).filter((x) => x.who === 'caller'), 'the yes spoken over the question is not taken as an answer').toEqual([]);
+      expect(tr.some((x) => x.who === 'agent' && READBACK.test(x.text)), 'the full read-back is in the transcript').toBe(true);
+      // a dropped turn records no caller item at all (confirm.py raises StopResponse before recording), so no caller yes anywhere yet
+      expect(tr.filter((x) => x.who === 'caller' && /\byes\b/i.test(x.text)), 'the yes spoken over the question is not taken as an answer').toEqual([]);
       expect((await call.actions()).map((a) => a.action), 'no confirmation from the early yes').not.toContain('confirm_freeze');
       await nc.say('early-heard');
       await nc.say('real-yes');
-      expect(Date.now() - rbEnd, 'the real yes is inside the answer window').toBeLessThan((ANSWER_WAIT_S - 3) * 1000);
+      expect(Date.now() - rbEnd, 'the real yes starts inside the answer window').toBeLessThan((ANSWER_WAIT_S - 3) * 1000);
+      // FROM HERE ON every check is soft: the card is frozen by the next line, and a failed take needs a full owner reseed
       const m2 = (await call.transcript()).length;
       const yes = await mixSay(page, wav('yes-freeze'), 'yes');
-      await call.said(/is now frozen|already frozen|haven't frozen|couldn't freeze|can't tell/i, m2, 'the freeze outcome', 60000);
+      await call.said(/is now frozen|already frozen|haven't frozen|couldn't freeze|can't tell/i, m2, 'the freeze outcome', 60000).catch((e) => expect.soft(e.message, 'the freeze outcome was said').toBe(''));
       const outcome = call.agentText(await call.transcript(), m2);
-      expect(outcome, 'reseed needed: the card was frozen by an earlier take').not.toMatch(/already frozen/i);
-      expect(outcome, 'the card is frozen').toMatch(/is now frozen/i);
-      await call.listen(yes.end, 'yes');
+      expect.soft(outcome, 'reseed needed: the card was frozen by an earlier take').not.toMatch(/already frozen/i);
+      expect.soft(outcome, 'the card is frozen').toMatch(/is now frozen/i);
+      await call.listen(yes.end, 'yes').catch(() => {});
       const done = await call.actions();
-      for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect(done.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
+      for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect.soft(done.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
+      expect.soft((await call.transcript()).filter((x) => x.who === 'caller' && /\byes\b/i.test(x.text)).length, 'one caller yes in the whole call').toBe(1);
       await call.say('frozen');
       const endBtn = callPanel.getByRole('button', { name: 'End call', exact: true });
       await nc.show('end-call', endBtn, async () => { await endBtn.click(); await clearPointer(page); }, { actAt: 1200, hold: 1200 });
-      await expect(callPanel.getByText('Call ended').first(), 'the call ended').toBeVisible({ timeout: 30000 });
+      await expect.soft(callPanel.getByText('Call ended').first(), 'the call ended').toBeVisible({ timeout: 30000 });
       await card(page, { title: 'Next: the supervisor\'s view', tag: 'Demo data' }, { ms: 1500, keep: true }); // a still end: the seat ends here
       saved = await saveCallAudio(page, kase.dir, 'call-audio-customer');
-      expect(saved, 'the customer audio was recorded').toBeGreaterThan(10000);
+      expect.soft(saved, 'the customer audio was recorded').toBeGreaterThan(10000);
     });
 
     await test.step('3 on the record', async () => {
@@ -166,31 +185,35 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       await signIn(sup.context, 'supervisor');
       await s.goto(`${CONSOLE}/wall/${call.id}`); // an ended call: opened by its address (as it-remembers-you)
       const turns = s.getByTestId('call-detail-turn');
-      await expect(turns.first(), 'the transcript is shown').toBeVisible({ timeout: 30000 });
+      await expect.soft(turns.first(), 'the transcript is shown').toBeVisible({ timeout: 30000 }); // soft in this seat too: the card is already frozen
       await mark(s);
       await s.bringToFront();
       const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
+      const shown = (loc) => loc.waitFor({ timeout: 30000 }).then(() => true, () => false); // a beat whose target is missing is skipped, the take goes on
       const ver = fact(s, 'Verification');
-      await expect(ver.dd, 'the call page shows the voice tier').toContainText('voice_verified', { timeout: 30000 });
-      await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
-      const all = await turns.allInnerTexts();
-      const flat = squash(all.join(' '));
-      for (const [what, v] of [['customer id', persona.id], ['last 4 digits', persona.last4]]) expect(flat, `the ${what} is not in the transcript`).not.toContain(squash(v));
+      await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('voice_verified', { timeout: 30000 });
+      if (await shown(ver.dd)) await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
+      const flat = squash((await turns.allInnerTexts()).join(' '));
+      const words = squash([...persona.last4].map((d) => DIGIT_WORDS[Number(d)]).join(' '));
+      for (const [what, v] of [['customer id', squash(persona.id)], ['last 4 digits', squash(persona.last4)], ['last 4 as words', words]]) expect.soft(flat, `the ${what} is not in the transcript`).not.toContain(v);
       const rb = turns.filter({ hasText: READBACK }).last();
-      await expect(rb, 'the read-back turn').toBeVisible();
-      const yesTurn = turns.filter({ hasText: /\byes\b[\s\S]*freeze/i }).last(); // speech-to-text of "Yes, freeze it."
-      await expect(yesTurn, 'the one yes after the read-back').toBeVisible();
-      await rb.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await ns.point('sup-transcript', together(rb, yesTurn), { hold: 2500 });
+      const yesTurn = turns.filter({ hasText: /\byes\b[\s\S]*freeze/i }).last(); // speech-to-text of "Yes, freeze it.": the likeliest locator to miss
+      if (await shown(rb) && await shown(yesTurn)) {
+        await rb.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await ns.point('sup-transcript', together(rb, yesTurn), { hold: 2500 });
+      } else expect.soft(false, 'the read-back and the yes turn are on the call page').toBe(true);
       const actions = s.getByTestId('call-actions');
-      await expect(actions, 'the actions panel is shown').toBeVisible({ timeout: 30000 });
       const rows = ['request_freeze', 'confirm_freeze', 'freeze_card'].map((a) => actions.locator(`[data-testid=call-actions-row][data-action=${a}][data-outcome=done]`).first());
-      for (const r of rows) await expect(r).toBeVisible();
-      await actions.evaluate((el) => { el.style.scrollMarginTop = '120px'; el.scrollIntoView({ block: 'start' }); });
-      await kase.shot(s, '02-call-actions');
-      await ns.point('sup-actions', together(...rows), { hold: 3000, pad: 1 });
+      let all3 = true;
+      for (const r of rows) all3 = (await shown(r)) && all3;
+      expect.soft(all3, 'three Done rows in Account actions').toBe(true);
+      if (all3) {
+        await actions.evaluate((el) => { el.style.scrollMarginTop = '120px'; el.scrollIntoView({ block: 'start' }); });
+        await kase.shot(s, '02-call-actions');
+        await ns.point('sup-actions', together(...rows), { hold: 3000, pad: 1 });
+      }
       await card(s, { title: 'Lost card by voice', subtitle: 'A yes counts only after the whole question. The caller\'s voice is synthetic. Try it: GUIDE.md', tag: 'Demo data' }, { n: ns, say: 'close', keep: true });
       await pause(s, 800);
     });

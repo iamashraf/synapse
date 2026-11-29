@@ -1,0 +1,12 @@
+[
+  {"id": "cold-1", "text": "An agent sees the calls they handled, and only those. The page is read only.", "caption": "Your own calls, read only"},
+  {"id": "title", "text": "This is My calls. The bank, its customers and its staff are made up.", "caption": "Demo data"},
+  {"id": "nav", "text": "From the desk, the agent opens My calls.", "caption": "My calls"},
+  {"id": "intro", "text": "The page says it plainly: only your own, read only.", "caption": "Only your own. Read only."},
+  {"id": "table", "text": "Each row is one call or chat this agent handled, newest first.", "caption": "Calls you handled"},
+  {"id": "ended", "text": "This column shows how each one ended.", "caption": "How it ended"},
+  {"id": "callid", "text": "A call shows only the last four characters of its ID.", "caption": "Only the last four"},
+  {"id": "summary", "text": "Summary says whether a summary came with the offer.", "caption": "Summary sent with the offer"},
+  {"id": "readonly", "text": "The table has no links and no buttons. Nothing here changes a call.", "caption": "Nothing to click"},
+  {"id": "limits", "text": "My calls: an agent's own handled calls, read only.", "caption": "My calls"}
+]

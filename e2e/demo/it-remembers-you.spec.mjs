@@ -8,7 +8,7 @@
 // Spends model calls; writes memory facts for the persona (90 days). No bank write: the balance is read only.
 // Refuses without DEMO_CONFIRM=1, while the persona's memory fence is up (1 hour after an erase), and when the persona already holds facts.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/it-remembers-you.spec.mjs
-// Live only. Persona values are read at run time from the seeded callers file and never printed; the one-time code is blurred as it is drawn.
+// Persona: Fay Demo (C2006) by default; DEMO_PERSONA picks another seeded caller. Live only. Persona values are read at run time from the seeded callers file and never printed; the one-time code is blurred as it is drawn.
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { request } from '@playwright/test';
@@ -22,7 +22,7 @@ import { endCallerChat } from './desk-common.mjs';
 const ID = 'it-remembers-you';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // C2001
+const PERSONA = process.env.DEMO_PERSONA ?? 'Fay Demo'; // C2006: fresh (never erased, no facts), so no 1-hour fence wait; the plan re-points this demo from C2001
 const STACK = process.env.DEMO_STACK_DIR ?? `${REPO}/results/stack`; // the live stack's bind mounts (memory/memory.db, memory/audit.jsonl), read only
 const FENCE_MS = 60 * 60 * 1000; // synapse/memory/app.py FORGET_FENCE: an erased customer's memory writes are refused for 1 hour
 const JOB_WAIT_MS = Number(process.env.DEMO_JOB_WAIT_MS ?? 300000); // the extractor claims a job within 30 s idle, then one model call

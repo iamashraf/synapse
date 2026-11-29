@@ -8,9 +8,10 @@
 // Seat 2, Langfuse: the same call's session, the sentiment score and its value, the coach intervention score.
 // Spends model calls (the call's turns, plus the observer's, capped by OBSERVER_SPEND_CAP_USD). Signs in to the shared Langfuse (read only).
 // Refuses without DEMO_CONFIRM=1, without DEMO_OBSERVER_CHECKED=1 (the owner's live check, README), and under DEMO_FIXTURES. Live only.
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, FIXTURES } from './lib.mjs';
+import { signInLangfuse } from './langfuse.mjs';
 import { MIXER_INIT, say, waitAgentTurn } from './audio-mixer.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -88,18 +89,7 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
     l.setDefaultTimeout(30000);
     const session = `${LANGFUSE}/project/synapse/sessions/${callId}`; // the observer's spans carry langfuse.session.id = the call id (tracing.call_attributes); never the org or project picker
     await test.step('the gate (off camera)', async () => {
-      await l.goto(`${LANGFUSE}/auth/sign-in`);
-      await l.getByLabel('Email').fill(LF_USER);
-      const pw = l.getByLabel('Password');
-      await expect(pw, 'the password field masks its value').toHaveAttribute('type', 'password');
-      try {
-        await pw.fill(readFileSync(LF_PASSWORD_FILE, 'utf8').trim());
-        await l.getByRole('button', { name: /^Sign in$/ }).click();
-        await expect.poll(() => new URL(l.url()).pathname.startsWith('/auth'), { message: 'signed in to Langfuse', timeout: 30000 }).toBe(false);
-      } catch (e) {
-        await pw.fill('').catch(() => {}); // a failure snapshot must not hold the value
-        throw e;
-      }
+      await signInLangfuse(l, expect, { base: LANGFUSE, user: LF_USER, passwordFile: LF_PASSWORD_FILE });
       await expect(async () => { // scores are sent in the background: reload until both show
         await l.goto(session);
         await expect(l.getByText(SENTIMENT).first(), `${SENTIMENT} on the call's session`).toBeVisible({ timeout: 10000 });

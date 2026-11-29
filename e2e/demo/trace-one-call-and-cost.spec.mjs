@@ -7,8 +7,9 @@
 // The observer's sentiment and guard-risk scores (ADR 0022) are not shown: no spec asserts them on screen (README).
 // Spends one chat (model requests). Writes nothing else. Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES (Langfuse and the customer page are live only).
 // The Langfuse password is read from its file into the field (type=password) before that seat's marker; it is never printed, logged or shown.
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
+import { signInLangfuse } from './langfuse.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
@@ -152,18 +153,7 @@ test(`${ID} one test call: its masked transcript, its cost, its Langfuse trace`,
       const l = lf.page;
       l.setDefaultTimeout(30000);
       // off camera, before this seat's marker: sign in with the password read from its file into a password field; nothing is printed
-      await l.goto(`${LANGFUSE}/auth/sign-in`);
-      await l.getByLabel('Email').fill(LF_USER);
-      const pw = l.getByLabel('Password');
-      await expect(pw, 'the password field masks its value').toHaveAttribute('type', 'password');
-      try {
-        await pw.fill(readFileSync(LF_PASSWORD_FILE, 'utf8').trim());
-        await l.getByRole('button', { name: /^Sign in$/ }).click();
-        await expect.poll(() => new URL(l.url()).pathname.startsWith('/auth'), { message: 'signed in to Langfuse', timeout: 30000 }).toBe(false);
-      } catch (e) {
-        await pw.fill('').catch(() => {}); // a failure snapshot must not hold the value
-        throw e;
-      }
+      await signInLangfuse(l, expect, { base: LANGFUSE, user: LF_USER, passwordFile: LF_PASSWORD_FILE });
       // off camera: the spans are exported when the session closes, so reload until the trace shows them; then find the llm_node whose text holds the masked amount
       const spans = (name) => l.getByText(name, { exact: true });
       await expect(async () => { await l.goto(traceUrl); for (const name of SPANS) await expect(spans(name).first(), `span ${name} on the trace`).toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 240000, intervals: [10000] });

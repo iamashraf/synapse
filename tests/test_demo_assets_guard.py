@@ -1,3 +1,4 @@
+import pytest
 """Only small demo material is committed: no videos or audio under demos or e2e/demo, no big files anywhere in git."""
 import json
 import subprocess
@@ -71,16 +72,35 @@ TAG = "narration-lock encode libopus 64k audio 48000 1"  # what encodeTag (e2e/d
 def test_media_check_wants_the_lock_codec_encode_tag_and_loudness():
     have = lambda tool: "/usr/bin/" + tool  # noqa: E731
     assert encode_tag(LOCK["encode"]) == TAG
-    ok, notes = media_problems([MP4, "demos/x/README.md"], LOCK, probe=lambda p: ("opus", 14_000, TAG), loud=lambda p: -16.3, have=have)
+    ok, notes = media_problems([MP4, "demos/x/README.md"], LOCK, probe=lambda p: ("opus", 14_000, TAG), loud=lambda p: -16.3, peak=lambda p: -2.0, have=have)
     assert (ok, notes) == ([], [])  # a quiet demo averages far under 64k: fine, the tag names the target
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 16_000, ""), loud=lambda p: -16, have=have)
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 16_000, ""), loud=lambda p: -16, peak=lambda p: -2.0, have=have)
     assert len(ps) == 1 and "encode tag" in ps[0]  # the old voip 16k encode carries no tag
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 90_000, TAG), loud=lambda p: -16, have=have)
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 90_000, TAG), loud=lambda p: -16, peak=lambda p: -2.0, have=have)
     assert len(ps) == 1 and "90 kb/s" in ps[0]
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("aac", 128_000, encode_tag(LOCK["encode_fallback_aac"])), loud=lambda p: -16, have=have)
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("aac", 128_000, encode_tag(LOCK["encode_fallback_aac"])), loud=lambda p: -16, peak=lambda p: -2.0, have=have)
     assert len(ps) == 1 and "audio aac" in ps[0]  # the AAC fallback is for sharing, not for a committed demo
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 60_000, TAG), loud=lambda p: -18.6, have=have)
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 60_000, TAG), loud=lambda p: -18.6, peak=lambda p: -2.0, have=have)
     assert len(ps) == 1 and "-18.6 LUFS" in ps[0]
+
+
+def test_media_check_fails_a_true_peak_over_the_lock_plus_slack():
+    have = lambda tool: "/usr/bin/" + tool  # noqa: E731
+    probe = lambda p: ("opus", 60_000, TAG)  # noqa: E731
+    ps, _ = media_problems([MP4], LOCK, probe=probe, loud=lambda p: -16, peak=lambda p: -1.5, have=have)
+    assert ps == []  # the promise: the lock's -2 plus 0.5 dB after the encode
+    ps, _ = media_problems([MP4], LOCK, probe=probe, loud=lambda p: -16, peak=lambda p: -1.1, have=have)  # the pilot take
+    assert len(ps) == 1 and "true peak -1.1 dBTP" in ps[0]
+
+
+def test_true_peak_reads_a_real_file(tmp_path):
+    import shutil
+    import check_demo_assets as c
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    f = tmp_path / "t.wav"  # lavfi's sine is 1/8 amplitude (-18 dBFS), then -6 dB
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1:r=48000", "-af", "volume=-6dB", str(f)], check=True)
+    assert -24.5 < c.true_peak(f) < -23.5
 
 
 def test_encode_tag_matches_the_node_side():
@@ -92,7 +112,7 @@ def test_encode_tag_matches_the_node_side():
 def test_media_check_skips_cleanly_without_the_tools():
     def boom(p):
         raise AssertionError("must not run")
-    ps, notes = media_problems([MP4], LOCK, probe=boom, loud=boom, have=lambda tool: None)
+    ps, notes = media_problems([MP4], LOCK, probe=boom, loud=boom, peak=boom, have=lambda tool: None)
     assert ps == [] and len(notes) == 2 and "skipped" in notes[0]
 
 

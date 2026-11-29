@@ -14,9 +14,15 @@ def test_voice_failed_line_points_at_the_same_steps():
     assert lines.VOICE_FAILED == "I couldn't verify you by voice. " + HOW
 
 
-def test_chat_keypad_entry_is_unchanged():
-    assert lines.CHAT.KEYPAD_ENTRY == ("First I need to check who you are. Please enter your details on the on-screen keypad, "
-                                       "then tell me when you're done.")
+def test_chat_wording_has_no_keypad_and_voice_keeps_it():
+    chat = lines.CHAT
+    for text in (chat.KEYPAD_ENTRY, chat.verification_note("unverified")):
+        assert "on-screen keypad" not in text and "Enter PIN" not in text and ("type or speak" in text or "types or speaks" in text)
+    assert chat.KEYPAD_ENTRY == "First I need to check who you are. Please type or speak your answers here in the chat, or ask for a person."
+    assert "type or speak" in chat.KEYPAD_HINT and "no keypad" in chat.KEYPAD_HINT
+    assert "no keypad in this chat" in chat.PROMPT_NOTE and "ask for a person" in chat.PROMPT_NOTE
+    assert chat.verification_note("strong_verified") == lines.verification_note("strong_verified")
+    assert "on-screen keypad" in lines.verification_note("unverified") and "on-screen keypad" in lines.KEYPAD_HINT
 
 
 def test_voice_tool_result_tells_the_model_what_to_say_and_never_to_ask_aloud():

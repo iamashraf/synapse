@@ -16,7 +16,6 @@ from synapse.workers.flow_engine import confirm_over_without_engine
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
 log = logging.getLogger(__name__)
-KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
 
 
@@ -93,7 +92,11 @@ class LostCard(AccountTools, SynapseAgent):
 
     def _refusal(self, r):
         why = r["refused"]
-        return f"Refused: {why}. " + (KEYPAD_HINT if "unverified" in why else "Do not retry; explain to the caller.")
+        try:
+            hint = self.session.userdata.lines.KEYPAD_HINT  # the channel's wording: a chat has no keypad
+        except RuntimeError:  # an agent that is not running (the eval fixtures build the refusal text)
+            hint = lines.KEYPAD_HINT
+        return f"Refused: {why}. " + (hint if "unverified" in why else "Do not retry; explain to the caller.")
 
     @function_tool
     @timed_tool

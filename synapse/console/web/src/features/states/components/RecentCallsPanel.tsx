@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { isApiError, type CallSummary, type Scenario } from '@/api';
 import { useMe } from '@/auth';
-import { Button, EmptyState, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, Timer, type Column } from '@/ui';
+import { Button, EmptyState, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, Timer, isVerifiedTier, type Column } from '@/ui';
 import { useRecentCalls } from '../queries';
 
 type Row = CallSummary & { readonly startedMs: number };
@@ -11,7 +11,7 @@ const columns: readonly Column<Row>[] = [
   { id: 'line', header: 'Line', cell: (call) => call.line ?? '-', sortValue: (call) => call.line ?? '' },
   { id: 'flow', header: 'Flow', cell: (call) => (call.flow === null || call.version === null ? '-' : <span className="mono">{`${call.flow}@${call.version}`}</span>) },
   { id: 'step', header: 'Step', cell: (call) => call.step ?? '-' },
-  { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{call.tier ?? 'Unknown'}</Pill> },
+  { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={isVerifiedTier(call.tier) ? 'verified' : 'unverified'}>{call.tier ?? 'Unknown'}</Pill> },
   { id: 'time', header: 'Time', align: 'end', cell: (call) => (Number.isNaN(call.startedMs) ? '-' : <Timer since={call.startedMs} />), sortValue: (call) => call.startedMs },
 ];
 

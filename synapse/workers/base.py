@@ -387,7 +387,7 @@ class SynapseAgent(Agent):
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
         if tier != told:  # the note in the conversation says what changed, right before the caller's question
-            note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
+            note = llm.ChatMessage(role="system", content=[deps.lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
                                    extra={"tier": tier})
             turn_ctx.items.append(note)
             self._chat_ctx.items.append(note)
@@ -399,7 +399,7 @@ class SynapseAgent(Agent):
         facts = await self._facts(tier)
         recall = recall_note(record) if record.get("recall") else ""  # the front door reads it here; later agents in their note
         # caller data goes after CALLER_SECTION: with caching on only the text before it enters the provider cache
-        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (lines.verification_note(tier), facts, recall)))
+        text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (deps.lines.verification_note(tier), facts, recall)))
         if self.instructions != text:
             await self.update_instructions(text)  # the agent's context and `instructions`, for later requests
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)
@@ -591,7 +591,7 @@ class SynapseAgent(Agent):
                 # a read refused for a stale sid answers the tier only (the same for any account): the rest is an empty note
                 record = {**CallMemory().model_dump(), **await client.get_record()}
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
-                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
+                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),

@@ -6,6 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from synapse import specialists
+from synapse.guard.fixed_lines import CHAT_VERIFY
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
@@ -117,6 +118,11 @@ def _menu(name: str) -> str:
 
 def voice_ok() -> str:
     return VOICE_OK_AS_STRONG if specialists.voice_as_strong() else VOICE_OK
+
+
+KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
+_UNVERIFIED_NOTE_CHAT = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
+                         "verification first. This chat has no keypad: the caller types or speaks the answers in the chat, or asks for a person.")
 
 
 def verification_note(tier: str) -> str:
@@ -306,8 +312,9 @@ def _chat_card(kind: str, last4: str) -> str:
 
 
 CHAT = SimpleNamespace(**{k: v for k, v in vars(sys.modules[__name__]).items() if not k.startswith("_")})
-CHAT.KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
-                     "then tell me when you're done.")
+CHAT.KEYPAD_ENTRY = "First I need to check who you are. Please type or speak your answers here in the chat, or ask for a person."
+CHAT.verification_note = lambda tier: _UNVERIFIED_NOTE_CHAT if tier == "unverified" else verification_note(tier)
+CHAT.KEYPAD_HINT = "Tell the caller to type or speak their answers here in the chat, or to ask for a person. This chat has no keypad."
 CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or send that again."
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
@@ -317,17 +324,12 @@ CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is
 
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "
-                    "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking.")
+                    "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "
+                     "chat: wherever your instructions mention the keypad, tell the caller to type the answer here in the chat, or to ask for a person.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
 # the only text the chat verification gate says or posts (workers/chat_verify.py); HELD is what the transcript shows for a secret
 CHAT.VERIFY = SimpleNamespace(
-    ASK_ID="To check who you are, please type your customer ID (it starts with C).",
-    ASK_DOB="Thanks. Now please type your date of birth, for example 3 June 1975.",
-    ASK_CODE="I've sent a 6-digit code to the demo phone panel. Please type it here.",
-    ID_RETRY="I couldn't read that. Please type your customer ID again (C and four digits).",
-    DOB_RETRY="That didn't match. Please type your date of birth once more.",
-    CODE_RETRY="That code didn't match. Please type it again.",
-    CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
+    **CHAT_VERIFY,
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
     DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",  # not SYSTEMS_DOWN: a chat call has no keypad here
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})

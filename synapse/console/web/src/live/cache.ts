@@ -25,6 +25,19 @@ function updateCall(
   });
 }
 
+/**
+ * No event carries the verification tier, the handling agent or its step type, so the list row keeps the values from call.started
+ * (the wall showed the start agent while the call page showed the one that took over). After a step or the end, read the
+ * detail and copy them into the list row. The live list is not refetched: it no longer holds an ended call.
+ */
+function refreshFromDetail(queryClient: QueryClient, id: string, endedAt?: string | null): void {
+  void queryClient.query({ ...apiQuery(endpoints.call, { params: { id } }), staleTime: 0 })
+    .then((detail) => {
+      updateCall(queryClient, id, (call) => ({ ...call, tier: detail.tier, agent: detail.agent, stepType: detail.stepType, ...(endedAt !== undefined && { endedAt: call.endedAt ?? endedAt }) }));
+    })
+    .catch(() => undefined); // the cached values stay; the next reset rereads
+}
+
 /** Per client: SSE ids already applied, the turn objects a live event put in the cache (the rest came from a fetch), and per call the cut seqs whose line has not arrived yet (capped). */
 const MAX_PENDING_CUTS = 50;
 const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object>; pendingCuts: Map<string, number[]> }>();
@@ -59,6 +72,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         const known = detail.path.some((p) => p.step === entry.step && p.event === entry.event && p.at === entry.at);
         return known ? detail : { ...detail, path: [...detail.path, entry] };
       });
+      refreshFromDetail(queryClient, event.id);
       return;
     }
     case 'call.transcript': {
@@ -127,11 +141,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       stateOf(queryClient).pendingCuts.delete(event.id);
       // An end time, once known, is kept: the event fills a missing one and never replaces it (a reason already known stays too).
       updateCall(queryClient, event.id, (call) => ({ ...call, state: 'ended', endedReason: call.state === 'ended' && call.endedReason !== null ? call.endedReason : event.reason, endedAt: call.endedAt ?? event.at }));
-      // No event carries the verification tier, so the cached one is the tier at call.started: read the detail and
-      // copy its tier into the list row. The live list is not refetched: it no longer holds an ended call.
-      void queryClient.query({ ...apiQuery(endpoints.call, { params: { id: event.id } }), staleTime: 0 })
-        .then((detail) => { updateCall(queryClient, event.id, (call) => ({ ...call, tier: detail.tier, endedAt: call.endedAt ?? event.at })); }) // a reread without ended_at keeps the event's
-        .catch(() => undefined); // the cached tier stays; the next reset rereads
+      refreshFromDetail(queryClient, event.id, event.at); // a reread without ended_at keeps the event's
       return;
     case 'flow.published':
       void queryClient.invalidateQueries({ queryKey: [endpoints.flows.key] });

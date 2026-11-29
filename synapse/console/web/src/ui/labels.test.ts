@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowStateLabel, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
+import { flowStateLabel, isVerifiedTier, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
 
 describe('labels', () => {
   it('names flow states', () => {
@@ -13,6 +13,9 @@ describe('labels', () => {
   it('names tiers', () => {
     expect(tierLabel('unverified')).toBe('Not verified');
     expect(tierLabel('verified')).toBe('Verified');
+    expect(['voice_verified', 'strong_verified'].map(tierLabel)).toEqual(['Verified by voice', 'Verified']);
+    expect(['unverified', 'voice_verified', 'strong_verified', 'verified'].map(isVerifiedTier)).toEqual([false, true, true, true]);
+    expect([null, 'partly_known'].map(isVerifiedTier)).toEqual([false, false]);
     expect(tierLabel('partly_known')).toBe('Partly known');
   });
   it('shortens version names', () => {

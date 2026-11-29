@@ -17,6 +17,8 @@ import {
   Timer,
   UntrustedText,
   cx,
+  isVerifiedTier,
+  tierLabel,
   formatClock as clock,
   timeMs,
   href,
@@ -39,7 +41,7 @@ const dash = <span className="muted">{messages.none}</span>;
 function Verification({ tier }: { readonly tier: string | null }) {
   if (tier === null) return <Pill tone="unverified" icon="info">{messages.unknownTier}</Pill>;
   if (tier === 'unverified') return <Pill tone="unverified" icon="lock">{messages.notVerified}</Pill>;
-  if (tier === 'verified') return <Pill tone="verified">{messages.verified}</Pill>;
+  if (isVerifiedTier(tier)) return <Pill tone="verified">{tierLabel(tier)}</Pill>;
   return (
     <Pill tone="unverified" icon="info">
       <UntrustedText text={tier} />

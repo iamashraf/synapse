@@ -4,11 +4,15 @@ The browser sends 16 kHz mono 16-bit PCM WAV (0.3 to 30 s) as base64 JSON. The c
 (ADR 0009: no cloud speech) and answers the masked text. The text only fills the admin's message box: sending it is the normal
 message route with its own checks. Audio stays in memory for this request. 30 s of WAV stays under the 1 MB upload spool in
 mlx_audio, so Whisper does not spill it to a temp file either. Audit rows and logs never carry audio or text."""
+import array
+import asyncio
 import base64
 import binascii
 import json
 import logging
+import re
 import struct
+import sys
 import time
 from dataclasses import dataclass
 
@@ -31,6 +35,31 @@ MAX_B64 = (MAX_WAV + 2) // 3 * 4
 MAX_BODY = MAX_B64 + 1024
 MAX_TEXT = 2000  # the chat message limit
 STT_MODEL_DEFAULT = "mlx-community/whisper-large-v3-turbo-asr-fp16"  # the agent worker's default (synapse.workers.agent)
+FRAME, LOUD, MIN_VOICED = 480, 500, 10  # 30 ms frames; RMS 500 of 32768 is quiet speech; 10 loud frames = 0.3 s of speech
+# what Whisper writes for silence or noise (its subtitle training data); dropped when it is the whole transcript
+FILLER = frozenset({"you", "thank you", "thanks", "thank you very much", "thanks for watching", "thank you for watching", "bye",
+                    "okay", "ok", "so", "uh", "um", "hmm", "please subscribe", "subtitles by the amara org community"})
+GLOBAL_PER_MIN = 40  # across every admin: Whisper is shared with live calls
+
+
+def voiced(wav: bytes) -> int:
+    """How many 30 ms frames are loud enough to be speech. Silence and hum never reach Whisper, where they turn into filler."""
+    pcm = array.array("h", wav[HEADER:])
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    need = LOUD * LOUD * FRAME
+    return sum(1 for i in range(0, len(pcm) - FRAME + 1, FRAME) if sum(x * x for x in pcm[i:i + FRAME]) >= need)
+
+
+def filler(text: str) -> bool:
+    """True for Whisper's no-speech output: a stock phrase, bracketed tags, punctuation only, or one phrase said over and over."""
+    words = re.findall(r"[a-z0-9']+", re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text.lower()))
+    if not words or " ".join(words) in FILLER:
+        return True
+    for n in range(1, 5):  # one to four words, four or more times, and nothing else
+        if len(words) >= 4 * n and len(words) % n == 0 and words == words[:n] * (len(words) // n):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -57,14 +86,16 @@ def seconds(wav: bytes) -> float:
 
 def build_router(cfg: TranscribeConfig) -> APIRouter:
     r = APIRouter()
-    limiter = RateLimit(time.time, limit=20)  # hands-free speech: one request per utterance; Whisper is shared with live calls
+    limiter = RateLimit(time.time, limit=20)  # hands-free speech: one request per utterance, per admin session
+    shared = RateLimit(time.time, limit=GLOBAL_PER_MIN)
+    busy = asyncio.Lock()
 
     @r.post(PATH)
     async def transcribe(body: AudioIn, request: Request, who: Subject = Depends(require("studio.chat"))):
         ctx = request.app.state.ctx
         audit(ctx, who.user.id, ACTION, PATH, "attempt", "ok")
         try:
-            text = await _run(cfg, limiter, who, body.audio)
+            text = await _run(cfg, limiter, shared, busy, who, body.audio)
         except ApiError as e:
             audit(ctx, who.user.id, ACTION, PATH, "denied" if e.status == 429 else "error", str(e.status))
             raise
@@ -74,7 +105,7 @@ def build_router(cfg: TranscribeConfig) -> APIRouter:
     return r
 
 
-async def _run(cfg: TranscribeConfig, limiter: RateLimit, who: Subject, audio: str) -> str:
+async def _run(cfg: TranscribeConfig, limiter: RateLimit, shared: RateLimit, busy: asyncio.Lock, who: Subject, audio: str) -> str:
     if cfg.client is None:
         raise ApiError(503, "not_configured", "Voice input is not configured on this server.")
     if not limiter.allow(who.sid):
@@ -86,6 +117,18 @@ async def _run(cfg: TranscribeConfig, limiter: RateLimit, who: Subject, audio: s
         raise ApiError(400, "bad_request", "The recording could not be read.") from None
     if not MIN_S <= length <= MAX_S:
         raise ApiError(422, "invalid_request", "The recording must be 0.3 to 30 seconds long.")
+    if await asyncio.to_thread(voiced, wav) < MIN_VOICED:  # up to ~0.1 s of pure Python: off the event loop
+        return ""
+    # Whisper is shared with live calls: at most one builder request is in it, and 40 a minute in all, so a caller's turn
+    # waits behind at most one builder transcription. Busy is a 429; the browser says so and keeps listening.
+    if busy.locked() or not shared.allow("all"):
+        raise ApiError(429, "rate_limited", "Voice input is busy. Say it again in a moment.")
+    async with busy:
+        text = await _whisper(cfg, wav)
+    return "" if filler(text) else masking.mask_text(text.strip())[:MAX_TEXT]
+
+
+async def _whisper(cfg: TranscribeConfig, wav: bytes) -> str:
     try:
         res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
                                     data={"model": cfg.model, "response_format": "json", "language": "en"})
@@ -96,4 +139,4 @@ async def _run(cfg: TranscribeConfig, limiter: RateLimit, who: Subject, audio: s
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         log.error(json.dumps({"event": "transcribe_failed", "error_type": type(e).__name__}))
         raise ApiError(503, "dependency_down", "Voice input is not available right now.") from None
-    return masking.mask_text(text.strip())[:MAX_TEXT]
+    return text

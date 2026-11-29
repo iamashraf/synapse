@@ -94,7 +94,7 @@ export const messages = {
     failed: 'The microphone could not start. Type your message instead.',
     unconfigured: 'Voice input is not set up on this server. Type your message instead.',
     down: 'Missed that: voice input is not available right now. Say it again or type it.',
-    busy: 'Too many recordings in a minute. Wait a moment, then speak again.',
+    busy: 'Voice input is busy or at its limit. Wait a moment, then say it again.',
     missed: 'Missed that. Say it again.',
     on: 'Voice is on: each valid proposal is saved as a draft as it arrives. Nothing is published: a draft still goes through the approval steps.',
     saveFailed: (name: string) => `Could not save the proposal for ${name} automatically. Use Save as draft on its card.`,

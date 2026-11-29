@@ -1,5 +1,6 @@
 """POST /api/studio/chat/transcribe: builder-chat dictation through the local Whisper. The route only turns audio into text for the
 admin's message box; sending stays the normal message route. A fake Whisper (httpx.MockTransport) stands in for mlx_audio."""
+import asyncio
 import base64
 import json
 import struct
@@ -15,8 +16,8 @@ from synapse.console.transcribe_api import TranscribeConfig
 URL = "/api/studio/chat/transcribe"
 
 
-def wav(seconds=1.0, rate=16000, channels=1, bits=16, fmt=1):
-    data = b"\x00\x01" * int(seconds * rate * channels)
+def wav(seconds=1.0, rate=16000, channels=1, bits=16, fmt=1, loud=True):
+    data = (b"\x40\x1f" if loud else b"\x01\x00") * int(seconds * rate * channels)  # 8000 is speech level, 1 is room silence
     block = channels * bits // 8
     head = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE" + b"fmt " + struct.pack("<IHHIIHH", 16, fmt, channels, rate, rate * block, block, bits)
     return head + b"data" + struct.pack("<I", len(data)) + data
@@ -172,3 +173,58 @@ def test_config_from_env_is_off_until_the_url_is_set():
     cfg = transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1", "STT_MODEL": "m1"})
     assert (str(cfg.client.base_url), cfg.model) == ("http://stt:8711/v1/", "m1")
     assert transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1"}).model == TranscribeConfig.model
+
+
+def test_silence_never_reaches_whisper(world):
+    c = world.login()
+    r = c.post(URL, headers=c.h, json={"audio": b64(wav(2.0, loud=False))})
+    assert r.json() == {"text": ""}
+    assert world.seen == []
+
+
+def test_a_short_burst_in_silence_is_not_speech(world):
+    c = world.login()
+    burst = wav(0.1)[44:] + wav(2.0, loud=False)[44:]
+    head = wav(len(burst) / 32000)[:44]
+    assert c.post(URL, headers=c.h, json={"audio": b64(head + burst)}).json() == {"text": ""}
+    assert world.seen == []
+
+
+@pytest.mark.parametrize("heard", ["Thank you.", "you", "Thanks for watching!", "[BLANK_AUDIO]", "(music)", " . ",
+                                   "the the the the the the the the", "Add a step. Add a step. Add a step. Add a step."])
+def test_whisper_filler_on_noise_is_dropped(tmp_path, heard):
+    w = World(tmp_path, answer=lambda r: httpx.Response(200, json={"text": heard}))
+    c = w.login()
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": ""}
+
+
+@pytest.mark.parametrize("heard", ["Thank you, now add a step to check the balance.", "undo that", "send it to a person"])
+def test_real_requests_pass_the_filter(tmp_path, heard):
+    w = World(tmp_path, answer=lambda r: httpx.Response(200, json={"text": heard}))
+    c = w.login()
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": heard}
+
+
+def test_one_transcription_at_a_time_across_the_console_so_live_calls_keep_whisper(tmp_path):
+    """Whisper is shared with live calls: the console never has two builder requests in it, across every admin."""
+    gate = asyncio.Event()
+
+    async def slow(request):
+        await gate.wait()
+        return httpx.Response(200, json={"text": "add a step"})
+    w = World(tmp_path)
+    w.app = create_app(data_dir=tmp_path / "console2", clock=Clock(), audit=w.audit,
+                       transcribe=TranscribeConfig(httpx.AsyncClient(base_url="http://stt:8711/v1", transport=httpx.MockTransport(slow))))
+    for name, role in (("alice", "admin"), ("bob", "admin")):
+        w.app.state.ctx.users.add_user(name, PW, role)
+    a, b = w.login("alice"), w.login("bob")
+
+    async def run():
+        t = httpx.AsyncClient(transport=httpx.ASGITransport(app=w.app), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        jar = lambda c: {**c.h, "Cookie": "; ".join(f"{k}={v}" for k, v in c.cookies.items())}
+        first = asyncio.create_task(t.post(URL, headers=jar(a), json={"audio": b64(wav())}))
+        await asyncio.sleep(0.05)
+        second = await asyncio.wait_for(t.post(URL, headers=jar(b), json={"audio": b64(wav())}), 5)  # no lock: both would wait
+        gate.set()
+        return (await first).status_code, second.status_code
+    assert asyncio.run(run()) == (200, 429)

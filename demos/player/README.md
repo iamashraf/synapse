@@ -59,7 +59,7 @@ The page must be rebuilt when a demo's README, GUIDE, narration or video changes
 cd demos/player
 npm ci
 npm run player:dev      # http://127.0.0.1:5180/, videos served from ../<slug>/
-npm run player:test     # Vitest: manifest builder, scan, caption sync, chapter seek, keyboard
+npm run player:test     # Vitest: manifest builder, scan, caption sync, chapter seek, keyboard, review flow
 npm run typecheck && npm run lint
 npm run player:build    # rewrites demos/index.html and assets/; commit them
 npm run player:smoke -- /tmp/shots   # Playwright from e2e/, opens demos/index.html over file://
@@ -76,6 +76,42 @@ The build fails, naming file, line and rule but never the match, on:
 - URL hosts other than `localhost`, `127.0.0.1` and `*.localhost`: private addresses, dotless names, `.internal` and similar
 - `/Users/` and `/home/` paths
 - values from `secrets/demo-roster.md` (password and invite columns), `.secrets/demo/seed-callers.env` (PIN, birth date, card digits) and one-line files under `.secrets/`, read from this checkout and the main checkout if present
+
+## Review and commit
+
+A demo video is committed only after the owner watches it and approves it. Approvals are local: they live in `results/review/` (gitignored) and nothing in the repo checks them.
+
+```mermaid
+flowchart LR
+  R[Recorder writes an MP4] --> S[stage.ts: results/review/slug/take-n.mp4]
+  S --> V[Review page: watch, checklist]
+  V -->|Approve| A[results/review/approved.json]
+  V -->|Reject + note| J[results/review/slug/rejected.json]
+  A --> C[demos_commit.sh: copy, rebuild page, commit]
+  C -->|only with --push and a yes| P[origin]
+```
+
+1. Stage a take: `node demos/player/review/stage.ts <slug> <video.mp4>`. Mux to `$DEMO_OUT` instead of `demos/<slug>/`, then stage it. It writes `take-<n>.mp4` and `take-<n>.json` (size, sha256, duration, LUFS, spec commit, recorded time, captions).
+2. Review: `cd demos/player && npm run demos:review`. Open the printed URL. Tick the checklist, then Approve, or write a note and Reject.
+3. Commit: `scripts/demos_commit.sh <slug...>` or `--all-approved`. Add `--dry-run` to only print the plan.
+4. Push, only when you mean it: `scripts/demos_commit.sh --push`. It shows the commits and asks y/N.
+
+| Step | Changes | Never |
+|---|---|---|
+| Approve | `results/review/approved.json`: take, sha256, size, duration, note, checklist, time | Touches tracked files |
+| Reject | `results/review/<slug>/rejected.json`; withdraws that take's approval | Touches tracked files |
+| Commit | Copies the take to `demos/<slug>/<slug>-demo.mp4`, rebuilds `demos/index.html`, commits that MP4, the demo's README, GUIDE and narration, and the page | Commits other files. Runs if something else is staged, or if the take's sha256 differs from the approved one |
+| Push | `git push origin <current branch>` after y/N | Runs without `--push` |
+
+The review page's Commit approved and Push buttons run the same script. Each opens a dialog with the dry-run plan first.
+
+The review server binds `127.0.0.1` on a random port. Every URL carries a per-run token. Writes need the same origin, the token header and a JSON body, and the Host header must match. The `file://` page never shows review controls.
+
+Optional pre-commit hook, which blocks a staged demo MP4 that is not the approved take:
+
+```sh
+ln -sf "$PWD/scripts/hooks/pre-commit-demos.sh" "$(git rev-parse --git-path hooks)/pre-commit"
+```
 
 ## Publishing
 

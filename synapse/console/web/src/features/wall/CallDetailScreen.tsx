@@ -119,7 +119,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
       <dl className="kv">
         <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
         <Fact label={m.facts.verification}>
-          {isVerifiedTier(call.tier) ? <Pill tone="verified">{tierLabel(call.tier!)}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
+          {isVerifiedTier(call.tier) ? <Pill tone="verified">{tierLabel(call.tier ?? '')}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
         </Fact>
         <Fact label={m.facts.channel}><ChannelPill channel={call.channel} /></Fact>
         <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>

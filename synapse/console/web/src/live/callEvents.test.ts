@@ -154,6 +154,20 @@ describe('call events: cache', () => {
     expect(client.getQueryState(listKey())?.isInvalidated).toBe(false);
   });
 
+  it('call.step and call.ended copy the reread agent, step type and tier into the list row (the wall showed the start agent)', async () => {
+    const detailBefore = fixtureCallDetails.find((d) => d.id === 'a210');
+    if (!detailBefore) throw new Error('no fixture detail');
+    client = testQueryClient();
+    client.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
+    client.setQueryData(listKey(), callList(fixtureCalls));
+    client.setQueryData(detailKey('a210'), detailBefore);
+    for (const [event, agent] of [[mustParse('call.step', { id: 'a210', step: 'next', event: 'done', at: AT }), 'lost_card'], [mustParse('call.ended', { id: 'a210', at: AT, reason: 'hangup' }), 'card_help']] as const) {
+      setTransport(() => Promise.resolve(new Response(JSON.stringify(wireCallDetail({ ...detailBefore, agent, stepType: 'agent', tier: 'strong_verified' })))));
+      applyLiveEvent(client, event);
+      await vi.waitFor(() => { expect(row('a210')).toMatchObject({ agent, stepType: 'agent', tier: 'strong_verified' }); });
+    }
+  });
+
   it('call.ended keeps its end time when the reread detail has none (an older row): the length never reverts to the last step', async () => {
     const detailBefore = fixtureCallDetails.find((d) => d.id === 'a210');
     if (!detailBefore) throw new Error('no fixture detail');

@@ -163,7 +163,7 @@ All rows need a supervisor login.
 | F6 Tool lifecycle | Draft, approve, canary, active; no delete. No author check: promotion is gated, the canary stage is the control (ADR 0154, supersedes 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | None yet | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [prove-the-record](prove-the-record/GUIDE.md) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
-| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [prove-the-record](prove-the-record/GUIDE.md) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
+| F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [prove-the-record](prove-the-record/GUIDE.md), [who-froze-the-card](who-froze-the-card/GUIDE.md) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
 | F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | None yet | Each login | `api/nav-by-roles.json` |
 | F11 Own settings | Password, theme and density | Open Settings | `/settings` | None yet | Any login | `features/settings/SettingsScreen.tsx` |
 
@@ -213,6 +213,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | Edit a flow, the live check, publish with its SHA-256, a test chat | Admin | tbd |
 | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Out of date: it shows the author refusal that ADR 0154 removed (studio is gated promotion, no four-eyes). Rework or drop before recording | Admin, second admin | tbd |
 | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call, its masked Langfuse trace, its cost | Customer, console, Langfuse | About 2 to 2.5 min |
+| [who-froze-the-card](who-froze-the-card/GUIDE.md) | A frozen card traced back to its act, approval, agent, model and the audit and trace records | Console, Langfuse | About 3 min |
 | [prove-the-record](prove-the-record/GUIDE.md) | Erase a customer, the audit rows, Verify chain | Staff, superuser | About 2.5 min |
 | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | A candidate prompt held by frozen sections, held-out and red-team checks | Operator | About 2.5 min |
 | [replace-a-card](replace-a-card/GUIDE.md) | A replacement card ordered only after a yes; asking again gets "already ordered" | Customer, supervisor | tbd |

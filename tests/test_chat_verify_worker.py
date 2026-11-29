@@ -1,8 +1,10 @@
 """chat-verify worker part against the real call-state (ASGI, flag on): the gate takes the caller's ID, date of birth and
 code from the typed secret rows, so no model, history, transcript line, log or stored row ever holds them."""
 import asyncio
+import base64
 import logging
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -14,12 +16,25 @@ from synapse.workers import chat_verify, lines
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.chat_verify import ChatVerifyGate, chat_verify_gate
 from synapse.workers.common import CallStateClient
-from synapse.workers.verify import run_verification
+from synapse.workers.verify import _NOT_VERIFIED, run_verification
 
 V = lines.CHAT.VERIFY
 DOB = DEMO_DOBS["C1001"]
 DOB_TEXT = f"{DOB.day} {DOB.strftime('%B')} {DOB.year}"
-NOT_VERIFIED = "not verified: use the keypad"
+NOT_VERIFIED = _NOT_VERIFIED
+
+
+class FakeSTT:
+    """The worker's speech-to-text: one recognize per clip. None raises, as Whisper down would."""
+
+    def __init__(self, heard):
+        self.heard, self.frames = heard, []
+
+    async def recognize(self, frame):
+        self.frames.append(frame)
+        if self.heard is None:
+            raise httpx.ConnectError("stt down")
+        return SimpleNamespace(alternatives=[SimpleNamespace(text=self.heard)])
 
 
 class NoSession:
@@ -62,6 +77,15 @@ class Rig:
 
     async def type(self, text):
         r = await self.http.post(f"/calls/{self.cid}/messages", json={"text": text}, headers={"X-Keypad-Token": self.call["keypad_token"]})
+        for ev in await self.client.chat_inbound(self.reader.cursor, 1):
+            await self.reader.handle(ev)
+        return r
+
+    async def speak(self, heard):
+        """The caller presses Say it: one clip goes to call-state, and the gate's speech-to-text hears `heard`."""
+        self.gate.stt = FakeSTT(heard)
+        r = await self.http.post(f"/calls/{self.cid}/chat/voice", json={"audio": base64.b64encode(b"\x01\x00" * 16000).decode()},
+                                 headers={"X-Keypad-Token": self.call["keypad_token"]})
         for ev in await self.client.chat_inbound(self.reader.cursor, 1):
             await self.reader.handle(ev)
         return r
@@ -318,3 +342,47 @@ async def test_a_code_that_could_not_be_sent_ends_with_the_down_line_and_asks_fo
     assert await r.task == NOT_VERIFIED and ("agent", V.DOWN) in r.posts and ("agent", V.REFUSED) not in r.posts
     assert ("agent", V.ASK_CODE) not in r.posts and "chat_expect" not in r.app.state.calls[r.cid]
     assert "keypad" not in V.DOWN  # a chat call shows no keypad once the ask is closed (customer ChatPanel: only for expect "pin")
+
+
+@rig_test
+async def test_spoken_id_date_and_code_verify_and_no_secret_leaves_the_gate(r, caplog):
+    assert (await r.speak("C one zero zero one.")).json() == {"state": "sent"}
+    await r.asked(V.ASK_DOB)
+    assert r.gate.stt.frames[0].sample_rate == 16000 and r.gate.stt.frames[0].samples_per_channel == 16000
+    await r.speak(DOB_TEXT + ".")
+    await r.asked(V.ASK_CODE)
+    code = r.code()
+    await r.speak(" ".join(code) + ".")  # Whisper writes spoken digits apart, with a full stop
+    assert await r.task == "verified: strong_verified" and r.tier() == "strong_verified"
+    assert [p for p in r.posts if p[0] == "caller"] == [("caller", V.HELD[k]) for k in ("id", "dob", "code")]
+    for secret in ("C1001", "1001", "one zero zero one"):
+        assert secret not in r.everywhere(state=False) + caplog.text, secret
+    for secret in (DOB.isoformat(), DOB_TEXT, str(DOB.year), code, " ".join(code)):
+        assert secret not in r.everywhere() + caplog.text, secret
+    assert r.app.state.chat_raw == {}
+
+
+@rig_test
+async def test_spoken_code_words_are_read_as_digits(r, caplog):
+    await r.type("C1001")
+    await r.type(DOB_TEXT)
+    await r.asked(V.ASK_CODE)
+    words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    await r.speak(", ".join(words[int(d)] for d in r.code()))
+    assert await r.task == "verified: strong_verified"
+
+
+@rig_test
+async def test_speech_to_text_down_is_one_miss_and_the_step_is_asked_again(r, caplog):
+    await r.speak(None)
+    await r.asked(V.ID_RETRY)
+    assert r.gate.step == "id" and "ConnectError" in caplog.text
+    await r.speak("C1001")
+    await r.asked(V.ASK_DOB)
+
+
+@rig_test
+async def test_a_misheard_answer_counts_like_a_typo(r, caplog):
+    for _ in range(3):
+        await r.speak("see you later")
+    assert r.posts.count(("agent", V.ID_RETRY)) == 2 and await r.task == NOT_VERIFIED

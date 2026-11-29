@@ -3,10 +3,13 @@ sees any of them. The reader hands each typed secret row to the gate before it b
 raw text once, calls call-state's verify routes, and posts only fixed lines to the page. It never sets a tier: the
 verify_caller tool re-reads it from call-state. Nothing here logs a caller's text, a body or a response."""
 import asyncio
+import base64
 import logging
 import os
 import re
 from collections.abc import Callable
+
+from livekit import rtc
 
 from synapse.workers import lines
 from synapse.workers.secret import parse_spoken_dob
@@ -19,16 +22,25 @@ TICK = 5.0  # seconds between looks at the call's tier (each GET /record writes 
 MISSES = 3  # unreadable or wrong answers per step
 ASK = {"id": V.ASK_ID, "dob": V.ASK_DOB, "code": V.ASK_CODE}
 RETRY = {"id": V.ID_RETRY, "dob": V.DOB_RETRY, "code": V.CODE_RETRY}
+CLIP_RATE = 16000  # a spoken answer is 16 kHz mono PCM16 (call-state checks the shape)
+_DIGIT_WORDS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])} | {"oh": "0", "o": "0"}
 
 
-def chat_verify_gate(channel: str, client, post: Callable[[str, str], bool]) -> "ChatVerifyGate | None":
-    """Only a pure chat call with SYNAPSE_CHAT_VERIFY=1; voice and chat+voice keep the voice steps."""
-    return ChatVerifyGate(client, post) if channel == "chat" and os.environ.get("SYNAPSE_CHAT_VERIFY") == "1" else None
+def spoken_code(text: str) -> str:
+    """Whisper's words for a code ("4 8 2 9 1 3.", "four eight two...") as digits; any other word leaves the text as it was."""
+    words = re.findall(r"[a-z]+|\d+", text.lower())
+    return "".join(_DIGIT_WORDS.get(w, w) for w in words) if words and all(w.isdigit() or w in _DIGIT_WORDS for w in words) else text
+
+
+def chat_verify_gate(channel: str, client, post: Callable[[str, str], bool], stt=None) -> "ChatVerifyGate | None":
+    """Only a pure chat call with SYNAPSE_CHAT_VERIFY=1; voice and chat+voice keep the voice steps. stt: the session's
+    speech-to-text (the local Whisper), for an answer the caller spoke instead of typing."""
+    return ChatVerifyGate(client, post, stt) if channel == "chat" and os.environ.get("SYNAPSE_CHAT_VERIFY") == "1" else None
 
 
 class ChatVerifyGate:
-    def __init__(self, client, post: Callable[[str, str], bool]):
-        self._client, self._post, self._lock = client, post, asyncio.Lock()
+    def __init__(self, client, post: Callable[[str, str], bool], stt=None):
+        self._client, self._post, self._lock, self.stt = client, post, asyncio.Lock(), stt
         self.step: str | None = None  # id, dob, code; None: no verification is running
         self._cid: str | None = None  # the customer ID, held here (RAM) only until the call-state route has the date
         self._misses, self._reissued = 0, False
@@ -77,17 +89,32 @@ class ChatVerifyGate:
 
     async def take(self, ev: dict) -> None:
         """One typed secret row from the reader. The caller's line is the fixed placeholder, whatever was typed."""
-        kind, raw = self.kind_of(ev), ev.pop("raw", None) or ""
+        kind, raw, audio = self.kind_of(ev), ev.pop("raw", None) or "", ev.pop("audio", None)
         self._post("caller", V.HELD[kind])
         async with self._lock:
             if self.step is None or kind != self.step:  # a late or stray row (stop() clears the step too): nothing is waiting for it
                 return
             try:
+                if audio:
+                    raw = await self._hear(audio)
+                    raw = spoken_code(raw) if kind == "code" else raw
                 await self._answer(kind, raw)
             except Exception as e:  # the type only: a message could carry the text
                 log.warning("chat verify step failed: %s", type(e).__name__)
                 if not self.stopped:  # a chat that moved to a call gets no chat line (call-state refuses a chat check there: 409)
                     self._end(V.DOWN)
+
+    async def _hear(self, audio: str) -> str:
+        """The spoken answer as text, for the parsers only (never posted, logged or given to the model). Unheard: "", a miss."""
+        if self.stt is None:
+            return ""
+        try:
+            pcm = base64.b64decode(audio)
+            ev = await self.stt.recognize(rtc.AudioFrame(pcm, CLIP_RATE, 1, len(pcm) // 2))
+            return ev.alternatives[0].text if ev.alternatives else ""
+        except Exception as e:  # the type only
+            log.warning("chat verify could not hear the answer: %s", type(e).__name__)
+            return ""
 
     async def _answer(self, kind: str, raw: str) -> None:
         if kind == "id" and (cid := parse_customer_id(raw)):

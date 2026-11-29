@@ -24,6 +24,7 @@ log = logging.getLogger("synapse.customer")
 COOKIE, COOKIE_LOOPBACK = "__Host-syn_cust", "syn_cust"
 CSRF_HEADER = "x-synapse-customer"
 MAX_BODY = 4096
+VOICE_PATH, MAX_VOICE_BODY = "/customer/chat/voice", 350_000  # one spoken answer: 8 s of 16 kHz PCM16 as base64 (call-state caps it too)
 # the console's policy, with its own origin: no staff origin appears here (tests pin that)
 _TRUSTED_TYPES = "; require-trusted-types-for 'script'; trusted-types 'none'"
 # LIVEKIT_WS_URL (the value call-state hands the browser) is ws on the base stack and wss on the mtls overlay; anything but a bare ws/wss origin falls back to ws
@@ -104,13 +105,14 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         path = request.url.path
         try:
             if request.method == "POST":
+                cap = MAX_VOICE_BODY if path == VOICE_PATH else MAX_BODY
                 declared = request.headers.get("content-length", "0")
-                if declared.isdigit() and int(declared) > MAX_BODY:
+                if declared.isdigit() and int(declared) > cap:
                     raise Fail(413, "too_long")
                 body = b""
                 async for chunk in request.stream():  # stop reading at the cap: a chunked body has no length to trust
                     body += chunk
-                    if len(body) > MAX_BODY:
+                    if len(body) > cap:
                         raise Fail(413, "too_long")
                 request._body = body  # what request.body() would have cached for the handler
                 if (request.headers.get("origin") != origin or request.headers.get(CSRF_HEADER) != "1"

@@ -98,6 +98,9 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       }
       return Promise.resolve();
     },
+    speakSecret(kind) {
+      return this.submitSecret(kind, kind === 'code' ? FIXTURE_CODE : 'spoken'); // the fixture hears every spoken answer as right
+    },
     keypad() {
       emit({ type: 'expect', kind: null });
       assistant(SAY.blocked);

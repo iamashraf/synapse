@@ -559,3 +559,15 @@ def test_the_per_peer_live_cap_has_its_own_code_and_every_other_429_stays_rate(e
     env.status["/calls"], env.detail["/calls"] = 429, detail
     r = env.start()
     assert (r.status_code, r.json()) == (429, {"error": code}) and KEYPAD not in r.text
+
+
+def test_a_spoken_answer_gets_the_larger_cap_only_on_its_own_route_and_no_text_comes_back(env):
+    """M-voice: the voice clip route is proxied with its body as sent; the cap is raised for it alone."""
+    env.start()
+    clip = {"audio": "AQA" + "A" * 300_000}
+    r = env.c.post("/customer/chat/voice", json=clip, headers=H)
+    assert r.status_code == 200 and r.json() == {"state": "sent"}
+    m, path, headers, body = env.seen[-1]
+    assert (m, path, headers["x-keypad-token"], json.loads(body)) == ("POST", f"/calls/{CALL}/chat/voice", KEYPAD, clip)
+    assert env.c.post("/customer/chat/messages", json={"text": "a" * 300_000}, headers=H).status_code == 413
+    assert env.c.post("/customer/chat/voice", json={"audio": "A" * 400_000}, headers=H).status_code == 413

@@ -591,6 +591,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             return reg
 
         llm = FakeLLM()
+        stt = None  # AgentSession.stt: the chat gate hears a spoken answer with it
         history = SimpleNamespace(messages=lambda: [])
 
         def say(self, text, **kw):

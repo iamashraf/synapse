@@ -160,6 +160,13 @@ describe('secrets', () => {
     expect(events.filter((e) => e.type === 'message' || e.type === 'expect')).toEqual([]); // the transcript and the step come from the stream
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
+  it('a spoken answer is one base64 PCM clip to the voice route, and no event comes back from the post', async () => {
+    const { gw, transport, events } = make({ 'POST /customer/chat/voice': () => json(200, { state: 'sent' }) });
+    await transport.start('chat', 'main');
+    await transport.speakSecret('id', new Int16Array([1, -1]).buffer);
+    expect(gw.seen.filter((s) => s.url === '/customer/chat/voice').map((m) => m.body)).toEqual([{ audio: 'AQD//w==' }]);
+    expect(events.filter((e) => e.type === 'message')).toEqual([]);
+  });
   it('a refused message throws a code-only error that holds no secret', async () => {
     const { transport } = make({ 'POST /customer/chat/messages': () => json(422, { error: 'refused' }) });
     await transport.start('chat', 'main');

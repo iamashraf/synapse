@@ -140,6 +140,12 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       // transcript row (a placeholder) comes back on the stream. The kind is the gate's, not the page's.
       await api('/customer/chat/messages', 'POST', { text: value });
     },
+    async speakSecret(_kind, clip) {
+      const bytes = new Uint8Array(clip);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await api('/customer/chat/voice', 'POST', { audio: btoa(binary) });
+    },
     async keypad(input) {
       await api('/customer/keypad', 'POST', { customer_id: input.customerId, pin: input.pin, card_last4: input.cardLast4 });
       if (channel === 'call') emit({ type: 'expect', kind: null }); // a call has no stream to say the PIN arrived: the pad closes on send

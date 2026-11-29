@@ -64,7 +64,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
     bottom = (
       <>
         {kind === 'code' ? phoneSlot : null}
-        <SecretField kind={kind} note={state.secretNote} onSubmit={(value) => { void actions.submitSecret(kind, value); }} />
+        <SecretField kind={kind} note={state.secretNote} onSubmit={(value) => { void actions.submitSecret(kind, value); }} onVoice={(clip) => { void actions.speakSecret(kind, clip); }} />
       </>
     );
   } else bottom = <Composer chips={state.items.length === 0} onSend={actions.sendMessage} />;

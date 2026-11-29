@@ -83,6 +83,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/chat/verify/code": A,
     "POST /calls/{call_id}/caller/chat/verify/start": B,  # the caller page's chat verify: only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /calls/{call_id}/caller/chat/verify/code": B,
+    "POST /calls/{call_id}/chat/voice": B,  # a spoken answer to the chat gate's ask: only with SYNAPSE_CHAT_VERIFY=1
     "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
     "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
@@ -149,7 +150,7 @@ def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
 def test_the_worker_chat_verify_rows_stay_agent_only_and_the_caller_rows_are_browser_only():
     for k in ("POST /calls/{call_id}/chat/verify/start", "POST /calls/{call_id}/chat/verify/code"):
         assert policies.CALLSTATE[k] == AGENTS
-    for k in ("POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"):
+    for k in ("POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone", "POST /calls/{call_id}/chat/voice"):
         assert policies.CALLSTATE[k] == frozenset({"browser"})
 
 

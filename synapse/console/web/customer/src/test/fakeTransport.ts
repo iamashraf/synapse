@@ -11,6 +11,7 @@ export function fakeTransport() {
     start: vi.fn(() => Promise.resolve()),
     send: vi.fn(() => Promise.resolve()),
     submitSecret: vi.fn(() => Promise.resolve()),
+    speakSecret: vi.fn(() => Promise.resolve()),
     keypad: vi.fn(() => Promise.resolve()),
     switchChannel: vi.fn(() => Promise.resolve()),
     mute: vi.fn(() => Promise.resolve()),

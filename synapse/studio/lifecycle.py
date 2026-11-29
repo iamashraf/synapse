@@ -12,7 +12,8 @@ ALLOWED: Mapping[tuple[str, str], tuple[str, ...]] = {
     ("active", "retired"): ("supersede", "retire"),
 }
 R0_OPS = frozenset({"retire", "disable", "unbind"})
-OPS = (*(op for ops in ALLOWED.values() for op in ops), "disable", "bind", "rebind", "unbind")
+OPS = (*(op for ops in ALLOWED.values() for op in ops), "disable", "bind", "rebind", "unbind",
+       "gate", "promote_test", "rollback")  # history rows that move no state (rollback starts a candidate, as submit does)
 Risk = Literal["R0", "R1"]
 _AGENT_FIELDS = ("grants", "knowledge_tags", "entry_tier", "guardrail", "policies")
 _GATES = ("state_changing", "all_actions", "every_turn")  # weakest first

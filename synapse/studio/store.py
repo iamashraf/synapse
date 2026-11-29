@@ -89,6 +89,15 @@ class Transition:
     at: str
 
 
+@dataclass(frozen=True)
+class TestPointer:
+    __test__ = False  # not a pytest class
+    version: str
+    sha256: str
+    promoted_by: str
+    at: str
+
+
 class RevConflict(Exception):
     def __init__(self, current_rev: int):
         super().__init__(f"stale revision, current is {current_rev}")
@@ -136,8 +145,12 @@ def _schema_v8(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v8.sql")).read_text())
 
 
+def _schema_v9(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v9.sql")).read_text())
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
-                                                         _schema_v6, _schema_v7, _schema_v8]
+                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9]
 
 
 def _j(data) -> str | None:
@@ -251,17 +264,20 @@ class Store:
         r = self._db.execute("SELECT rev FROM drafts WHERE kind=? AND name=?", (kind, name)).fetchone()
         return r[0] if r else None
 
-    def create_draft(self, kind: str, name: str, body: dict, *, actor: str) -> Draft:
+    def create_draft(self, kind: str, name: str, body: dict, *, actor: str, reopen: bool = False,
+                     also_editors: tuple[str, ...] = ()) -> Draft:
+        """reopen: the name may already have versions (its draft was deleted); a draft that exists is still refused."""
         _check(kind, name)
         text = _body_text(body)
 
         def go() -> Draft:
             taken = self._db.execute("SELECT 1 FROM drafts WHERE kind=? AND name=? UNION ALL "
-                                     "SELECT 1 FROM versions WHERE kind=? AND name=?", (kind, name, kind, name)).fetchone()
+                                     "SELECT 1 FROM versions WHERE kind=? AND name=? AND ?=0",
+                                     (kind, name, kind, name, int(reopen))).fetchone()
             if taken:
                 raise StoreError("exists", f"{kind} {name}")
             self._db.execute(f"INSERT INTO drafts ({_DRAFT_COLS}) VALUES (?,?,1,?,?,?,NULL,?)",
-                             (kind, name, text, actor, self._now(), _j([actor])))
+                             (kind, name, text, actor, self._now(), _j(sorted({actor, *also_editors}))))
             return self.get_draft(kind, name)
 
         return self._write(go)
@@ -490,6 +506,26 @@ class Store:
             rows = self._db.execute("SELECT seq, kind, name, version, from_state, to_state, op, actor, reason, at FROM "
                                     "transitions WHERE kind=? AND name=? ORDER BY seq", (kind, name)).fetchall()
         return [Transition(*r) for r in rows]
+
+    def set_test_pointer(self, kind: str, name: str, version: str, sha256: str, *, actor: str) -> None:
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("INSERT INTO studio_env VALUES (?,?,'test',?,?,?,?) ON CONFLICT(kind, name, env) DO UPDATE SET "
+                             "version=excluded.version, sha256=excluded.sha256, promoted_by=excluded.promoted_by, "
+                             "at=excluded.at", (kind, name, version, sha256, actor, self._now()))
+
+    def test_pointer(self, kind: str, name: str) -> TestPointer | None:
+        _check(kind, name)
+        with self._lock:
+            r = self._db.execute("SELECT version, sha256, promoted_by, at FROM studio_env WHERE kind=? AND name=? AND env='test'",
+                                 (kind, name)).fetchone()
+        return TestPointer(*r) if r else None
+
+    def objects(self) -> list[tuple[str, str]]:
+        """Every (kind, name) with a draft or a version, sorted. shortcut: unpaged, fine for the hundreds a studio holds."""
+        with self._lock:
+            return [tuple(r) for r in self._db.execute(
+                "SELECT kind, name FROM drafts UNION SELECT kind, name FROM versions ORDER BY kind, name")]
 
     def record_impact_seen(self, kind: str, name: str, version: str, user: str) -> None:
         """Set by piece 36's impact route when an approver has viewed which flows share this agent."""

@@ -1,6 +1,7 @@
 """Lifecycle operations. Each writes an attempt row first (no row, no change), then changes the store in one transaction,
 then writes an outcome row. A refusal raises Refused with a fixed code and changes nothing."""
 import hashlib
+import json
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -8,14 +9,19 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from synapse.audit.row import SubjectRef
+from synapse.flow import simulate
+from synapse.flow.loader import FlowFormatError, load_text
 from synapse.specialists import TIERS
 from synapse.studio import lifecycle
 from synapse.studio.activeset import ActiveSet, Locked
+from synapse.studio.agent_registry import frozen_complete
 from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
+from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.bundle import _MODELS
-from synapse.studio.store import RevConflict, Store, StoreError, Version, _check
+from synapse.studio.compose import compose_studio
+from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (piece 19 supplies the real one)
@@ -25,7 +31,8 @@ _NEVER_AUTHOR = ("guardrail", "tool", "policy")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer (piece 36) owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
-           "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused"}
+           "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused",
+           "not_in_test": "not in test", "shared_impact_unseen": "impact not seen"}
 _APPROVAL_REASON = {"self_approval": "self approval refused", "second_approver": "second approver required",
                     "second_signature": "second approver required", "shell_cosign": "cosign required",
                     "fresh_stepup": "step-up required", "hash_mismatch": "stale hash"}
@@ -40,7 +47,7 @@ class Actor:
 
 
 class Refused(Exception):
-    """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, revalidate, lock_stale,
+    """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, not_in_test, revalidate, lock_stale,
     invalid, self_approval, authors_unknown (a pre-v4 draft or version: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
     (retire of a block an active agent uses; `issues` lists the agents). `missing` carries the approval codes; `issues` the block issues."""
 
@@ -172,23 +179,28 @@ class Studio:
                 raise StoreError("not_found", f"{kind} {name}")
             if d.rev != expected_rev:
                 raise RevConflict(d.rev)
-            if not d.editors:
-                return Refused("authors_unknown")
-            check = self.validators.get(kind)
-            if check is None:
-                return Refused("invalid")  # fail closed: no validator, no candidate
-            issues = check(d.body, self.activeset())
-            self.store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
-                {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
-            if issues:
-                return Refused("invalid", issues=tuple(issues))
-            parent = self.store.active_version(kind, name)
-            v = self.store.add_version(kind, name, d.body, parent=parent.version if parent else None, locks=locks,
-                                       compiled_sha256=None, actor=subject.user, editors=d.editors)
-            self.store.add_transition(kind, name, v.version, None, "candidate", "submit", subject.user, None)
-            return v
+            return self._candidate(d, locks, subject, "submit", None)
 
         return self._run("studio.submit", _ref(kind, name, None), sha, subject, go, "submitted")
+
+    def _candidate(self, d: Draft, locks: dict | None, subject: Actor, op: str, reason: str | None) -> Version | Refused:
+        """The draft, validated, as a new candidate. Runs inside the caller's transaction; a returned Refused keeps the
+        validation result it wrote."""
+        if not d.editors:
+            return Refused("authors_unknown")
+        check = self.validators.get(d.kind)
+        if check is None:
+            return Refused("invalid")  # fail closed: no validator, no candidate
+        issues = check(d.body, self.activeset())
+        self.store.set_validation(d.kind, d.name, d.rev, {"ok": not issues, "issues": [
+            {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
+        if issues:
+            return Refused("invalid", issues=tuple(issues))
+        parent = self.store.active_version(d.kind, d.name)
+        v = self.store.add_version(d.kind, d.name, d.body, parent=parent.version if parent else None, locks=locks,
+                                   compiled_sha256=None, actor=subject.user, editors=d.editors)
+        self.store.add_transition(d.kind, d.name, v.version, None, "candidate", op, subject.user, reason)
+        return v
 
     def set_gate(self, kind: str, name: str, version: str, *, status: str, report_sha: str, report: dict,
                  subject: Actor) -> None:
@@ -202,6 +214,8 @@ class Studio:
             self.store.put_gate(kind, name, version, status=status, version_sha=v.sha256, report_sha=report_sha,
                                 report=report, catalogue_sha256=report.get("catalogue_sha256"),
                                 floor_sha256=report.get("floor_sha256"), packs_sha256=report.get("packs_sha256"))
+            if status in ("passed", "failed"):  # the history shows every result
+                self.store.add_transition(kind, name, version, "candidate", "candidate", "gate", subject.user, status)
 
         self._version_run("studio.gate", kind, name, version, subject, go,
                           {"passed": "gate passed", "failed": "gate failed"}.get(status, "updated"))
@@ -249,9 +263,47 @@ class Studio:
 
         return self._version_run("studio.reject", kind, name, version, subject, go, "rejected")
 
-    def activate(self, kind: str, name: str, version: str, *, subject: Actor) -> Version:
+    def run_gate(self, kind: str, name: str, version: str, *, subject: Actor) -> Gate:
+        """The deterministic gate: code only, no model, no network. Every check runs against the active set of now; the
+        report is bound to that set's hashes, so a later change makes it stale. The model tier is recorded not_run."""
+        v = self._get(kind, name, version)
+        a = self.activeset()
+        check = self.validators.get(kind)
+        found = [("validate", check is not None and not check(v.body, a))]
+        if kind == "flow":
+            found.append(("walk", _walk_ok(v.body, a)))
+        if kind == "agent":  # validate_agent does not compose: the composer runs here for the frozen blocks
+            found.append(("frozen", _frozen_ok(v.body, a)))
+        found.append(("locks", _passes(lambda: self._locks_current(v))))
+        if kind in _SLOT:
+            found.append(("supersede", _passes(lambda: self._supersede_check(v, subject.user, dry=True))))
+        report = {"checks": [{"id": i, "ok": ok} for i, ok in found], "model_eval": "not_run",
+                  "catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
+                  "version_sha": v.sha256}
+        self.set_gate(kind, name, version, status="passed" if all(ok for _, ok in found) else "failed",
+                      report_sha=hashlib.sha256(canonical_json(report)).hexdigest(), report=report, subject=subject)
+        return self.store.get_gate(kind, name, version)
+
+    def promote_test(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
+        """Point the test environment at this candidate: its gate passed for this sha and is still fresh."""
         def go(v: Version) -> Version:
             self._expect(v, "candidate")
+            if sha != v.sha256:
+                raise Refused("hash")
+            self._intact(v)
+            self._gate(v)
+            self.store.set_test_pointer(kind, name, version, v.sha256, actor=subject.user)
+            self.store.add_transition(kind, name, version, "candidate", "candidate", "promote_test", subject.user, None)
+            return v
+
+        return self._version_run("studio.promote_test", kind, name, version, subject, go, "promoted to test")
+
+    def activate(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
+        """Promote to live. The version must be the one in test, with its gate still fresh."""
+        def go(v: Version) -> Version:
+            self._expect(v, "candidate")
+            if sha != v.sha256:
+                raise Refused("hash")
             self._checks(v, subject.user)
             cur = self.store.active_version(kind, name)
             if cur:
@@ -263,28 +315,26 @@ class Studio:
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
     def _checks(self, v: Version, actor: str) -> None:
-        """Everything an activation must pass, in this order; raises Refused."""
+        """Everything an activation must pass, in this order; raises Refused. No approval is required (owner decision
+        2026-11-28: no four-eyes); the controls are the gate, the test step and the audit trail."""
         self._intact(v)
-        g = self._gate(v)
-        req = self._requirement(v, g)
-        if not req.ok:
-            raise Refused("approval", missing=req.missing)
-        if v.kind == "agent":
-            seen = self.store.impact_seen(v.kind, v.name, v.version)
-            if any(r.approver not in seen for r in self.store.approvals(v.kind, v.name, v.version)
-                   if r.decision == "approve" and r.channel == "browser" and r.version_sha == v.sha256
-                   and r.gate_sha == g.report_sha):
-                raise Refused("shared_impact_unseen")
+        self._gate(v)
+        t = self.store.test_pointer(v.kind, v.name)
+        if t is None or (t.version, t.sha256) != (v.version, v.sha256):
+            raise Refused("not_in_test")
+        if v.kind == "agent" and actor not in self.store.impact_seen(v.kind, v.name, v.version):
+            raise Refused("shared_impact_unseen")  # the promoter has read which flows share this agent
         check = self.validators.get(v.kind)
         if check is None or check(v.body, self.activeset()):
             raise Refused("revalidate")
         self._locks_current(v)
         self._supersede_check(v, actor)
 
-    def _supersede_check(self, v: Version, actor: str) -> None:
+    def _supersede_check(self, v: Version, actor: str, *, dry: bool = False) -> None:
         """A new tool, guardrail or policy version must leave every active agent that uses it valid. An agent whose only
         issue is a raised tool tier stays active (the stricter tier is what the runtime enforces) and is marked for a
-        new gate with a `regate` transition; any other issue refuses with in_use, naming the agents."""
+        new gate with a `regate` transition; any other issue refuses with in_use, naming the agents. dry: the in_use
+        check only, nothing written (the gate's dry run)."""
         slot = _SLOT.get(v.kind)
         if slot is None:
             return
@@ -305,6 +355,8 @@ class Studio:
                 regate.append(agent)
         if bad:
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
+        if dry:
+            return
         old = self.store.active_version(v.kind, v.name)
         floor = self._tier_floor(v)  # a flow that locks the tool below the new min_tier is flagged even with no agent flagged
         if not regate and floor is None:
@@ -372,14 +424,17 @@ class Studio:
 
     def rollback_candidate(self, kind: str, name: str, from_version: str, *, subject: Actor) -> Version:
         """Rollback is a new candidate from an older version's body and locks, through the normal draft, gate and
-        approval path. Nothing restores an old version in place; the watcher only kills."""
+        promote path. Nothing restores an old version in place; the watcher only kills. With no draft, one is made."""
         old = self._get(kind, name, from_version)
-        d = self.store.get_draft(kind, name)
-        if d is None:
-            raise StoreError("not_found", f"{kind} {name}")
-        d = self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user,
-                                 also_editors=(old.created_by, *old.editors))
-        return self.submit(kind, name, expected_rev=d.rev, locks=old.locks, subject=subject)
+        also = (old.created_by, *old.editors)
+
+        def go():
+            d = self.store.get_draft(kind, name)
+            d = (self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user, also_editors=also) if d
+                 else self.store.create_draft(kind, name, old.body, actor=subject.user, reopen=True, also_editors=also))
+            return self._candidate(d, old.locks, subject, "rollback", f"rollback from {from_version}")
+
+        return self._run("studio.rollback", _ref(kind, name, None), old.sha256, subject, go, "rolled back")
 
     def _users(self, kind: str, name: str) -> list[str]:
         """Active agents that name this tool (grants), guardrail or policy: retiring it would break their bundle."""
@@ -387,11 +442,13 @@ class Studio:
         refs = lambda a: a.body.get(field) if isinstance(a.body.get(field), list) else [a.body.get(field)]  # noqa: E731
         return [a.name for a in self.store.all_active() if field and a.kind == "agent" and name in refs(a)]
 
-    def retire(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+    def retire(self, kind: str, name: str, version: str, *, sha: str, reason_code: str, subject: Actor) -> Version:
         _reason_code(reason_code)
 
         def go(v: Version) -> Version:
             self._expect(v, "active")
+            if sha != v.sha256:
+                raise Refused("hash")
             if users := self._users(kind, name):
                 raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "an active agent uses this block") for n in users))
             out = self._move(v, "retired", "retire", subject.user, "retired")
@@ -400,11 +457,13 @@ class Studio:
 
         return self._version_run("studio.retire", kind, name, version, subject, go, "retired")
 
-    def disable(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+    def disable(self, kind: str, name: str, version: str, *, sha: str, reason_code: str, subject: Actor) -> Version:
         _reason_code(reason_code)
 
         def go(v: Version) -> Version:
             self._expect(v, "active")
+            if sha != v.sha256:
+                raise Refused("hash")
             self.store.add_transition(kind, name, version, "active", "active", "disable", subject.user, reason_code)
             out = self.store.set_disabled(kind, name, version)
             self.store.meta_incr("desired_seq")
@@ -422,3 +481,28 @@ class Studio:
 
         self._run("studio.kill_switch", "bundle:kill_switch", None, subject, go,
                   "kill switch on" if on else "kill switch off")
+
+
+def _passes(fn: Callable[[], None]) -> bool:
+    try:
+        fn()
+    except Refused:
+        return False
+    return True
+
+
+def _walk_ok(body: dict, a: ActiveSet) -> bool:
+    """Every edge of the flow is crossed by some path from start, with no issue."""
+    try:
+        w = simulate.walk(load_text(json.dumps(body), fmt="json"), a.to_flow_catalogue())
+    except (FlowFormatError, ValueError, RecursionError):
+        return False
+    return w.edges_covered == w.edges and not w.issues
+
+
+def _frozen_ok(body: dict, a: ActiveSet) -> bool:
+    """The composer builds the prompt and every required frozen block is in it."""
+    try:
+        return frozen_complete(compose_studio(AgentDef.model_validate(body), {n: td for n, (_, td) in a.tools.items()}).raw)
+    except (ValueError, KeyError, TypeError):  # pydantic's ValidationError is a ValueError
+        return False

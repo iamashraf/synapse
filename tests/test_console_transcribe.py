@@ -179,6 +179,41 @@ def test_the_relay_hop_checks_whisper_under_its_certificate_name(tmp_path):
     assert seen == ["egress"]
 
 
+def test_server_name_really_checks_the_stt_certificate_through_a_relay_name(tmp_path):
+    """Real TLS on loopback: the URL names a host the stt certificate does not carry (as stt-relay does); only server_name passes."""
+    import ssl
+
+    from synapse.console.transcribe_api import _whisper
+    from synapse.pki.local_ca import LocalCA
+    from synapse.pki.spec import IDENTITIES
+    from tlsutil import NOW, _files
+
+    ca = LocalCA.create(tmp_path / "ca", NOW)
+    sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sctx.load_cert_chain(*_files(ca.issue(IDENTITIES["stt"], "server", NOW), tmp_path, "stt"))
+    cctx = ssl.create_default_context(cadata=ca.bundle_pem(NOW).decode())
+
+    async def answer(reader, writer):
+        head = (await reader.readuntil(b"\r\n\r\n")).decode().lower()
+        await reader.readexactly(int(head.split("content-length:")[1].split("\r\n")[0]))
+        body = b'{"text": "add a step"}'
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+        await writer.drain()
+        writer.close()
+
+    async def run(name):
+        server = await asyncio.start_server(answer, "127.0.0.1", 0, ssl=sctx)
+        port = server.sockets[0].getsockname()[1]
+        async with server, httpx.AsyncClient(base_url=f"https://localhost:{port}/v1", verify=cctx) as client:
+            try:
+                return await _whisper(TranscribeConfig(client, server_name=name), wav())
+            except Exception as e:  # noqa: BLE001 - the refusal is the result
+                return type(e).__name__
+
+    assert asyncio.run(run("egress")) == "add a step"
+    assert asyncio.run(run(None)) == "ApiError"  # localhost is not on the certificate: the handshake fails, a 503
+
+
 def test_config_from_env_is_off_until_the_url_is_set():
     from synapse.console.__main__ import transcribe_config
     assert transcribe_config({}).client is None

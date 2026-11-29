@@ -1,0 +1,23 @@
+[
+  {"id": "title", "text": "A new card is ordered only after the customer says yes. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "line", "text": "The customer picks the line Replace a card.", "caption": "Line: Replace a card"},
+  {"id": "ask", "text": "They ask for a new debit card.", "caption": "The request"},
+  {"id": "wait-reply", "text": "The assistant is writing its reply.", "caption": "The assistant is typing"},
+  {"id": "id-ask", "text": "First they prove who they are. The Customer ID goes into a private field.", "caption": "Customer ID, typed as dots"},
+  {"id": "dob-ask", "text": "Next, the date of birth, in the same private field.", "caption": "Date of birth, typed as dots"},
+  {"id": "phone", "text": "A one-time code arrives on this Demo phone panel. It is blurred in this video.", "caption": "Demo phone. Code blurred in this video"},
+  {"id": "code", "text": "The customer types it into the private field.", "caption": "One-time code, typed as dots"},
+  {"id": "verified", "text": "Now the status reads: We have confirmed it is you.", "caption": "The status has changed"},
+  {"id": "readback", "text": "Before it acts, the assistant reads the order back and asks. The card number is withheld.", "caption": "Read-back. Card number withheld"},
+  {"id": "yes", "text": "The customer answers yes.", "caption": "The customer says yes"},
+  {"id": "done", "text": "The reply: a replacement is on its way.", "caption": "Reply: replacement ordered"},
+  {"id": "again", "text": "Now the customer asks for another one.", "caption": "Asked again"},
+  {"id": "already", "text": "The answer: a replacement is already ordered.", "caption": "Already ordered"},
+  {"id": "end-chat", "text": "The customer ends the chat.", "caption": "End the chat"},
+  {"id": "sup-ended", "text": "The supervisor's Live wall. The filter Ended lists finished calls.", "caption": "Live wall: Ended"},
+  {"id": "sup-row", "text": "Here is the chat. The supervisor opens it.", "caption": "Open the call"},
+  {"id": "sup-actions", "text": "Account actions: read back, confirmed by the caller, then ordered. Each one is Done.", "caption": "Account actions: the order"},
+  {"id": "sup-once", "text": "There is one order row. Asking again ordered nothing.", "caption": "One order"},
+  {"id": "sup-refused-again", "text": "The second read-back is listed as Refused.", "caption": "Second read-back: Refused"},
+  {"id": "close", "text": "Read back, confirmed, ordered once, and on the record.", "caption": "Replace a card"}
+]

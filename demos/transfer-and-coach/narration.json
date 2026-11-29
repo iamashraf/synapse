@@ -2,7 +2,7 @@
   {"id": "title", "text": "This is Transfer and coach. The bank, its customers and its staff are made up.", "caption": "Demo data"},
   {"id": "seat-desk", "text": "First, an agent's desk. The header reads Away: Break.", "caption": "The agent desk"},
 
-  {"id": "ready", "text": "The agent presses Ready.", "caption": "Ready"},
+  {"id": "ready", "text": "The agent clicks the Ready button.", "caption": "Ready"},
   {"id": "offer", "text": "A voice call offer. Its summary says the caller asked for a person.", "caption": "Voice call offer"},
   {"id": "accept", "text": "The agent presses Accept.", "caption": "Accept"},
   {"id": "join", "text": "Then Join audio, straight away.", "caption": "Join audio"},

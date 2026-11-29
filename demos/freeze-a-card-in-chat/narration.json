@@ -1,6 +1,6 @@
 [
   {"id": "title", "text": "This is Freeze a card in chat. The bank and its customers are made up.", "caption": "Demo data"},
-  {"id": "status", "text": "The help page starts with this status: Not yet verified.", "caption": "Status: Not yet verified"},
+  {"id": "status", "text": "The Help page opens with this status: Not yet verified.", "caption": "Status: Not yet verified"},
   {"id": "topic", "text": "The customer opens Chat with us and picks the topic Lost or stolen card.", "caption": "Lost or stolen card"},
   {"id": "wait-reply", "text": "The assistant is writing its reply.", "caption": "The assistant is typing"},
   {"id": "steps", "text": "A checklist appears: Customer ID, then Date of birth, then One-time code.", "caption": "Three checks, in order"},

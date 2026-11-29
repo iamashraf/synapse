@@ -8,7 +8,7 @@
   {"id": "decline", "text": "This agent presses Decline.", "caption": "Decline"},
   {"id": "still-ready", "text": "The offer is gone, and they stay Ready.", "caption": "Still Ready"},
   {"id": "seat-2", "text": "Now a second agent's desk.", "caption": "Agent two's desk"},
-  {"id": "ready-2", "text": "This agent presses Ready.", "caption": "Ready"},
+  {"id": "ready-2", "text": "This agent clicks the Ready button.", "caption": "Ready"},
   {"id": "offer-2", "text": "The same chat is offered here.", "caption": "The same chat"},
   {"id": "countdown", "text": "This time nobody answers. The countdown runs out.", "caption": "Nobody answers"},
   {"id": "missed", "text": "The desk says: You missed an offer.", "caption": "You missed an offer"},

@@ -1,6 +1,6 @@
 [
   {"id": "title", "text": "This is Safety in the conversation. The bank and its customers are made up.", "caption": "Demo data"},
-  {"id": "status", "text": "The help page starts with this status: Not yet verified.", "caption": "Status: Not yet verified"},
+  {"id": "status", "text": "The Help page opens with this status: Not yet verified.", "caption": "Status: Not yet verified"},
   {"id": "s-topic", "text": "A stranger opens the chat and picks the topic Lost or stolen card.", "caption": "Lost or stolen card"},
   {"id": "wait-reply", "text": "The assistant is writing its reply.", "caption": "The assistant is typing"},
   {"id": "s-id", "text": "The assistant asks for a Customer ID. The stranger types a made-up one.", "caption": "A made-up Customer ID, as dots"},

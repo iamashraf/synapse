@@ -23,7 +23,7 @@
   {"id": "sup-cut", "text": "Next, the call page of the second chat.", "caption": "Chat two"},
   {"id": "sup-verified", "text": "Its Verification reads strong verified.", "caption": "Verification: strong_verified"},
   {"id": "sup-question", "text": "Here the customer asked about their letters.", "caption": "The question"},
-  {"id": "sup-reply", "text": "And here the reply names large print.", "caption": "The reply: large print"},
+  {"id": "sup-reply", "text": "Look: the reply says large print.", "caption": "The reply: large print"},
   {"id": "sup-withheld", "text": "The Customer ID and date of birth show only as withheld.", "caption": "Values withheld"},
   {"id": "limits", "text": "Said once in one chat, remembered in the next verified chat.", "caption": "Said once, remembered"}
 ]

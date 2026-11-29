@@ -19,5 +19,5 @@
   {"id": "hand-back", "text": "When done, they press Hand back to AI.", "caption": "Hand back to AI"},
   {"id": "wrapup", "text": "The wrap-up asks How did it end. Resolved, then Save wrap-up.", "caption": "How did it end: Resolved"},
 
-  {"id": "next", "text": "Queue hours are set by the owner today. The README says how.", "caption": "Try it: an owner step"}
+  {"id": "next", "text": "Today the owner sets the opening hours. The readme file says how.", "caption": "Try it: an owner step"}
 ]

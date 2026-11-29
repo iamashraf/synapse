@@ -11,7 +11,7 @@
   {"id": "ask-id", "text": "On the call, the assistant asks for the Customer ID out loud.", "caption": "It asks for the ID, by voice"},
   {"id": "say-id", "text": "The customer says the ID. It is muted here.", "caption": "Customer ID: muted in this video"},
   {"id": "partly", "text": "It confirms it is them. The status now reads Partly verified: your voice matches.", "caption": "Status: Partly verified"},
-  {"id": "desk-ready", "text": "The agent presses Ready.", "caption": "Ready"},
+  {"id": "desk-ready", "text": "The agent clicks the Ready button.", "caption": "Ready"},
   {"id": "wait-offer", "text": "No one is waiting yet.", "caption": "No one waiting yet"},
   {"id": "wait-more", "text": "Still waiting.", "caption": "Waiting for a call"},
   {"id": "offer", "text": "The offer's summary: The caller asked for a person.", "caption": "Summary: The caller asked for a person."},

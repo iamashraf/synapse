@@ -10,7 +10,7 @@
   {"id": "sup-row", "text": "Their chat waits here, in line.", "caption": "Queued"},
 
   {"id": "seat-customer", "text": "Now the same chat, on the customer's screen.", "caption": "The customer's screen"},
-  {"id": "cust-asked", "text": "The customer pressed Talk to a person.", "caption": "Talk to a person"},
+  {"id": "cust-asked", "text": "The customer chose Talk to a person.", "caption": "Talk to a person"},
   {"id": "cust-queued-line", "text": "The assistant said it would get a member of the team.", "caption": "A member of the team"},
   {"id": "cust-banner", "text": "The page says Waiting for a person.", "caption": "Waiting for a person"},
   {"id": "cust-ask-again", "text": "Nobody comes. The customer types again.", "caption": "Still waiting"},

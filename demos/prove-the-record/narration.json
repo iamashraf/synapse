@@ -12,10 +12,10 @@
   {"id": "e-twice", "text": "Erase for good stays locked until the id is typed again.", "caption": "Type the id again"},
   {"id": "e-done", "text": "Erased. The message hides the middle of the id.", "caption": "Erased."},
   {"id": "l-page", "text": "The Audit log: who did what, newest first. Actors are blurred here.", "caption": "Audit log"},
-  {"id": "l-erase", "text": "The erase is here: erasure dot run, for a masked customer.", "caption": "erasure.run"},
+  {"id": "l-erase", "text": "Here is the erase event, erasure dot run, for a masked customer.", "caption": "erasure.run"},
   {"id": "l-verify", "text": "Tool calls are kept in a signed chain. The owner presses Verify chain.", "caption": "Verify chain"},
   {"id": "l-chain", "text": "Chain verified. Every row of the signed chain is intact.", "caption": "Chain verified."},
-  {"id": "l-call", "text": "The Action filter now: tools dot call, the rows on that chain.", "caption": "Action: tools.call"},
+  {"id": "l-call", "text": "The action filter is now tools dot call. These are the rows on that chain.", "caption": "Action: tools.call"},
   {"id": "l-call-row", "text": "Here is one of those tool calls, marked tool ok.", "caption": "A tool call, on the chain"},
   {"id": "limits", "text": "The end card lists what this demo does not show.", "caption": "What this does not show"},
   {"id": "next", "text": "To try it, sign in to the console and open Audit log.", "caption": "Try it: Audit log in the console"}

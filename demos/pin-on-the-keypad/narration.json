@@ -9,7 +9,7 @@
   {"id": "no-match", "text": "The voice does not match. The assistant asks once more.", "caption": "That didn't match"},
   {"id": "to-keypad", "text": "After the last try, the assistant sends the caller to the keypad.", "caption": "Use the keypad instead"},
   {"id": "pad", "text": "The keypad opens by itself. These keys go straight to the bank.", "caption": "The PIN keypad"},
-  {"id": "fields", "text": "The caller types the Customer ID and the card's last four. Both show as dots.", "caption": "Typed as dots"},
+  {"id": "fields", "text": "The caller types the customer ID, then the last four of the card. Both show as dots.", "caption": "Typed as dots"},
   {"id": "pin", "text": "Then the PIN. Only dots appear, and nothing is said aloud.", "caption": "PIN: dots only"},
   {"id": "send", "text": "Send PIN.", "caption": "Send PIN"},
   {"id": "verified", "text": "The status now reads: We have confirmed it is you.", "caption": "Status: confirmed"},

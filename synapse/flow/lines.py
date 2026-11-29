@@ -55,8 +55,13 @@ class Resolved:
     line: str
     flow: str
     version: str
-    sha256: str
+    sha256: str  # loader.sha256(doc): what flowstate.verified checks on the pin
     doc: FlowDoc
+    source: str = "shell"  # "shell" (flows/) or "studio" (the published bundle)
+    seq: int | None = None  # studio: the bundle's seq the line was resolved from
+    version_sha: str | None = None  # studio: the flow version's sha (body and locks)
+    binding_version: str | None = None  # studio: the binding version that named this flow
+    agents: dict | None = None  # studio: the pinned studio agents (callstate.studiopin), copied onto the call
 
 
 def _path(root: Path) -> Path:

@@ -163,8 +163,29 @@ def resolve(name: str) -> type["SynapseAgent"]:
     if name == specialists.FRONT_DOOR:
         from synapse.workers.front_door import FrontDoor
         return FrontDoor
+    if name not in specialists.names():  # a studio agent pinned on this call, verified from its record (ADR 0155)
+        from synapse.workers import studio_agent
+        if (found := studio_agent.lookup(name)) is None:
+            raise KeyError(name)
+        return found
     module, _, cls = specialists.get(name).agent.partition(":")
     return getattr(importlib.import_module(module), cls)
+
+
+def _studio_known(name: str) -> bool:
+    from synapse.workers import studio_agent
+    return studio_agent.known(name)
+
+
+def studio_teams(step: AgentStep | None) -> str:
+    """For a step whose handoff edges name pinned studio agents: the Teams lines their verified records give (the same
+    format the composer uses). Empty for every built-in flow, so a built-in prompt is unchanged."""
+    if step is None:
+        return ""
+    from synapse.workers import studio_agent
+    names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
+    rows = [f"For {studio_agent.menu(n)}, call transfer with {n}." for n in names if studio_agent.known(n)]
+    return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
 
 
 def nullable_enums(node, path: str = "") -> list[str]:
@@ -208,7 +229,7 @@ class SynapseAgent(Agent):
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
-        self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
+        self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
                          tools=[make_request_human_tool()] if humans else None)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
@@ -526,7 +547,7 @@ class SynapseAgent(Agent):
         Args:
             target: the team name, for example lost_card
         """
-        if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR} \
+        if target == self.label or not (target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)) \
                 or (self._step is not None and f"handoff_{target}" not in self._step.on):
             # no service call for a name the model made up, or one the step has no edge to
             return NO_SUCH_AGENT if self._step is None else no_such_agent(e.removeprefix("handoff_") for e in self._step.on if e.startswith("handoff_"))

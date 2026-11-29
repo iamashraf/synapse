@@ -38,6 +38,7 @@ class CallFacts:
     handles: Mapping[str, str]
     record: CallMemory
     guard_locked: bool  # required: a constructor that forgets it is a TypeError, which the engine denies (P-ERR)
+    agents: Any = None  # an AgentView: the built-ins plus this call's pinned studio agents (None = built-ins only)
 
 
 @dataclass(frozen=True)

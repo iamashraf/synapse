@@ -57,6 +57,8 @@ from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
+from .studiosnap import StudioSnapshot
+from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .store import Store
 from synapse.guard.email import mask_email
@@ -566,8 +568,20 @@ class ConnectorBody(BaseModel):
     need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
 
 
-def call_facts(call: dict) -> CallFacts:
-    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"], bool(call.get("guard_locked")))
+def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
+    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"],
+                     bool(call.get("guard_locked")), agents=agent_view(call, studio))
+
+
+def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
+    """The call's pinned studio agents for the policy; None (built-ins only) for a call that pinned none. The kill switch
+    and a disabled agent version apply at the next request (studiokill), read from the live snapshot."""
+    pinned = ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+    if not pinned:
+        return None
+    if studio is not None:
+        studio.check_reload()
+    return AgentView(pinned, studio.disabled_agents(pinned) if studio is not None else frozenset(pinned))
 
 
 def rfc3339(wall: float) -> str:
@@ -724,7 +738,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
                guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
-               otp_sender: CodeSender | None = None) -> FastAPI:
+               otp_sender: CodeSender | None = None, studio_snapshot: "StudioSnapshot | None" = None) -> FastAPI:
     lk_key = os.environ.get("LIVEKIT_API_KEY")  # the key id: config, not a credential
     lk_secret = (lk := secret_from_env("LIVEKIT_API_SECRET", required=False)) and lk.reveal()
     if not lk_key or not lk_secret:
@@ -1018,6 +1032,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                   flow_store_audit)
     allow_test_lines = os.environ.get("CALL_ALLOW_TEST_LINES") == "1"
     app.state.flows = flows  # exposed for tests
+
+    def studio_store_audit(action, outcome, reason):  # one row per load or per changed refusal, never per call
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                     "action": action, "outcome": outcome, "reason": reason}])
+
+    # the studio's published bundle, verified, beside flows/; unset STUDIO_PUBLISHED means flows/ alone
+    studio = studio_snapshot or StudioSnapshot.from_env(prompts_root=Path(prompts_root or PROMPTS_ROOT),
+                                                         audit=studio_store_audit, clock=clock)
+    app.state.studio = studio
     for c in calls.values():  # a restart: a stored flow must still be what it was pinned as; its window starts again
         if c.get("flow") is not None:
             if flowstate.verified(c["flow"]):
@@ -1213,7 +1236,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 with lock:
                     identity_gate(request, subject, action, call_id, call)
                     d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
-                                       decider.ctx(call_facts(call)), call_id=call_id, customer=customer)
+                                       decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer)
                 if not d.allow:
                     if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
                         raise staff_escalation.Refused("conflict")
@@ -1240,7 +1263,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audience = None  # the keypad token of an ended call stops working a while after the end
             subject = subject_of(request, audience, call_id)
             with lock:
-                d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
+                d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                                    call_id=call_id, customer=call["customer_id"])
             if not d.allow:
                 deny(d, authed=audience is not None)
@@ -1423,14 +1446,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def start_call(cid, client, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
         flows.check_reload()
+        studio.check_reload()
         flush_loads()
         try:
             line = body.line if body else None
             if body and body.to_number is not None:  # a dialed number: unknown, unbound and test-only look the same as a bad line
-                line = flows.line_for_number(body.to_number)
+                line = flows.line_for_number(body.to_number) or studio.line_for_number(body.to_number)
                 if line is None:
                     raise LineUnavailable(UNAVAILABLE)
-            resolved = flows.resolve(line, bool(body and body.test and allow_test_lines))
+            test = bool(body and body.test and allow_test_lines)
+            # a studio binding first; a line flows/ binds stays the shell's, and any studio fault falls back to flows/ alone
+            shell = flows.snapshot.lines if flows.snapshot else {}
+            resolved = studio.resolve(line, test, shell) or flows.resolve(line, test)
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
@@ -1510,7 +1537,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
                 res = Resource("call", call_id, owner=call["customer_id"], attrs={
                     "customer_id": body.customer_id, "locked": row is not None and row[2] >= MAX_FAILURES})
-                d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call)),
+                d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call, studio)),
                                    call_id=call_id, customer=known)
                 if not d.allow:
                     if d.reason == "already verified":
@@ -2162,7 +2189,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             expire_handoff(call)
             identity_gate(request, subject, "call.handoff", call_id, call)
             d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
-                               decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
+                               decider.ctx(call_facts(call, studio), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
                 log.warning("handoff refused: %s (call %s)", d.reason, call_id[:8])  # the reason is a closed set; never the body
@@ -2182,7 +2209,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to,
-                  admitted_by="voice_only" if body.to != FRONT_DOOR and admitted_by_flag(call["record"].tier, "handoff", entry_tier(body.to)) else None)
+                  admitted_by="voice_only" if body.to != FRONT_DOOR and admitted_by_flag(call["record"].tier, "handoff", (agent_view(call, None) or BUILTIN_AGENTS).entry_tier(body.to)) else None)
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
@@ -2198,7 +2225,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             expire_handoff(call)
             identity_gate(request, subject, "call.joined", call_id, call, incoming=body.agent)
             d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
-                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer,
+                               decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer,
                                resource_ref=ref)
             if not d.allow:
                 audit(call, "joined", "refused", d.reason)
@@ -2212,7 +2239,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow_move(call, f"handoff_{body.agent}", refuse_join)  # the position moves with the active agent
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
-            rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu
+            rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu if body.agent in specialist_names() else body.agent  # a studio agent: its name
             call["pending"], rec.pending = None, []  # a freeze the previous agent asked for does not follow the call
             audit(call, "joined", "allowed", body.agent)
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
@@ -2246,7 +2273,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             identity_gate(request, subject, action, call_id, call)
             res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None})
             # one decision, checked under the lock so an end cannot land after it; its attempt row precedes any bank write
-            d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call), confirm_ttl=CONFIRM_TTL),
+            d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call, studio), confirm_ttl=CONFIRM_TTL),
                                call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
@@ -2323,7 +2350,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     result = {"card": body.card, "status": "frozen"}
                     flow_settle(call, name, "ok")
             audit(call, name, "allowed", card_id=card,
-                  admitted_by="voice_only" if admitted_by_flag(rec.tier, name, action_tier(rec.active, name)) else None)
+                  admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
         return result
@@ -2339,7 +2366,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             check_caller(call, x_caller_sid, chat_ok=True)
             identity_gate(request, subject, action, call_id, call)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
-                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=ref)
+                               decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, action, "refused", d.reason)
                 raise HTTPException(403, d.reason)
@@ -2645,7 +2672,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
         subject = subject_of(request, audience, call_id)
         with lock:
-            d = decider.decide(request, subject, "call.voice_leg", Resource("call", call_id), decider.ctx(call_facts(call)),
+            d = decider.decide(request, subject, "call.voice_leg", Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                                call_id=call_id, customer=call["customer_id"])
         if not d.allow:
             deny(d, authed=audience is not None)
@@ -2718,7 +2745,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = call["customer_id"]
         with recorded(request, subject, "call.chat_send", call_id, customer) as armed:
             with lock:  # an allow's row is held back: a refused message past the first few must not grow the chain
-                d = decider.decide(request, subject, "call.chat_send", Resource("call", call_id), decider.ctx(call_facts(call)),
+                d = decider.decide(request, subject, "call.chat_send", Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                                    call_id=call_id, customer=customer, defer=True)
             if not d.allow:
                 deny(d, authed=audience is not None)

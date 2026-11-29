@@ -1,0 +1,200 @@
+"""The studio's published bundle, verified, in call-state's memory (piece 32 Task 7, piece 33 Task 6 resolve).
+
+STUDIO_PUBLISHED is the bundle volume (mounted read-only here) and STUDIO_BUNDLE_KEY_DIR its MAC key ring (its own ring:
+never call-state's or the studio's audit key). Every read goes through bundle.read_bundle, which checks the pointer, the
+MAC, every file hash, the image hashes and every body before anything is used. A bundle that fails keeps the last good one
+serving and is audited once per change; a failure whose verified manifest or KILL record says kill drops the studio lines
+at once. With no studio configured, no bundle yet or no verified bundle, every studio query answers "not a studio line" and
+call-state serves flows/ alone: a studio fault can never take a flows/ line down."""
+import json
+import os
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from synapse.audit.keys import KeyRing
+from synapse.callstate.studiopin import PinError, pin_agents
+from synapse.flow import lines, loader
+from synapse.flow.lines import Resolved
+from synapse.flow.validate import validate
+from synapse.guard.floor import FLOOR_SHA256
+from synapse.studio import bundle
+from synapse.studio.activeset import ActiveSet
+from synapse.studio.catalogue import CATALOGUE_SHA
+from synapse.studio.packs import PACKS_SHA256
+
+CHECK_EVERY = 1.0  # seconds between two stats of the pointer on the call path
+Audit = Callable[[str, str, str], None]  # (action, outcome, reason)
+EXPECT = bundle.Expected(CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256)
+
+
+def flow_check(prompts_root: Path) -> bundle.FlowCheck:
+    """The 4b loader and validator on a bundled flow, against the bundle's own catalogue. Never compiles a graph."""
+    def run(doc: dict, aset: ActiveSet) -> list:
+        try:
+            d = loader.load_text(json.dumps(doc), fmt="json")
+        except Exception:
+            return ["flow_format"]
+        return list(validate(d, aset.to_flow_catalogue(), prompts_root=prompts_root).issues)
+    return run
+
+
+def locks_check(locks: dict, aset: ActiveSet) -> list:
+    """Every lock is of a block kind. read_bundle has already matched each lock's sha to a MAC'd file. Whether the locked
+    version is still the active one is decided per line (studiopin.pin_agents): a flow left on a superseded agent makes
+    its own line unavailable, never the whole bundle (one stale flow must not wedge every later publish)."""
+    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
+
+
+@dataclass(frozen=True)
+class Index:
+    """One verified bundle as call-state uses it: line -> (exposure, Resolved), number -> line."""
+    seq: int
+    lines: dict[str, tuple[str, Resolved]]
+    numbers: dict[str, str]
+    bundle: bundle.VerifiedBundle
+
+
+def index(vb: bundle.VerifiedBundle) -> Index:
+    out, numbers = {}, {}
+    for line_id, rec in vb.bindings.items():
+        b = rec["line"]
+        if {f"binding/{line_id}/{rec['version']}", f"flow/{b.flow}/{b.version}"} & vb.disabled:
+            continue  # a disabled binding or flow version: the line is unavailable
+        entry = vb.flows[(b.flow, b.version)]
+        doc = loader.load_text(json.dumps(entry.document), fmt="json")
+        try:
+            agents = pin_agents(entry.locks, vb.activeset)
+        except (PinError, KeyError, ValueError):  # a locked agent the bundle does not hold as active: the line is unavailable
+            continue
+        if any(f"agent/{n}/{a['version']}" in vb.disabled for n, a in agents.items()):
+            continue
+        out[line_id] = (b.exposure, Resolved(line_id, b.flow, b.version, loader.sha256(doc), doc, source="studio",
+                                             seq=vb.manifest.seq, version_sha=entry.sha256, binding_version=rec["version"],
+                                             agents=agents or None))
+        if b.number and b.exposure == "public":
+            numbers[lines.norm(b.number)] = line_id
+    return Index(vb.manifest.seq, out, numbers, vb)
+
+
+class StudioSnapshot:
+    def __init__(self, root: Path | None, key_dir: Path | None, *, prompts_root: Path, audit: Audit,
+                 clock: Callable[[], float] = time.monotonic):
+        self.root, self.key_dir, self._audit, self._clock = root, key_dir, audit, clock
+        self._vfb = flow_check(prompts_root)
+        self._mutex = threading.Lock()
+        self._watermark, self._generation = bundle.Watermark(), 0  # anti-replay, kept across reads
+        self._stamp: tuple | None = None
+        self._next = 0.0
+        self._last_refusal: str | None = None
+        self._loaded_at: float | None = None
+        self.index: Index | None = None
+        self.kill = False
+        if root is not None:
+            self.check_reload(force=True)
+
+    @classmethod
+    def from_env(cls, env=os.environ, **kw) -> "StudioSnapshot":
+        root, keys = env.get("STUDIO_PUBLISHED"), env.get("STUDIO_BUNDLE_KEY_DIR")
+        if bool(root) != bool(keys):
+            raise ValueError("STUDIO_PUBLISHED and STUDIO_BUNDLE_KEY_DIR go together")
+        if keys and env.get("AUDIT_KEY_DIR") and Path(keys).resolve() == Path(env["AUDIT_KEY_DIR"]).resolve():
+            raise ValueError("the studio bundle key ring must not be the audit key ring")
+        return cls(Path(root) if root else None, Path(keys) if keys else None, **kw)
+
+    def _stamp_now(self) -> tuple:
+        out = []
+        for name in ("CURRENT", "KILL"):
+            try:
+                st = os.stat(self.root / name)
+                out.append((st.st_size, st.st_mtime_ns, st.st_ino))
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def check_reload(self, *, force: bool = False) -> None:
+        """At most one stat of the pointer per CHECK_EVERY on the call path; a read only when CURRENT or KILL changed."""
+        if self.root is None:
+            return
+        now = self._clock()
+        if not force and now < self._next:
+            return
+        if not (self._mutex.acquire(timeout=5) if force else self._mutex.acquire(blocking=False)):
+            return  # a reload is running: serve what is adopted
+        try:
+            self._next = now + CHECK_EVERY
+            stamp = self._stamp_now()
+            if not force and stamp == self._stamp:
+                return
+            self._stamp = stamp
+            self._load()
+        finally:
+            self._mutex.release()
+
+    def _refuse(self, reason: str) -> None:
+        if reason != self._last_refusal:  # once per change, not once per call
+            self._last_refusal = reason
+            self._audit("studio_store", "refused", reason)
+
+    def _load(self) -> None:
+        try:
+            keys = KeyRing(self.key_dir)  # read again each time: a new key (rotation) verifies from the next bundle
+        except (ValueError, OSError):
+            return self._refuse("key_ring")
+        try:
+            vb = bundle.read_bundle(self.root, keys, expect=EXPECT, validate_flow_body=self._vfb, verify_locks=locks_check,
+                                    min_generation=self._generation, watermark=self._watermark)
+            new = index(vb)
+        except bundle.BundleError as e:
+            if e.kill:  # a verified manifest or KILL record says kill: no studio line, whatever was good before
+                self.index, self.kill = None, True
+            if e.code == "current_missing" and self.index is None and not e.kill:
+                return  # nothing published yet: not a fault
+            return self._refuse(e.code)
+        except Exception:  # anything past the reader (an index fault) is a refusal, never a raw error on the call path
+            return self._refuse("body_invalid")
+        self._generation, self._last_refusal = vb.generation, None
+        self.kill = vb.kill
+        self.index = None if vb.kill else new
+        self._loaded_at = self._clock()
+        self._audit("studio_store", "loaded", f"seq {vb.manifest.seq}" + (" kill" if vb.kill else ""))
+
+    def _lines(self) -> dict:
+        idx = self.index
+        return idx.lines if idx is not None and not self.kill else {}
+
+    def resolve(self, line_id: str | None, test: bool, shell_lines=frozenset()) -> Resolved | None:
+        """The studio line's pinned flow, or None when it is not a studio line (the caller then asks flows/). A line id
+        that flows/ also binds is never a studio line: the shell keeps it. Raises LineUnavailable for test-only without
+        `test`, with the one message."""
+        if line_id is None or line_id in shell_lines:
+            return None
+        found = self._lines().get(line_id)
+        if found is None:
+            return None
+        if found[0] == "test_only" and not test:
+            raise lines.LineUnavailable(lines.UNAVAILABLE)
+        return found[1]
+
+    def disabled_agents(self, pinned: dict) -> frozenset[str]:
+        """The pinned studio agents that must not act now: all of them under the kill switch, else those whose pinned
+        version the current bundle disables. No verified bundle (and no kill seen) disables nothing: the pin stands."""
+        if self.kill:
+            return frozenset(pinned)
+        idx = self.index
+        off = idx.bundle.disabled if idx is not None else frozenset()
+        return frozenset(n for n, a in pinned.items() if f"agent/{n}/{a.get('version')}" in off)
+
+    def line_for_number(self, number: str) -> str | None:
+        idx = self.index
+        return idx.numbers.get(lines.norm(number)) if idx is not None and not self.kill else None
+
+    def adopted(self) -> dict:
+        idx = self.index
+        return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
+                "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
+                "refused": self._last_refusal,
+                "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
+                          for k, (exp, r) in (idx.lines.items() if idx else ())}}

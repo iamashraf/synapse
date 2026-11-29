@@ -22,7 +22,8 @@ log = logging.getLogger(__name__)
 def handoff_reason(src: str, dst: str) -> str:
     if dst == specialists.FRONT_DOOR:
         return f"{src} sent the caller back to the main menu"
-    return f"{src} sent the caller to {dst}, the team for {specialists.get(dst).menu}"
+    from synapse.workers.lines import _menu
+    return f"{src} sent the caller to {dst}, the team for {_menu(dst)}"
 
 
 def _quoted(values) -> str:

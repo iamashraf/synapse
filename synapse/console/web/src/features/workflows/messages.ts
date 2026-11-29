@@ -7,7 +7,7 @@ const n = (count: number, one: string, many: string) => `${String(count)} ${coun
 export const messages = {
   title: 'Workflows',
   intro: 'Every studio object, from draft to live. Test a draft, publish a version, run the gate, then promote it to test and to live. Each step is recorded.',
-  liveNote: 'Live in the studio. Calls do not use studio versions yet.',
+  liveNote: 'Live versions reach new calls within seconds. A call in progress keeps the version it started with.',
   loading: 'Loading workflows',
   forbiddenWhat: 'the workflows page',
   error: { title: 'Could not load workflows.', body: 'The studio did not answer. Nothing was changed.' },

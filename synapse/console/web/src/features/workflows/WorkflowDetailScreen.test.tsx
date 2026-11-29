@@ -45,7 +45,7 @@ describe('workflow detail: what it shows', () => {
     expect(screen.getByText('Revision 3')).toBeTruthy();
     const rows = within(screen.getByRole('table', { name: 'Versions' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['wf-version-v002', 'wf-version-v001']);
-    expect(screen.getByTestId('wf-live-note').textContent).toContain('Calls do not use studio versions yet.');
+    expect(screen.getByTestId('wf-live-note').textContent).toContain('A call in progress keeps the version it started with.');
   });
 
   it('shows the gate checks one by one, and model evals as not run, never as passed', async () => {

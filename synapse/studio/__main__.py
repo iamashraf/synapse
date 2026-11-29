@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 
 from synapse.serving import serve
 from synapse.providers.secrets import check_secret_env
@@ -22,6 +23,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     app = build_service(port=PORT)
+    if app.state.publisher is not None:  # daemon: it dies with the server; a half write is caught up by the next start
+        threading.Thread(target=app.state.publisher.loop, args=(threading.Event(),), name="bundle-publisher", daemon=True).start()
     if listeners := build_listeners():
         serve_tls(app, listeners, tls_policy())
     else:

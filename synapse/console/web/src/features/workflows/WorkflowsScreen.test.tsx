@@ -39,7 +39,7 @@ describe('workflows list', () => {
 
   it('says plainly that live is studio state only', async () => {
     await open();
-    expect(screen.getByTestId('wf-live-note').textContent).toContain('Live in the studio. Calls do not use studio versions yet.');
+    expect(screen.getByTestId('wf-live-note').textContent).toContain('Live versions reach new calls within seconds.');
   });
 
   it('filters by kind', async () => {

@@ -7,8 +7,11 @@ token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assista
 is the console's and maps to staff-gateway only."""
 import hmac
 import json
+import logging
 import os
+import threading
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -20,7 +23,7 @@ from synapse.flow import lines
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
-from synapse.studio import routes
+from synapse.studio import bundle, routes
 from synapse.studio.activeset import ActiveSet, builtin_activeset
 from synapse.studio.api.assistant import AssistantServices
 from synapse.studio.api.staff import GATEWAY, GatewayStaff, StaffContext
@@ -39,6 +42,7 @@ from synapse.studio.ops import Studio
 from synapse.studio.store import Store
 
 WORKER = "studio-assistant"  # the identity a valid bearer token stands for
+log = logging.getLogger(__name__)
 
 
 def _validator(model, check, arg=None):
@@ -131,6 +135,53 @@ def _chain(env) -> Chain:
     return chain
 
 
+class Publisher:
+    """Writes the signed bundle call-state reads (bundle.reconcile): after every committed operation and every
+    INTERVAL seconds, so a failed write is caught up. A failure is logged and never reaches the operation."""
+    INTERVAL = 5.0
+
+    def __init__(self, store: Store, root: Path, keys: KeyRing, *, lock_timeout: float = 2.0):
+        self.store, self.root, self.keys, self.lock_timeout = store, root, keys, lock_timeout
+        self._mutex = threading.Lock()
+
+    def run(self) -> None:
+        with self._mutex:  # the hook and the loop never publish at once in this process (bundle.py locks across processes)
+            try:
+                self.keys.reload()  # a key added by `stack.sh rotate-bundle-key` signs from the next publish
+                if self._signed_by() not in (None, self.keys.current_kid):  # rotation: publish again now, under the new key
+                    self.store.transaction(lambda: self.store.meta_incr("desired_seq"))
+                bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout)
+            except Exception as e:  # the next run retries; the type name only, never a path or key material
+                log.warning("studio bundle publish failed: %s", type(e).__name__)
+
+    def _signed_by(self) -> str | None:
+        """The key id of the CURRENT bundle's manifest (not verified here: the reader verifies); None when there is none."""
+        try:
+            name = (self.root / "CURRENT").read_text().split()[0]
+            return json.loads((self.root / name / "manifest.json").read_bytes()).get("kid")
+        except (OSError, ValueError, IndexError, AttributeError):
+            return None
+
+    def loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            self.run()
+            stop.wait(self.INTERVAL)
+
+
+def make_publisher(store: Store, env=os.environ) -> Publisher | None:
+    """STUDIO_PUBLISHED (the bundle volume) and STUDIO_BUNDLE_KEY_DIR (its own MAC key ring, never the audit key) together,
+    or neither: then nothing reaches call-state and the start says so."""
+    root, key_dir = env.get("STUDIO_PUBLISHED"), env.get("STUDIO_BUNDLE_KEY_DIR")
+    if not (root and key_dir):
+        if root or key_dir:
+            raise ValueError("STUDIO_PUBLISHED and STUDIO_BUNDLE_KEY_DIR go together")
+        log.warning("studio: no STUDIO_PUBLISHED: live versions do not reach call-state")
+        return None
+    if Path(key_dir).resolve() == Path(env.get("AUDIT_KEY_DIR") or "/nonexistent").resolve():
+        raise ValueError("the bundle key ring must not be the audit key ring")
+    return Publisher(store, Path(root), KeyRing(Path(key_dir)))
+
+
 def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = None,
                   roles: Callable[[str], str | None] | None = None, port: int = 8804) -> FastAPI:
     chain = chain or _chain(env)
@@ -138,13 +189,16 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     staff, roles = staff or gateway, roles or gateway.role
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     assistant = AssistantStore(store)
-    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), builtin_activeset,
-                    owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None)
+    publisher = make_publisher(store, env)
+    # the active studio agents and tools, so a flow can name a studio agent (ADR 0155); built-ins only on a stored fault
+    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
+                    owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None, on_change=publisher.run if publisher else None)
     staging = Staging(studio, assistant, chain, roles=roles)
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)
     app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
                            assistant=svc)
+    app.state.publisher = publisher  # __main__ starts its loop
     return app
 
 

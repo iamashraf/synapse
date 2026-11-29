@@ -75,11 +75,13 @@ def _ref(kind: str, name: str, version: str | None) -> str:
 class Studio:
     def __init__(self, store: Store, audit: StudioAudit, validators: Validators, pool: PoolProvider,
                  activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "auto",
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None):
+        """on_change: run after every operation that committed (the bundle publisher). It must not raise."""
         if mode not in MODES:
             raise ValueError(f"unknown approval mode {mode!r}")
         self.store, self.audit, self.validators, self.pool = store, audit, validators, pool
         self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
+        self.on_change = on_change
 
     # -- plumbing
 
@@ -99,7 +101,9 @@ class Studio:
                 out.refused(_RULE, "stale revision")
                 raise
             out.ok(reason(result) if callable(reason) else reason)
-            return result
+        if self.on_change is not None:  # after the outcome row: a publish failure never undoes or fails the change
+            self.on_change()
+        return result
 
     def _get(self, kind: str, name: str, version: str) -> Version:
         v = self.store.get_version(kind, name, version)
@@ -171,6 +175,8 @@ class Studio:
     def submit(self, kind: str, name: str, *, expected_rev: int, locks: dict | None = None, subject: Actor) -> Version:
         _check(kind, name)
         d = self.store.get_draft(kind, name)
+        if kind == "flow" and locks is None and d is not None:
+            locks = flow_locks(d.body, self.activeset())
         sha = version_sha(d.body, locks) if d else None
 
         def go():
@@ -509,3 +515,14 @@ def _frozen_ok(body: dict, a: ActiveSet) -> bool:
         return frozen_complete(compose_studio(AgentDef.model_validate(body), {n: td for n, (_, td) in a.tools.items()}).raw)
     except (ValueError, KeyError, TypeError):  # pydantic's ValidationError is a ValueError
         return False
+
+
+def flow_locks(body: dict, a: ActiveSet) -> dict | None:
+    """The studio agents a flow's agent steps name, locked at their active version with their tools, guardrail and
+    policies (ActiveSet.lock). None when it names none: a flow of built-in agents carries no locks."""
+    steps = body.get("steps") if isinstance(body, dict) else None
+    named = {s.get("agent") for s in steps.values() if isinstance(s, dict) and s.get("type") == "agent"} if isinstance(steps, dict) else set()
+    studio = sorted(n for n in named if isinstance(n, str) and n in a.agents)
+    if not studio:
+        return None
+    return {k: {"version": lk.version, "sha256": lk.sha256} for k, lk in a.lock(studio).items()}

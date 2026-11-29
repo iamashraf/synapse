@@ -20,17 +20,18 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from synapse.audit.keys import KeyRing
+from synapse.flow import lines
 from synapse.guard.floor import FLOOR_SHA256
 from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
 from synapse.studio.blocks.agent import AgentDef, Directory, validate_agent
-from synapse.studio.blocks.common import canonical_json, version_sha
+from synapse.studio.blocks.common import VERSION, canonical_json, version_sha
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
 from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
 from synapse.studio.blocks.template import TemplateDef, validate_template
 from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.packs import PACKS_SHA256
-from synapse.studio.store import Store
+from synapse.studio.store import Store, StoreError
 
 SCHEMA = 1
 KEEP = 5
@@ -203,8 +204,18 @@ def _snapshot(store: Store):
                     if locked is None or locked.sha256 != lock.get("sha256"):
                         continue  # a row from before the check: the reader reports lock_unresolved and honours kill
                     blocks[(kind, name, ver)] = locked
+        bindings = {}
+        for v in active:
+            if v.kind == "binding" and isinstance(v.body, dict):
+                bindings[v.name] = {"version": v.version, "sha256": v.sha256, "body": v.body}
+                try:
+                    bound = store.get_version("flow", str(v.body.get("flow")), str(v.body.get("version")))
+                except StoreError:  # not a flow name: the reader refuses the binding (fail closed)
+                    bound = None
+                if bound is not None and bound.state in ("active", "retired"):  # a line may stay on a retired version
+                    blocks.setdefault(("flow", bound.name, bound.version), bound)
         disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
-        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1"
+        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1", bindings
 
     return store.transaction(go)
 
@@ -254,9 +265,9 @@ def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, 
 
 
 def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Manifest:
-    seq, active, versions, disabled, kill = _snapshot(store)
+    seq, active, versions, disabled, kill, bindings = _snapshot(store)
     _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
-    files: dict[str, bytes] = {"bindings.json": b"{}"}  # empty until piece 33
+    files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}  # line -> {version, sha256, body}
     for (kind, name, ver), v in versions.items():
         if kind == "flow":
             files[f"flows/{name}/{ver}.json"] = canonical_json(v.body)
@@ -330,6 +341,21 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
                 _write_kill(out_root, keys, kill, seq)
         return None  # an unreadable or old-format pointer counts as unpublished
     return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout)
+
+
+def store_activeset(store: Store) -> ActiveSet:
+    """The studio's own view of what is active, built by the same models and checks the reader uses (so a flow the studio
+    validates against its agents is checked the same way in call-state). Built-ins only when a stored block fails."""
+    _, active, versions, _, _, _ = _snapshot(store)
+    names = {(v.kind, v.name, v.version) for v in active if v.kind not in ("flow", "binding")}
+    data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}
+    data["bindings.json"] = b"{}"
+    m = Manifest(SCHEMA, 0, "", "", CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256, False, (), {}, "",
+                 tuple(sorted("/".join(k) for k in names)))
+    try:
+        return _build(m, data, None, None).activeset
+    except BundleError:
+        return builtin_activeset()
 
 
 def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
@@ -465,9 +491,8 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     if any(validate_template(t, cat) for _, t in pick["template"].values()):
         raise BundleError("body_invalid")
     flows = {}
-    for (k, n, v) in sorted(active):
-        if k != "flow":
-            continue
+    # every flow file is under the MAC: the active versions and the retired ones a binding still names
+    for (n, v) in sorted({mt.groups() for p in bodies if (mt := _FLOW_PATH.fullmatch(p))} | {(n, v) for (k, n, v) in active if k == "flow"}):
         if vfb is None or vl is None:
             raise BundleError("flow_unchecked")
         doc, locks = bodies.get(f"flows/{n}/{v}.json"), bodies.get(f"flows/{n}/{v}.locks.json")
@@ -487,4 +512,24 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
         if vl(locks, aset):
             raise BundleError("lock_unresolved")
         flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
-    return VerifiedBundle(m, aset, flows, bodies["bindings.json"], frozenset(m.disabled))
+    return VerifiedBundle(m, aset, flows, _bindings(bodies.get("bindings.json"), flows), frozenset(m.disabled))
+
+
+def _bindings(raw, flows: Mapping[tuple[str, str], FlowEntry]) -> dict[str, dict]:
+    """bindings.json, strictly: line -> {version, sha256, body}, each body one entrypoints line naming a flow in this bundle."""
+    if not isinstance(raw, dict):
+        raise BundleError("body_invalid")
+    out = {}
+    try:
+        for line, rec in raw.items():
+            if set(rec) != {"version", "sha256", "body"} or not VERSION.fullmatch(rec["version"]) \
+                    or not isinstance(rec["sha256"], str) or not isinstance(rec["body"], dict) or rec["body"].get("line") != line:
+                raise BundleError("body_invalid")
+            body = lines.Line.model_validate({k: x for k, x in rec["body"].items() if k != "line"})
+            if (body.flow, body.version) not in flows:
+                raise BundleError("lock_unresolved")
+            out[line] = {"version": rec["version"], "sha256": rec["sha256"], "line": body}
+        lines._check(lines.Entrypoints(lines={k: r["line"] for k, r in out.items()}))  # ids, labels, one line per number
+    except (ValueError, TypeError, AttributeError):  # pydantic's ValidationError is a ValueError
+        raise BundleError("body_invalid") from None
+    return out

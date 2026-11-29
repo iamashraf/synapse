@@ -30,6 +30,8 @@ synapse/console/node_modules/
 
 # Demo run output stays out of git: videos, audio, traces. Only demos/<id>/ README and small .png/.webp/.gif shots are committed.
 results/demo-out/
+# Candidate demo takes and the owner's local approvals (demos/player/README.md, "Review and commit"). Never committed.
+results/review/
 .video-tmp/
 *.webm
 *.mp4

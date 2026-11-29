@@ -87,3 +87,20 @@ def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000), ("demos/x/GUIDE.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])
     assert problems([("demos/x/narration.webm", 10)])
+
+
+def test_committed_demo_player_is_up_to_date():
+    from check_demo_assets import player_stale
+    assert player_stale() == []
+
+
+def test_demo_player_goes_stale_when_a_guide_changes(tmp_path):
+    import shutil
+    from check_demo_assets import player_stale
+    demos = tmp_path / "demos"
+    shutil.copytree(ROOT / "demos", demos, ignore=shutil.ignore_patterns("node_modules", "dist", "*.mp4"))
+    for mp4 in (ROOT / "demos").glob("*/*-demo.mp4"):  # same names and bytes, without a big copy each run
+        (demos / mp4.parent.name / mp4.name).symlink_to(mp4)
+    assert player_stale(tmp_path) == []
+    (demos / "transfer-and-coach" / "GUIDE.md").write_text("changed\n")
+    assert any("stale" in p for p in player_stale(tmp_path))

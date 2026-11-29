@@ -1,5 +1,7 @@
 # Synapse demos
 
+Open demos/index.html in a browser to watch the recorded demos (no server, npm or build needed; see [player/README.md](player/README.md)).
+
 Synapse is an AI voice and chat contact centre for a sample bank, built on LangGraph and LiveKit with local speech (Whisper and Kokoro). This page lists every feature, how to try it on a local stack, and its planned demo. No demo is recorded yet: see [Recordings](#recordings).
 
 ## Before you start

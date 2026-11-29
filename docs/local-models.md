@@ -33,6 +33,70 @@ The scripts only add models. They never delete, stop or unload one that they did
 
 Over `/v1`, send `reasoning_effort: "none"` for qwen3. A `/no_think` prefix in the prompt does not work. `gpt-oss` cannot turn thinking off; use `low`.
 
-## MODEL_PROFILE
+## The profile switch
 
-The planned `SYNAPSE_MODEL_PROFILE=local` switch (see the local models spec) will point providers at these tags. This manifest is the source of the tags and tiers. Nothing in the stack reads it yet.
+`SYNAPSE_MODEL_PROFILE` picks where every model call goes. Unset or `cloud` keeps `deploy/providers.toml` (Claude). `local` uses `deploy/providers.local.toml` (Ollama on this Mac) and `stack.sh` layers `deploy/compose.local-models.yaml` last.
+
+```sh
+SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up
+```
+
+The local file sets `[policy] profile = "local"`. Every load of it then refuses any entry that is Anthropic, OpenAI or off this machine, bound to a role or not. A container told `local` but given the cloud file refuses to start. There is no fallback to the cloud: a local model that is down refuses its role with the fixed line.
+
+## Roles under the local profile
+
+| Role | Entry | Model | Notes |
+|---|---|---|---|
+| summariser, memory.extract | `ollama-t1` | `qwen3:1.7b` | `reasoning_effort = "none"` |
+| voice (all agents), simcaller | `ollama-t2` | `llama3.1:8b` | default entry, no thinking |
+| observer, supervisor | `ollama-t2` | `llama3.1:8b` | escalates once to `ollama-t3` |
+| eval.judge, optimiser | `ollama-t3` | `gpt-oss:20b` | batch only, `reasoning_effort = "low"` |
+| builder | `ollama-t3` | `gpt-oss:20b` | refused for now (see below) |
+| (unbound) | `ollama-t1-plus` | `qwen3:4b` | next step for T1 work |
+
+The judge is a stronger tier than the agents on both profiles: Sonnet over Haiku on cloud, `gpt-oss:20b` over `llama3.1:8b` on local. On local it is batch only, so run judge jobs with the stack quiet.
+
+## What the entries carry
+
+Per-model options are entry data, not code:
+
+| Field | Values | Use |
+|---|---|---|
+| `reasoning_effort` | `none`, `low`, `medium`, `high` | sent as is; `none` turns qwen3 thinking off |
+| `forced_tool_via` | `tool_choice`, `auto`, `response_format` | how a forced tool reaches the model |
+| `prices` | `free` | the ledger counts zero cost, not "unpriced" |
+
+Ollama `/v1` has no `tool_choice`. With `response_format`, the tool's schema goes as a JSON-schema reply and comes back as a `tool_use` block. The caller's own schema check still refuses a bad reply.
+
+A role may set `escalate = "<entry>"`: one retry on that entry after a reply fails its schema. It logs `llm_escalate` (role, from, to, reason). Voice roles cannot set it. Only the observer has the escalation point wired today; summariser, memory.extract, supervisor (shares the observer client), eval.judge and builder do not.
+
+## The network
+
+The compose override moves `agent`, `observer` and `studio-assistant` to the `offline` network only and replaces the `ant` login mount with an empty folder. Their one way out is `model-relay` (`synapse.egress`, no allow-list):
+
+- Port 11434: HTTP to host Ollama. Only `POST /v1/chat/completions` and `GET /v1/models` pass, one request per connection, with `Host` set to the target. Pull, delete, create and push are refused with 403.
+- Port 8711: plain TCP to host Whisper, for the agent's speech-to-text.
+
+The providers file keeps the host's address (`127.0.0.1:11434`). Inside the stack `SYNAPSE_MODEL_RELAY=model-relay` swaps that host for the relay. So host jobs and containers read one file, and a probe record made on the host is valid in both.
+
+Known gaps:
+
+- Ollama has no auth. Any process on the Mac, or a container on a network with a route to the host, can still call its pull and delete routes directly. Only a host-side listener in front of Ollama closes that.
+- The relay hops are plain HTTP. `stack.sh` refuses `local` with `STACK_MTLS=1`, because the agent's speech-to-text checks Whisper's certificate for a name the relay does not have.
+- Chat completions can load any installed model by name, including large ones. That costs memory, not data.
+
+## What degrades
+
+- The studio assistant still requires an Anthropic entry (spec B3). Under `local` it answers every ask with its outage line.
+- Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`, or the owner lists them in `SYNAPSE_UNGATED_AGENTS`.
+- Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
+- `observer.<name>` bindings are not applied yet: sentiment runs on `ollama-t2` with guardrail and quality.
+- Observer escalation to `gpt-oss:20b` loads 13 GB during a call. Watch memory.
+
+## How to verify
+
+1. `SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers status`: every role shows an `ollama-*` entry and "data leaves machine: no".
+2. Probe each entry once: `SYNAPSE_MODEL_PROFILE=local .venv/bin/python -m synapse.providers probe ollama-t2` (and `ollama-t1`, `ollama-t3`). One model at a time; unload after.
+3. `command podman inspect synapse-agent-1 --format '{{json .NetworkSettings.Networks}}'` lists `offline` only.
+4. In Langfuse, the call's generations name only `qwen3:*`, `llama3.1:*` or `gpt-oss:*`, with `synapse.provider = ollama-*` and cost 0.
+5. `command podman logs synapse-model-relay-1` shows `egress` lines with target `host.containers.internal:11434` or `:8711` only, and their byte counts.

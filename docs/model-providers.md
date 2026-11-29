@@ -30,9 +30,11 @@ A role binds to an entry with `[roles."<role>"] provider = "<entry>"`. It may ad
 | `eval.judge`, `builder` | no | forced_tool, usage |
 | `simcaller`, `optimiser` | no | usage |
 
-`claude-sonnet-5-5` cannot force a tool, so it is refused for `eval.judge`. It is fine for `voice`.
+`claude-sonnet-5-5` cannot force a tool, so it is refused for `eval.judge` unless its entry sets `forced_tool_via = "auto"`: the one tool goes with choice auto and the judge's schema check refuses a reply without exactly one call. The shipped `claude-judge` entry does this. It is fine for `voice`.
 
 ## Example: local Ollama
+
+To move every role to Ollama at once, use the local profile instead: [local-models.md](local-models.md).
 
 1. Start the server on the host with a context window you chose: `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 2. Add the entry and bind one role:
@@ -43,7 +45,8 @@ kind = "openai-compatible"
 model = "llama3.1"
 base_url = "http://egress:11434/v1"
 prices = "free"
-capabilities = { streaming = true, tools = true, forced_tool = true, usage = "exact", token_count = "probe", context_window = 32768 }
+forced_tool_via = "response_format"  # Ollama /v1 has no tool_choice: a forced tool goes as a JSON-schema reply
+capabilities = { streaming = true, tools = true, usage = "exact", token_count = "probe", context_window = 32768 }
 
 [roles."voice.lost_card"]
 provider = "ollama-local"

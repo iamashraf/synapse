@@ -43,7 +43,9 @@ export const fixtureApprovalRows = {
   },
 } as const satisfies Record<string, FixtureApproval>;
 
-let rows: Row[] = [];
+/** Undefined until the first read: the initial deadlines count from when the list is first looked at, not from page load. */
+let stored: Row[] | undefined;
+const rowsNow = (): Row[] => (stored ??= [fixtureApprovalRows.replacement, fixtureApprovalRows.freezeHeld].map(toRow));
 const lastCoach = new Map<string, number>();
 
 const toRow = (base: FixtureApproval): Row => ({
@@ -56,14 +58,13 @@ const toRow = (base: FixtureApproval): Row => ({
 
 /** The server's open reviews from now on. Tests set them; times are seconds from now. */
 export function setFixtureApprovals(next: readonly FixtureApproval[]): void {
-  rows = next.map(toRow);
+  stored = next.map(toRow);
 }
 
 export function resetFixtureApprovals(): void {
-  setFixtureApprovals([fixtureApprovalRows.replacement, fixtureApprovalRows.freezeHeld]);
+  stored = undefined;
   lastCoach.clear();
 }
-resetFixtureApprovals();
 
 function view(row: Row, now: number) {
   const lease = row.claimedBy !== null && row.leaseUntil > now ? row.leaseUntil - now : null;
@@ -84,12 +85,12 @@ interface Outcome { readonly status: number; readonly body?: unknown; readonly c
 
 export function fixtureApprovalList(): Record<string, unknown> {
   const now = nowS();
-  rows = rows.filter((row) => row.deadline > now); // a lapsed deadline closes the review, as call-state does on read
-  return { approvals: rows.map((row) => view(row, now)), server_time: now };
+  stored = rowsNow().filter((row) => row.deadline > now); // a lapsed deadline closes the review, as call-state does on read
+  return { approvals: stored.map((row) => view(row, now)), server_time: now };
 }
 
 export function fixtureClaim(id: string, body: unknown, user: string): Outcome {
-  const row = rows.find((r) => r.base.id === id);
+  const row = rowsNow().find((r) => r.base.id === id);
   if (!row) return { status: 404, code: 'not_found' };
   const now = nowS();
   const version = (body as { version?: unknown } | undefined)?.version;
@@ -102,7 +103,7 @@ export function fixtureClaim(id: string, body: unknown, user: string): Outcome {
 }
 
 export function fixtureDecide(id: string, body: unknown, user: string): Outcome {
-  const row = rows.find((r) => r.base.id === id);
+  const row = rowsNow().find((r) => r.base.id === id);
   if (!row) return { status: 404, code: 'not_found' };
   const now = nowS();
   const { outcome, version, card } = (body ?? {}) as { outcome?: unknown; version?: unknown; card?: unknown };
@@ -110,7 +111,7 @@ export function fixtureDecide(id: string, body: unknown, user: string): Outcome 
   if (outcome === 'edit' && !(row.base.editable.includes('card') && row.base.options.some((o) => o.card === card))) return { status: 422, code: 'invalid_request' };
   if (outcome !== 'edit' && card !== undefined) return { status: 422, code: 'invalid_request' };
   if (row.claimedBy !== user || row.leaseUntil <= now || version !== row.version || row.deadline <= now) return { status: 409, code: 'conflict' };
-  rows = rows.filter((r) => r !== row);
+  stored = rowsNow().filter((r) => r !== row);
   return { status: 200, body: { id, state: outcome === 'approve' ? 'approved' : outcome === 'reject' ? 'rejected' : 'edited' } };
 }
 

@@ -19,7 +19,7 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Approvals', 'Panel states', 'Settings']);
     expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 

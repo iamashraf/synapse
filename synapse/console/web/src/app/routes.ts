@@ -32,6 +32,8 @@ const appRoutes = [
   { path: '/desk', title: 'Agent desk', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
   { path: '/desk/call/:cid', title: 'Active call', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
   { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'desk.handle', component: lazy(() => import('@/features/desk/DeskScreen')) },
+  // Staff review of a pending action (agents and supervisors).
+  { path: '/approvals', title: 'Approvals', permission: 'approvals.decide', component: lazy(() => import('@/features/approvals/ApprovalsScreen')) },
   ...supervisorRoutes,
   ...adminRoutes,
   ...callerRoutes,

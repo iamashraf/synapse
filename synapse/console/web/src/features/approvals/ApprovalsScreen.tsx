@@ -1,0 +1,216 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiQuery, endpoints, isApiError, request, type Approval, type DecideBody } from '@/api';
+import { useMe } from '@/auth';
+import {
+  Banner, Button, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration,
+} from '@/ui';
+import { messages as m } from './messages';
+import { approvalsTestIds } from './testIds';
+import './approvals.css';
+
+export const APPROVALS_POLL_MS = 2000;
+/** The server's lease is 30 s; the claim is renewed once less than this is left. */
+export const RENEW_BELOW_S = 10;
+const URGENT_BELOW_S = 15;
+
+type Outcome = 'approve' | 'reject' | 'edit';
+interface Notice { readonly tone: 'verified' | 'warning'; readonly text: string }
+
+/** Epoch ms, refreshed every second, for the countdowns. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
+    return () => { clearInterval(timer); };
+  }, []);
+  return now;
+}
+
+const cardText = (card: Approval['card']) => (card === null ? m.noCard : m.card(m.kinds[card.kind], card.status));
+
+interface CardProps {
+  readonly approval: Approval;
+  /** The signed-in user's staff name, lower-cased as call-state stores it. */
+  readonly user: string;
+  /** Seconds since the list was fetched. */
+  readonly elapsed: number;
+  readonly decided: Outcome | undefined;
+  readonly busy: boolean;
+  readonly onClaim: () => void;
+  readonly onDecide: (outcome: Outcome, card?: string) => void;
+}
+
+function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDecide }: CardProps) {
+  const [editing, setEditing] = useState(false);
+  const [pick, setPick] = useState<string>();
+  const radioName = useId();
+  // Whole seconds, rounded up like the offer countdown: 0 only once the time has really run out.
+  const left = Math.max(0, Math.ceil(a.deadlineIn - elapsed));
+  const expired = left <= 0;
+  const holder = a.claimedBy === null ? 'none' : a.claimedBy.toLowerCase() === user ? 'you' : 'other';
+  const leaseLeft = Math.max(0, Math.ceil((a.leaseIn ?? 0) - elapsed));
+  const canEdit = a.editable.includes('card') && a.options.length > 0;
+  const action = m.tools[a.tool];
+  const holderPill = {
+    none: <Pill tone="unverified" icon="flag">{m.holder.none}</Pill>,
+    you: <Pill tone="human">{m.holder.you}</Pill>,
+    other: <Pill tone="unverified" icon="lock">{m.holder.other(a.claimedBy ?? '')}</Pill>,
+  }[holder];
+
+  let actions;
+  if (decided !== undefined) {
+    actions = <Pill tone={decided === 'reject' ? 'unverified' : 'verified'} icon="check">{decided === 'reject' ? m.rejected : m.approved}</Pill>;
+  } else if (holder !== 'you') {
+    const reason = expired ? m.expired : holder === 'other' ? m.heldBy(a.claimedBy ?? '') : undefined;
+    actions = <Button icon="flag" loading={busy} {...(reason === undefined ? {} : { disabledReason: reason })} onClick={onClaim}>{m.claim}</Button>;
+  } else if (editing) {
+    actions = (
+      <div className="col">
+        <fieldset className="appr-pick">
+          <legend className="sm">{m.pickCard}</legend>
+          {a.options.map((o) => (
+            <label key={o.card} className="appr-option">
+              <input type="radio" name={radioName} value={o.card} checked={pick === o.card} onChange={() => { setPick(o.card); }} />
+              <Icon name="card" size="sm" /> {cardText(o)}
+            </label>
+          ))}
+        </fieldset>
+        <div className="row wrap">
+          <Button variant="primary" icon="check" loading={busy} {...(expired ? { disabledReason: m.expired } : pick === undefined ? { disabledReason: m.pickFirst } : {})}
+            onClick={() => { if (pick !== undefined) onDecide('edit', pick); }}>{m.approveWith}</Button>
+          <Button variant="quiet" onClick={() => { setEditing(false); setPick(undefined); }}>{m.keepCard}</Button>
+        </div>
+      </div>
+    );
+  } else {
+    const blocked = expired ? { disabledReason: m.expired } : {};
+    actions = (
+      <div className="row wrap">
+        <Button variant="primary" icon="check" loading={busy} {...blocked} onClick={() => { onDecide('approve'); }}>{m.approve}</Button>
+        <Button variant="danger" icon="x" {...(busy ? { loading: true } : blocked)} onClick={() => { onDecide('reject'); }}>{m.reject}</Button>
+        {canEdit && <Button variant="quiet" icon="card" onClick={() => { setEditing(true); }}>{m.changeCard}</Button>}
+      </div>
+    );
+  }
+
+  return (
+    <li className={cx('appr-card', holder === 'you' && decided === undefined && 'mine', decided !== undefined && 'decided')}
+      data-testid={approvalsTestIds.card} data-approval-id={a.id} aria-label={m.groupLabel(action, a.callerLabel)}>
+      <div className="appr-main">
+        <div className="appr-head">
+          <b>{action}</b>
+          {holderPill}
+        </div>
+        <span className="sm muted"><UntrustedText text={a.callerLabel} /> · <UntrustedText text={a.line} /></span>
+        <span className="sm appr-cardline"><Icon name="card" size="sm" /> {cardText(a.card)}</span>
+      </div>
+      <div className="appr-clock">
+        <span className="xs muted">{m.answerWithin}</span>
+        <Pill tone={left < URGENT_BELOW_S ? 'danger' : 'unverified'} icon="timer">{expired ? m.timeUp : formatDuration(left)}</Pill>
+        {holder === 'you' && decided === undefined && <span className="xs muted">{m.holdFor} {formatDuration(leaseLeft)}</span>}
+      </div>
+      <div className="appr-actions">{actions}</div>
+    </li>
+  );
+}
+
+/** Staff review of a pending bank action: claim it, then approve, reject or approve with another card. The server decides everything. */
+export default function ApprovalsScreen() {
+  const query = useQuery({ ...apiQuery(endpoints.approvals), refetchInterval: APPROVALS_POLL_MS, staleTime: 0 });
+  const client = useQueryClient();
+  const user = useMe().name.toLowerCase();
+  const now = useNow();
+  const [notice, setNotice] = useState<Notice>();
+  const [decided, setDecided] = useState<ReadonlyMap<string, Outcome>>(new Map());
+  const [busy, setBusy] = useState<string>();
+  /** Claim answers run ahead of the poll: a claim bumps the version, so the next request must use the newer one. */
+  const versions = useRef(new Map<string, number>());
+  /** id -> the list fetch a renewal was tried for: one try per fetch, so a list that stops refreshing cannot loop claims. */
+  const renewed = useRef(new Map<string, number>());
+
+  const data = query.data;
+  const elapsed = Math.max(0, (now - query.dataUpdatedAt) / 1000);
+  const versionOf = (a: Approval) => Math.max(a.version, versions.current.get(a.id) ?? 0);
+  const refresh = () => client.invalidateQueries({ queryKey: [endpoints.approvals.key] });
+
+  const failed = (error: unknown) => {
+    const status = isApiError(error) ? error.status : undefined;
+    setNotice({ tone: 'warning', text: status === 409 ? m.conflict : status === 422 ? m.editRefused : m.failed });
+  };
+
+  const claim = async (a: Approval) => {
+    const got = await request(endpoints.approvalClaim, { params: { rid: a.id }, body: { version: versionOf(a) } });
+    versions.current.set(a.id, got.version);
+  };
+
+  const run = (a: Approval, work: () => Promise<void>) => {
+    setBusy(a.id);
+    setNotice(undefined);
+    work().catch(failed).finally(() => { setBusy(undefined); void refresh(); });
+  };
+
+  const onDecide = (a: Approval, outcome: Outcome, card?: string) => {
+    run(a, async () => {
+      const version = versionOf(a);
+      const body: DecideBody = outcome === 'edit' ? { outcome, version, card: card ?? '' } : { outcome, version };
+      await request(endpoints.approvalDecide, { params: { rid: a.id }, body });
+      setDecided((before) => new Map(before).set(a.id, outcome));
+      setNotice({ tone: 'verified', text: m.done[outcome] });
+    });
+  };
+
+  // Keep a held claim alive while it is on screen: re-claim once less than RENEW_BELOW_S of the lease is left.
+  useEffect(() => {
+    for (const a of data?.approvals ?? []) {
+      const mine = a.claimedBy !== null && a.claimedBy.toLowerCase() === user;
+      if (!mine || decided.has(a.id) || renewed.current.get(a.id) === query.dataUpdatedAt) continue;
+      if ((a.leaseIn ?? 0) - elapsed >= RENEW_BELOW_S) continue;
+      renewed.current.set(a.id, query.dataUpdatedAt);
+      claim(a).catch(failed).finally(() => { void refresh(); });
+    }
+  });
+
+  let body;
+  if (data) {
+    body = data.approvals.length === 0 ? (
+      <EmptyState title={m.empty.title}>{m.empty.body}</EmptyState>
+    ) : (
+      <ul className="appr-list" aria-label={m.listLabel}>
+        {data.approvals.map((a) => (
+          <ApprovalCard
+            key={a.id}
+            approval={a}
+            user={user}
+            elapsed={elapsed}
+            decided={decided.get(a.id)}
+            busy={busy === a.id}
+            onClaim={() => { run(a, () => claim(a)); }}
+            onDecide={(outcome, card) => { onDecide(a, outcome, card); }}
+          />
+        ))}
+      </ul>
+    );
+  } else if (isApiError(query.error) && query.error.forbidden) {
+    body = <ForbiddenState>{m.forbidden}</ForbiddenState>;
+  } else if (query.isError) {
+    body = (
+      <div data-testid={approvalsTestIds.error}>
+        <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{m.error.body}</ErrorState>
+      </div>
+    );
+  } else {
+    body = <SkeletonRows label={m.loading} />;
+  }
+
+  return (
+    <>
+      <PageHeader title={m.title}>{m.subtitle}</PageHeader>
+      <div className="appr-notice" aria-live="polite" aria-label={m.decisions} data-testid={approvalsTestIds.notice}>
+        {notice && <Banner tone={notice.tone} title={notice.text} />}
+      </div>
+      {data && query.isError && <div className="appr-notice"><Banner tone="warning" title={m.stale.title}>{m.stale.body}</Banner></div>}
+      {body}
+    </>
+  );
+}

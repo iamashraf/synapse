@@ -1,10 +1,14 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setTransport, type Me, type TransportRequest } from '@/api';
+import { resetFixtureApprovals } from '@/api/fixtures/approvals';
 import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureUsers } from '@/api/fixtures/data';
+import { fixtureTransport } from '@/api/fixtures/transport';
 import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
-import { fixtureControl, resetFixtureAlerts, setFixtureAlerts, wireAlerts } from './fixtureApi';
+import { alertsLayer, fixtureControl, resetFixtureAlerts, setFixtureAlerts, wireAlerts } from './fixtureApi';
 import { messages } from './messages';
 import { parseAlerts } from './queries';
 import css from './AlertsScreen.css?raw';
@@ -224,6 +228,45 @@ describe('alerts live events and staleness', () => {
   it('keeps resolved rows and stale content at full contrast (no opacity)', () => {
     expect(css).not.toMatch(/opacity/);
     expect(css).toMatch(/\.alerts-row\.resolved[^}]*var\(--bg-surface\)/);
+  });
+});
+
+describe('coach the assistant', () => {
+  afterEach(() => { resetFixtureApprovals(); setTransport(undefined); });
+  const coachOf = (row: HTMLElement) => within(row).queryByRole('combobox', { name: /Coach the assistant/ });
+
+  it('sends the picked fixed code for the row\'s call, then refuses a second note too soon with a plain line', async () => {
+    // The alerts list comes from this feature's own fixture layer; everything else from the shared fixture transport.
+    const spy = vi.fn(async (r: TransportRequest) => (await alertsLayer(r)) ?? fixtureTransport(r));
+    setTransport(spy);
+    setFixtureAlerts([longWait]);
+    await open();
+    const row = at(rows(), 0);
+    const select = coachOf(row);
+    expect(select).toBeTruthy();
+    expect(within(row).getAllByRole('option').map((o) => o.textContent)).toEqual(['Apologise, then answer', 'Stay calm and brief', 'Check in gently']);
+    const u = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    if (!select) throw new Error('no coach select');
+    await u.selectOptions(select, 'calm_and_brief');
+    await u.click(within(row).getByRole('button', { name: messages.coach.send }));
+    expect(await within(row).findByText(messages.coach.results.sent)).toBeTruthy();
+    const sent = spy.mock.calls.map(([r]) => r).filter((r) => r.method === 'POST');
+    expect(sent.map((r) => [r.url, r.body])).toEqual([['/api/calls/c1/coach', JSON.stringify({ code: 'calm_and_brief' })]]);
+    await u.click(within(row).getByRole('button', { name: messages.coach.send }));
+    expect(await within(row).findByText(messages.coach.results.refused)).toBeTruthy();
+  });
+
+  it('is not there without calls.coach', async () => {
+    const users = fixtureUsers as Record<string, Me>;
+    const sup = fixtureUsers.supervisor;
+    users['supervisor'] = { ...sup, permissions: sup.permissions.filter((p) => p !== 'calls.coach') };
+    try {
+      setFixtureAlerts([longWait]);
+      await open();
+      expect(coachOf(at(rows(), 0))).toBeNull();
+    } finally {
+      users['supervisor'] = sup;
+    }
   });
 });
 

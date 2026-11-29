@@ -21,7 +21,7 @@ Redo the demo yourself with one phone call: an agent transfers it to Specialists
 5. Window A: press Accept, then Join audio at once. Expect "You are on the call.".
 6. Window B: press Ready. The Specialists queue needs someone Ready, or it reads "Nobody ready".
 7. Window A: press Transfer. Expect the dialog "Transfer to another queue" with "The customer waits in the new queue. You move to wrap-up." Pick Specialists, press Transfer. Expect "Transferred to Specialists.".
-8. Window B: expect a "Voice call offer" with "Transferred from General" and Trigger "Transferred". Press Accept, then Join audio. Expect "You are on the call.".
+8. Window B: expect a "Voice call offer" with "Transferred from General" and Trigger "Transferred". It ends in about 20 s. Press Accept, then Join audio at once. Expect "You are on the call.".
 9. Window D: sign in as `demo-sup-1`, open Live wall, open the call's row.
 10. Window D: under "Monitor this call" press Whisper to agent. Expect "Whisper is open. Your microphone is off until you press Talk.".
 11. Window B: expect "A supervisor is whispering to you. The caller cannot hear it.".

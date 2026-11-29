@@ -1,12 +1,13 @@
-// Demo transfer-and-coach: narrated, two seats in turn, one phone call. Live only (it opens the caller page): DEMO_CONFIRM=1 is always required.
+// Demo transfer-and-coach: narrated, three seats in turn, one phone call. Live only (it opens the caller page): DEMO_CONFIRM=1 is always required.
 // Seat 1, demo-agent-1's desk: Away, Ready, the queued voice call offered, Accept, Join audio, Transfer to Specialists, "Transferred to Specialists.".
-// Seat 2, demo-sup-1, loaded once at the call's page: Whisper to agent, Talk (the whisper is heard on the video), Stop monitoring, Take over,
+// Seat 2, demo-agent-2's desk (Specialists): the offer "Transferred from General", Accept, Join audio, "You are on the call.".
+// Seat 3, demo-sup-1, loaded once at the call's page: Whisper to agent, Talk (the whisper is heard on the video), Stop monitoring, Take over,
 // the call on the supervisor's own desk, Join audio, Hand back to AI, wrap-up, "You are offline".
-// Offscreen, asserted, never narrated: the caller, and demo-agent-2 (Ready only for the transfer; takes the transferred call, hears the whisper).
-// Why demo-agent-2 is not a seat: the mux plays each seat once, from its marker to its context close, and agent 2 must stay on the call
-// (closing that page drops its audio, and the call goes back to the AI 20 s later). See demos/transfer-and-coach/README.md.
-// Seat 1 has no audio mixer (its marker is the black flash, taken once the call is queued); its microphone is silent. Seat 2 carries the mixer:
-// it records what the supervisor hears and is the microphone for Talk. Built from the old j3 and j4 specs (git show 85d2e387:e2e/demo/...).
+// Offscreen, asserted, never narrated: the caller; agent 2's whisper banner (its page stays open on the call: closing it drops its audio).
+// Agent 2's page loads first, so its mixer marker is the earliest; the seats still play in the order their n.marker() ran (agent, specialist,
+// supervisor), and the mux cuts agent 2's seat to its own lines: --cut specialist=seat-specialist.. (see demos/transfer-and-coach/README.md).
+// Seat 1 has no audio mixer (its marker is the black flash, taken once the call is queued); its microphone is silent. Seats 2 and 3 carry the mixer:
+// agent 2's is its silent microphone and hears the whisper; the supervisor's records what the supervisor hears and is the microphone for Talk. Built from the old j3 and j4 specs (git show 85d2e387:e2e/demo/...).
 // Nobody is verified: the "Talk to a person" line has no bank tools. Call ids are cut to dots plus 4 characters on the supervisor's page, as j4.
 import { existsSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
@@ -61,20 +62,25 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
   const beat = (id) => lineSeconds(lines.find((l) => l.id === id), dur) + 1.5; // line + 1.1 s tail + 0.4 s fade
   // windows that lose the take: the offer's ring (offer to Accept), and the accept's 15 s media grace (Accept to Join audio)
   // (the clicks land actAt ms into their beats: Ready 1.2 s, Accept 1.2 s, Join 0.6 s, take-over confirm 4.2 s, the supervisor's Join 3 s)
+  // agent 2's offer rings from the transfer click (2 s into transfer-pick) through 'transferred', its narrated card and 'spec-offer' to Accept (1.2 s in)
   const ring = beat('ready') - 1.2 + beat('offer') + 1.2, grace = beat('accept') - 1.2 + 0.6, taker = beat('takeover-confirm') - 4.2 + 3 + 3; // + 3 s: the jump to the desk
+  const ring2 = beat('transfer-pick') - 2 + beat('transferred') + beat('seat-specialist') + 1 + beat('spec-offer') + 1.2, grace2 = beat('spec-accept') - 1.2 + 0.6; // + 1 s: the card draw
   if (ring > RING_S - 2) throw new Error(`Ready to Accept needs ${ring.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
-  if (grace > 15 - 2) throw new Error(`Accept to Join audio needs ${grace.toFixed(1)} s, over the 15 s media grace`);
+  if (ring2 > RING_S - 2) throw new Error(`the transfer to agent 2's Accept needs ${ring2.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
+  if (Math.max(grace, grace2) > 15 - 2) throw new Error(`Accept to Join audio needs ${Math.max(grace, grace2).toFixed(1)} s, over the 15 s media grace`);
   if (taker > 20 - 2) throw new Error(`the take-over to Join audio needs ${taker.toFixed(1)} s, over the 20 s grace of a voice take-over (ADR 0098 point 8)`);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const chapter2 = { num: 2, title: 'Take the transfer', subtitle: 'A Specialists agent\'s screen' };
 
   const api = await kase.open('sup-api'); // offscreen, never navigated: the supervisor's API reads before seat 2 opens
   const one = await kase.open('agent', { initScript: SILENT_MIC }); // seat 1: its marker is taken once the call is queued (the video before it is cut)
-  const two = await kase.open('specialist', { initScript: MIXER_INIT }); // offscreen: demo-agent-2; the mixer is its silent mic and hears the whisper
+  const two = await kase.open('specialist', { initScript: MIXER_INIT }); // seat 2: demo-agent-2; the mixer is its silent mic and hears the whisper
   const caller = (await kase.open('caller', { initScript: MIXER_INIT })).page; // offscreen: the phone call
   const d1 = one.page, d2 = two.page;
   for (const pg of [d1, d2, caller]) pg.setDefaultTimeout(30000); // no action may hang the take (a hang past the test's timeout skips `finally`)
   const n1 = narrator(kase, lines, { page: d1, seat: 'agent', ...opts }); // throws here, before any contact starts, if the clips are missing
+  const n2 = narrator(kase, lines, { page: d2, seat: 'specialist', ...opts });
   const read = (path) => getJson(api.context, CONSOLE, path);
   let sup = null, s = null, ns = null, callId = null, saved = 0, done = false;
   const btn = (p, name) => p.getByRole('button', { name, exact: true });
@@ -115,7 +121,9 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
     await offlineAtStart(d1);
     await setStatus(d1, kase.dir, 'Away', 'Break'); // signed in, not Ready: the call queues (with every agent Offline it would be refused)
     await signIn(two.context, PARTNER);
-    await offlineAtStart(d2);
+    await offlineAtStart(d2); // its only page load: one mixer marker on its video
+    await zoom(d2);
+    await demoTag(d2);
 
     // off camera: the caller phones the "Talk to a person" line and asks for a person; the call queues
     const before = await liveIds(api.context, CONSOLE);
@@ -135,6 +143,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
     await zoom(d1);
     await demoTag(d1);
     await n1.marker(); // seat 1 starts here
+    await n2.marker(); // agent 2's mixer marker (its page load, earlier): taken second, so its seat plays second
     await test.step('open', async () => {
       await card(d1, { title: 'Transfer and coach', subtitle: 'Synapse Bank, its customers and its staff are fictional.', tag: 'Demo data' }, { n: n1, say: ['title'] });
       expect(await d1.evaluate(() => getComputedStyle(document.getElementById('demo-caption')).fontSize), 'captions are 22 px').toBe('22px');
@@ -164,6 +173,8 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await kase.shot(d1, '01-on-call');
       await n1.point('on-call', onCall, { hold: 1200, pad: 4 });
       await ready2;
+      // agent 2's chapter card, drawn now and kept: the cross-fade into seat 2 shows it, not the offer ringing under it. After Ready: the card takes the clicks
+      await card(d2, chapter2, { ms: 0, keep: true });
       const transfer = d1.getByTestId('desk-transfer');
       await n1.show('transfer', transfer, async () => { await clearPointer(d1); await transfer.click(); }, { actAt: 2600, hold: 600 });
       const dialog = d1.getByRole('dialog', { name: 'Transfer to another queue' });
@@ -171,32 +182,39 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await n1.point('transfer-dialog', dialog, { hold: 1200 });
       const option = dialog.getByRole('radio', { name: /^Specialists\b/ });
       await expect(option, 'Specialists can be picked').not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
-      let handover = Promise.resolve();
-      await n1.show('transfer-pick', option, async () => {
-        await option.check(); await pause(d1, 900); await clearPointer(d1); await btn(dialog, 'Transfer').click();
-        handover = (async () => { // offscreen, at once (the ring runs): demo-agent-2 is offered the call, accepts and joins
-          const o2 = d2.getByRole('group', { name: 'Voice call offer' });
-          await expect(o2, 'the transferred call is offered to the Specialists agent').toBeVisible({ timeout: 30000 });
-          await expect(o2).toContainText('Transferred from General');
-          expect(await offerField(o2, 'Trigger')).toBe('Transferred');
-          await o2.getByRole('button', { name: 'Accept' }).click();
-          await d2.getByTestId('desk-active').getByRole('button', { name: 'Join audio' }).click();
-          await expect(d2.getByText('You are on the call.', { exact: true })).toBeVisible({ timeout: 15000 });
-          logWrite(kase.dir, `${PARTNER} took the transferred call and joined the audio`);
-        })();
-        handover.catch(() => {}); // awaited below
-      }, { actAt: 2000, hold: 600 });
+      await n1.show('transfer-pick', option, async () => { await option.check(); await pause(d1, 900); await clearPointer(d1); await btn(dialog, 'Transfer').click(); }, { actAt: 2000, hold: 600 });
       const moved = d1.getByTestId('desk-wrapup-transferred');
       await expect(moved).toHaveText('Transferred to Specialists.', { timeout: 30000 });
       logWrite(kase.dir, 'the call transferred to Specialists');
       await kase.shot(d1, '02-transferred');
       await n1.point('transferred', moved, { hold: 1500, pad: 4 });
-      // seat 1 ends: its context closes now (its wrap-up is saved by a fresh page in `finally`, a late save is kept: ADR 0090)
-      await one.context.close();
-      await handover;
     });
 
-    // seat 2: the supervisor, loaded once at the call's page
+    // seat 2: demo-agent-2's desk, already Ready (offer ringing since the transfer click: ring2 above)
+    await test.step('2 the Specialists desk takes the call', async () => {
+      await chapterCard(d2, n2, chapter2, { say: 'seat-specialist' });
+      const o2 = d2.getByRole('group', { name: 'Voice call offer' });
+      await expect(o2, 'the transferred call is offered to the Specialists agent').toBeVisible({ timeout: 15000 });
+      const from = o2.getByText('Transferred from General', { exact: false }).first();
+      await expect(from).toBeVisible();
+      expect(await offerField(o2, 'Trigger')).toBe('Transferred');
+      await n2.point('spec-offer', from, { hold: 1000, pad: 4 });
+      const yes2 = o2.getByRole('button', { name: 'Accept' });
+      await n2.show('spec-accept', yes2, async () => { await clearPointer(d2); await yes2.click(); }, { actAt: 1200, hold: 500 });
+      const join2 = d2.getByTestId('desk-active').getByRole('button', { name: 'Join audio' }); // at once: the 15 s media grace
+      await n2.show('spec-join', join2, async () => { await clearPointer(d2); await join2.click(); }, { actAt: 600, hold: 500 });
+      const onCall2 = d2.getByTestId('desk-active').getByText('You are on the call.', { exact: true }); // scoped: the caption has the same text
+      await expect(onCall2).toBeVisible({ timeout: 15000 });
+      logWrite(kase.dir, `${PARTNER} took the transferred call and joined the audio`);
+      await kase.shot(d2, '03-specialist-on-call');
+      await n2.point('spec-on-call', onCall2, { hold: 1200, pad: 4 });
+      await clearPointer(d2, { remove: true }); // the page stays open on the call; the mux ends this seat after its last line
+      // seat 1's context closes only now (a video finalises for seconds, so not inside agent 2's ring); the mux already ended that seat after its last line.
+      // Its wrap-up is saved by a fresh page in `finally` (a late save is kept: ADR 0090)
+      await one.context.close();
+    });
+
+    // seat 3: the supervisor, loaded once at the call's page
     sup = await kase.open('supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS });
     s = sup.page;
     s.setDefaultTimeout(30000);
@@ -208,8 +226,8 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
     await demoTag(s);
     await ns.marker(); // the mixer's own marker (its recorder start)
 
-    await test.step('2 the supervisor coaches, then takes over', async () => {
-      await chapterCard(s, ns, { num: 2, title: 'Coach, then take over', subtitle: 'The supervisor\'s screen' }, { say: 'seat-sup' });
+    await test.step('3 the supervisor coaches, then takes over', async () => {
+      await chapterCard(s, ns, { num: 3, title: 'Coach, then take over', subtitle: 'The supervisor\'s screen' }, { say: 'seat-sup' });
       await idsHidden('call page');
       const panel = s.getByRole('region', { name: 'Monitor this call' });
       const status = panel.locator('span[role="status"]'); // the panel's own status line

@@ -12,6 +12,12 @@
   {"id": "transfer-pick", "text": "The agent picks the queue Specialists, then confirms with Transfer.", "caption": "Specialists"},
   {"id": "transferred", "text": "The wrap-up says Transferred to Specialists.", "caption": "Transferred to Specialists."},
 
+  {"id": "seat-specialist", "text": "Now a Specialists agent's desk.", "caption": "The Specialists desk"},
+  {"id": "spec-offer", "text": "The offer says Transferred from General.", "caption": "Transferred from General"},
+  {"id": "spec-accept", "text": "This agent presses Accept.", "caption": "Accept"},
+  {"id": "spec-join", "text": "Then Join audio.", "caption": "Join audio"},
+  {"id": "spec-on-call", "text": "The desk says You are on the call.", "caption": "You are on the call."},
+
   {"id": "seat-sup", "text": "Now the supervisor's screen, on the page of that call.", "caption": "The supervisor's screen"},
   {"id": "whisper", "text": "Under Monitor this call, the supervisor presses Whisper to agent.", "caption": "Whisper to agent"},
   {"id": "whisper-open", "text": "Whisper is open. The microphone stays off until Talk.", "caption": "Microphone off until Talk"},

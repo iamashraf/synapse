@@ -108,6 +108,11 @@ def staff_file(tmp_path, secret=SECRET, mode=0o600, name="staff_token"):
     return str(p)
 
 
+def fake_ref(cid: str) -> str:
+    """A stable fake opaque ref for a bank id: its digits as letters (0 -> b ... 9 -> k), padded to the real ref's length."""
+    return "cus_" + "".join(chr(98 + int(d)) for d in cid[1:]).rjust(30, "z")
+
+
 class FakeCallState:
     """The call-state staff routes, in memory. Everything it returns is deliberately UNMASKED."""
 
@@ -127,6 +132,15 @@ class FakeCallState:
             raise CallStateDown(f"connection refused for pin {PIN}")  # carries a planted value on purpose
         if self.garbage:
             raise CallStateDown("bad json")
+
+    async def customer_ref(self, body):
+        """The ref store: a fixed fake ref per bank id (fake_ref). Not counted in `requests`, so call counts stay the action's."""
+        if getattr(self, "ref_down", False):
+            raise CallStateDown("ref store down")
+        if "customer_id" in body:
+            return {"ref": fake_ref(body["customer_id"]) if body["customer_id"] not in getattr(self, "unknown_ids", ()) else None}
+        cid = next((c for c in getattr(self, "known_ids", ()) if fake_ref(c) == body["ref"]), None)
+        return None if cid is None else {"ref": body["ref"], "customer_id": cid, "display_name": "Demo Person", "status": "active"}
 
     def emit(self, kind, id, **data):
         self.seq += 1

@@ -3,11 +3,16 @@
 The lock read forwards to call-state's `GET /staff/customers/{id}/locks` (two booleans; an unknown id reads as not locked),
 and the unlock to `POST /admin/customers/{id}/pin_unlock` or `/dob_unlock`. The id travels in the body, never the console URL.
 An unlock needs `confirm: true` and the id typed a second time. Per session: 10 reads and 3 unlocks a minute.
-The customer id goes upstream and nowhere else: not echoed, not logged, not in the audit row (only a two-digit tail).
+The customer id goes upstream and nowhere else: not echoed (only a two-digit tail), not logged, and the audit row names the
+customer by its opaque ref (customer:cus_..., or customer:unknown), looked up in call-state's ref store first.
 The unlock names the supervisor upstream; call-state refuses one who handled a call of this customer (ADR 0081).
+
+POST /api/customers/resolve (audit.read): an audit row's ref back to the person, for the roles that read the audit log.
+Each resolve writes its own audit row (the ref, never the answer); 10 a minute per session.
 """
 import json
 import logging
+import re
 import time
 from typing import Literal
 
@@ -25,6 +30,26 @@ log = logging.getLogger("synapse.console")
 ACTION = "customers.unlock"
 CUSTOMER_ID = r"^C[0-9]{4}$"
 SENT_UNLOCK = SENT | {"WriteTimeout"}  # transport causes after (part of) the unlock request went out
+REF = r"^cus_[a-z]{30}$"  # synapse.callstate.customer_refs
+
+
+async def customer_resource(client, cid: str) -> str:
+    """The audit resource for a typed bank id: its opaque ref, or customer:unknown. Raises CallStateDown when the store is unreachable."""
+    ref = ((await client.customer_ref({"customer_id": cid})) or {}).get("ref")
+    return f"customer:{ref}" if isinstance(ref, str) and re.fullmatch(REF, ref) else "customer:unknown"
+
+
+class ResolveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ref: str = Field(pattern=REF)
+
+
+class ResolveOut(BaseModel):
+    model_config = ConfigDict(strict=True)
+    ref: str
+    customer_id: str | None = Field(pattern=CUSTOMER_ID)  # None once erased
+    display_name: str | None = Field(max_length=64)
+    status: Literal["active", "erased"]
 
 
 class LocksIn(BaseModel):
@@ -73,22 +98,28 @@ def build_router(calls) -> APIRouter:
             return ApiError(503, "not_configured", "Customer locks are not configured on this server.")
         return ApiError(503, "dependency_down", "The lock service is not available right now. Nothing was confirmed.")
 
-    def gate(request: Request, who: Subject, action: str, cid: str, limiter: RateLimit, words: str) -> tuple:
-        ctx, res = request.app.state.ctx, f"customer:C**{cid[-2:]}"
+    async def gate(request: Request, who: Subject, action: str, cid: str, limiter: RateLimit, words: str) -> tuple:
+        ctx = request.app.state.ctx
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
-            audit(ctx, who.user.id, action, res, "denied", "rate_limit")
+            audit(ctx, who.user.id, action, "customer:unresolved", "denied", "rate_limit")  # throttled: no lookup
             raise ApiError(429, "rate_limited", f"Too many {words}. Try again in a minute.", headers={"Retry-After": "60"})
-        return ctx, res
+        try:
+            with _trace(request):
+                res = await customer_resource(client, cid)
+        except CallStateDown as e:
+            audit(ctx, who.user.id, action, "customer:unresolved", "failure", "call_state_unavailable")
+            raise unavailable(e) from None
+        return ctx, res, f"C**{cid[-2:]}"
 
     @r.post("/locks", response_model=LocksOut)
     async def locks(body: LocksIn, request: Request, who: Subject = Depends(require(ACTION))):
-        ctx, res = gate(request, who, "customer.locks_read", body.customer_id, locks_limiter, "lock checks")
+        ctx, res, tail = await gate(request, who, "customer.locks_read", body.customer_id, locks_limiter, "lock checks")
         try:
             with _trace(request):
                 raw = await client.customer_locks(body.customer_id)
-            out = LocksOut.model_validate({"customer": res[9:], "pin_locked": raw["pin_locked"], "dob_locked": raw["dob_locked"]})
+            out = LocksOut.model_validate({"customer": tail, "pin_locked": raw["pin_locked"], "dob_locked": raw["dob_locked"]})
         except (CallStateDown, ValidationError, KeyError, TypeError) as e:  # a read changed nothing: always "not available"
             audit(ctx, who.user.id, "customer.locks_read", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
@@ -97,12 +128,12 @@ def build_router(calls) -> APIRouter:
 
     @r.post("/unlock", response_model=UnlockOut)
     async def unlock(body: UnlockIn, request: Request, who: Subject = Depends(require(ACTION))):
-        ctx, res = gate(request, who, "customer.unlock", body.customer_id, unlock_limiter, "unlocks")
+        ctx, res, tail = await gate(request, who, "customer.unlock", body.customer_id, unlock_limiter, "unlocks")
         audit(ctx, who.user.id, "customer.unlock", res, "attempt", "ok")
         try:
             with _trace(request):
                 raw = await client.unlock(body.customer_id, body.kind, who.user.name)
-            out = UnlockOut.model_validate({"customer": res[9:], "kind": body.kind, "unlocked": raw["unlocked"]})
+            out = UnlockOut.model_validate({"customer": tail, "kind": body.kind, "unlocked": raw["unlocked"]})
         except Refused as e:  # call-state's own refusal body: it answered before lifting anything
             if e.code == "separation_of_duties":
                 audit(ctx, who.user.id, "customer.unlock", res, "refused", "own_call_unlock")
@@ -118,6 +149,30 @@ def build_router(calls) -> APIRouter:
             audit(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         audit(ctx, who.user.id, "customer.unlock", res, "success" if out.unlocked else "failure", "unlocked" if out.unlocked else "was_not_locked")
+        return out
+
+    resolve_limiter = RateLimit(time.time, limit=10)
+
+    @r.post("/resolve", response_model=ResolveOut)
+    async def resolve(body: ResolveIn, request: Request, who: Subject = Depends(require("audit.read"))):
+        """An audit row's ref to the person behind it. The row names the ref only; the answer goes to this viewer and nowhere else."""
+        ctx, res = request.app.state.ctx, f"customer:{body.ref}"
+        if client is None:
+            raise unavailable(NotConfigured("missing"))
+        if not resolve_limiter.allow(who.sid):
+            audit(ctx, who.user.id, "customer.resolve", res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many lookups. Try again in a minute.", headers={"Retry-After": "60"})
+        try:
+            with _trace(request):
+                raw = await client.customer_ref({"ref": body.ref})
+            out = None if raw is None else ResolveOut.model_validate({k: raw.get(k) for k in ResolveOut.model_fields})
+        except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
+            audit(ctx, who.user.id, "customer.resolve", res, "failure", "call_state_unavailable")
+            raise unavailable(e) from None
+        if out is None or out.ref != body.ref:
+            audit(ctx, who.user.id, "customer.resolve", res, "failure", "not found")
+            raise ApiError(404, "not_found", "No customer has this reference.")
+        audit(ctx, who.user.id, "customer.resolve", res, "success", "ok")
         return out
 
     return r

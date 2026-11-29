@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from console_fixtures import ORIGIN, PW, FakeCallState, Env
+from console_fixtures import ORIGIN, PW, FakeCallState, Env, fake_ref
 from synapse.console import authz
 from synapse.console.calls_api import CallsConfig
 from synapse.console.callstate_client import CallStateDown
@@ -87,9 +87,16 @@ def test_audit_rows_and_no_echo(tmp_path):  # mutants: raw id in audit resource;
     assert r.json() == {"done": True, "remaining": [], "customer": "C**21"}
     assert CID not in r.text and CID not in json.dumps(rows(e))
     assert [(x["action"], x["outcome"], x["reason"], x["resource"]) for x in rows(e)] == [
-        ("erasure.run", "attempt", "ok", "customer:C**21"), ("erasure.run", "success", "forgotten", "customer:C**21")]
+        ("erasure.run", "attempt", "ok", f"customer:{fake_ref(CID)}"), ("erasure.run", "success", "forgotten", f"customer:{fake_ref(CID)}")]
     from synapse.console.audit import REASONS
     assert all(x["reason"] in REASONS for x in rows(e))
+
+
+def test_a_ref_store_that_cannot_answer_erases_nothing(tmp_path):  # the rows must name the ref before the act
+    e = world(tmp_path)
+    e.cs.ref_down = True
+    assert post(e.su).status_code == 503 and e.cs.forgot == []
+    assert [(x["outcome"], x["reason"], x["resource"]) for x in rows(e)] == [("failure", "call_state_unavailable", "customer:unresolved")]
 
 
 def test_partial_is_reported(tmp_path):  # mutant: partial reported as done

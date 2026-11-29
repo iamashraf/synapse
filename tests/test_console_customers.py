@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from console_fixtures import ORIGIN, PIN, PW, FakeCallState, Env
+from console_fixtures import ORIGIN, PIN, PW, FakeCallState, Env, fake_ref
 from synapse.console.audit import REASONS
 from synapse.console.calls_api import CallsConfig
 from synapse.console.callstate_client import CallStateDown, HttpCallState
@@ -135,20 +135,23 @@ def test_locks_read_answers_and_audits_the_tail(tmp_path):  # mutants: upstream 
     e = world(tmp_path)
     r = locks(e.sup)
     assert r.json() == {"customer": "C**21", "pin_locked": True, "dob_locked": False}
-    assert [(x["outcome"], x["reason"], x["resource"]) for x in rows(e, "customer.locks_read")] == [("success", "ok", "customer:C**21")]
+    assert [(x["outcome"], x["reason"], x["resource"]) for x in rows(e, "customer.locks_read")] == [("success", "ok", f"customer:{fake_ref(CID)}")]
+    assert "C**21" not in json.dumps(e.audit.rows)  # the row names the opaque ref, not even the tail
     clean(e, r)
 
 
-def test_an_unknown_id_reads_like_a_not_locked_one(tmp_path):  # no enumeration oracle: same body, same rows
+def test_an_unknown_id_reads_like_a_not_locked_one(tmp_path):  # no enumeration oracle in the answer: same body
     e = world(tmp_path)
     e.cs.locks["C1234"] = {"pin_locked": False, "dob_locked": False}  # known, not locked; C9934 is unknown upstream
+    e.cs.unknown_ids = {"C9934"}  # the ref store knows no C9934: its rows say customer:unknown (audit readers only)
     known, unknown = locks(e.sup, "C1234"), locks(e.sup, "C9934")
     assert known.json() == unknown.json() == {"customer": "C**34", "pin_locked": False, "dob_locked": False}
     u1, u2 = unlock(e.sup, {**OK, "customer_id": "C1234", "confirm_customer_id": "C1234"}), unlock(e.sup, {**OK, "customer_id": "C9934", "confirm_customer_id": "C9934"})
     assert u1.status_code == u2.status_code == 200 and u1.json() == u2.json() == {"customer": "C**34", "kind": "pin", "unlocked": False}
-    strip = lambda rs: [{k: v for k, v in x.items() if k != "ts"} for x in rs]
+    strip = lambda rs: [{k: v for k, v in x.items() if k not in ("ts", "resource")} for x in rs]
     rs = strip(rows(e))
     assert len(rs) == 6 and rs[0] == rs[1] and rs[2:4] == rs[4:6]
+    assert [x["resource"] for x in rows(e)] == [f"customer:{fake_ref('C1234')}", "customer:unknown"] + [f"customer:{fake_ref('C1234')}"] * 2 + ["customer:unknown"] * 2
 
 
 def test_unlock_success_rows(tmp_path):  # mutants: no attempt row; success logged as failure; unregistered reason
@@ -156,7 +159,7 @@ def test_unlock_success_rows(tmp_path):  # mutants: no attempt row; success logg
     r = unlock(e.sup)
     assert r.status_code == 200 and r.json() == {"customer": "C**21", "kind": "pin", "unlocked": True}
     assert [(x["outcome"], x["reason"], x["resource"]) for x in rows(e, "customer.unlock")] == [
-        ("attempt", "ok", "customer:C**21"), ("success", "unlocked", "customer:C**21")]
+        ("attempt", "ok", f"customer:{fake_ref(CID)}"), ("success", "unlocked", f"customer:{fake_ref(CID)}")]
     assert all(x["reason"] in REASONS for x in rows(e))
     clean(e, r)
 
@@ -281,7 +284,11 @@ def test_client_refuses_an_unknown_kind():
 
 # ---- through the real client: what a supervisor sees for each upstream answer --------------------------------------
 def real(tmp_path, handler):
-    cs = HttpCallState("http://cs.test", staff_token="t" * 40, client=httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(handler)))
+    def with_refs(req):  # the ref store answers; every other route gets the test's handler
+        if req.url.path == "/staff/customers/ref":
+            return httpx.Response(200, json={"ref": fake_ref(json.loads(req.content)["customer_id"])})
+        return handler(req)
+    cs = HttpCallState("http://cs.test", staff_token="t" * 40, client=httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(with_refs)))
     return Env(tmp_path, calls=CallsConfig(client=cs))
 
 
@@ -361,6 +368,40 @@ def test_a_supervisor_who_handled_the_customers_call_is_refused_with_a_fixed_lin
     assert r.json()["error"]["message"] == "You handled a call of this customer, so another supervisor must unlock it."
     assert [(x["outcome"], x["reason"]) for x in rows(e, "customer.unlock")] == [("attempt", "ok"), ("refused", "own_call_unlock")]
     clean(e, r)
+
+
+# ---- resolve: an audit row's ref back to the person (audit.read) ----------------------------------------------------
+def resolve(c, ref):
+    return c.post("/api/customers/resolve", json={"ref": ref}, headers=c.h)
+
+
+def test_resolve_is_for_audit_readers_and_audited_without_the_answer(tmp_path):
+    e = world(tmp_path)
+    e.cs.known_ids = {CID}
+    ref = fake_ref(CID)
+    assert all(resolve(c, ref).status_code == 403 for c in (e.admin, e.agent))
+    for c in (e.sup, e.su):
+        r = resolve(c, ref)
+        assert r.status_code == 200 and r.json() == {"ref": ref, "customer_id": CID, "display_name": "Demo Person", "status": "active"}
+    got = rows(e, "customer.resolve")
+    assert [(x["outcome"], x["reason"], x["resource"]) for x in got] == [("success", "ok", f"customer:{ref}")] * 2
+    assert CID not in json.dumps(e.audit.rows) and "Demo Person" not in json.dumps(e.audit.rows)
+
+
+def test_resolve_refuses_a_bad_ref_and_reports_an_unknown_one(tmp_path):
+    e = world(tmp_path)
+    for bad in ("C4821", "cus_" + "z" * 29, "cus_" + "1" * 30):
+        assert resolve(e.sup, bad).status_code == 422
+    r = resolve(e.sup, fake_ref("C1111"))
+    assert r.status_code == 404 and [x["reason"] for x in rows(e, "customer.resolve")] == ["not found"]
+    e.cs.ref_down = True
+    assert resolve(e.sup, fake_ref("C1111")).status_code == 503
+
+
+def test_resolve_is_rate_limited(tmp_path):
+    e = world(tmp_path)
+    codes = [resolve(e.sup, fake_ref("C1111")).status_code for _ in range(11)]
+    assert codes[:10] == [404] * 10 and codes[10] == 429 and rows(e, "customer.resolve")[-1]["reason"] == "rate_limit"
 
 
 def test_a_separation_lookup_call_state_cannot_make_is_down_and_nothing_was_done(tmp_path):

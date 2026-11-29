@@ -150,6 +150,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
     ("POST", "/api/customers/locks", "customers.unlock"),
     ("POST", "/api/customers/unlock", "customers.unlock"),
+    ("POST", "/api/customers/resolve", "audit.read"),  # an audit row's opaque customer ref to the person, audited
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

@@ -1,0 +1,10 @@
+[
+  {"id": "cold-1", "text": "A caller who says nothing still hears a clear goodbye before the call ends.", "caption": "A goodbye, not silence"},
+  {"id": "title", "text": "This is A quiet caller. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "line", "text": "The customer picks a line.", "caption": "Choose the line"},
+  {"id": "call", "text": "Then presses Call us. The microphone stays silent.", "caption": "Call us, then silence"},
+  {"id": "silent-1", "text": "The assistant has said hello. The caller says nothing.", "caption": "The caller says nothing"},
+  {"id": "silent-2", "text": "The call timer keeps running.", "caption": "Waiting"},
+  {"id": "goodbye", "text": "The assistant said goodbye and ended the call. The page reads Call ended.", "caption": "A fixed goodbye, then Call ended"},
+  {"id": "close", "text": "Greeted, then a fixed goodbye. The call does not end in silence.", "caption": "A quiet caller"}
+]

@@ -1,0 +1,21 @@
+[
+  {"id": "cold-1", "text": "A customer reports a lost card by phone. The card is frozen only after a clear yes.", "caption": "A lost card, reported by voice"},
+  {"id": "title", "text": "This is Lost card by voice. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "voice", "text": "The caller's voice is synthetic. The same voice was enrolled for this demo.", "caption": "Synthetic voice, enrolled beforehand"},
+  {"id": "line", "text": "The customer picks the line Lost or stolen card.", "caption": "Choose the line"},
+  {"id": "call", "text": "Then presses Call us.", "caption": "Call us"},
+  {"id": "greeting", "text": "The assistant answers first.", "caption": "The assistant answers"},
+  {"id": "lost", "text": "The caller says they lost their debit card.", "caption": "Caller: I lost my debit card"},
+  {"id": "ask-id", "text": "The assistant asks for the Customer ID out loud.", "caption": "It asks for the ID, by voice"},
+  {"id": "say-id", "text": "The caller says the ID. It is muted here.", "caption": "Customer ID: muted in this video"},
+  {"id": "partly", "text": "The voice matches. The status now reads Partly verified.", "caption": "Status: Partly verified"},
+  {"id": "freeze", "text": "The caller asks to freeze the card.", "caption": "Caller: please freeze my debit card"},
+  {"id": "early-heard", "text": "The caller said yes while the question was still playing. Nothing happened.", "caption": "A yes over the question: not taken"},
+  {"id": "real-yes", "text": "Now the question is over. The caller says yes again.", "caption": "Yes, after the question"},
+  {"id": "frozen", "text": "The assistant says the card is now frozen.", "caption": "Card frozen"},
+  {"id": "end-call", "text": "The caller presses End call.", "caption": "End call"},
+  {"id": "sup-verified", "text": "On the supervisor's call page, Verification reads voice verified.", "caption": "Verification: voice_verified"},
+  {"id": "sup-transcript", "text": "The transcript holds the question and one yes: the one after it.", "caption": "One yes, after the question"},
+  {"id": "sup-actions", "text": "Account actions: read back, confirmed by the caller, then frozen.", "caption": "Account actions: the freeze"},
+  {"id": "close", "text": "A yes counts only once the whole question has been heard.", "caption": "Lost card by voice"}
+]

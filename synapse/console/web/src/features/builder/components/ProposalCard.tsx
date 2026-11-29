@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
 import { Banner, Button, Pill, UntrustedText, useToast } from '@/ui';
+import { DraftReview } from './DraftReview';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
 
@@ -48,6 +49,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
   const accept = useAccept(sid, proposal.id);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(proposal.diff.changes.map((c) => c.id)));
   const [failure, setFailure] = useState<{ readonly text: string; readonly ref: string | undefined } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
   const undoable = proposal.status === 'accepted' ? undoText(proposal) : null;
@@ -100,6 +102,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
       )}
       {proposal.status === 'accepted' && (
         <div className="row">
+          <Button size="sm" aria-expanded={reviewing} onClick={() => { setReviewing((r) => !r); }}>{reviewing ? m.reviewClose : m.reviewOpen}</Button>
           {onUndo !== undefined && (
             <Button
               size="sm"
@@ -116,6 +119,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
           )}
         </div>
       )}
+      {reviewing && <DraftReview kind={proposal.kind} name={proposal.name} />}
       {open && (
         <>
           <p className="sm muted">{m.saveNote}</p>

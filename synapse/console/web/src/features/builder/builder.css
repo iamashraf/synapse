@@ -16,3 +16,5 @@
 .builder-voice-status { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); }
 .builder-voice-status[data-speaking] { color: var(--human); }
 .builder-voice-notice { color: var(--warning); }
+.builder-draft { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) 0 0; border-top: 1px solid var(--line); }
+.builder-draft-body { max-height: 20rem; overflow: auto; margin: 0; padding: var(--s-2); background: var(--unverified-bg); white-space: pre-wrap; overflow-wrap: anywhere; }

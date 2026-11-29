@@ -4,7 +4,7 @@ import {
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
 import {
-  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript,
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseSubmitResult,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, SayBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
@@ -76,6 +76,10 @@ export const endpoints = {
   ),
   assistantTranscribe: endpoint<'/api/studio/chat/transcribe', ReturnType<typeof parseTranscript>, { readonly audio: string }>(
     'assistantTranscribe', 'POST', '/api/studio/chat/transcribe', parseTranscript,
+  ),
+  assistantDraft: endpoint('assistantDraft', 'GET', '/api/studio/drafts/{kind}/{name}', parseDraft),
+  assistantDraftSubmit: endpoint<'/api/studio/drafts/{kind}/{name}/submit', ReturnType<typeof parseSubmitResult>, { readonly expected_rev: number }>(
+    'assistantDraftSubmit', 'POST', '/api/studio/drafts/{kind}/{name}/submit', parseSubmitResult,
   ),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
   assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
@@ -190,4 +194,6 @@ export const assistantRoutes: readonly Route[] = [
   contractRoute('GET', '/api/studio/chat/sessions/{s}/proposals'),
   contractRoute('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept'),
   contractRoute('POST', '/api/studio/chat/transcribe'),
+  contractRoute('GET', '/api/studio/drafts/{kind}/{name}'),
+  contractRoute('POST', '/api/studio/drafts/{kind}/{name}/submit'),
 ];

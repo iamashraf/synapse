@@ -15,6 +15,8 @@ const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantMessages', () => request(endpoints.assistantMessages, { params: ids })],
   ['assistantProposals', () => request(endpoints.assistantProposals, { params: ids })],
   ['assistantAccept', () => request(endpoints.assistantAccept, { params: ids, body: { change_ids: ['c0'], if_match_rev: 3 } })],
+  ['assistantDraft', () => request(endpoints.assistantDraft, { params: { kind: 'flow', name: 'card-lost' } })],
+  ['assistantDraftSubmit', () => request(endpoints.assistantDraftSubmit, { params: { kind: 'flow', name: 'card-lost' }, body: { expected_rev: 4 } })],
 ];
 
 describe('assistant contract coverage', () => {

@@ -41,7 +41,7 @@ let proposals: Proposal[] = [];
 
 export const setFixtureAssistantMode = (value: AssistantMode): void => { mode = value; };
 export function resetAssistantFixture(): void {
-  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null;
+  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null; drafts.clear();
 }
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
@@ -58,6 +58,8 @@ const mine = (sid: string): boolean => session !== null && session.id === sid;
 const HEARD = 'Add a step to check the balance.';
 let heard: string | null = HEARD;
 let failAccept: string | null = null;
+interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null }
+const drafts = new Map<string, Draft>();
 /** The next accept of this proposal id answers 412, as a stale save does. */
 export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
 export const setFixtureHeard = (value: string | null): void => { heard = value; };
@@ -122,6 +124,28 @@ export const assistantFixture = {
     if (found.base_rev !== null && rev !== found.base_rev) return fail(412, 'stale_revision', 'The draft changed.');
     if (found.id === failAccept) return fail(412, 'stale_revision', 'The draft changed.');
     found.status = 'accepted';
-    return ok({ kind: found.kind, name: found.name, rev: (found.base_rev ?? 0) + 1 });
+    const saved = (found.base_rev ?? 0) + 1;
+    const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
+    drafts.set(`${found.kind}/${found.name}`, {
+      kind: found.kind, name: found.name, rev: saved, updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null,
+      body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path ?? '?', c.after ?? null])),
+    });
+    return ok({ kind: found.kind, name: found.name, rev: saved });
+  },
+  draft(kind: string, name: string): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const d = drafts.get(`${kind}/${name}`);
+    return d === undefined ? fail(404, 'not_found', 'Nothing was found here.') : ok(d);
+  },
+  submit(kind: string, name: string, body: unknown): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const d = drafts.get(`${kind}/${name}`);
+    if (d === undefined) return fail(404, 'not_found', 'Nothing was found here.');
+    const rev = (body as { expected_rev?: unknown } | undefined)?.expected_rev;
+    if (rev !== d.rev) return fail(412, 'stale_revision', 'The draft changed.');
+    d.validation = { ok: true, issues: [] };
+    return ok({ kind, name, version: 'v001', state: 'candidate' });
   },
 };

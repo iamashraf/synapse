@@ -185,7 +185,7 @@ describe('builder voice input', () => {
     await within(await screen.findByRole('article')).findByText('Saved as draft');
     await speak('undo that');
     await within(await log()).findByText('undo that');
-    expect(seen.filter((s) => /publish|approve|reject|confirm|gate/.test(s))).toEqual([]);
+    expect(seen.filter((s) => /publish|approve|reject|confirm|gate|submit|activate/.test(s))).toEqual([]);
     expect(seen.some((s) => s.startsWith('POST /api/studio/chat/sessions/s1/proposals/p1/accept'))).toBe(true);
   });
 

@@ -36,6 +36,18 @@ export function useAutoSave(sid: string) {
   });
 }
 
+export const useDraft = (kind: string, name: string) =>
+  useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind, name } }), retry: retryUnlessClient });
+
+/** Submit makes a candidate version only: approval and activation stay with the approver. */
+export function useSubmitDraft(kind: string, name: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (rev: number) => request(endpoints.assistantDraftSubmit, { params: { kind, name }, body: { expected_rev: rev } }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['assistantDraft'] }),
+  });
+}
+
 /** Accept stages a draft only. It never publishes. */
 export function useAccept(sid: string, pid: string) {
   const client = useQueryClient();

@@ -1,0 +1,149 @@
+"""Human-in-the-loop tables in call-state's SQLite file: observer and staff interventions, and staff reviews of a pending action.
+
+Every function takes the store's connection and runs inside the caller's transaction (call-state's `mutate`), so a row and
+the call change it belongs to commit together. Ids, codes and wall-clock seconds only: no caller or model text.
+
+A review row (`hitl_reviews`) is the one record for every human decision on a call. `kind` is "action" today (approve,
+reject or edit a pending bank action); later kinds (a take-over hand-back, a field correction) reuse the claim, lease,
+version, deadline and outcome columns, with their own closed `args`.
+"""
+import json
+import secrets
+import sqlite3
+
+from synapse.interventions import COACH_NOTES
+
+MAX_COACHES = 3  # per call, from any source
+COACH_GAP_S = 20.0  # seconds between two coach notes on one call
+COACH_FRESH_S = 120.0  # a coach note older than this is not offered to the assistant (stale guidance never lands)
+OPEN = ("open", "claimed")
+DECIDED = ("approved", "edited", "rejected")
+CLOSED = DECIDED + ("timeout", "cancelled", "abandoned", "superseded")
+
+INTERVENTIONS = """CREATE TABLE IF NOT EXISTS hitl_interventions(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, kind TEXT NOT NULL, code TEXT, source TEXT NOT NULL,
+    turn INT, at REAL NOT NULL)"""
+REVIEWS = """CREATE TABLE IF NOT EXISTS hitl_reviews(
+    id TEXT PRIMARY KEY, call_id TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT NOT NULL, card_id TEXT, args TEXT NOT NULL,
+    approvers TEXT NOT NULL, edit TEXT NOT NULL, opened_at REAL NOT NULL, deadline REAL NOT NULL, lease_s REAL NOT NULL,
+    claimed_by TEXT, lease_until REAL, version INT NOT NULL, state TEXT NOT NULL, decided_by TEXT, decided_at REAL,
+    consumed_at REAL)"""
+_COLS = ("id", "call_id", "kind", "tool", "card_id", "args", "approvers", "edit", "opened_at", "deadline", "lease_s",
+         "claimed_by", "lease_until", "version", "state", "decided_by", "decided_at", "consumed_at")
+
+
+def init(conn: sqlite3.Connection) -> None:
+    conn.execute(INTERVENTIONS)
+    conn.execute(REVIEWS)
+    conn.execute("CREATE INDEX IF NOT EXISTS hitl_interventions_call ON hitl_interventions(call_id, kind)")
+    conn.execute("CREATE INDEX IF NOT EXISTS hitl_reviews_state ON hitl_reviews(state, call_id)")
+
+
+# --- interventions
+
+def add_intervention(conn, call_id: str, kind: str, code: str | None, source: str, turn: int | None, at: float) -> int:
+    return conn.execute("INSERT INTO hitl_interventions(call_id, kind, code, source, turn, at) VALUES(?,?,?,?,?,?)",
+                        (call_id, kind, code, source, turn, at)).lastrowid
+
+
+def coach_refusal(conn, call_id: str, now: float) -> str | None:
+    """None when one more coach note may land on this call now; else a fixed reason. Counted in SQLite, so a restart keeps it."""
+    n, last = conn.execute("SELECT COUNT(*), MAX(at) FROM hitl_interventions WHERE call_id=? AND kind='coach'", (call_id,)).fetchone()
+    if n >= MAX_COACHES:
+        return "coach limit"
+    if last is not None and now - last < COACH_GAP_S:
+        return "coach too soon"
+    return None
+
+
+def latest_coach(conn, call_id: str, now: float) -> dict | None:
+    """The newest coach note still fresh: {seq, code}. The worker adds it once (it remembers the seq)."""
+    r = conn.execute("SELECT id, code, at FROM hitl_interventions WHERE call_id=? AND kind='coach' ORDER BY id DESC LIMIT 1",
+                     (call_id,)).fetchone()
+    if r is None or now - r[2] > COACH_FRESH_S or r[1] not in COACH_NOTES:
+        return None
+    return {"seq": r[0], "code": r[1]}
+
+
+# --- reviews
+
+def _row(r) -> dict | None:
+    if r is None:
+        return None
+    d = dict(zip(_COLS, r))
+    for k in ("args", "approvers", "edit"):
+        d[k] = json.loads(d[k])
+    return d
+
+
+def get(conn, rid: str) -> dict | None:
+    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE id=?", (rid,)).fetchone())
+
+
+def open_for(conn, call_id: str) -> dict | None:
+    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND state IN ('open','claimed') "
+                             "ORDER BY opened_at DESC LIMIT 1", (call_id,)).fetchone())
+
+
+def all_open(conn) -> list[dict]:
+    return [_row(r) for r in conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE state IN ('open','claimed') "
+                                          "ORDER BY deadline")]
+
+
+def open_review(conn, call_id: str, tool: str, card_id: str | None, args: dict, approvers: list[str], edit: list[str],
+                now: float, deadline_s: float, lease_s: float) -> dict:
+    rid = secrets.token_hex(8)
+    conn.execute(f"INSERT INTO hitl_reviews({', '.join(_COLS)}) VALUES({','.join('?' * len(_COLS))})",
+                 (rid, call_id, "action", tool, card_id, json.dumps(args), json.dumps(approvers), json.dumps(edit), now,
+                  now + deadline_s, lease_s, None, None, 1, "open", None, None, None))
+    return get(conn, rid)
+
+
+def claimable(rev: dict, user: str, now: float) -> bool:
+    """Open, or claimed by someone whose lease has lapsed, or already held by this user (a renewal)."""
+    return rev["state"] in OPEN and now < rev["deadline"] and (
+        rev["claimed_by"] in (None, user) or (rev["lease_until"] or 0) <= now)
+
+
+def claim(conn, rev: dict, user: str, now: float) -> bool:
+    """Compare-and-set on the version read: of two claims at once exactly one changes the row."""
+    cur = conn.execute("UPDATE hitl_reviews SET state='claimed', claimed_by=?, lease_until=?, version=version+1 "
+                       "WHERE id=? AND version=?", (user, now + rev["lease_s"], rev["id"], rev["version"]))
+    return cur.rowcount == 1
+
+
+def decide(conn, rev: dict, user: str, outcome: str, version: int, now: float, card_id: str | None = None,
+           args: dict | None = None) -> bool:
+    """Only the claimant, inside its lease, on the version it read. A decision is final."""
+    if outcome not in DECIDED or rev["state"] != "claimed" or rev["claimed_by"] != user or (rev["lease_until"] or 0) <= now \
+            or now >= rev["deadline"] or rev["version"] != version:
+        return False
+    cur = conn.execute("UPDATE hitl_reviews SET state=?, decided_by=?, decided_at=?, card_id=COALESCE(?, card_id), "
+                       "args=COALESCE(?, args), version=version+1 WHERE id=? AND version=? AND state='claimed'",
+                       (outcome, user, now, card_id, None if args is None else json.dumps(args), rev["id"], version))
+    return cur.rowcount == 1
+
+
+def close(conn, rid: str, outcome: str, now: float) -> bool:
+    """An open review ends without a staff decision (timeout, cancelled, abandoned, superseded). A decided one is untouched."""
+    cur = conn.execute("UPDATE hitl_reviews SET state=?, decided_at=?, version=version+1 WHERE id=? AND state IN ('open','claimed')",
+                       (outcome, now, rid))
+    return cur.rowcount == 1
+
+
+def consume(conn, rid: str, now: float) -> bool:
+    """The approval is single use: the action that runs on it marks it, once."""
+    cur = conn.execute("UPDATE hitl_reviews SET consumed_at=?, version=version+1 WHERE id=? AND state IN ('approved','edited') "
+                       "AND consumed_at IS NULL", (now, rid))
+    return cur.rowcount == 1
+
+
+def void_unused(conn, rid: str, now: float) -> None:
+    """A decided approval whose pending action is gone can never be used: mark it consumed without a run."""
+    conn.execute("UPDATE hitl_reviews SET consumed_at=?, version=version+1 WHERE id=? AND state IN ('approved','edited') "
+                 "AND consumed_at IS NULL", (now, rid))
+
+
+def usable(rev: dict | None, card_id: str | None) -> bool:
+    """The gate: an approval (or an edit) not yet used, for the card the pending action names."""
+    return rev is not None and rev["state"] in ("approved", "edited") and rev["consumed_at"] is None and rev["card_id"] == card_id

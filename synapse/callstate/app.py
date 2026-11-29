@@ -59,7 +59,7 @@ from synapse.guard.email import mask_email
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask
 from .transcript_routes import Window
-from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, hitl, intervention_routes, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -813,6 +813,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     lock = threading.RLock()
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
     bank = store.conn
+    hitl.init(bank)
     _seed(bank)
     _migrate(bank, dob_pepper)
     if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
@@ -1889,6 +1890,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                       "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
                       "voice_status": voice_status(call["customer_id"])}  # status only, never a template
                      if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
+            # a fresh coach code, only while no review holds the call: the worker adds its fixed note once (the key is absent otherwise)
+            if not hitl.open_for(bank, call_id) and (coach := hitl.latest_coach(bank, call_id, time.time())):
+                extra["coach"] = coach
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
@@ -2524,6 +2528,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
+
+    def end_by_intervention(call_id, detail):
+        finish(get_call(call_id), "intervention", "closed", detail)
+        call_ended(call_id)
+
+    def remove_caller(call):
+        if call.get("room") and getattr(dispatcher, "remove_participant", None) is not None:
+            dispatcher.remove_participant(call["room"], f"caller-{call['id']}")
+
+    def person_waited_for(call_id):
+        eng = getattr(app.state, "escalation", None)
+        if eng is None:
+            return False
+        with eng.lock:
+            e = eng.store.open_escalation_of(call_id)
+        return e is not None  # queued, offered, connecting or live: the assistant is not the one answering
+
+    app.router.routes.extend(intervention_routes.router(ctx, end_call=end_by_intervention, remove_caller=remove_caller,
+                                                        waiting=person_waited_for).routes)
 
     if simulator:
         def phone_peek(call_id):

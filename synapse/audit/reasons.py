@@ -36,6 +36,11 @@ _TEMPLATES = [
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
     "escalation wrap-up saved", "escalation person turn", "escalation handed back", "monitor started", "monitor stopped", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    # observer and supervisor interventions, staff reviews (human in the loop)
+    "coach note stored", "coach limit", "coach too soon", "review open", "waiting for a person", "observer end", "observer flag",
+    "observer redirect", "review pending", "review opened", "review claimed", "review approved", "review edited", "review rejected",
+    "review timeout", "review cancelled", "review abandoned", "review superseded", "callback needed", "review not claimable",
+    "review stale", "not an approver", "edit not allowed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

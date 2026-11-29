@@ -24,6 +24,7 @@ class CallStateControl:
     def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
         self._token = token
+        self.refused = 0  # posts that did not land, since start: a counter the logs carry
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
@@ -41,13 +42,16 @@ class CallStateControl:
         raise AssertionError  # unreachable
 
     async def _post(self, call_id: str, path: str, body: dict) -> bool:
+        what = path.rsplit("/", 1)[-1]  # signals, interventions or verdict: a fixed word, never a body
         try:
             r = await self._send("POST", f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
-            if not r.is_success:
-                log.warning("control post refused: status=%s call=%s", r.status_code, call_id)
+            if not r.is_success:  # loud: an intervention that did not land must never look like one that did
+                self.refused += 1
+                log.error("control post refused: route=%s status=%s call=%s refused_total=%d", what, r.status_code, call_id, self.refused)
             return r.is_success
         except Exception as e:  # the class name and call only: a message can carry a URL or a body
-            log.warning("control post failed: %s call=%s", type(e).__name__, call_id)
+            self.refused += 1
+            log.error("control post failed: route=%s %s call=%s refused_total=%d", what, type(e).__name__, call_id, self.refused)
             return False
 
     async def post_verdict(self, call_id: str, turn: int, verdict: str, risk: str, reason: str) -> bool:

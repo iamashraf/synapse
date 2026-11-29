@@ -22,6 +22,7 @@ from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
+from synapse.interventions import COACH_NOTES
 from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
@@ -79,10 +80,23 @@ class CallDeps:
     expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
     expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
+    coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
         self.lines = lines.for_channel(self.channel)
+
+
+def coach_note(deps: CallDeps, turn_ctx, coach) -> bool:
+    """A supervisor's or observer's coach code from the call record: its fixed note goes into this turn's request only, once
+    per code (the seq is remembered), never spoken and never into the saved context. A code outside the fixed list is ignored."""
+    if not isinstance(coach, dict) or coach.get("code") not in COACH_NOTES or not isinstance(coach.get("seq"), int) \
+            or coach["seq"] <= deps.coach_seq:
+        return False
+    deps.coach_seq = coach["seq"]
+    turn_ctx.items.append(llm.ChatMessage(role="system", content=[COACH_NOTES[coach["code"]]], extra={"coach": coach["seq"]}))
+    log.info("call %s: coach note added: %s", deps.call_id, coach["code"])  # the code only, a closed list
+    return True
 
 
 EXPECT_KINDS = ("pin", "")  # the only values synapse.expect ever carries: a fixed enum, never text or digits
@@ -322,10 +336,12 @@ class SynapseAgent(Agent):
         deps = None
         try:
             deps = self.session.userdata
-            tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+            record = await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT)
+            tier = record["tier"]
         except Exception as e:  # anything: this hook never stops the turn. The type only, never the text
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return
+        coach_note(deps, turn_ctx, record.get("coach"))
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
         if tier != told:  # the note in the conversation says what changed, right before the caller's question

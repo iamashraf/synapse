@@ -595,7 +595,10 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
                            ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
-        "MOUNT /": ("page.read", ("public",), True),
+        "POST /calls/{call_id}/interventions": ("staff.intervention_write", ("internal",), True),
+        "POST /calls/{call_id}/turns/{turn}/verdict": ("staff.verdict_write", ("internal",), True),
+        "POST /staff/calls/{call_id}/coach": ("staff.coach", ("internal",), True),
+        "MOUNT /":("page.read", ("public",), True),
         "MOUNT /sdk": ("page.read", ("public",), True),
         "GET /healthz": ("health.read", ("internal",), True),
     }

@@ -111,7 +111,7 @@ Nothing changes on the live stack or in the main checkout. A temp copy of `promp
 
 ## Voices
 
-Narrator only, local TTS (Orpheus `tara` by default, `demos/narration-voice.md`). No call audio. No customer data is on screen.
+Narrator only, local TTS (Kokoro `af_heart`, the locked narrator voice; `demos/narration-voice.md`). No call audio. No customer data is on screen.
 
 ## Reproduce
 

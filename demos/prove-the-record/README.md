@@ -88,7 +88,7 @@ The superuser role is the owner's alone. The spec never types or reads the passw
 
 ## Voices and demo data
 
-Narrator only, local TTS (Orpheus `tara` by default, `demos/narration-voice.md`). No call audio. Synapse Bank and its customers are fictional; a "Demo data" tag stays on screen. The id is typed into inputs shown as dots, and the product shows it as `C**NN`. Hex ids and staff ids are cut to dots. The Audit log's Actor column is blurred.
+Narrator only, local TTS (Kokoro `af_heart`, the locked narrator voice; `demos/narration-voice.md`). No call audio. Synapse Bank and its customers are fictional; a "Demo data" tag stays on screen. The id is typed into inputs shown as dots, and the product shows it as `C**NN`. Hex ids and staff ids are cut to dots. The Audit log's Actor column is blurred.
 
 ## Reproduce
 

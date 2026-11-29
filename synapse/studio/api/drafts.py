@@ -1,5 +1,5 @@
-"""Staff review of one draft: read it whole, and submit it as a candidate version. Approval and activation are not here: they
-need a fresh step-up, a gate report and the approval rule (ops.approve, ops.activate), which no staff route serves yet.
+"""Staff review of one draft: read it whole, and submit it as a candidate version. Gate, approve and promote are the
+lifecycle routes (synapse/studio/api/lifecycle.py), which the console's Workflows page serves.
 Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
 from synapse.studio.api.errors import ApiError
 from synapse.studio.blocks.common import Strict, version_sha

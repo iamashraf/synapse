@@ -35,7 +35,7 @@ class Chain:
 class Env:
     """A Studio over a real store with a stub chain, fake validators, a settable active set and a settable pool."""
 
-    def __init__(self, tmp_path, mode="auto"):
+    def __init__(self, tmp_path, mode="second_person"):
         self.store, self.chain, self.pool = Store(tmp_path / "s.db"), Chain(), set()
         self.active = builtin_activeset()
         self.issues = {}
@@ -86,7 +86,13 @@ def act(env, v, who=ALICE):
     return lambda: env.s.activate(v.kind, v.name, v.version, sha=v.sha256, subject=who)
 
 
+SECOND = Actor("dora", "admin", "browser", NOW - 10)  # an admin who authors nothing in these tests
+
+
 def go_live(env, v, who=ALICE):
+    """Activate; a high-risk version first gets the second person's approval the release rule needs."""
+    if env.s.approval(v, SECOND.user)["needed"] and not env.s.approval(v, SECOND.user)["ok"]:
+        env.s.approve(v.kind, v.name, v.version, subject=SECOND)
     return act(env, v, who)()
 
 
@@ -188,25 +194,60 @@ def test_a_disabled_active_version_is_no_parent_either(env):
     assert env.s._parent(env.candidate("template", "t_one", {"title": "two"})) is None
 
 
-def test_an_r1_agent_activates_with_no_browser_approval_and_no_shell_cosign(env):
+def test_an_r1_agent_needs_a_second_person_and_the_author_cannot_be_it(env):
     v = env.ready(env.candidate("agent", "a_one"))
-    assert go_live(env, v, ALICE).state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
+    e = refused("approval", act(env, v, ALICE))
+    assert e.missing == ("second_approver",) and env.store.get_version(v.kind, v.name, v.version).state == "candidate"
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+    assert env.s.approval(v, "alice") == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
+    env.s.approve(v.kind, v.name, v.version, subject=BOB)
+    assert env.s.approval(v, "bob") == {"needed": True, "ok": True, "missing": [], "mine": False}
+    assert act(env, v, ALICE)().state == "active"  # the author may take it live once a second person approved
+    assert [t.op for t in env.store.transitions("agent", "a_one")][-2:] == ["approve", "activate"]
 
 
-def test_a_cosign_is_an_optional_record_that_nothing_requires(env):
+def test_an_r0_change_goes_live_with_one_admin_and_no_approval(env):
+    v = env.ready(env.candidate())
+    assert env.s.approval(v, "alice") == {"needed": False, "ok": True, "missing": [], "mine": True}
+    assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
+
+
+def test_an_approval_holds_after_the_approvers_step_up_window_but_not_for_another_sha_or_gate(env):
+    v = env.ready(env.candidate("agent", "a_one"))
+    env.s.approve(v.kind, v.name, v.version, subject=BOB)
+    env.s.clock = lambda: NOW + 3600  # an hour later: the approval was fresh when given
+    assert env.s.approval(v, "alice")["ok"]
+    env.gate(v, score=2)  # a new gate report: the approval was for the old one
+    assert env.s.approval(v, "alice")["missing"] == ["second_approver", "hash_mismatch"]
+
+
+def test_an_approval_with_a_stale_step_up_does_not_count(env):
+    v = env.ready(env.candidate("agent", "a_one"))
+    env.s.approve(v.kind, v.name, v.version, subject=replace(BOB, stepup_at=NOW - 400))  # the policy row refuses this first
+    assert env.s.approval(v, "alice")["missing"] == ["fresh_stepup"]
+
+
+def test_a_disable_then_a_new_version_is_high_risk_even_at_r0_by_diff(env):
+    old = env.live("template", "t_one")
+    env.s.disable("template", "t_one", old.version, sha=old.sha256, reason_code="incident", subject=ALICE)
+    v = env.ready(env.candidate("template", "t_one", {"title": "two"}))
+    assert refused("approval", act(env, v)).missing == ("second_approver",)
+
+
+def test_a_shell_cosign_is_recorded_but_is_not_the_second_person(env):
     v = env.candidate("agent", "a_one")
     env.gate(v)
     env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
     env.ready(v)
-    assert go_live(env, v).state == "active"
+    refused("approval", act(env, v))
     assert [a.channel for a in env.store.approvals(v.kind, v.name, v.version)] == ["shell"]
 
 
-def test_two_person_mode_no_longer_blocks_a_single_promoter(tmp_path):
+def test_two_person_mode_still_needs_two_others(tmp_path):
     e = Env(tmp_path, mode="two_person")
     e.pool = {"bob", "carol"}
     v = e.ready(e.candidate("agent", "a_one", who=BOB), BOB)
-    assert go_live(e, v, BOB).state == "active"
+    refused("approval", act(e, v, BOB))
     e.store.close()
 
 
@@ -683,7 +724,7 @@ def test_run_gate_supersede_dry_run_fails_in_use_and_flags_nothing(env):
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "three"}))
     assert g.status == "passed" and checks(g)["supersede"] is True
     assert env.store.active_version("agent", "a_one").regate is False
-    assert [t.op for t in env.store.transitions("agent", "a_one")] == ["submit", "gate", "promote_test", "activate"]
+    assert [t.op for t in env.store.transitions("agent", "a_one")] == ["submit", "gate", "promote_test", "approve", "activate"]
     assert agent.regate is False
 
 

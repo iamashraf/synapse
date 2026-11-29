@@ -74,7 +74,7 @@ def _ref(kind: str, name: str, version: str | None) -> str:
 
 class Studio:
     def __init__(self, store: Store, audit: StudioAudit, validators: Validators, pool: PoolProvider,
-                 activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "auto",
+                 activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "second_person",
                  clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None):
         """on_change: run after every operation that committed (the bundle publisher). It must not raise."""
         if mode not in MODES:
@@ -151,10 +151,11 @@ class Studio:
 
     def _rule(self, v: Version):
         parent = self._parent(v)
-        risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
-        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
-        # re-activating after a retire or a kill: the approver is never an author
+        # re-activating after a retire or a kill: there is no live body to compare with, so it is high risk (else a
+        # disable or retire followed by a loosened version would skip the second person) and the approver is never an author
         had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
+        risk = "R1" if had_history else lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
+        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
         if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
@@ -238,9 +239,18 @@ class Studio:
                 raise Refused("self_approval")
             self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "browser", "approve", self.clock(),
                                                                      subject.stepup_at, v.sha256, g.report_sha))
+            self.store.add_transition(kind, name, version, "candidate", "candidate", "approve", subject.user, None)
             return self._requirement(v, g)
 
         return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
+
+    def approval(self, v: Version, viewer: str) -> dict:
+        """What the release rule needs for this version and what it still lacks, from the rows as they are; `mine` is
+        whether the viewer is one of its authors (who may not be the second person). A read: nothing is written."""
+        rule, g = self._rule(v), self.store.get_gate(v.kind, v.name, v.version)
+        req = satisfied(rule, self.store.approvals(v.kind, v.name, v.version), author=v.created_by, owner_os_user=self.owner,
+                        version_sha=v.sha256, gate_sha=g.report_sha if g else None, now=self.clock(), authors=self._authors(v))
+        return {"needed": bool(rule.needs), "ok": req.ok, "missing": list(req.missing), "mine": viewer in self._authors(v)}
 
     def cosign(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Requirement:
         def go(v: Version) -> Requirement:
@@ -321,10 +331,10 @@ class Studio:
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
     def _checks(self, v: Version, actor: str) -> None:
-        """Everything an activation must pass, in this order; raises Refused. No approval is required (owner decision
-        2026-11-28: no four-eyes); the controls are the gate, the test step and the audit trail."""
+        """Everything an activation must pass, in this order; raises Refused. The release rule (mode second_person, ADR
+        0156): a high-risk version also needs an approval by a second person, never an author; a low-risk one needs none."""
         self._intact(v)
-        self._gate(v)
+        g = self._gate(v)
         t = self.store.test_pointer(v.kind, v.name)
         if t is None or (t.version, t.sha256) != (v.version, v.sha256):
             raise Refused("not_in_test")
@@ -334,6 +344,9 @@ class Studio:
         if check is None or check(v.body, self.activeset()):
             raise Refused("revalidate")
         self._locks_current(v)
+        req = self._requirement(v, g)  # the people step last, before the supersede check writes regate rows
+        if not req.ok:
+            raise Refused("approval", missing=req.missing)
         self._supersede_check(v, actor)
 
     def _supersede_check(self, v: Version, actor: str, *, dry: bool = False) -> None:

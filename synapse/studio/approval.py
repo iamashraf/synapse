@@ -1,4 +1,8 @@
-"""Who must sign a change, and whether the signature rows meet that rule. Pure: no store, no clock, no environment."""
+"""Who must sign a change, and whether the signature rows meet that rule. Pure: no store, no clock, no environment.
+
+The release policy (owner 2026-11-29, ADR 0156) is mode `second_person`: a low-risk (R0) change goes live with one admin and
+a step-up; a high-risk (R1) change also needs one approval by a person who is none of its authors. Nothing here knows the
+studio: any versioned object (a prompt release, a flow publish) can judge its rows with `required_signers` and `satisfied`."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -8,7 +12,7 @@ from synapse.studio.lifecycle import Risk
 Channel = Literal["browser", "shell"]
 Need = tuple[Channel, Literal["author", "other", "owner", "any"]]
 APPROVAL_MODE_KEY = "STUDIO_APPROVAL_MODE"
-MODES = ("auto", "single_signer", "two_person")
+MODES = ("second_person", "auto", "single_signer", "two_person")
 
 
 @dataclass(frozen=True)
@@ -35,8 +39,8 @@ class Requirement:
 
 
 def mode_from_env(env: Mapping[str, str]) -> str:
-    """auto when unset or empty; an unknown value raises, so a typo never loosens the rule."""
-    mode = env.get(APPROVAL_MODE_KEY) or "auto"
+    """second_person when unset or empty; an unknown value raises, so a typo never loosens the rule."""
+    mode = env.get(APPROVAL_MODE_KEY) or "second_person"
     if mode not in MODES:
         raise ValueError(f"{APPROVAL_MODE_KEY} must be one of {', '.join(MODES)}")
     return mode
@@ -45,6 +49,8 @@ def mode_from_env(env: Mapping[str, str]) -> str:
 def required_signers(risk: Risk, author: str, pool: frozenset[str], mode: str) -> Rule:
     if mode not in MODES:
         raise ValueError(f"unknown approval mode {mode!r}")
+    if mode == "second_person":  # no pool needed: "other" is checked against the version's authors
+        return Rule(()) if risk == "R0" else Rule((("browser", "other"),))
     if risk == "R0":
         return Rule((("browser", "any"),))
     others = pool - {author}
@@ -68,8 +74,8 @@ def satisfied(rule: Rule, rows: Sequence[ApprovalRow], *, author: str, owner_os_
         return Requirement(False, ("rejected",))
     approves = [r for r in mine if r.decision == "approve"]
 
-    def fresh(r: ApprovalRow) -> bool:
-        return r.channel == "shell" or (r.stepup_at is not None and 0 <= now - r.stepup_at <= stepup_max_age)
+    def fresh(r: ApprovalRow) -> bool:  # judged when the approval was given: it holds while the version and gate shas do
+        return r.channel == "shell" or (r.stepup_at is not None and 0 <= r.at - r.stepup_at <= stepup_max_age and r.at <= now)
 
     def fits(who: str, r: ApprovalRow) -> bool:
         return {"author": r.approver == author, "other": r.approver not in authors, "any": True,

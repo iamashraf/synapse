@@ -89,6 +89,7 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.submit", "lc_promote_test"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/live", "studio.activate", "lc_promote_live",
           idempotent=True),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/approve", "studio.approve", "lc_approve"),
     Route("POST", BASE + "/blocks/{kind}/{name}/rollback", "studio.rollback", "lc_rollback",
           request=lifecycle_api.RollbackBody, idempotent=True),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/retire", "studio.retire", "lc_retire",

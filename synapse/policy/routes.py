@@ -44,6 +44,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/flow/spoken": RouteSpec("call.flow_spoken", _I),
     "POST /calls/{call_id}/flow/hold": RouteSpec("call.flow_hold", _I),
     "POST /calls/{call_id}/guard_flag": RouteSpec("call.guard_flag", _I),
+    "POST /calls/{call_id}/memory_offer": RouteSpec("call.memory_offer", _I),
     "POST /calls/{call_id}/transcript": RouteSpec("call.transcript_write", _I),
     "POST /calls/{call_id}/transcript/{seq}/cut": RouteSpec("call.transcript_write", _I),
     "PATCH /calls/{call_id}/transcript/{seq}": RouteSpec("call.transcript_write", _I),

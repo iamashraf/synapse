@@ -5,7 +5,7 @@ from livekit.agents import RunContext, StopResponse, function_tool
 from livekit.agents.llm import ToolResult
 
 from synapse import specialists
-from synapse.workers import lines
+from synapse.workers import lines, memory_offer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer
 from synapse.workers.confirm import ConfirmedAction
@@ -17,7 +17,7 @@ class FrontDoor(SynapseAgent):
 
     @function_tool
     @timed_tool
-    async def check_verification(self, context: RunContext) -> str:
+    async def check_verification(self, context: RunContext) -> str | ToolResult:
         """Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified."""
         try:
             async with self.checking(context):
@@ -27,11 +27,13 @@ class FrontDoor(SynapseAgent):
             raise StopResponse()
         if tier == "strong_verified":  # keypad callers: once per call, only with the flag
             await offer_enrolment(self.session.userdata, self.session)
+            if await memory_offer.offer_after_verify(self.session.userdata, self.session):
+                return ToolResult(tier, reply_required=False)  # the offer is the reply; the caller's answer comes next
         return tier
 
     @function_tool
     @timed_tool
-    async def verify_caller(self, context: RunContext[CallDeps], level: Literal["voice", "strong"]) -> str:
+    async def verify_caller(self, context: RunContext[CallDeps], level: Literal["voice", "strong"]) -> str | ToolResult:
         """Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice
         for card services. Use strong only when the transfer says it needs it or the caller asks for the extra
         date-of-birth check.
@@ -47,6 +49,8 @@ class FrontDoor(SynapseAgent):
             result = await run_verification(context.userdata, level)
             if result == "verified: strong_verified":
                 await offer_enrolment(context.userdata, context.session)
+                if await memory_offer.offer_after_verify(context.userdata, context.session):
+                    return ToolResult(result, reply_required=False)
             return result
         finally:
             self._claim = None  # the flow is over: a transfer in the same turn may follow

@@ -1,5 +1,5 @@
 // Demo a-person-takes-over: narrated, two seats in turn. Live only (it opens the caller page): DEMO_CONFIRM=1 is always required.
-// Seat 1, the customer: "Talk to a person", the queue place, "A colleague has joined the chat", the person's reply, the hand-back line, End chat.
+// Seat 1, the customer: "Talk to a person", "Waiting for a person", "A colleague has joined the chat", the person's reply, the hand-back line, End chat.
 // demo-agent-1 takes that chat on an offscreen desk (its own context, closed before seat 2).
 // Seat 2, the desk (demo-agent-1): Offline, Ready, a second customer's chat offer (summary, badge), Accept, reply, Send, Hand back to AI, wrap-up.
 // The two seats show two contacts: the mux plays each seat once, in marker order. Storyboard and owner steps: demos/a-person-takes-over/README.md.
@@ -88,7 +88,7 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
       await expect(c.locator('.msg.bot').first(), 'the assistant answers first').toBeVisible({ timeout: 60000 });
       await expect(queued, 'the chat is queued (nobody Ready)').toBeVisible({ timeout: 120000 });
       await w.done();
-      await expect(queued, 'the queue place is shown').toContainText(/You are number \d+ in the queue\./);
+      await expect(queued, 'the wait line is shown (callstate sends no queue place)').toContainText('A person will join this chat soon.');
       await nc.point('cust-queued', queued, { hold: 2000 });
       // offscreen: demo-agent-1 goes Ready and takes the chat
       const taking = (async () => {
@@ -117,7 +117,7 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
       logWrite(kase.dir, 'seat 1 chat handed back to the AI');
       await nc.point('cust-left', left, { hold: 2000, pad: 2 });
       const end = c.getByRole('button', { name: 'End chat', exact: true });
-      await nc.show('cust-end', end, async () => { await clearPointer(c); await end.click(); await c.getByRole('alert').getByRole('button', { name: 'End chat' }).click(); }, { actAt: 1500, hold: 1200 });
+      await nc.show('cust-end', end, async () => { await clearPointer(c); await end.click(); await c.getByRole('alert').getByRole('button', { name: 'End chat' }).click(); }, { actAt: 1100, hold: 1200 }); // inside the line: the mux ends this seat 0.9 s after it
     });
     // seat 1 ends: its contexts close now, so its video does not run on through the desk part
     await closeDesk(preDesk);

@@ -17,7 +17,7 @@ Redo the demo yourself with one chat: a customer asks for a person, a staff memb
 1. Window A: open the console, sign in as `demo-agent-1`, open Desk. Expect "Agent desk" and "You are offline".
 2. Window A: press Away, pick Break, press Go away. Expect the header "Away: Break". Nobody is Ready, so the next chat queues.
 3. Window B: open the customer page, Chat with us, press the topic "Talk to a person". Expect your message "I want to talk to a person." and an assistant reply.
-4. Window B: expect the alert "Waiting for a person" with "You are number 1 in the queue." and the label "Waiting for a person" at the top.
+4. Window B: expect the alert "Waiting for a person" with "A person will join this chat soon." and the label "Waiting for a person" at the top.
 5. Window A: press Ready. Expect a "Chat offer" with Summary "The caller asked for a person.", Trigger `caller_request` and the badge "not verified". The offer ends in about 20 s.
 6. Window A: press Accept. Expect the transcript with "What was said. Sensitive values are hidden."
 7. Window B: expect "A colleague has joined the chat" and the label "A person".

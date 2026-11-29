@@ -4,7 +4,7 @@
 
   {"id": "cust-topic", "text": "On the help page, the customer presses the topic Talk to a person.", "caption": "Talk to a person"},
   {"id": "cust-wait-ai", "text": "The assistant answers first, and passes the chat on.", "caption": "The assistant passes it on"},
-  {"id": "cust-queued", "text": "The page says Waiting for a person, and gives the customer's place in the queue.", "caption": "Their place in the queue"},
+  {"id": "cust-queued", "text": "The page says Waiting for a person. A person will join this chat soon.", "caption": "Waiting for a person"},
   {"id": "cust-wait-join", "text": "One moment while a person picks up the chat.", "caption": "A person picks it up"},
   {"id": "cust-joined", "text": "A line says A colleague has joined the chat.", "caption": "A colleague has joined"},
   {"id": "cust-reply", "text": "The staff member's reply arrives, marked A person.", "caption": "The person's reply"},

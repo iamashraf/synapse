@@ -15,6 +15,7 @@ const SAY = {
   askCode: 'We have sent a code by text message to your phone ending 42. Type the 6 digits here.',
   ok: 'Thank you. We have confirmed it is you.',
   pin: 'To block the card I need your PIN. Do not type it here. Use the secure keypad.',
+  readback: 'I will freeze your debit card ending 1111. Shall I go ahead?',
   blocked: 'Thank you. Your card is blocked and a new one is on its way.',
   handoff: 'I will pass you to a person now. They will see this chat, so you will not need to repeat yourself.',
   agent: 'Hello, this is Sam. I can see you want to block a lost debit card. Which card is it?',
@@ -27,6 +28,7 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
   let started = false;
   let ids = 0;
   let wrongTries = 0;
+  let readback = false; // a chat has no keypad: after the code the agent reads the freeze back and waits for a yes
   const emit = (event: TransportEvent) => {
     listeners.forEach((l) => { l(event); });
   };
@@ -69,7 +71,10 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       if (/\d{12}/.test(text.replace(/[\s-]/g, ''))) return Promise.reject(new TransportError('refused')); // a card number: the gateway refuses it unsent
       if (/^offline$/i.test(text.trim())) return Promise.reject(new TransportError('unavailable')); // shows the connection error
       say('you', text);
-      if (/person|human|agent/i.test(text)) {
+      if (readback && /^\s*yes\b/i.test(text)) {
+        readback = false;
+        assistant(SAY.blocked);
+      } else if (/person|human|agent/i.test(text)) {
         assistant(SAY.handoff, () => {
           emit({ type: 'queue', position: 2, etaMinutes: 1 });
           later(() => {
@@ -88,9 +93,10 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       else if (kind === 'dob') assistant(SAY.askCode, () => { emit({ type: 'expect', kind: 'code' }); });
       else if (value === FIXTURE_CODE) {
         emit({ type: 'verification', tier: 'strong_verified' });
+        emit({ type: 'expect', kind: null });
         assistant(SAY.ok, () => {
-          say('assistant', SAY.pin);
-          emit({ type: 'expect', kind: 'pin' });
+          say('assistant', SAY.readback);
+          readback = true;
         });
       } else {
         wrongTries += 1;

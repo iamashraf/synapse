@@ -648,7 +648,7 @@ describe('page states', () => {
 });
 
 describe('the fixture demo path', () => {
-  it('plays chat: lost card, ID, date of birth, code, then the PIN keypad', async () => {
+  it('plays chat: lost card, ID, date of birth, code, the read-back and a yes (no PIN keypad in a chat)', async () => {
     const fixture = createFixtureTransport({ delay: 0 });
     const user = userEvent.setup();
     render(<App transport={fixture} />);
@@ -660,7 +660,11 @@ describe('the fixture demo path', () => {
       await user.type(field, value);
       await user.click(screen.getByRole('button', { name: 'Send' }));
     }
-    expect(await screen.findByRole('group', { name: 'Enter your PIN on this keypad' })).toBeInTheDocument();
+    expect(await screen.findByText('I will freeze your debit card ending 1111. Shall I go ahead?')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).toBeNull();
+    await user.type(screen.getByLabelText('Message'), 'yes');
+    await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
+    expect(await screen.findByText(/Your card is blocked/)).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('We have confirmed it is you');
     expect(document.body.textContent).toContain('[date of birth withheld]');
     expect(dump()).not.toMatch(/C1042|02041990|482913/);

@@ -12,7 +12,7 @@ A customer asks for a person while nobody is Ready. The supervisor sees the chat
 | Customer | none (help page, default line) | Chapter 2 |
 | Desk | agent `demo-agent-1`, Away for the whole take | Never |
 
-The customer page is open from the start, but its sync marker is taken after chapter 1. So the mux plays the supervisor first, then the same chat on the customer's screen. The customer's press of "Talk to a person" happens off camera, under the line "Now a customer asks for a person". Chapter 2 opens on that chat as it stands.
+The customer page is open from the start, but its sync marker is taken after chapter 1. So the mux plays the supervisor first, then the same chat on the customer's screen. The customer's press of "Talk to a person" happens off camera, under the line "Now a customer asks for a person". Chapter 2 opens on that chat as it stands. Its page is open from the start; its marker is taken late on purpose, and the mux cuts each seat's video before its marker (as `transfer-and-coach`'s first seat).
 
 ## Why one agent is signed in (plan correction)
 

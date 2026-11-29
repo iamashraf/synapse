@@ -11,7 +11,7 @@ import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { demoTag, typeSlow } from './ui.mjs';
-import { statusButton, setStatus, callerAsksForPerson, endCallerChat, logWrite } from './desk-common.mjs';
+import { statusButton, setStatus, endCallerChat, logWrite } from './desk-common.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
 const ID = 'nobody-free-right-now';
@@ -44,11 +44,18 @@ test(`${ID} nobody is free: the chat waits, the customer says carry on, and the 
     await signIn(sup.context, 'supervisor');
     const q0 = await api('/api/queue/overview');
     expect(q0.waiting, 'nobody waiting in the queue').toEqual([]);
-    expect(q0.agents.filter((a) => a.presence === 'ready'), 'no agent Ready').toEqual([]);
+    expect(q0.agents.filter((a) => a.presence !== 'offline'), 'no agent signed in (the one Not ready row on camera must be demo-agent-1)').toEqual([]);
     await signIn(staff.context, 'agent');
     await desk.goto(`${CONSOLE}/desk`);
     await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
     await setStatus(desk, kase.dir, 'Away', 'Break');
+
+    // the customer page, loaded once and zoomed like a-person-takes-over's on-camera page (#root, so captions and cards keep 22 px)
+    await c.goto(CALLER);
+    await c.evaluate(() => { document.getElementById('root').style.zoom = '0.75'; document.body.style.paddingBottom = '64px'; });
+    const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+    if (await tab.count()) await tab.click();
+    await expect(c.getByRole('region', { name: 'Chat with us' })).toBeVisible();
 
     await s.goto(`${CONSOLE}/queue`);
     await expect(s.getByRole('heading', { name: 'Queue and agents' })).toBeVisible();
@@ -74,7 +81,11 @@ test(`${ID} nobody is free: the chat waits, the customer says carry on, and the 
       await ns.point('sup-agent', onBreak, { hold: 1200, pad: 2 });
       // offscreen: the customer presses "Talk to a person" on the default line, under the next line
       const before = await liveIds(sup.context, CONSOLE);
-      const asking = callerAsksForPerson(c, kase.dir, CALLER);
+      const asking = (async () => {
+        await c.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' }).click();
+        await expect(c.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
+        logWrite(kase.dir, 'one customer chat asked for a person');
+      })();
       asking.catch(() => {}); // awaited below
       await ns.say('sup-asks');
       await asking;
@@ -88,9 +99,8 @@ test(`${ID} nobody is free: the chat waits, the customer says carry on, and the 
     });
     // seat 1 ends; its page stays open (no further narration on it)
 
-    await c.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(c);
-    await nc.marker();
+    await nc.marker(); // late on purpose: the mux cuts this seat's video before its marker (as transfer-and-coach's seat 1)
 
     await test.step('2 carry on (the customer)', async () => {
       await chapterCard(c, nc, { num: 2, title: 'Carry on with the assistant', subtitle: 'The customer\'s screen' }, { say: 'seat-customer' });
@@ -115,7 +125,9 @@ test(`${ID} nobody is free: the chat waits, the customer says carry on, and the 
       await c.keyboard.press('Enter');
       logWrite(kase.dir, 'the customer typed carry on: the escalation is cancelled');
       await expect(banner, 'the wait ends: the alert goes').toHaveCount(0, { timeout: 30000 });
-      await expect.poll(async () => (await c.locator('.msg.bot').count()) > botsBefore && (await c.locator('.typing').count()) === 0,
+      const fixed = /Thanks for waiting|get a member of our team|hasn't picked up yet/; // the reassure, queued and notice lines are not "the reply"
+      await expect.poll(async () => (await c.locator('.msg.bot').count()) > botsBefore && (await c.locator('.typing').count()) === 0
+        && !fixed.test(await c.locator('.msg.bot .b').last().innerText()),
         { message: 'the assistant replies after carry on', timeout: 120000, intervals: [500] }).toBe(true);
       await nc.point('cust-back', c.locator('.msg.bot').last(), { hold: 2000, pad: 4 });
       await expect.poll(async () => (await api('/api/queue/overview')).waiting.some((w) => w.callId === chatId || w.call_id === chatId),

@@ -11,7 +11,7 @@ A bereaved customer asks a question in chat. The assistant answers from an appro
 | Customer | none (help page, line "Branch hours and fees") | Chapter 1 |
 | Desk | agent `demo-agent-1` | Chapter 2 |
 
-One chat only. The desk page is open from the start and Away, so the chat queues. Its sync marker is taken after chapter 1, so the mux plays the customer first, then the desk taking that same chat.
+One chat only. The desk page is open from the start and Away, so the chat queues. Its sync marker is taken after chapter 1, so the mux plays the customer first, then the desk taking that same chat. Its page is open from the start; its marker is taken late on purpose, and the mux cuts each seat's video before its marker (as `transfer-and-coach`'s first seat).
 
 ## How the offer is made (from code)
 

@@ -11,7 +11,7 @@ A customer asks to dispute a card charge in chat. No assistant tool opens a disp
 | Customer | none (help page, line "Dispute a charge") | Chapter 1 |
 | Desk | agent `demo-agent-1` | Chapter 2 |
 
-One chat only. The desk page is open from the start and Away, so the chat queues. Its sync marker is taken after chapter 1, so the mux plays the customer first, then the desk taking that same chat. The customer page stays open off camera while the desk works.
+One chat only. The desk page is open from the start and Away, so the chat queues. Its sync marker is taken after chapter 1, so the mux plays the customer first, then the desk taking that same chat. The customer page stays open off camera while the desk works. Its page is open from the start; its marker is taken late on purpose, and the mux cuts each seat's video before its marker (as `transfer-and-coach`'s first seat).
 
 ## Chapters (planned)
 

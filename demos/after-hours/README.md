@@ -21,7 +21,7 @@ The two halves need different queue states at different times:
 | 1 | General closed, and someone signed in | `open_escalation` (`synapse/escalation/machine.py`) checks for a signed-in agent first (`nobody`), then the hours (`outside_hours`). So `demo-agent-1` stays signed in and Away |
 | 2 | General open, Specialists closed | The desk needs a live chat from General. The Transfer dialog lists every other queue, and shows "Closed now" for one outside its hours (`TransferDialog.tsx`) |
 
-One edit covers both: General opens at a set time a few minutes ahead (`DEMO_GENERAL_OPENS`), and Specialists stays closed all day. The spec runs chapter 1 before that time, waits off camera, then runs chapter 2.
+One edit covers both: General opens at a set time a few minutes ahead (`DEMO_GENERAL_OPENS`), and Specialists stays closed all day. The spec runs chapter 1 before that time, waits off camera, then runs chapter 2. The desk page is open from the start; its marker is taken late on purpose, and the mux cuts each seat's video before its marker (as `transfer-and-coach`'s first seat).
 
 ## Owner steps before the take
 
@@ -49,6 +49,8 @@ EOF
 4. Start the take within 5 minutes, with `DEMO_GENERAL_OPENS` set to the printed time. The spec refuses unless that time is 4 to 25 minutes away.
 
 How it works: hours live in the `queues` table of `/state/state.db` (volume `callstate_state`), column `hours` as JSON text, with `tz`. `parse_hours` (`synapse/escalation/hours.py`) reads `"always"` or a day map of `[start, end]` windows. An empty map `{}` is closed all week. The engine reads the row on every new escalation and every transfer list, so no restart is needed (from source; UNVERIFIED live).
+
+Checked offline (2026-11-28, no stack): both snippets ran against a scratch database built by `EscalationStore`, on a second connection. Read back through the store, General was closed then and open 11 minutes later, Specialists was closed, `queue_for("front_door")` stayed `general`, and the restore read `"always"` and open for both.
 
 ## Restore after the take (owner, always)
 

@@ -65,7 +65,7 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None,
     return TestClient(app), audits
 
 
-ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions", "/staff/calls/c1/refusals", "/staff/refusals"]
+ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions", "/staff/calls/c1/refusals", "/staff/refusals", "/staff/prompts/usage"]
 CALLS = lambda: [mkcall("c1"), mkcall("c2", ended=True, n=10), mkcall("c3", ended=True, n=20), mkcall("c-menu", n=5, trace_id=None)]
 
 

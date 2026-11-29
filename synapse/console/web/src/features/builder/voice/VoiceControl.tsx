@@ -65,7 +65,11 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
     }
   };
 
-  useEffect(() => () => { live.current = false; mic.current?.stop(); mic.current = null; active.current?.(false); }, []);
+  // StrictMode mounts, unmounts and mounts again: set live on every mount, not only at creation
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; mic.current?.stop(); mic.current = null; active.current?.(false); };
+  }, []);
   useEffect(() => {
     if (state !== 'listening') return undefined;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(); };

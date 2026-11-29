@@ -93,6 +93,16 @@ describe('builder voice input', () => {
     await waitFor(() => { expect(mic.stop).toHaveBeenCalledTimes(2); });
   });
 
+  it('starts listening under StrictMode, which mounts twice (found in a real browser)', async () => {
+    const { render } = await import('@testing-library/react');
+    const { StrictMode } = await import('react');
+    const { VoiceControl } = await import('./voice/VoiceControl');
+    render(<StrictMode><VoiceControl waiting={0} onText={() => undefined} /></StrictMode>);
+    await userEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
+    expect(await screen.findByRole('button', { name: 'Stop voice input' })).toBeTruthy();
+    expect(mic.stop).not.toHaveBeenCalled();
+  });
+
   it('stops with Escape', async () => {
     await start();
     await screen.findByRole('button', { name: 'Stop voice input' });

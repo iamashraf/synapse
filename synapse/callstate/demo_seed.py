@@ -1,4 +1,4 @@
-"""Seeds three fake bank customers a person can call as. Credentials go only to the callers section of the seed file.
+"""Seeds fake bank customers a person can call as. Credentials go only to the callers section of the seed file.
 
 A reseed (existing rows replaced) does not touch the memory service: it still holds the old callers' call summaries.
 Clear them in the memory container before the next demo call (see RESEED_NOTE).
@@ -6,7 +6,8 @@ Clear them in the memory container before the next demo call (see RESEED_NOTE).
 Runbook: the seedfile holds plaintext credentials, so write it to /tmp inside the container (--out /tmp/seed.env), never
 under /data (the persistent volume). Command: `python -m synapse.callstate seed-callers --out /tmp/seed.env [--reset]` with
 SYNAPSE_DEMO_SEED=1 and DOB_PEPPER_FILE set. How it is run on the shared machine (no `podman exec` here) is the owner's and
-coordinator's choice of delivery method.
+coordinator's choice of delivery method. `--add` seeds only the ids that do not exist yet (the fresh C2004..C2006) and
+deletes only orphan rows keyed to those ids; `--reset` replaces C2001..C2003 only, and `--reset --all` replaces all six.
 
 A seed without a DOB pepper leaves the C200x DOB NULL for good: call-state's _migrate does not fill it.
 Only `--reset` with DOB_PEPPER_FILE set fixes it. C2002's stored hash is a decoy (DECOY_DOB), so the DOB in the seed file is refused.
@@ -23,11 +24,20 @@ from synapse.providers.secrets import SecretFileError, read_secret_file
 
 from .app import DEMO_CONTACTS, _dob_hash, _scrypt
 
-IDS = ("C2001", "C2002", "C2003")
+_PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
+    ("C2001", "Ana Demo", [("CARD-2001-A", "debit")]),
+    ("C2002", "Bo Demo (DOB check fails)", [("CARD-2002-A", "debit")]),
+    ("C2003", "Cy Demo", [("CARD-2003-A", "debit"), ("CARD-2003-B", "credit")]),
+    ("C2004", "Dee Demo", [("CARD-2004-A", "debit")]),
+    ("C2005", "Eli Demo", [("CARD-2005-A", "debit")]),
+    ("C2006", "Fay Demo", [("CARD-2006-A", "debit"), ("CARD-2006-B", "credit")]),
+)
+IDS = tuple(p[0] for p in _PLAN)
+BASE_IDS = IDS[:3]  # what a plain seed and --reset replace; the fresh ones are added once (--add) and replaced only with --all
 _REFUSE_FLAG = "demo seed refused: set SYNAPSE_DEMO_SEED=1"
 _REFUSE_TLS = "demo seed refused: the product posture (SYNAPSE_REQUIRE_TLS=1) never holds demo callers"
 RESEED_NOTE = ("demo callers reseeded: the memory service still holds their old call summaries; clear them "
-               "(DELETE FROM mem WHERE customer_id IN the three ids, memory container) before the next demo call")
+               "(DELETE FROM mem WHERE customer_id IN the reseeded ids, memory container) before the next demo call")
 DECOY_DOB = "1949-12-31"  # outside the random range (1950..2000), so it never equals a file DOB
 _NO_TABLES = "bank tables are missing: start call-state first so it creates them, then run the seed again"
 
@@ -60,26 +70,25 @@ def _random_dob() -> str:
     return datetime.date.fromordinal(start + secrets.randbelow(datetime.date(2000, 12, 31).toordinal() - start + 1)).isoformat()
 
 
-def _plan() -> list[tuple[str, str, str, list[tuple[str, str]]]]:
-    """(customer id, label, dob, [(card id, kind)]) with fake labels only."""
-    return [
-        ("C2001", "Ana Demo", _random_dob(), [("CARD-2001-A", "debit")]),
-        ("C2002", "Bo Demo (DOB check fails)", _random_dob(), [("CARD-2002-A", "debit")]),
-        ("C2003", "Cy Demo", _random_dob(), [("CARD-2003-A", "debit"), ("CARD-2003-B", "credit")]),
-    ]
-
-
 def _has_section(out_path: str) -> bool:
     p = Path(out_path)
     return p.exists() and "callers" in seedfile.read_section_names(p)
 
 
-def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.environ, write_section=None) -> bool:
-    """True when existing C2001..C2003 rows were replaced (a reseed)."""
+def _old_entries(out_path: str) -> list[tuple[str, ...]]:
+    p = Path(out_path)
+    return seedfile.read_section(p, "callers") if p.exists() else []
+
+
+def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = False, all_ids: bool = False,
+              env=os.environ, write_section=None) -> bool:
+    """True when existing rows were replaced (a reseed). `add` seeds only the missing ids and replaces nothing."""
     if env.get("SYNAPSE_DEMO_SEED") != "1":
         raise ValueError(_REFUSE_FLAG)
     if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):  # same allowlist as console/seed.py: any other value, even "true", is a TLS posture
         raise ValueError(_REFUSE_TLS)
+    if all_ids and not reset:
+        raise ValueError("--all needs --reset")  # alone it would replace C2001..C2003 whenever a fresh caller is missing
     write_section = write_section or seedfile.write_section  # tests inject a recorder
     pepper = _pepper(env)
     db = sqlite3.connect(db_path, timeout=10, isolation_level=None)
@@ -89,18 +98,25 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
             raise ValueError(_NO_TABLES)
         db.execute("BEGIN IMMEDIATE")
         try:
-            marks = ",".join("?" * len(IDS))
-            have = db.execute(f"SELECT COUNT(*) FROM customers WHERE id IN ({marks})", IDS).fetchone()[0]
-            if have == len(IDS) and not reset and _has_section(out_path):
+            present = {r[0] for r in db.execute(f"SELECT id FROM customers WHERE id IN ({','.join('?' * len(IDS))})", IDS)}
+            scope = tuple(i for i in IDS if i not in present) if add else IDS if all_ids else BASE_IDS
+            have = len(present & set(scope))
+            if not scope or (have == len(scope) and not reset and _has_section(out_path)):
                 db.execute("ROLLBACK")
                 return False
+            marks = ",".join("?" * len(scope))
             entries, used = [], set()
-            db.execute(f"DELETE FROM cards WHERE customer_id IN ({marks})", IDS)
-            db.execute(f"DELETE FROM customers WHERE id IN ({marks})", IDS)
-            for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout", "card_orders", "call_tries"):  # stale state must not attach to the re-seeded person; only C2001..C2003
+            db.execute(f"DELETE FROM cards WHERE customer_id IN ({marks})", scope)  # under --add the scope has no customer row: only orphans go
+            db.execute(f"DELETE FROM customers WHERE id IN ({marks})", scope)
+            for t in ("voice_consent", "dob_failure_log", "otp", "voice_optout", "card_orders", "call_tries"):  # stale state must not attach to the re-seeded person; only the scope
                 if t in tables:
-                    db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", IDS)
-            for cid, label, dob, cards in _plan():
+                    db.execute(f"DELETE FROM {t} WHERE customer_id IN ({marks})", scope)
+            plan = [p for p in _PLAN if p[0] in scope]
+            labels = {label for _, label, _ in plan}
+            # shortcut: read then write is two lock holds; fine for a one-shot container, lock across both if two seeds can race
+            kept = [e for e in _old_entries(out_path) if len(e) < 2 or e[1] not in labels]  # other callers' credentials survive
+            for cid, label, cards in plan:
+                dob = _random_dob()
                 pin, salt = f"{secrets.randbelow(10000):04d}", secrets.token_bytes(16)
                 db.execute("INSERT INTO customers(id,salt,pin_hash,failures,contact) VALUES(?,?,?,0,?)", (cid, salt, _scrypt(pin, salt), DEMO_CONTACTS[cid]))
                 entries += [("customer-id", label, cid), ("pin", label, pin)]
@@ -112,7 +128,7 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, env=os.enviro
                     entries.append(("card-last4", label, last4))
                 stored = store_dob(db, cid, DECOY_DOB if cid == "C2002" else dob, pepper)
                 entries.append(("dob", label, dob if stored or cid != "C2002" else "no DOB pepper"))
-            write_section(Path(out_path), "callers", entries)  # SeedFileError propagates (path-free text); the DB commits only after the file is written
+            write_section(Path(out_path), "callers", kept + entries)  # SeedFileError propagates (path-free text); the DB commits only after the file is written
             db.execute("COMMIT")
         except BaseException:
             if db.in_transaction:
@@ -128,10 +144,16 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m synapse.callstate seed-callers")
     ap.add_argument("--out", required=True)
     ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
-    ap.add_argument("--reset", action="store_true")
+    ap.add_argument("--reset", action="store_true", help="replace C2001..C2003 (with --all: every demo caller)")
+    ap.add_argument("--all", action="store_true", help="with --reset: replace every demo caller, the fresh C2004..C2006 too")
+    ap.add_argument("--add", action="store_true", help="seed only the demo callers that do not exist yet; replaces nothing")
     a = ap.parse_args(argv)
+    if a.add and (a.reset or a.all):
+        ap.error("--add cannot be combined with --reset or --all")
+    if a.all and not a.reset:
+        ap.error("--all needs --reset")
     try:
-        reseeded = seed_demo(a.db, a.out, reset=a.reset)
+        reseeded = seed_demo(a.db, a.out, reset=a.reset, add=a.add, all_ids=a.all)
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1

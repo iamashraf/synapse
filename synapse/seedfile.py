@@ -234,6 +234,16 @@ def read_section_names(path: Path) -> list[str]:
         os.close(fd)
 
 
+def read_section(path: Path, name: str) -> list[tuple[str, ...]]:
+    """The section's entries as (kind, name, secret) tuples; [] when the section is absent."""
+    fd = _open(path, create=False)
+    try:
+        raw = next((r for n, r in _split(_read(fd)) if n == name), "")
+    finally:
+        os.close(fd)
+    return [tuple(line.split("\t")) for line in raw.splitlines()[1:] if line]
+
+
 def forget(path: Path) -> str:
     """Overwrite with zero bytes, truncate, then unlink. Returns "removed", "truncated" (a bind mount cannot be
     unlinked) or "absent". Never anything from the file."""

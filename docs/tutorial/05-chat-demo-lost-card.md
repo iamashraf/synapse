@@ -9,6 +9,7 @@ This is the main demo. A caller chats on the lost-card line, proves who they are
 | C2001 | Verified-card customer. Its card is already frozen from earlier tests, so the freeze step answers "already frozen" |
 | C2003 | Verified-card customer for a fresh run |
 | C2002 | Decoy. Its stored date of birth never matches, so verification must fail |
+| C2004 to C2006 | Fresh callers, each for one run that needs an unused caller (see [reseed the demo callers](../../demos/reseed-demo-callers.md#fresh-callers-c2004-to-c2006)) |
 
 Each customer's date of birth and the demo phone code come from the seed (see [section 4](04-accounts-and-roles.md)).
 

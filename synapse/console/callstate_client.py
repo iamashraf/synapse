@@ -80,7 +80,7 @@ class CallState(Protocol):
     async def events(self, after: int | None = None, limit: int = 200) -> dict: ...
     async def reload_flows(self) -> dict: ...
     async def adopted(self) -> dict: ...
-    async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict: ...
+    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None, staff_id: str | None = None) -> dict: ...
     async def simulator(self) -> dict: ...
     async def monitor(self) -> dict: ...
     async def forget_customer(self, customer_id: str) -> dict: ...
@@ -115,12 +115,15 @@ class HttpCallState:
         self._token = value if len(value) >= MIN_SECRET else None
 
     async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False,
-                    user: str | None = None, body: dict | None = None, role: str | None = None) -> dict | None:
+                    user: str | None = None, body: dict | None = None, role: str | None = None,
+                    staff_id: str | None = None) -> dict | None:
         for attempt in (0, 1):
             token = self._token
             if token is None:
                 raise NotConfigured("missing")
             extra = {STAFF_USER_HEADER: user} if user is not None else {}
+            if staff_id is not None:
+                extra["X-Staff-Id"] = staff_id  # the stable id, for call-state's audit rows; the user name above stays the key
             if role is not None:
                 extra["X-Staff-Role"] = role  # the console vouches for the role it just authorised, like the user
             try:
@@ -178,9 +181,10 @@ class HttpCallState:
     async def adopted(self) -> dict:
         return await self._call("GET", "/staff/flows/adopted")
 
-    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None) -> dict:
+    async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None,
+                   staff_id: str | None = None) -> dict:
         """An agent-desk /staff route on behalf of `user` (the signed-in console user, which only the gateway vouches for)."""
-        return await self._call(method, path, user=user, body=body, role=role)
+        return await self._call(method, path, user=user, body=body, role=role, staff_id=staff_id)
 
     async def simulator(self) -> dict:
         """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""

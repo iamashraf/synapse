@@ -37,7 +37,7 @@ REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "
 
 class AuditWriter(Protocol):
     def write(self, actor: int | str | None, action: str, resource: str, outcome: str,
-              call_id: str | None = None, reason: str | None = None) -> None: ...
+              call_id: str | None = None, reason: str | None = None, role: str | None = None) -> None: ...
 
 
 class JsonlAudit:
@@ -46,12 +46,14 @@ class JsonlAudit:
     def __init__(self, path: Path, clock, max_bytes: int | None = None):
         self.path, self.clock, self.max_bytes, self._lock = Path(path), clock, max_bytes, threading.Lock()
 
-    def write(self, actor, action, resource, outcome, call_id=None, reason=None) -> None:
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None) -> None:
         if reason is not None and reason not in REASONS:
             raise ValueError("reason must be one of the closed codes")
         ts = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-        line = json.dumps({"ts": ts, "actor": actor, "action": action, "resource": resource, "outcome": outcome,
-                           "call_id": call_id, "reason": reason}, sort_keys=True, separators=(",", ":")) + "\n"
+        row = {"ts": ts, "actor": actor, "action": action, "resource": resource, "outcome": outcome, "call_id": call_id, "reason": reason}
+        if role:  # the acting user's role when the route is a staff step; absent on older rows
+            row["role"] = role
+        line = json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
         with self._lock:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)  # a directory made here is owner-only
             if self.max_bytes and self.path.exists() and self.path.stat().st_size >= self.max_bytes:

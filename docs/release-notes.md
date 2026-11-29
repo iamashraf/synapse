@@ -2,6 +2,20 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Audit traceability fields (branch `audit-traceability`)
+
+Call-state's `audit.jsonl` rows gain fields. Existing fields are unchanged, so old readers keep working.
+
+| Row | New fields |
+|---|---|
+| Staff step (`staff.*`, console `/api/agent`) | `staff_id` (stable id), `staff_user` (sign-in name), `staff_role`, and `call_id` for accept, transfer and hand-back (looked up from the escalation). The chain row names the staff id and role on every staff route |
+| Console audit row (agent desk, reviews, studio) | `role` |
+| Any row a worker request writes | `acting_agent` (the specialist active then; `agent` stays the certificate name), `prompt` (`agent/vNNN`), `prompt_sha256`, `system_sha256`, `flow_version` (`name@vNNN`) |
+| `guard_flag` lock | `rules` (closed guard rule ids), `policy_sha256` |
+| `tool_refused` (new) | worker-made refusal, reason `call locked`, `turn` |
+
+`audit.jsonl` is now created mode 0600, and an existing file is set to 0600 at start. Customer ids are still written in clear. The worker does not send `rules`, `refused` or `turn` until its guard-flag call is updated.
+
 ## Studio bundle reaches callers (branch `feat/studio-wiring`)
 
 A live studio flow, binding or agent now reaches new calls within seconds (ADR 0155, amends 0154). Not verified on a live stack.

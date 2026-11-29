@@ -69,10 +69,10 @@ def _ctx(request: Request) -> Ctx:
     return request.app.state.ctx
 
 
-def audit(ctx: Ctx, actor, action, resource, outcome, reason=None, call_id=None) -> None:
+def audit(ctx: Ctx, actor, action, resource, outcome, reason=None, call_id=None, role=None) -> None:
     """Write one audit row. A failed write fails the request closed: 503, nothing else happens."""
     try:
-        ctx.audit.write(actor, action, resource, outcome, call_id=call_id, reason=reason)
+        ctx.audit.write(actor, action, resource, outcome, call_id=call_id, reason=reason, **({"role": role} if role else {}))
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         raise ApiError(503, "audit_unavailable", "The request cannot be recorded right now.") from None

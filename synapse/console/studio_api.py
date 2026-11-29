@@ -61,7 +61,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
             raise ApiError(503, "dependency_down", "The builder assistant is not available right now.") from None
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
-            ctx.audit.write(who.user.id, audited, request.url.path, outcome, reason=str(res.status_code))
+            ctx.audit.write(who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=who.user.role)
         except Exception as e:  # best effort: the studio has already acted
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -282,7 +282,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
                 raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
             outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
             try:
-                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code))
+                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=who.user.role)
             except Exception as e:  # best effort: the studio has already acted
                 log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
             if res.status_code >= 400:

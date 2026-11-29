@@ -19,7 +19,8 @@ type Guard = <T>(action: () => Promise<T>) => Promise<T>;
 const GuardContext = createContext<Guard | null>(null);
 
 /**
- * Runs an action; when the server answers step_up_required, asks for the password and runs it once more.
+ * Runs an action; when the server answers step_up_required, asks for the password for that exact request (its
+ * `challenge`) and runs it once more. The grant pays for that one request only (synapse/console/stepup.py).
  * A second step_up_required is the action's error: there is no second dialog.
  */
 export function useGuard(): Guard {
@@ -28,7 +29,12 @@ export function useGuard(): Guard {
   return guard;
 }
 
-interface Pending { readonly resolve: () => void; readonly reject: (error: unknown) => void }
+interface Pending { readonly challenge: string; readonly resolve: () => void; readonly reject: (error: unknown) => void }
+
+const challengeOf = (error: unknown) => {
+  const c = isApiError(error) && error.code === 'step_up_required' ? error.details?.['challenge'] : undefined;
+  return typeof c === 'string' ? c : undefined;
+};
 
 export function StepUpProvider({ children }: { readonly children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -36,8 +42,9 @@ export function StepUpProvider({ children }: { readonly children: ReactNode }) {
     try {
       return await action();
     } catch (error) {
-      if (!(isApiError(error) && error.code === 'step_up_required')) throw error;
-      await new Promise<void>((resolve, reject) => { setPending({ resolve, reject }); });
+      const challenge = challengeOf(error);
+      if (challenge === undefined) throw error;
+      await new Promise<void>((resolve, reject) => { setPending({ challenge, resolve, reject }); });
       return action();
     }
   }, []);
@@ -46,6 +53,7 @@ export function StepUpProvider({ children }: { readonly children: ReactNode }) {
       {children}
       <StepUpDialog
         open={pending !== null}
+        challenge={pending?.challenge ?? ''}
         onDone={() => { pending?.resolve(); setPending(null); }}
         onCancel={() => { pending?.reject(new StepUpCancelled()); setPending(null); }}
       />
@@ -53,18 +61,20 @@ export function StepUpProvider({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function StepUpDialog({ open, onDone, onCancel }: { readonly open: boolean; readonly onDone: () => void; readonly onCancel: () => void }) {
+function StepUpDialog({ open, challenge, onDone, onCancel }: {
+  readonly open: boolean; readonly challenge: string; readonly onDone: () => void; readonly onCancel: () => void;
+}) {
   return (
     <Dialog open={open} onClose={onCancel} title={m.title}>
-      <StepUpForm onDone={onDone} onCancel={onCancel} />
+      <StepUpForm challenge={challenge} onDone={onDone} onCancel={onCancel} />
     </Dialog>
   );
 }
 
 /** Mounts with the dialog, so the password never outlives it. */
-function StepUpForm({ onDone, onCancel }: { readonly onDone: () => void; readonly onCancel: () => void }) {
+function StepUpForm({ challenge, onDone, onCancel }: { readonly challenge: string; readonly onDone: () => void; readonly onCancel: () => void }) {
   const [password, setPassword] = useState('');
-  const check = useMutation({ mutationFn: () => request(studioEndpoints.stepUp, { body: { password } }), onSuccess: onDone });
+  const check = useMutation({ mutationFn: () => request(studioEndpoints.stepUp, { body: { password, challenge } }), onSuccess: onDone });
   const status = isApiError(check.error) ? check.error.status : undefined;
   const error = !check.isError ? undefined : status === 401 ? m.wrong : status === 429 ? m.throttled : m.failed;
   return (

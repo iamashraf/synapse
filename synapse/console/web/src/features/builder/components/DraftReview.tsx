@@ -1,16 +1,17 @@
 import { useId } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, ErrorState, Pill, SkeletonRows, UntrustedText } from '@/ui';
+import { Banner, Button, ErrorState, Link, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { messages } from '../messages';
 import { useDraft, useSubmitDraft } from '../queries';
 
 const m = messages.review;
 
-/** The whole saved draft, checked or not, and the one lifecycle step the console serves: submit it as a candidate. */
+/** The whole saved draft, checked or not, and the first lifecycle step: submit it as a candidate. The rest is in Workflows. */
 export function DraftReview({ kind, name }: { readonly kind: string; readonly name: string }) {
   const draft = useDraft(kind, name);
   const submit = useSubmitDraft(kind, name);
   const head = useId();
+  const workflow = <Link to={`/workflows/${kind}/${name}`}>{m.openWorkflow}</Link>;
 
   const failed = (e: unknown) => {
     const s = isApiError(e) ? e.status : undefined;
@@ -34,9 +35,9 @@ export function DraftReview({ kind, name }: { readonly kind: string; readonly na
         <pre className="builder-draft-body xs" tabIndex={0} aria-label={m.bodyLabel}><UntrustedText text={JSON.stringify(d.body, null, 2)} /></pre>
         <p className="sm muted">{m.gate}</p>
         {submit.data ? (
-          <Banner tone="verified" title={m.submitted(submit.data.version)}>{m.notLive}</Banner>
+          <Banner tone="verified" title={m.submitted(submit.data.version)}>{m.notLive} {workflow}</Banner>
         ) : d.waitingVersion !== null ? (
-          <Banner tone="unverified" title={m.waiting(d.waitingVersion)}>{m.notLive}</Banner>
+          <Banner tone="unverified" title={m.waiting(d.waitingVersion)}>{m.notLive} {workflow}</Banner>
         ) : (
           <div className="row">
             <Button variant="primary" loading={submit.isPending} onClick={() => { submit.mutate(d.rev); }}>{submit.isPending ? m.submitting : m.submit}</Button>

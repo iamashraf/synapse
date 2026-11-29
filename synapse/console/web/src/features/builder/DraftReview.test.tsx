@@ -31,7 +31,7 @@ describe('draft review', () => {
     expect(await within(review).findByText('Revision 4')).toBeTruthy();
     expect(within(review).getByText('Not checked yet')).toBeTruthy();
     expect(within(review).getByText(/freeze_card/)).toBeTruthy();
-    expect(within(review).getByText(/Approving and activating it is not in the console yet/)).toBeTruthy();
+    expect(within(review).getByText(/A change that raises risk also needs a second admin/)).toBeTruthy();
   });
 
   it('submits the draft as a candidate with a click and says it is not live', { timeout: 15000 }, async () => {

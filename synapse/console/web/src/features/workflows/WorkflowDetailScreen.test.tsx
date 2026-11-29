@@ -241,7 +241,7 @@ describe('workflow detail: each step sends the right request', () => {
     await open();
     setTransport(async (r) => {
       const answer = await workflowsLayer(r);
-      if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.stepUpFresh = false; // the stamp does not hold
+      if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.grant = null; // the grant does not hold
       return answer ?? fixtureTransport(r);
     });
     await choose(user, 'v2', 'Promote to live');
@@ -251,6 +251,58 @@ describe('workflow detail: each step sends the right request', () => {
     expect(await within(dialog).findByText('The password check did not hold. Try the step again.')).toBeTruthy();
     expect(posts('/versions/v002/promote/live')).toHaveLength(2);
     expect(screen.queryByRole('dialog', { name: 'Confirm it is you' })).toBeNull();
+  });
+});
+
+describe('workflow detail: a high-risk change needs a second admin', () => {
+  const FREEZE = '/workflows/flow/card_freeze';
+  const sha = (v: number) => fixtureControl.objects.find((o) => o.name === 'card_freeze')?.versions[v - 1]?.sha256 ?? '';
+
+  it('blocks Promote to live until a second admin approves, then approves with the password for that one request', async () => {
+    const user = userEvent.setup();
+    await open(FREEZE);
+    let m = await menu(user, 'v1');
+    expect(within(m).getByRole('menuitem', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(m).getByText(/A second admin must approve it first/)).toBeTruthy();
+    await user.click(within(m).getByRole('menuitem', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Approve v1?' });
+    expect(within(dialog).getByText(/Your name is recorded/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await stepUp(user);
+    expect(await screen.findByText('v1 is approved. It can be promoted to live.')).toBeTruthy();
+    const calls = posts('/versions/v001/approve');
+    expect(calls.map((c) => c.headers['If-Match'])).toEqual([`"${sha(1)}"`, `"${sha(1)}"`]);
+    expect(fixtureControl.grant).toBeNull();
+    m = await menu(user, 'v1');
+    expect(within(m).getByRole('menuitem', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBeNull();
+    expect(within(m).getByRole('menuitem', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(m).getByText('Already approved')).toBeTruthy();
+  });
+
+  it('never lets the author approve their own change, saying why', async () => {
+    const user = userEvent.setup();
+    await open(FREEZE);
+    const m = await menu(user, 'v2');
+    expect(within(m).getByRole('menuitem', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(m).getByText(/You wrote part of this change/)).toBeTruthy();
+  });
+
+  it('shows no Approve step for a low-risk change', async () => {
+    const user = userEvent.setup();
+    await open();
+    expect(items(await menu(user, 'v2'))).not.toContain('Approve');
+  });
+
+  it('asks for the password again for the next step: a grant pays for one request', async () => {
+    const user = userEvent.setup();
+    await open();
+    await choose(user, 'v2', 'Promote to live');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Promote v2 to live?' })).getByRole('button', { name: 'Promote to live' }));
+    await stepUp(user);
+    expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
+    await choose(user, 'v2', 'Disable');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Disable v2?' })).getByRole('button', { name: 'Disable' }));
+    expect(await screen.findByRole('dialog', { name: 'Confirm it is you' })).toBeTruthy();
   });
 });
 
@@ -268,6 +320,8 @@ describe('the problem banner', () => {
     ['lock_stale', /no longer current/],
     ['revalidate', /no longer valid/],
     ['state', /not in the right state/],
+    ['second_approver', /A second admin, who did not write it, must approve it/],
+    ['self_approval', /you cannot approve it/],
     ['something_new', /does not know yet/],
   ] as const)('says %s in plain words', (refusal, text) => {
     show(conflict(refusal));

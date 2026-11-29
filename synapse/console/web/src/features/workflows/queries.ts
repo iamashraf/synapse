@@ -29,6 +29,8 @@ const version = object({
   version: str, sha256: str, state: str, parent: optional(str),
   retiredReason: field('retired_reason', optional(str)), disabled: bool, regate: bool,
   createdBy: field('created_by', str), createdAt: field('created_at', str),
+  /** A candidate only: what the release rule needs. `mine`: the viewer wrote part of it, so cannot be the second person. */
+  approval: optional(object({ needed: bool, ok: bool, missing: arrayOf(str), mine: bool })),
 });
 const draft = object({
   rev: num, updatedBy: field('updated_by', str), updatedAt: field('updated_at', str),
@@ -54,7 +56,7 @@ const history = object({
 });
 const impact = object({ agent: str, flows: arrayOf(object({ name: str, version: str, state: str })) });
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
-const stepUp = object({ freshForSeconds: field('fresh_for_seconds', num) });
+const stepUp = object({ expiresInSeconds: field('expires_in_seconds', num) });
 
 export type Summary = ReturnType<typeof summary>;
 export type Detail = ReturnType<typeof detail>;
@@ -82,13 +84,14 @@ export const studioEndpoints = {
   runGate: ep<`${typeof V}/gate`, { readonly confirm: true }, Gate>('studioRunGate', 'POST', `${V}/gate`, gate),
   promoteTest: ep<`${typeof V}/promote/test`, never, Version>('studioPromoteTest', 'POST', `${V}/promote/test`, version),
   promoteLive: ep<`${typeof V}/promote/live`, never, Version>('studioPromoteLive', 'POST', `${V}/promote/live`, version),
+  approve: ep<`${typeof V}/approve`, never, Version>('studioApprove', 'POST', `${V}/approve`, version),
   rollback: ep<`${typeof B}/rollback`, { readonly to: string }, Version>('studioRollback', 'POST', `${B}/rollback`, version),
   retire: ep<`${typeof V}/retire`, { readonly reason_code: Reason }, Version>('studioRetire', 'POST', `${V}/retire`, version),
   disable: ep<`${typeof V}/disable`, { readonly reason_code: Reason }, Version>('studioDisable', 'POST', `${V}/disable`, version),
   history: ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, PAGE),
   kill: ep<'/api/studio/kill-switch', never, ReturnType<typeof kill>>('studioKill', 'GET', '/api/studio/kill-switch', kill),
   setKill: ep<'/api/studio/kill-switch', { readonly on: boolean; readonly reason_code: Reason }, ReturnType<typeof kill>>('studioSetKill', 'PUT', '/api/studio/kill-switch', kill),
-  stepUp: ep<'/api/studio/stepup', { readonly password: string }, ReturnType<typeof stepUp>>('studioStepUp', 'POST', '/api/studio/stepup', stepUp),
+  stepUp: ep<'/api/studio/stepup', { readonly password: string; readonly challenge: string }, ReturnType<typeof stepUp>>('studioStepUp', 'POST', '/api/studio/stepup', stepUp),
 } as const;
 
 const q = (value: string) => encodeURIComponent(value);

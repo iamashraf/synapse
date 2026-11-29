@@ -312,3 +312,9 @@ def system_prompt(agent: str, version: str | None = None, root: Path = PROMPTS_R
         if system_sha256(prompt) != recorded:
             raise ValueError(f"{agent}/{version}: files changed while loading")
     return prompt
+
+
+def prompt_pin(agent: str, root: Path = PROMPTS_ROOT) -> dict[str, str]:
+    """The ids that tie a trace or an audit row to the exact registry entry: id, version and sha of the system text, never the text."""
+    p = system_prompt(agent, root=root)
+    return {"prompt_id": agent, "prompt_version": p.version, "prompt_sha256": system_sha256(p)}

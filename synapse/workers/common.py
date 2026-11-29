@@ -23,7 +23,7 @@ from synapse.usage import UsageLedger
 from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
+from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
 from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
@@ -895,14 +895,28 @@ def job_call(ctx) -> tuple[str, str] | None:
         return None
 
 
+def job_pins(proc, agent: str) -> dict[str, str]:
+    """The prompt id, version and sha of the agent on the call (read once per agent: a call's process never sees a new version),
+    and the flow@version when a flow runs it."""
+    cache = proc.userdata.setdefault("prompt_pins", {})
+    if agent not in cache:
+        from synapse.prompts import prompt_pin
+        pin = prompt_pin(agent)
+        cache[agent] = {"synapse.prompt.id": pin["prompt_id"], "synapse.prompt.version": pin["prompt_version"],
+                        "synapse.prompt.sha": pin["prompt_sha256"]}
+    flow = proc.userdata.get("synapse_flow")
+    return cache[agent] | ({"synapse.flow": flow} if flow else {})
+
+
 def setup_tracing(proc) -> None:
     otel.setup("agent", global_meter=True)  # this job process's own metrics and logs; its spans go through export_spans below
     provider = make_provider("synapse-worker")
     if provider is None:
         return
-    provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False))))
+    provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False)), lambda agent: job_pins(proc, agent)))
     otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)  # explicit: transcript text is wanted in Langfuse
+    use_moments(provider)  # handoff, turn.cost, tool.call, filler: no global provider exists for them
     proc.userdata["tracer_provider"] = provider
 
 

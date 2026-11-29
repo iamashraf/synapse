@@ -20,7 +20,7 @@ from synapse.providers.factory import make_livekit_llm
 from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
-from synapse.tracing import emit_span
+from synapse.tracing import emit_span, make_provider
 from synapse.workers import fixed_audio, lines, pace, studio_agent
 from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
@@ -630,7 +630,8 @@ def main() -> None:
     threading.Thread(target=fixed_audio.warm_retrying, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
     # post-call facts (ADR 0100): one thread here, never in a call's process; off without the job token file or the role
     from synapse.memory import extract
-    extract.start()
+    provider = make_provider("synapse-worker-main")  # this process has no tracer of its own: memory.extract runs here
+    extract.start(tracer=provider.get_tracer("synapse.memory") if provider else None)
     cli.run_app(server)
 
 

@@ -6,6 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from synapse import specialists
+from synapse.guard.fixed_lines import CHAT_VERIFY
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
@@ -300,13 +301,7 @@ _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply i
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
 # the only text the chat verification gate says or posts (workers/chat_verify.py); HELD is what the transcript shows for a secret
 CHAT.VERIFY = SimpleNamespace(
-    ASK_ID="To check who you are, please type your customer ID (it starts with C).",
-    ASK_DOB="Thanks. Now please type your date of birth, for example 3 June 1975.",
-    ASK_CODE="I've sent a 6-digit code to the demo phone panel. Please type it here.",
-    ID_RETRY="I couldn't read that. Please type your customer ID again (C and four digits).",
-    DOB_RETRY="That didn't match. Please type your date of birth once more.",
-    CODE_RETRY="That code didn't match. Please type it again.",
-    CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
+    **CHAT_VERIFY,
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
     DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",  # not SYSTEMS_DOWN: a chat call has no keypad here
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})

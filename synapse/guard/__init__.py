@@ -9,6 +9,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns
+from synapse.guard.fixed_lines import FIXED
 
 SOURCES = {"caller_speech", "memory", "tool_result", "call_record", "admin_text", "admin_paste", "studio_definition",
            "document_excerpt"}
@@ -400,4 +401,6 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False) 
         strict = bool(call_id) and cue_state.step(call_id, text)
     except Exception:  # unknown state: mask (fail closed); nothing about the text is logged
         strict = True
+    if text in FIXED:  # the assistant's own fixed line: its numbers are examples (the cue above still ran, so the caller's next line stays strict)
+        return text
     return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict))

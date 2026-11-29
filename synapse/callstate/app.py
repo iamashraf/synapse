@@ -44,7 +44,8 @@ from synapse.callstate.staff_auth import read_token
 from synapse.providers.config import ConfigError
 from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
-from synapse.guard import cue_state
+from synapse.guard import RULE_IDS as GUARD_RULE_IDS, cue_state
+from synapse.policy.rules import policy_sha256
 from synapse.guard.floor import Profile as GuardProfile
 from synapse.guard.profile import RUNTIME as RUNTIME_GUARD
 from synapse.demo_secrets import DEMO_DOBS
@@ -84,11 +85,13 @@ from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
-from synapse.prompts.registry import PROMPTS_ROOT
+from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
+
 from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
 from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
+WORKER_REFUSALS = {"call_locked": "call locked"}  # closed list of refusals the worker may report: wire code -> audit reason
 MAX_FAILURES = 3
 PIN_LOCK_DECAY = 86400.0  # wall-clock seconds after the last wrong PIN that the keypad lock and its count end
 VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the customer gateway tells it from a missing peer identity by this text
@@ -760,6 +763,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     dispatcher = dispatcher or LiveKitDispatcher(lk_key, lk_secret)
     audit_path = Path(audit_path or os.environ.get("AUDIT_LOG", "results/audit.jsonl"))
     audit_path.parent.mkdir(parents=True, exist_ok=True)
+    if audit_path.exists():
+        audit_path.chmod(0o600)  # customer ids sit in clear: owner-only, also for a file an older version made 0644
     if hop_limit is None:
         hop_limit = env_setting("HANDOFF_HOP_LIMIT", "6", int, 1)
     elif hop_limit < 1:
@@ -973,7 +978,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None, customer_class=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
@@ -989,6 +994,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["customer_class"] = customer_class
         if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
             row["agent"] = who
+            if (acting := getattr(call.get("record"), "active", None)) and isinstance(acting, str):  # the specialist active now; `agent` stays the certificate's name
+                row["acting_agent"] = acting
+                row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or {})  # prompt id/version + hashes, never text
+                if (fl := call.get("flow")) and fl.get("name"):
+                    row["flow_version"] = f"{fl['name']}@{fl['version']}"
+        if rules:  # the guard's closed rule ids that fired (never the caller's text)
+            row["rules"] = rules
+        if policy:
+            row["policy_sha256"] = policy
+        if turn is not None:
+            row["turn"] = turn
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
@@ -1001,7 +1017,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         write_rows([row])
 
     def write_rows(rows):
-        with lock, audit_path.open("a") as f:
+        with lock, os.fdopen(os.open(audit_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
             f.writelines(json.dumps(r) + "\n" for r in rows if isinstance(r, dict))
         for r in rows:  # chain rows held with the legacy ones; the act is committed, so a failed write degrades the chain and raises nothing
             if not isinstance(r, dict) and audit_chain is not None:
@@ -2240,17 +2256,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         try:  # lenient on purpose: a malformed body must never skip the lock. Only the exact word "injection" counts; nothing else is kept or echoed
             raw = await request.json()
             kind = "injection" if isinstance(raw, dict) and raw.get("kind") == "injection" else "other"
+            rules = sorted({r for r in raw.get("rules", []) if isinstance(r, str) and r in GUARD_RULE_IDS}) if isinstance(raw, dict) and isinstance(raw.get("rules"), list) else []
+            refused = raw.get("refused") if isinstance(raw, dict) and raw.get("refused") in WORKER_REFUSALS else None  # closed list; anything else is dropped
+            turn = raw.get("turn") if isinstance(raw, dict) and type(raw.get("turn")) is int and 0 <= raw["turn"] < 100_000 else None
         except Exception:
-            kind = "other"
+            kind, rules, refused, turn = "other", [], None, None
         def work():
             eng, agent = getattr(app.state, "escalation", None), None
             with mutate(call_id) as call:
                 # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
                 if call["state"] == "ended":
                     raise HTTPException(409, "call ended")
+                if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
+                    audit(call, "tool_refused", "refused", WORKER_REFUSALS[refused], **{} if turn is None else {"turn": turn})
+                    return
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True
-                    audit(call, "guard_flag", "allowed", "guard lock engaged")
+                    audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
                 if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
                         and not call.get("guard_escalated"):
                     agent = call["record"].active

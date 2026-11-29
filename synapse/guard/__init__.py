@@ -64,6 +64,9 @@ _LOOSE_RULES = [
 ]
 
 
+RULE_IDS = frozenset({"invisible_chars", "encoded_blob"} | {t for t, _ in _RULES} | {t for t, _ in _LOOSE_RULES})  # the closed list a lock may name
+
+
 # shortcut: heuristic screen only; the small classifier model from the spec is deferred until the red-team suite shows what the heuristics miss
 def screen(text: str) -> ScreenResult:
     reasons = []

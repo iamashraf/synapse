@@ -36,6 +36,7 @@ from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
 log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape
+ROLE = re.compile(r"[a-z_]{1,32}")
 HISTORY_LINES, HISTORY_CHARS = 200, 1000  # what a desk shows of a chat at accept: the newest lines, each cut
 HANDLED_PAGE = 20  # rows a page of My calls
 ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
@@ -314,6 +315,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             return x_staff_user
         raise Refused("bad_request")
 
+    def staff_of(request):
+        """Who the console vouched for on this request: the stable staff id, the sign-in name and the role. Only shapes that fit are kept."""
+        h = request.headers
+        ident, name, role = h.get("x-staff-id", ""), h.get("x-staff-user", ""), h.get("x-staff-role", "")
+        return {k: v for k, v, ok in (("staff_id", ident, NAME.fullmatch(ident)), ("staff_user", name, USER.fullmatch(name)),
+                                      ("staff_role", role, ROLE.fullmatch(role))) if ok}
+
     def named(subject, rec):
         """The chain row's subject, with the acting staff member when the route knows them (a Name is lower-case; anything else stays unnamed)."""
         if rec.who and all(NAME.fullmatch(x) for x in rec.who):
@@ -332,6 +340,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
         state = request.scope.get("state", {})
         d, s = state.get("decision"), state.get("subject")
+        if call_id is None and eid and ESC_ID.fullmatch(eid):  # accept, transfer and hand-back name the escalation, never the call: join them
+            try:
+                call_id = eng.store.get(eid).call_id
+            except Exception:
+                call_id = None
         try:
             ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
                             rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
@@ -340,7 +353,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             return  # an audit row that fails its own checks is dropped, never written unchecked
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
                      "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
-                     "resource": ev.resource}])
+                     "resource": ev.resource, **staff_of(request)}])
 
     @contextmanager
     def logged(request, rec):
@@ -371,11 +384,18 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
         state = request.scope.get("state", {})
         rec = Rec(state.get("action", ""))
+        if (who := staff_of(request)) and (who.get("staff_id") or who.get("staff_user")):  # the chain row names the person on every staff route
+            rec.who = (who.get("staff_id") or who["staff_user"].lower(), who.get("staff_role", "none"))
         spec = decider.actions.get(rec.action)
         changing = spec is not None and spec.state_changing and state.get("subject") is not None
 
         def chain(ok, reason):
             if changing:
+                if rec.call_id is None and rec.eid and ESC_ID.fullmatch(rec.eid):
+                    try:
+                        rec.call_id = eng.store.get(rec.eid).call_id
+                    except Exception:
+                        pass
                 decider.outcome(request, named(state["subject"], rec), rec.action, ok=ok, reason=reason, call_id=rec.call_id,
                                 resource_ref=resource(rec.eid))
         try:

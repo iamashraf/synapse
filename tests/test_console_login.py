@@ -33,7 +33,7 @@ class Rows:
         self.rows = []
         self.fail = False
 
-    def write(self, actor, action, resource, outcome, call_id=None, reason=None):
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None):
         if self.fail:
             raise OSError("disk full")
         if reason is not None and reason not in REASONS:  # the real JsonlAudit refuses these too

@@ -203,11 +203,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
                     audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
         if audited:
-            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id)
+            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
         if client is None:
             raise _down(request, who, call_id, "missing", audited or action)
         try:
-            out = await client.desk(method, path, who.user.name, body, role)
+            out = await client.desk(method, path, who.user.name, body, role or who.user.role, who.user.staff_id)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
@@ -300,11 +300,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if client is None:
             raise _down(request, who, None, "missing", TRANSFER, res)
         if not transfers.allow(who.sid):
-            audit(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit")
+            audit(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit", role=who.user.role)
             raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
-        audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok")
+        audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok", role=who.user.role)
         try:
-            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump())
+            raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump(), who.user.role, who.user.staff_id)
             out = TransferOut.model_validate(raw)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
@@ -439,6 +439,6 @@ def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: 
              resource: str | None = None) -> None:
     """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
     try:
-        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason)
+        request.app.state.ctx.audit.write(who.user.id, action, resource or request.url.path, outcome, call_id=call_id, reason=reason, **({"role": who.user.role} if who.user.role else {}))
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

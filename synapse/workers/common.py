@@ -907,9 +907,9 @@ def job_pins(proc, agent: str) -> dict[str, str]:
     cache = proc.userdata.setdefault("prompt_pins", {})
     if agent not in cache:
         from synapse.prompts import prompt_pin
-        pin = prompt_pin(agent)
+        pin = prompt_pin(agent)  # None for a studio-pinned agent: no registry pin to carry
         cache[agent] = {"synapse.prompt.id": pin["prompt_id"], "synapse.prompt.version": pin["prompt_version"],
-                        "synapse.prompt.sha": pin["prompt_sha256"]}
+                        "synapse.prompt.sha": pin["prompt_sha256"]} if pin else {}
     flow = proc.userdata.get("synapse_flow")
     return cache[agent] | ({"synapse.flow": flow} if flow else {})
 

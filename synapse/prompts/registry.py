@@ -314,7 +314,26 @@ def system_prompt(agent: str, version: str | None = None, root: Path = PROMPTS_R
     return prompt
 
 
-def prompt_pin(agent: str, root: Path = PROMPTS_ROOT) -> dict[str, str]:
-    """The ids that tie a trace or an audit row to the exact registry entry: id, version and sha of the system text, never the text."""
-    p = system_prompt(agent, root=root)
-    return {"prompt_id": agent, "prompt_version": p.version, "prompt_sha256": system_sha256(p)}
+_pins: dict = {}
+
+
+def prompt_pin(agent: str, root: Path = PROMPTS_ROOT) -> dict | None:
+    """The audit/trace pin of the prompt an agent runs on now: prompt_id and prompt_version, `prompt` (id/version), the hash of
+    that version file (the join to the registry, since masking rewrites prompt text in traces) and the hash of the composed system
+    text. None for an agent with no active registry entry (a studio-pinned agent) or any fault: a pin never stops a call.
+    Cached until registry.json or shared.md changes."""
+    try:
+        check_names(agent)
+        stamp = ((root / "registry.json").stat().st_mtime_ns, (root / SHARED).stat().st_mtime_ns)
+        if (hit := _pins.get((root, agent))) and hit[0] == stamp:
+            return hit[1]
+        entry = _load(root, frozenset()).agents.get(agent)  # no hash check: the pin reports, the loaders enforce
+        pin = None
+        if entry is not None:
+            version = active_version(agent, entry)
+            vb, _, prompt = _composed(agent, version, root)
+            pin = {"prompt_id": agent, "prompt_version": version, "prompt": f"{agent}/{version}", "prompt_sha256": sha256_hex(vb), "system_sha256": system_sha256(prompt)}
+        _pins[(root, agent)] = (stamp, pin)
+        return pin
+    except (ValueError, OSError):
+        return None

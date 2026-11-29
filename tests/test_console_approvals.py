@@ -80,3 +80,20 @@ def test_a_bad_id_or_body_never_reaches_call_state(cs, path, body):
     a = cs.env.agent
     assert a.post(path, json=body, headers=a.h).status_code in (404, 422)
     assert cs.seen == []
+
+
+def test_call_states_own_refusal_and_coach_answers_reach_the_browser_as_themselves(tmp_path):
+    """Built from call-state's real answers (staff_escalation._fail, the coach route's JSON), not a fake 200."""
+    from synapse.callstate.staff_escalation import _fail
+
+    def handler(req):
+        if req.url.path.endswith("/coach"):
+            return httpx.Response(200, json={"ok": True})
+        r = _fail("conflict")
+        return httpx.Response(r.status_code, content=r.body, headers={"content-type": "application/json"})
+    http = httpx.AsyncClient(base_url=URL, transport=httpx.MockTransport(handler))
+    env = Env(tmp_path, calls=CallsConfig(client=HttpCallState(URL, http, staff_token=SECRET)))
+    a, s = env.agent, env.sup
+    r = a.post(f"/api/approvals/{RID}/claim", json={"version": 1}, headers=a.h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert s.post(f"/api/calls/{CID}/coach", json={"code": "check_in"}, headers=s.h).status_code == 200

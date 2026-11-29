@@ -154,7 +154,10 @@ def test_the_supervisor_coach_route_needs_the_staff_token_the_console_and_the_su
     assert con.post(url, json=body, headers={**H, "X-Staff-Role": "agent"}).status_code == 403
     assert peer_client(app, "observer").post(url, json=body, headers={**H, "X-Staff-Role": "supervisor"}).status_code == 403
     assert con.post(url, json={"code": "free text here"}, headers={**H, "X-Staff-Role": "supervisor"}).status_code == 422
-    assert con.post(url, json=body, headers={**H, "X-Staff-Role": "supervisor"}).status_code == 204
+    r = con.post(url, json=body, headers={**H, "X-Staff-Role": "supervisor"})
+    assert r.status_code == 200 and r.json() == {"ok": True}  # JSON, as the console's client reads it
+    r = con.post(url, json={"code": "check_in"}, headers={**H, "X-Staff-Role": "supervisor"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"  # the console's fixed error body; the why is audited
     row = app.state.store.conn.execute("SELECT kind, code, source FROM hitl_interventions").fetchone()
     assert row == ("coach", CODE, "supervisor")
 
@@ -162,8 +165,8 @@ def test_the_supervisor_coach_route_needs_the_staff_token_the_console_and_the_su
 def test_a_coach_note_is_refused_while_a_review_holds_the_call(world):
     app, _, call, obs, _ = world
     cid = call["call_id"]
-    with app.state.ctx.mutate(cid):
-        hitl.open_review(app.state.store.conn, cid, "order_replacement_card", None, {}, ["agent"], [], 0.0, 1e12, 30)
+    # written straight to the table: through mutate, the invariant would close a review no pending action names
+    hitl.open_review(app.state.store.conn, cid, "order_replacement_card", None, {}, ["agent"], [], 0.0, 1e12, 30)
     r = iv(obs, cid, "coach", code=CODE)
     assert r.status_code == 409 and r.json()["detail"] == "review open"
 

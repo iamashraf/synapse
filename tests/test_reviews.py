@@ -151,7 +151,7 @@ def test_two_claims_at_once_one_wins(tmp_path, monkeypatch):
     [a] = listed(ann)
     assert ann.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).status_code == 200
     r = bob.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]})
-    assert r.status_code == 409 and r.json()["detail"] == "review not claimable"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
     [b] = listed(bob)
     assert bob.post(f"/staff/approvals/{rid}/claim", json={"version": b["version"]}).status_code == 409  # the lease holds
     assert bob.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": b["version"]}).status_code == 409
@@ -175,7 +175,7 @@ def test_a_stale_version_is_refused_and_changes_nothing(tmp_path, monkeypatch):
     con = staff(app)
     a = claimed(app, con, rid)
     r = con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"] - 1})
-    assert r.status_code == 409 and r.json()["detail"] == "review stale"
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
     assert review(c, call, rid)["state"] == "claimed"
     assert act(c, call, "confirm_order_card").status_code == 403
 
@@ -199,8 +199,8 @@ def test_edit_picks_another_of_the_callers_cards_and_the_run_names_it(tmp_path, 
     a = claimed(app, con, rid)
     assert a["options"], "the caller has another eligible card"
     pick = a["options"][0]["card"]
-    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "edit", "version": a["version"], "card": "card-99"}).status_code == 422
-    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"], "card": pick}).status_code == 422
+    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "edit", "version": a["version"], "card": "card-99"}).status_code == 400
+    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"], "card": pick}).status_code == 400
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "edit", "version": a["version"], "card": pick}).status_code == 200
     got = review(c, call, rid)
     assert got["state"] == "edited" and got["card"] == pick and got["kind"]

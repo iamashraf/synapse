@@ -39,6 +39,20 @@ def init(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS hitl_reviews_state ON hitl_reviews(state, call_id)")
 
 
+STAFF_CODE = {400: "bad_request", 403: "forbidden", 404: "conflict", 409: "conflict", 422: "bad_request", 429: "rate_limited",
+              503: "unavailable"}
+
+
+def staff_refusal(e):
+    """A staff route's refusal in the fixed error body the console reads (staff_escalation's codes); the reason stays in the audit."""
+    from fastapi import HTTPException
+
+    from synapse.callstate.staff_escalation import Refused
+    if isinstance(e, HTTPException) and not isinstance(e, Refused) and e.status_code in STAFF_CODE:
+        return Refused(STAFF_CODE[e.status_code])
+    return e
+
+
 # --- interventions
 
 def add_intervention(conn, call_id: str, kind: str, code: str | None, source: str, turn: int | None, at: float) -> int:

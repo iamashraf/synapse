@@ -132,11 +132,15 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
                                "data": {"turn": turn, "verdict": body.verdict, "risk": body.risk}}])
         return Response(status_code=204)
 
-    @r.post("/staff/calls/{call_id}/coach", status_code=204, dependencies=[Depends(auth)])
+    @r.post("/staff/calls/{call_id}/coach", dependencies=[Depends(auth)])
     def staff_coach(call_id: str, body: CoachBody, x_staff_role: str = Header("")):
-        if x_staff_role != "supervisor":  # the console vouches for the role; anything else fails closed
-            raise HTTPException(403, "forbidden")
-        coach(call_id, body.code, "supervisor", None)
-        return Response(status_code=204)
+        """A JSON answer and staff_escalation's error body: the console's client reads both (a 204 or a bare detail is "down")."""
+        try:
+            if x_staff_role != "supervisor":  # the console vouches for the role; anything else fails closed
+                raise HTTPException(403, "forbidden")
+            coach(call_id, body.code, "supervisor", None)
+        except HTTPException as e:
+            raise hitl.staff_refusal(e) from None
+        return {"ok": True}
 
     return r

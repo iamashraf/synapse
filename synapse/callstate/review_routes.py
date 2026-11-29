@@ -9,6 +9,7 @@ decision. call-state holds the record (hitl_reviews) and the gate (run_action); 
 
 Every answer is ids, codes, card kinds and statuses: no caller text, no card number. Nothing ever defaults to approve.
 """
+import functools
 import re
 from typing import Literal
 
@@ -43,6 +44,17 @@ class DecideBody(BaseModel):
 
 
 OUTCOME = {"approve": "approved", "reject": "rejected", "edit": "edited"}
+
+
+def staff_errors(fn):
+    """The desk's routes answer in staff_escalation's fixed error body (the console reads its codes); worker routes keep theirs."""
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except HTTPException as e:
+            raise hitl.staff_refusal(e) from None
+    return run
 
 
 def _label(call_id: str) -> str:
@@ -111,6 +123,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
         return rev
 
     @r.get("/staff/approvals", dependencies=[Depends(auth)])
+    @staff_errors
     def approvals(x_staff_user: str = Header(""), x_staff_role: str = Header("")):
         user, role = who(x_staff_user, x_staff_role)
         for rev in hitl.all_open(bank):  # a lapsed deadline closes here too, so the desk never shows a dead review
@@ -124,6 +137,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
         return {"approvals": out, "server_time": now}
 
     @r.post("/staff/approvals/{rid}/claim", dependencies=[Depends(auth)])
+    @staff_errors
     def claim(rid: str, body: ClaimBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
         user, role = who(x_staff_user, x_staff_role)
         rev = open_one(rid)
@@ -140,6 +154,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
             return view(call, rev, now)
 
     @r.post("/staff/approvals/{rid}/decide", dependencies=[Depends(auth)])
+    @staff_errors
     def decide(rid: str, body: DecideBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
         user, role = who(x_staff_user, x_staff_role)
         rev = open_one(rid)

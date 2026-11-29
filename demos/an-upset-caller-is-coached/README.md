@@ -2,6 +2,8 @@
 
 > Status: CONDITIONAL, not recorded, and blocked by code on main. The spec refuses until the owner's live check passes (`DEMO_OBSERVER_CHECKED=1`). Read "Blocked by code" first.
 
+What main shows today is the [the-observer-reads-the-call](../the-observer-reads-the-call/README.md) demo (a live alert on Alerts, no coach note, no Langfuse score). This package waits for the coach note and the score sink.
+
 The plan's promise: an upset caller's lines are scored by the observer, which gives the AI a fixed coach note, and Langfuse shows it. The video would show a test call's transcript on the supervisor's call page, then the call's Langfuse session with the observer's sentiment score and a coach intervention score. About 1:15, 11 lines, two seats.
 
 ## Blocked by code

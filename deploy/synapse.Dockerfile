@@ -30,14 +30,15 @@ COPY deploy/providers.toml deploy/providers.toml
 # The mount points: a named volume copies its folder's owner (and mode) on first use; without this the volume is root's and the app cannot write.
 # /state, /data/*: call state, console and customer data, the cost summary (compose.demo.yaml), the RAG parameters (console writes, knowledge reads),
 # the fixed-line audio the agent replicas share (compose.yaml). tools-audit (demo overlay): owner-only, writable by app. tools-export (demo overlay): the
-# console (app) writes it, the agent mounts it read-only.
+# console (app) writes it, the agent mounts it read-only. /published: the studio bundle (studio writes, call-state mounts it read-only).
 RUN chmod -R a+rX /app/prompts \
  && mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer \
  && mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/tools-audit \
  && mkdir -p /var/lib/synapse/tools-export && chown app /var/lib/synapse/tools-export \
  && mkdir -p /data/usage && chown app /data/usage \
  && mkdir -p /data/retrieval && chown app /data/retrieval \
- && mkdir -p /data/fixed-audio && chown app /data/fixed-audio
+ && mkdir -p /data/fixed-audio && chown app /data/fixed-audio \
+ && mkdir -p /published && chown app /published
 # set last so a new commit changes only this metadata layer, never the cached ones above
 ARG REVISION=unknown
 ARG SOURCE=unknown

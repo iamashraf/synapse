@@ -302,6 +302,17 @@ secrets_check() {
     m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
     [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
   done
+  d="$SECRETS_DIR/studio/bundle-keys"  # the studio bundle MAC ring (ADR 0155): a 700 folder of 600 key files, ids and modes only
+  if [ -d "$d" ]; then
+    m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
+    [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "studio/bundle-keys" "$m"; rc=1; }
+    for f in "$d"/k*.key; do
+      [ -f "$f" ] || continue
+      mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
+      [ "$mode" = 600 ] || rc=1
+      printf '%-30s mode %s\n' "studio/bundle-keys/${f##*/}" "$mode"
+    done
+  fi
   f="$SECRETS_DIR/demo/customer_peer_token"  # a demo direct bind, not moved to /run/secrets yet (ADR 0110); absent outside the demo
   if [ -f "$f" ]; then
     mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
@@ -630,7 +641,7 @@ reset() {
 # Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
 # instance is shared with other tenants (ADR 0048), so its five volumes are not in SYNAPSE_VOLUMES.
 # tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
-SYNAPSE_VOLUMES="fixed_audio callstate_state knowledge-data callstate-audit studio-data studio-audit console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
+SYNAPSE_VOLUMES="fixed_audio callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
 remove_volumes() {
   for v in "$@"; do
@@ -753,6 +764,19 @@ ensure_studio_secrets() {
   done
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/studio" --if-absent >/dev/null \
     || { echo "could not create the studio audit key" >&2; exit 1; }
+  # the bundle MAC ring (ADR 0155): the studio signs, call-state verifies. Its own folder, never an audit key. Made on every
+  # up, studio profile or not, because call-state bind-mounts it.
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/studio/bundle-keys" --if-absent >/dev/null \
+    || { echo "could not create the studio bundle key" >&2; exit 1; }
+}
+
+# Adds the next bundle key (k0002, ...). Both services bind-mount the folder, so nothing is recreated: the studio signs with
+# the newest key from its next publish (at most 5 s), call-state reads the ring again at each bundle change. Delete an old
+# key file only once a bundle signed by the new key is CURRENT. Prints the new key id only, never key bytes.
+rotate_bundle_key() {
+  ensure_studio_secrets
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/studio/bundle-keys" \
+    || { echo "could not add a studio bundle key" >&2; exit 1; }
 }
 
 # STACK_DEMO=1 only: the HMAC key of the tool-call audit chain (agent writes, console verifies; compose.demo.yaml mounts it read-only). Made once, never printed.
@@ -892,7 +916,7 @@ recreate() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE..." >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | otel | ensure-secrets | secrets-check | rotate-bundle-key | recreate SERVICE... | precheck SERVICE..." >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -911,6 +935,7 @@ case "$cmd" in
   otel) otel "$@" ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;
+  rotate-bundle-key) rotate_bundle_key ;;
   recreate) recreate "$@" ;;
   precheck) RECREATE_PRECHECK=1 recreate "$@" ;;  # recreate's refusals only, nothing written or started (rotate runs it before writing)
   logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;

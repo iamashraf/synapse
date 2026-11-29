@@ -10,7 +10,7 @@ Three seats in turn, narrated, about 2.5 to 3 minutes: 27 lines (about 130 s wit
 
 | Seat | Who | Video |
 |---|---|---|
-| customer | Caller page, Ana Demo (C2001), chat 1 | `customer.webm` |
+| customer | Caller page, Fay Demo (C2006), chat 1 | `customer.webm` |
 | customer2 | A fresh browser, the same customer, chat 2 | `customer2.webm` |
 | supervisor | Console call page, the supervisor role | `supervisor.webm` |
 
@@ -35,7 +35,7 @@ No product screen shows memory, so the video narrates none of it. Between chat 1
 |---|---|---|
 | "still queued: the extractor is not running" | The job exists, nobody claims it | Check the agent log for `memory extraction off`; fix the token or the `memory.extract` role |
 | "no fact was written ... and no job is queued" | The transcript was not saved, the fence was up, or the model proposed no fact | Check the fence time, then the memory log |
-| "already holds this fact" | A `memory.dup` row | Erase C2001, wait an hour, retake |
+| "already holds this fact" | A `memory.dup` row | Erase C2006, wait an hour, retake |
 
 ## What it does not show
 
@@ -52,9 +52,12 @@ No product screen shows memory, so the video narrates none of it. Between chat 1
 
 ## Owner steps and take order
 
-1. Note the time T of the last erase of C2001. The take must start after T + 60 minutes: an erase fences that customer's memory writes for one hour. The spec reads the fence and refuses with the time to come back.
-2. C2001 must hold no memory facts (the spec counts them, never reads them). A fact from an earlier take, or from a voice take such as `chat-becomes-a-call` after the fence lifted, makes it refuse.
-3. After the take is accepted: erase C2001 on `/admin/privacy`, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh`, so "large print" does not reach later takes. The erase also deletes the voiceprint; the reseed re-enrols it.
+The persona is Fay Demo (C2006), a fresh caller: one debit and one credit card, no voiceprint, no memory. This demo uses it first and `one-unscripted-call` next (plan, caller-id budget). `DEMO_PERSONA` picks another seeded caller.
+
+1. C2006 must exist on the live bank: `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh add-callers` once (a second run is a no-op), then recreate console ([reseed](../reseed-demo-callers.md#fresh-callers-c2004-to-c2006)).
+2. No wait is needed if C2006 was never erased. After an erase (the cycle start, or a retake), the take must start 60 minutes later: an erase fences that customer's memory writes for one hour. The spec reads the fence and refuses with the time to come back.
+3. C2006 must hold no memory facts (the spec counts them, never reads them). Any earlier verified chat or call as C2006 may have left one, and then the spec refuses.
+4. After the take is accepted: C2006 is used up (it now holds "large print"). Do not reset it before `one-unscripted-call` (OS01), which uses C2006 next. To reset it: erase C2006 on `/admin/privacy`, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all` (it resets all six callers with new credentials; a plain reseed never touches C2004 to C2006). C2006 has no voiceprint, so nothing is re-enrolled.
 
 A retake costs an erase and an hour.
 
@@ -63,7 +66,7 @@ A retake costs an erase and an hour.
 | Change | Lasts | Cleanup |
 |---|---|---|
 | Two chat records and their transcripts | For good | None |
-| Memory for C2001: two episodes, one or more facts | 90 days | Owner step 3 |
+| Memory for C2006: two episodes, one or more facts | 90 days | Owner step 4 |
 | Call page views (audit rows) | For good | None |
 | Model calls: about 6 replies, one extraction | | Book them in the demo spend ledger |
 
@@ -90,3 +93,5 @@ From a git worktree, set `DEMO_CALLERS`, `DEMO_ROSTER` and `DEMO_STACK_DIR` to t
 - Recall reaching the specialist in time (fetched in the background once verified) and the reply naming it.
 - The console transcript showing "[customer ID withheld]" and "[date of birth withheld]" as the customer page does.
 - The mux dropping the customer seat's still tail on "Chat ended".
+- C2006 present on the live bank (`add-callers` run) and listed in the console's `CONSOLE_SIM_CUSTOMERS`.
+- The balance reply naming a figure. The bank seeds customers and cards only, so a reply may read "zero pounds"; the spec's `BALANCE` check needs a digit or a currency sign and a digit, and would stop the take on words alone.

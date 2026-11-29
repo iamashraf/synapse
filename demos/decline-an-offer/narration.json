@@ -1,0 +1,17 @@
+[
+  {"id": "cold-1", "text": "When one agent declines a chat, the next Ready agent gets it. A missed offer sets Away.", "caption": "Decline, then the next agent"},
+  {"id": "title", "text": "This is Decline an offer. The bank, its customers and its staff are made up.", "caption": "Demo data"},
+  {"id": "seat-1", "text": "First, one agent's desk. A customer is already waiting for a person.", "caption": "Agent one's desk"},
+  {"id": "away", "text": "This agent is away.", "caption": "Away"},
+  {"id": "ready", "text": "They press Ready.", "caption": "Ready"},
+  {"id": "offer", "text": "A chat offer arrives, with a summary and a countdown.", "caption": "A chat offer"},
+  {"id": "decline", "text": "This agent presses Decline.", "caption": "Decline"},
+  {"id": "still-ready", "text": "The offer is gone, and they stay Ready.", "caption": "Still Ready"},
+  {"id": "seat-2", "text": "Now a second agent's desk.", "caption": "Agent two's desk"},
+  {"id": "ready-2", "text": "This agent presses Ready.", "caption": "Ready"},
+  {"id": "offer-2", "text": "The same chat is offered here.", "caption": "The same chat"},
+  {"id": "countdown", "text": "This time nobody answers. The countdown runs out.", "caption": "Nobody answers"},
+  {"id": "missed", "text": "The desk says: You missed an offer.", "caption": "You missed an offer"},
+  {"id": "away-2", "text": "The status is now Away, until the agent presses Ready again.", "caption": "Now Away"},
+  {"id": "limits", "text": "A decline passes the chat to the next Ready agent. A missed offer sets that agent Away.", "caption": "Decline and missed offer"}
+]

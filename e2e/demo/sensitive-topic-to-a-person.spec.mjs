@@ -18,7 +18,7 @@ const LINE = 'Branch hours and fees';
 const ASK = 'My mum passed away last year. How do I claim the money in her old account?'; // "passed away": REGULATED_TOPICS bereavement
 const YES = 'Yes please.'; // exactly in knowledge._YES once punctuation is dropped
 const OFFER = 'Our team can help with this directly. Would you like me to pass your question to them?'; // lines.REGULATED_OFFER
-const DOC = 'policy-account-closure-dormant'; // the document that answers it (knowledge/eval answers_heldout a226); refused answers offer no regulated hand-off
+const DOC = 'policy-account-closure-dormant'; // the document that answers it; refused answers offer no regulated hand-off
 const REPLY = 'I am sorry for your loss. I can help you claim it. May I ask a few details?';
 
 // what is missing for the take, as owner steps; [] when the document is approved for everyone (general_help searches every tag)

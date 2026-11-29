@@ -26,6 +26,8 @@ export async function openMic(events: MicEvents): Promise<Mic> {
   try {
     ctx = new AudioContext();
     source = ctx.createMediaStreamSource(stream);
+    if (ctx.state === 'suspended') await ctx.resume(); // the click's activation can be spent by the permission prompt
+    if (ctx.state !== 'running') throw new Error('audio context not running');
   } catch {
     for (const t of stream.getTracks()) t.stop(); // never leave the mic on when the graph fails
     throw new MicError('error');

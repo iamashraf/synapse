@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
-import { resetAssistantFixture, setFixtureHeard } from '@/api/fixtures/assistant';
+import { resetAssistantFixture, setFixtureAcceptFails, setFixtureHeard } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
@@ -164,6 +164,18 @@ describe('builder voice input', () => {
     expect(posts.indexOf('/api/studio/chat/sessions/s1/proposals/p1/accept')).toBeGreaterThan(-1);
     expect(posts.indexOf('/api/studio/chat/sessions/s1/proposals/p1/accept')).toBeLessThan(posts.lastIndexOf('/api/studio/chat/sessions/s1/messages'));
   }, 15000);
+
+  it('skips a proposal whose save fails, says so, and keeps listening', async () => {
+    setFixtureAcceptFails('p1');
+    await start();
+    await speak('two drafts please');
+    await screen.findByText(/Could not save the proposal for card-lost automatically/, {}, { timeout: 8000 });
+    const [failed, saved] = screen.getAllByRole('article');
+    expect(failed && within(failed).getByText('Waiting for you')).toBeTruthy();
+    expect(saved && await within(saved).findByText('Saved as draft')).toBeTruthy();
+    await speak('next change');
+    expect(await within(await log()).findByText('next change', {}, { timeout: 8000 })).toBeTruthy();
+  }, 20000);
 
   it('never calls a publish, approve, reject or confirm route', async () => {
     const seen: string[] = [];

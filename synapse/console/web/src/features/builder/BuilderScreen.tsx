@@ -65,21 +65,25 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
     setVoice(on);
     if (on) setSkip(new Set(proposals.data?.items.map((p) => p.id)));
   };
-  const toSave = voice ? (proposals.data?.items ?? []).filter((p) => p.status === 'staged' && p.issues.length === 0 && !skip.has(p.id)) : [];
+  const candidates = voice ? (proposals.data?.items ?? []).filter((p) => p.status === 'staged' && p.issues.length === 0 && !skip.has(p.id)) : [];
+  // only the newest proposal for one draft is saved; an older one would land on the same revision and lose the race
+  const toSave = candidates.filter((p, i) => !candidates.slice(i + 1).some((q) => q.kind === p.kind && q.name === p.name));
   // Spoken text waits until the proposals were read after the latest turn and every save is done: the next turn builds on the saved draft.
   const behind = voice && !proposals.isError && proposals.dataUpdatedAt < thread.dataUpdatedAt;
   const hold = voice && (autoSave.isPending || behind || toSave.length > 0);
   useEffect(() => { if (behind && waiting > 0 && !proposals.isFetching) void proposals.refetch({ cancelRefetch: false }); });
 
-  // Voice mode: a valid proposal that shows up while voice is on is saved into the draft, through the same accept route as the button.
+  // Voice mode: a valid proposal that shows up while voice is on is saved into the draft, one at a time, through the same accept
+  // route as the button. A failed save is skipped (it waits for a click), so the spoken queue never freezes on it.
   useEffect(() => {
-    for (const p of toSave) {
-      if (tried.current.has(p.id)) continue;
-      tried.current.add(p.id);
-      autoSave.mutate({ id: p.id, changeIds: p.diff.changes.map((c) => c.id), baseRev: p.baseRev }, {
-        onError: (e) => { setSkip((now) => new Set([...now, p.id])); if (isDown(e)) down(e); else setSaveFailed(p.name); },
-      });
-    }
+    if (autoSave.isPending) return;
+    const p = toSave.find((x) => !tried.current.has(x.id));
+    if (p === undefined) return;
+    tried.current.add(p.id);
+    autoSave.mutateAsync({ id: p.id, changeIds: p.diff.changes.map((c) => c.id), baseRev: p.baseRev }).catch((e: unknown) => {
+      setSkip((now) => new Set([...now, p.id]));
+      if (isDown(e)) down(e); else setSaveFailed(p.name);
+    });
   });
 
   return (

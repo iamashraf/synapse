@@ -41,7 +41,7 @@ let proposals: Proposal[] = [];
 
 export const setFixtureAssistantMode = (value: AssistantMode): void => { mode = value; };
 export function resetAssistantFixture(): void {
-  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD;
+  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null;
 }
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
@@ -57,6 +57,9 @@ const mine = (sid: string): boolean => session !== null && session.id === sid;
 /** What the fake Whisper hears next; null answers the 503 an unwired console gives. Reset to the default by resetAssistantFixture. */
 const HEARD = 'Add a step to check the balance.';
 let heard: string | null = HEARD;
+let failAccept: string | null = null;
+/** The next accept of this proposal id answers 412, as a stale save does. */
+export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
 export const setFixtureHeard = (value: string | null): void => { heard = value; };
 
 export const assistantFixture = {
@@ -94,6 +97,7 @@ export const assistantFixture = {
     if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];
     if (/validator/i.test(text) && !proposals.some((p) => p.id === 'p3')) proposals = [...proposals, { ...fixtureNoValidatorProposal }];
+    if (/two drafts/i.test(text)) proposals = [...proposals, { ...fixtureProposal, id: 'p4', name: 'branch-hours' }];
     session = { ...session, turns: session.turns + 1 };
     return ok({ message_id: id }, 202);
   },
@@ -116,6 +120,7 @@ export const assistantFixture = {
     const { change_ids: ids, if_match_rev: rev } = (body ?? {}) as { change_ids?: unknown; if_match_rev?: unknown };
     if (!Array.isArray(ids) || ids.length === 0 || typeof rev !== 'number') return fail(400, 'bad_request', 'Pick at least one change.');
     if (found.base_rev !== null && rev !== found.base_rev) return fail(412, 'stale_revision', 'The draft changed.');
+    if (found.id === failAccept) return fail(412, 'stale_revision', 'The draft changed.');
     found.status = 'accepted';
     return ok({ kind: found.kind, name: found.name, rev: (found.base_rev ?? 0) + 1 });
   },

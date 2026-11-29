@@ -76,6 +76,13 @@ def test_the_transcript_is_masked_and_never_audited(tmp_path):
     assert "card" not in json.dumps(w.audit.rows)
 
 
+def test_masking_leaves_an_ordinary_builder_request_alone(tmp_path):
+    said = "create a policy that blocks refunds over 500"
+    w = World(tmp_path, answer=lambda r: httpx.Response(200, json={"text": said}))
+    c = w.login()
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json()["text"] == said
+
+
 def test_the_transcript_is_cut_to_the_message_limit(tmp_path):
     w = World(tmp_path, answer=lambda r: httpx.Response(200, json={"text": "word " * 1000}))
     c = w.login()

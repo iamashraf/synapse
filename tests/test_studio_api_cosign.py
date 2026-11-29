@@ -84,6 +84,14 @@ def test_unknown_version_is_404(env):
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
 
 
+def test_studio_audit_down_is_503_and_records_nothing(env):
+    v = approved_agent(env)
+    env.chain.down = True
+    r = post(env, body_of(v))
+    assert r.status_code == 503 and r.json()["error"]["code"] == "studio_unavailable"
+    assert len(env.store.approvals(v.kind, v.name, v.version)) == 1
+
+
 def test_no_owner_configured_refuses(env):
     v = approved_agent(env)
     env.s.owner = None

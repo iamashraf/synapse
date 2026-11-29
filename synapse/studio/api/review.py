@@ -5,8 +5,8 @@ from typing import Literal
 from pydantic import Field
 
 from synapse.studio.api.errors import ApiError
-from synapse.studio.blocks.common import NAME, VERSION, Strict
 from synapse.studio.audit import StudioUnavailable
+from synapse.studio.blocks.common import NAME, VERSION, Strict
 from synapse.studio.ops import Actor, Refused
 from synapse.studio.store import KINDS, StoreError
 

@@ -12,6 +12,8 @@
     "player:publish": "npm run player:build && node scripts/pack-dist.ts && node scripts/publish-steps.ts",
     "player:test": "vitest run",
     "player:smoke": "node pw/smoke.mjs",
+    "demos:review": "node review/server.ts",
+    "demos:stage": "node review/stage.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0"
   },

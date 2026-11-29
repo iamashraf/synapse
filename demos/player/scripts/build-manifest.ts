@@ -98,8 +98,9 @@ export function scanAll(sources: Source[], generated: string, secrets: string[])
 }
 
 if (import.meta.main) {
-  const playerDir = resolve(import.meta.dirname, '..');
-  const demosDir = resolve(playerDir, '..');
+  // Optional argument: another demos/ folder (the commit script's tests use a temporary repo).
+  const demosDir = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, '../..');
+  const playerDir = join(demosDir, 'player');
   const { manifest, sources } = buildManifest(demosDir);
   const js = manifestScript(manifest);
   const findings = scanAll(sources, js, loadSecrets(repoRoots(demosDir)));

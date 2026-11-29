@@ -27,7 +27,7 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 |---|---|
 | `loadLines(id)` | Reads and checks `demos/<id>/narration.json`. |
 | `narrator(kase, lines, { page })` | Returns `n`. `page` defaults to the first argument, so a page works too. Options: `dir`, `durations`, `wavDir` (default `<case dir>/narration`), `captions: false`. |
-| `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started; it then waits out the rest of the marker's 600 ms. |
+| `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started. Either way it returns 0.7 s after the marker began, so a first line said right after it is never trimmed. |
 | `n.say(id)` | Waits for the previous line to finish, logs the cue, shows the caption (a line without one clears the previous caption), waits the clip length plus 0.4 s. |
 | `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. Await its `.done()` before the next `say`. |
 | `n.write()` | Writes `$DEMO_OUT/<case>/cues.json`. Call it in `finally`. |

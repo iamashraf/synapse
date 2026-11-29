@@ -74,21 +74,20 @@ export const cueSeconds = (log, seat) => { const m = seatMarker(log, seat); retu
 export const writeCueLog = (dir, log, name = 'cues.json') => writeFileSync(`${dir}/${name}`, JSON.stringify(log, null, 2));
 
 export const MARKER_MS = 600;
+export const FIRST_CUE_MS = 700; // the mux refuses a seat's first line earlier than this after its marker (scripts/demo_narrated_mux.mjs FIRST_CUE_S)
 // Flashes the 600 ms black sync marker and returns its epoch ms. A page with the audio mixer already shows one at its recorder start: that time is
-// reused, and the rest of its 600 ms is waited out, so the first line never starts under the black (the mux trims it off with the words).
+// reused. Either way it returns only 700 ms after the marker began, so a first line said right after it never starts under the black (the mux
+// trims the marker off, and would take the first words with it).
 export async function marker(page) {
-  const t = await page.evaluate(() => window.__mix?.t0 || 0);
-  if (t) {
-    const left = t + MARKER_MS - Date.now();
-    if (left > 0) await page.waitForTimeout(left);
-    return t;
-  }
-  return page.evaluate(() => new Promise((res) => {
+  const t = (await page.evaluate(() => window.__mix?.t0 || 0)) || await page.evaluate(() => new Promise((res) => {
     const o = document.createElement('div');
     o.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483647';
     document.documentElement.append(o);
     requestAnimationFrame(() => { const t0 = Date.now(); setTimeout(() => { o.remove(); res(t0); }, 600); });
   }));
+  const left = t + FIRST_CUE_MS - Date.now();
+  if (left > 0) await page.waitForTimeout(left);
+  return t;
 }
 
 // narrator(pageOrKase, lines, { page, dir, durations, wavDir, captions, seat, log })

@@ -180,11 +180,11 @@ test('durations.json made under another lock, or none, is refused on a live run'
   assert.throws(() => loadDurations(`${dir}/narration`), /made under no lock/);
 }));
 
-test('marker() reusing the mixer t0 still waits out the 600 ms black before the first line', async () => {
+test('marker() reusing the mixer t0 still waits out the 600 ms black (and 100 ms more, the mux first-line minimum)', async () => {
   const waits = [], t0 = Date.now() - 100;
   assert.equal(await marker({ evaluate: async () => t0, waitForTimeout: async (ms) => waits.push(ms) }), t0);
   assert.equal(waits.length, 1);
-  assert.ok(waits[0] > 400 && waits[0] <= 500, `waited ${waits[0]} ms, 500 left of the marker`);
+  assert.ok(waits[0] > 500 && waits[0] <= 600, `waited ${waits[0]} ms, 600 left to 0.7 s after the marker`);
   const old = [];
   await marker({ evaluate: async () => Date.now() - 5000, waitForTimeout: async (ms) => old.push(ms) });
   assert.deepEqual(old, [], 'a marker long over needs no wait');

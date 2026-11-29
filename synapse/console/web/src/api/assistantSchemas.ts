@@ -5,6 +5,8 @@ export const parseChatSession = object({ id: str, status: str, turns: num, token
 
 export const parseMessageAck = object({ messageId: field('message_id', num) });
 
+export const parseTranscript = object({ text: str });
+
 export const parseChatMessages = object({
   items: arrayOf(
     object({

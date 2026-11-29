@@ -10,6 +10,7 @@ const ids = { s: 's1', p: 'p1' };
 /** One valid call per assistant endpoint, in session order. Each answer is parsed by the endpoint's own parser. */
 const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantSessionCreate', () => request(endpoints.assistantSessionCreate)],
+  ['assistantTranscribe', () => request(endpoints.assistantTranscribe, { body: { audio: 'UklGRg==' } })],
   ['assistantMessagePost', () => request(endpoints.assistantMessagePost, { params: ids, body: { text: 'hello' } })],
   ['assistantMessages', () => request(endpoints.assistantMessages, { params: ids })],
   ['assistantProposals', () => request(endpoints.assistantProposals, { params: ids })],

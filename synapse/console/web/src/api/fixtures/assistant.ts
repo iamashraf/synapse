@@ -41,7 +41,7 @@ let proposals: Proposal[] = [];
 
 export const setFixtureAssistantMode = (value: AssistantMode): void => { mode = value; };
 export function resetAssistantFixture(): void {
-  mode = 'ok'; session = null; messages = []; proposals = [];
+  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD;
 }
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
@@ -54,7 +54,19 @@ const blocked = (): Outcome | null =>
   : null;
 const mine = (sid: string): boolean => session !== null && session.id === sid;
 
+/** What the fake Whisper hears next; null answers the 503 an unwired console gives. Reset to the default by resetAssistantFixture. */
+const HEARD = 'Add a step to check the balance.';
+let heard: string | null = HEARD;
+export const setFixtureHeard = (value: string | null): void => { heard = value; };
+
 export const assistantFixture = {
+  transcribe(body: unknown): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    if (heard === null) return fail(503, 'not_configured', 'Voice input is not configured on this server.');
+    const audio = (body as { audio?: unknown } | undefined)?.audio;
+    return typeof audio === 'string' && audio.length > 0 ? ok({ text: heard }) : fail(400, 'bad_request', 'The recording could not be read.');
+  },
   create(): Outcome {
     const no = blocked();
     if (no !== null) return no;

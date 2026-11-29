@@ -218,6 +218,7 @@ const routes: readonly Route[] = [
   route('POST', '/api/studio/chat/sessions/{s}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['s'] ?? '', body)), 'studio.chat'),
   route('GET', '/api/studio/chat/sessions/{s}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['s'] ?? '')), 'studio.chat'),
   route('GET', '/api/studio/chat/sessions/{s}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['s'] ?? '')), 'studio.chat'),
+  route('POST', '/api/studio/chat/transcribe', ({ body }) => assistantReply(assistantFixture.transcribe(body)), 'studio.chat'),
   route('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['s'] ?? '', params['p'] ?? '', body)), 'studio.chat'),
   route('PUT', '/api/agent/presence', ({ body }) => {
     const wanted = (body as { state?: unknown } | undefined)?.state;

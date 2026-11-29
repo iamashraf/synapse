@@ -50,12 +50,13 @@ test('chapterCard logs the chapter with its seat, draws no card and narrates ove
 test('a silent chapterCard only logs: no wait, no card; it removes a COVER left in the page', async () => {
   const p = fakePage(), shared = { marker: 0, cues: [] };
   const n = narrator(p, [], { page: p, dir: '.', durations: {}, seat: 's', log: shared });
+  await n.marker();
   p.byId['demo-card'] = { remove() { delete p.byId['demo-card']; } };
   await chapterCard(p, n, { num: 3, title: 'On the record' }, { ms: 2400 });
   assert.deepEqual(shared.chapters.map((c) => c.title), ['On the record']);
   assert.deepEqual(p.waited, [], 'no dead air');
   assert.equal(p.byId['demo-card'], undefined);
-  assert.throws(() => cardModel({}), /needs a title/);
+  assert.equal(shared.clears.length, 1, 'the previous caption is cleared and logged');
 });
 
 test('a silent card clears the caption; a narrated card with several lines plays them all and keep leaves it up', async () => {

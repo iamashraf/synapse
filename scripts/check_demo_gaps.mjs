@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fails when the quiet between two narration lines of one seat is under MIN seconds (default 0.5), or under 1.0 s between two cold-open lines
-// (the lines before the seat's first chapter card). Also reports every narration-free stretch over 3 s, not counting a 2 s chapter card,
-// and every caption left on screen over 10 s (a caption stays until the next cue of its seat, a chapter card or a logged clear).
+// (the lines before the seat's first chapter). Also reports every narration-free stretch over 3 s (a chapter shows no card, so nothing is discounted),
+// and every caption left on screen over 10 s (a caption stays until the next cue of its seat, a chapter start or a logged clear).
 // Usage: node scripts/check_demo_gaps.mjs <case dir> [min seconds]   (reads cues.json and narration/durations.json)
 import { readFileSync } from 'node:fs';
 
@@ -11,7 +11,7 @@ export function gaps(log, durations) {
   return Object.values(bySeat).flatMap((cs) => cs.slice(0, -1).map((a, i) => ({ from: a.id, to: cs[i + 1].id, gap: (cs[i + 1].start - a.start) / 1000 - durations[a.id] })));
 }
 
-export const COLD_MIN = 1.0, FREE_MAX = 3, CARD_S = 2;
+export const COLD_MIN = 1.0, FREE_MAX = 3;
 
 // ids of the cold-open lines: cues of a seat that start before that seat's first chapter
 export function coldIds(log) {
@@ -20,19 +20,15 @@ export function coldIds(log) {
   return new Set(log.cues.filter((c) => c.start < (first[c.seat ?? ''] ?? -Infinity)).map((c) => c.id));
 }
 
-// narration-free seconds between the end of a line and the next cue of the same seat, minus the chapter cards (CARD_S each) inside that stretch
+// narration-free seconds between the end of a line and the next cue of the same seat
 export function silences(log, durations) {
   const bySeat = {};
   for (const c of log.cues) (bySeat[c.seat ?? ''] ??= []).push(c);
-  return Object.entries(bySeat).flatMap(([seat, cs]) => cs.slice(0, -1).map((a, i) => {
-    const from = a.start + durations[a.id] * 1000, to = cs[i + 1].start;
-    const card = (log.chapters ?? []).filter((c) => (c.seat ?? '') === seat && c.start >= from - 1 && c.start < to).length * CARD_S;
-    return { from: a.id, to: cs[i + 1].id, free: (to - from) / 1000 - card };
-  }));
+  return Object.values(bySeat).flatMap((cs) => cs.slice(0, -1).map((a, i) => ({ from: a.id, to: cs[i + 1].id, free: (cs[i + 1].start - a.start) / 1000 - durations[a.id] })));
 }
 
 export const CAPTION_MAX = 10;
-// seconds each logged caption stays on screen: from its cue to the next cue, chapter card or logged clear (n.clearCaption) of the same seat (the last one: none, the end card holds it)
+// seconds each logged caption stays on screen: from its cue to the next cue, chapter start or logged clear (n.clearCaption) of the same seat (the last one: none, the end card holds it)
 export function captionSpans(log) {
   const bySeat = {};
   for (const c of log.cues) (bySeat[c.seat ?? ''] ??= []).push(c);

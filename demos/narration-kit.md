@@ -120,13 +120,13 @@ node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,ca
 - It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.
 - The single-video form (`DIR video.webm out.mp4`) is unchanged.
 
-Check the gaps after a take: `node scripts/check_demo_gaps.mjs $DEMO_OUT/<id>` fails on a quiet under 0.5 s, or under 1.0 s between cold-open lines, and prints every narration-free stretch over 3 s (a 2 s chapter card is not counted).
+Check the gaps after a take: `node scripts/check_demo_gaps.mjs $DEMO_OUT/<id>` fails on a quiet under 0.5 s, or under 1.0 s between cold-open lines, and prints every narration-free stretch over 3 s (a chapter shows no card, so nothing is discounted).
 
 Cards: `e2e/demo/cards.mjs`, console light look, `element.style` only (CSP-safe).
 
-- `card(page, { title, subtitle?, num?, tag? }, { n, say, ms, keep })`: full-viewport card. With `{ n, say: '<line id>' }` (or a list of ids) it stays while those lines play (narrated, each with its caption); otherwise it shows alone for `ms` (default 2 s) with the caption cleared. `keep: true` leaves the card up (the end card). `num` adds the kicker "Chapter N"; `tag` is a pill such as "Demo data".
-- `chapterCard(page, n, spec, opts)`: the same, and logs the chapter in `cues.json` for the timestamps.
-- `chip(page, 'Chapter 2: Prove who you are')`: small chip top-left while the chapter runs. `chip(page, '')` removes it.
+- `card(page, { title, subtitle?, tag? }, { n, say, ms, keep })`: full-viewport card. With `{ n, say: '<line id>' }` (or a list of ids) it stays while those lines play (narrated, each with its caption); otherwise it shows alone for `ms` (default 2 s) with the caption cleared. `keep: true` leaves the card up (the end card). `tag` is a pill such as "Demo data".
+- `chapterCard(page, n, spec, { say })`: a chapter shows NO card (no "Chapter N" title). It logs the chapter in `cues.json` (timestamps, `chapters.txt`, the player's chapter ticks) and removes any leftover cover; with `say` the lines play over the live screen, without it the previous caption is cleared. A silent chapter adds no dead air. `num` in `spec` is ignored.
+- `chip(page, text)`: small chip top-left; `chip(page, '')` removes it. No demo uses it; do not write "Chapter N" in it.
 
 ## Dry run offline (fixture console)
 

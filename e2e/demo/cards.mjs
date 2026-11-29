@@ -51,6 +51,7 @@ export async function chapterCard(page, n, spec, { say } = {}) {
   n.chapter(cardModel(spec).title);
   await erase(page);
   if (say) for (const id of [].concat(say)) await n.say(id);
+  else await n.clearCaption(); // the line before it is over: a silent chapter clears its caption, as a silent card did
 }
 
 // Small chip, top-left; empty text removes it (no spec uses it now)

@@ -21,7 +21,7 @@ The spec also checks through the API: the author sees `yours: true`, the author'
 | Author | `demo-admin-1` | `author.webm` |
 | Approver | `demo-admin-2` | `approver.webm` |
 
-The mux plays the author part, then the approver part, with a cross-fade. A chapter card opens each.
+The mux plays the author part, then the approver part, with a cross-fade. Each part opens on its seat's own screen, with no title card.
 
 ## Prerequisites
 

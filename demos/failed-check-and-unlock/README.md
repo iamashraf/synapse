@@ -4,7 +4,7 @@
 
 Wrong dates of birth lock a customer's date check, and the customer is never told. Even the right date then gets the same "That didn't match" line. A supervisor checks the customer on Customer locks, lifts the lock after typing the ID twice, and in a new chat the customer gets the one-time code and is verified.
 
-Three seats in turn, narrated, about 2 minutes: 26 lines, three chapter cards, and a few assistant replies.
+Three seats in turn, narrated, about 2 minutes: 26 lines, three chapters, and a few assistant replies.
 
 ## The rule it shows
 

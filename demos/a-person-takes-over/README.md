@@ -1,8 +1,8 @@
 # A person takes over
 
-> Status: recorded 2026-11-28, take 1 after rehearsals 1 and 2 (1:49, 1.2 MB): [a-person-takes-over-demo.mp4](a-person-takes-over-demo.mp4).
+> Status: not recorded. The spec and narration are written; earlier takes were deleted and the demo is re-recorded with a new narrator voice and audio encoding. Times are filled in after the first accepted take.
 
-A customer asks for a person in chat and sees the handover from their side: the wait for a person, a colleague joining, the reply, the hand-back. Then the staff member's desk takes the next customer who asks: Ready, the offer with its summary, Accept, a reply, Hand back to AI, the wrap-up. 1:49 (24 lines), narrated, two screens in turn.
+A customer asks for a person in chat and sees the handover from their side: the wait for a person, a colleague joining, the reply, the hand-back. Then the staff member's desk takes the next customer who asks: Ready, the offer with its summary, Accept, a reply, Hand back to AI, the wrap-up. 24 lines, narrated, two screens in turn.
 
 ## Seats
 
@@ -17,10 +17,10 @@ The two chapters show two contacts. The mux plays each seat once, in turn, so th
 
 | Time | Chapter | Proof on screen | Function ids |
 |---|---|---|---|
-| 0:00 | Title | Title card | |
-| 0:07 | 1 Ask for a person | "Talk to a person", the alert "Waiting for a person" with "A person will join this chat soon.", "A colleague has joined the chat", the reply marked "A person", "The person has left. The assistant is helping you again.", End chat | CU7 |
-| 0:49 | 2 Take the chat | "You are offline", Ready, a Chat offer with Summary "The caller asked for a person." and the badge "not verified", Accept, the transcript ("Sensitive values are hidden"), a reply and Send, "Sent.", Hand back to AI, "How did it end: Resolved", Save wrap-up, "No one is waiting for you" | DK1, DK2, AG6, DK3, DK6 |
-| 1:44 | Close | End card "Try it" | |
+| tbd | Title | Title card | |
+| tbd | 1 Ask for a person | "Talk to a person", the alert "Waiting for a person" with "A person will join this chat soon.", "A colleague has joined the chat", the reply marked "A person", "The person has left. The assistant is helping you again.", End chat | CU7 |
+| tbd | 2 Take the chat | "You are offline", Ready, a Chat offer with Summary "The caller asked for a person." and the badge "not verified", Accept, the transcript ("Sensitive values are hidden"), a reply and Send, "Sent.", Hand back to AI, "How did it end: Resolved", Save wrap-up, "No one is waiting for you" | DK1, DK2, AG6, DK3, DK6 |
+| tbd | Close | End card "Try it" | |
 
 The spec asserts every narrated claim: the wait line, the joined line, "A person" on the reply, the left line, the summary, trigger `caller_request` and badge, "Sent.", Ready after the wrap-up. Off camera it also asserts that the second customer got the reply and the hand-back line.
 
@@ -73,11 +73,7 @@ There is no fixture dry run: the spec opens the live caller page. To do it by ha
 
 | Run | Result |
 |---|---|
-| Rehearsal 1 | Stopped: the page showed "A person will join this chat soon.", no queue place (call-state sends no `queue_position`). The line, the assertion and the docs now name the wait line |
-| Rehearsal 2 | Passed. End chat was clicked after its line, so the mux's seat end cut it; the spec now clicks inside the line |
-| Take 1 | Accepted: 1:49, 1,191,379 bytes. Gaps ok (smallest 1.10 s; one quiet stretch of 4.5 s while the reply is typed). The End chat confirm shows in the cross-fade to chapter 2 |
-
-All selectors and texts ran live in take 1, including the `.who` label "A person" and "A colleague has joined the chat". Only one wait line played (the offer came inside 6 s).
+| None | Not recorded yet. |
 
 ## Source
 

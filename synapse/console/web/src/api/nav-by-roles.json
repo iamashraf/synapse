@@ -122,6 +122,13 @@
         "path": "/desk/calls"
       },
       {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -202,6 +209,7 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "approvals.decide",
       "sim.run",
       "flows.read",
       "lines.read",
@@ -228,6 +236,13 @@
   "admin+supervisor": {
     "home": "/overview",
     "nav": [
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
+      },
       {
         "group": "Monitor",
         "icon": "calls",
@@ -364,9 +379,11 @@
     ],
     "permissions": [
       "calls.read",
+      "approvals.decide",
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",
@@ -410,11 +427,19 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
       }
     ],
     "permissions": [
       "calls.read",
       "desk.handle",
+      "approvals.decide",
       "sim.run"
     ]
   },
@@ -434,6 +459,13 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
       },
       {
         "group": "Monitor",
@@ -523,9 +555,11 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "approvals.decide",
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",
@@ -626,6 +660,13 @@
     "home": "/wall",
     "nav": [
       {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
+      },
+      {
         "group": "Monitor",
         "icon": "calls",
         "id": "calls",
@@ -712,9 +753,11 @@
     ],
     "permissions": [
       "calls.read",
+      "approvals.decide",
       "sim.run",
       "calls.watch",
       "calls.monitor",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",

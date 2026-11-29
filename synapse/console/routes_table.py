@@ -5,8 +5,8 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle", "sim.run"),
-    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
+    "agent": ("calls.read", "desk.handle", "approvals.decide", "sim.run"),
+    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.coach", "approvals.decide", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "cost.read", "audit.read", "sim.run"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
@@ -71,6 +71,10 @@ ROUTES = (  # (method, path, action)
     ("DELETE", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("POST", "/api/calls/{call_id}/monitor/renew", "calls.monitor"),
     ("GET", "/api/agent/aside", "desk.handle"),
+    ("GET", "/api/approvals", "approvals.decide"),
+    ("POST", "/api/approvals/{rid}/claim", "approvals.decide"),
+    ("POST", "/api/approvals/{rid}/decide", "approvals.decide"),
+    ("POST", "/api/calls/{call_id}/coach", "calls.coach"),
     ("GET", "/api/team/presence", "calls.watch"),
     ("GET", "/api/queue/overview", "calls.watch"),
     ("GET", "/api/alerts", "calls.watch"),
@@ -118,6 +122,7 @@ NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
     ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent",)),
     ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent",)),
+    ("approvals", "Approvals", "My work", "flag", "approvals.decide", "/approvals", None),
     ("calls", "Live wall", "Monitor", "calls", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
     ("agents", "Specialist agents", "Set up", "layers", "flows.draft", "/agents", None),

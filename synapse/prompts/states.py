@@ -304,7 +304,48 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
     return Change(agent, version, frm, to, (root / "registry.json",), f"prompts: {agent} {version} {frm} -> {to} ({reason})")
 
 
-def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable[[], datetime] = utcnow) -> Change:
+def record_gate(agent: str, version: str, report: dict, *, root: Path = PROMPTS_ROOT) -> Change:
+    """Keep a candidate's promote gate report on its entry; the state stays candidate, so a person releases it later
+    (the console's Promote). Promotion passes this stored report to change_state, which re-checks every claim from disk."""
+    reg = load_registry(root, agent)
+    v = _version(_entry(reg, agent), agent, version)
+    if v.state != "candidate":
+        raise ValueError(f"{agent}/{version}: only a candidate's gate is recorded this way (it is {v.state})")
+    if report.get("decision") != "promote" or report.get("agent") != agent or report.get("candidate") != version:
+        raise ValueError(f"{agent}/{version}: only a promote gate report for this version is recorded")
+    v.gate = _stored_gate(report)
+    _save(reg, root, frozenset({agent}))
+    return Change(agent, version, "candidate", "candidate", (root / "registry.json",),
+                  f"prompts: {agent} {version} gate recorded, awaiting release")
+
+
+def promote_problem(agent: str, version: str, *, root: Path = PROMPTS_ROOT) -> str | None:
+    """Why change_state would refuse to make this candidate active with its stored gate, or None. Writes nothing."""
+    try:
+        reg = load_registry(root, agent)
+        entry = _entry(reg, agent)
+        v = _version(entry, agent, version)
+        if v.state != "candidate":
+            return f"{agent}/{version} is {v.state}, not a candidate"
+        if not v.gate:
+            return f"{agent}/{version} has no recorded gate report"
+        if any(x.state == "active" for x in entry.versions.values()):
+            _check_promote(v.gate, agent, version, entry, root)
+        elif v.parent is not None:
+            return f"{agent}/{version}: no active version; only a first version (no parent) can be promoted"
+        else:
+            _check_first_promote(v.gate, agent, version, entry, root)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def rollback(agent: str, reason: str, *, to_state: str = "rejected", root: Path = PROMPTS_ROOT,
+             now: Callable[[], datetime] = utcnow) -> Change:
+    """Re-activate the previous live version. The version rolled back from becomes `to_state`: rejected (the loop's
+    watch), or retired when a person rolls back without condemning it. The target must still match its own gate."""
+    if to_state not in ("rejected", "retired"):
+        raise ValueError(f"rollback leaves the newer version rejected or retired, not {to_state!r}")
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     active = _active(entry, agent)
@@ -312,10 +353,10 @@ def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callabl
     if prev is None or entry.versions[prev].state != "retired":
         raise ValueError("no previous active version")
     at = _stamp(now)
-    _move(entry, active, "rejected", reason, at)
+    _move(entry, active, to_state, reason, at)
     _move(entry, prev, "active", f"rollback from {active}", at)
     _save(reg, root, frozenset({agent}))
-    return Change(agent, active, "active", "rejected", (root / "registry.json",),
+    return Change(agent, active, "active", to_state, (root / "registry.json",),
                   f"prompts: {agent} rollback {active} -> {prev} ({reason})")
 
 

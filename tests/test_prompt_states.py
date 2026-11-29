@@ -453,3 +453,43 @@ def test_promote_recomputes_tokens_ok_on_the_gates_own_model(reg):
         count_for(v, "m", 300)
     change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "active"
+
+
+# -- a gate recorded on a candidate, released later by a person (the console's Promote) --
+
+def test_record_gate_keeps_candidate_and_the_stored_gate_promotes(reg):
+    candidate(reg)
+    states.record_gate("lost_card", "v002", gate_for(reg), root=reg)
+    v = load_registry(reg).agents["lost_card"].versions["v002"]
+    assert v.state == "candidate" and v.gate["decision"] == "promote" and v.gate["cases"]
+    assert states.promote_problem("lost_card", "v002", root=reg) is None
+    change_state("lost_card", "v002", "active", "release", gate=v.gate, root=reg)  # the stored copy passes the full re-check
+    assert load_registry(reg).agents["lost_card"].versions["v002"].state == "active"
+
+
+def test_record_gate_refuses_a_non_promote_or_foreign_report(reg):
+    candidate(reg)
+    for bad in (gate_for(reg, decision="reject"), gate_for(reg, candidate="v001"), gate_for(reg, agent="front_door")):
+        with pytest.raises(ValueError):
+            states.record_gate("lost_card", "v002", bad, root=reg)
+    with pytest.raises(ValueError, match="only a candidate"):
+        states.record_gate("lost_card", "v001", gate_for(reg), root=reg)
+
+
+def test_promote_problem_names_why(reg):
+    candidate(reg)
+    assert "no recorded gate" in states.promote_problem("lost_card", "v002", root=reg)
+    states.record_gate("lost_card", "v002", gate_for(reg), root=reg)
+    (reg / "lost_card" / "v002.md").write_text(read_raw("lost_card", "v002", reg) + "\nedited after the gate")
+    assert "candidate_sha256" in states.promote_problem("lost_card", "v002", root=reg)
+    assert "not a candidate" in states.promote_problem("lost_card", "v001", root=reg)
+
+
+def test_rollback_can_retire_instead_of_reject(reg):
+    candidate(reg)
+    change_state("lost_card", "v002", "active", "gate passed", gate=gate_for(reg), root=reg)
+    ch = rollback("lost_card", "callers confused", to_state="retired", root=reg)
+    r = load_registry(reg).agents["lost_card"]
+    assert (r.versions["v001"].state, r.versions["v002"].state, ch.to_state) == ("active", "retired", "retired")
+    with pytest.raises(ValueError):
+        rollback("lost_card", "r", to_state="candidate", root=reg)

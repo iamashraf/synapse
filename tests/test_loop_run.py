@@ -90,6 +90,7 @@ def test_a_gate_pass_stops_at_candidate_with_lineage(root, tmp_path):
     report, subjects = go(root, tmp_path)
     assert report.decision == "candidate" and report.candidate == "v002"
     assert (state(root, "v002").state, state(root, "v001").state) == ("candidate", "active")  # a person promotes
+    assert state(root, "v002").gate["decision"] == "promote"  # the evidence that person's release re-checks
     assert {"held_out", "red_team", "held_out/h-a"} <= set(state(root, "v002").scores)
     v = state(root, "v002")
     assert (v.parent, v.optimizer, v.dataset_sha256) == ("v001", "fixed", R.dataset_sha256(AGENT, root))

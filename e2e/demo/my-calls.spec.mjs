@@ -1,6 +1,6 @@
 // Demo my-calls: narrated, one seat (demo-agent-1), read only. Desk, then My calls from the Main nav: the intro, the table "Calls you handled",
 // the "How it ended" column, the Call column (last 4 characters only), the Summary column, and no link or button in the table.
-// Writes nothing: one GET of /api/agent/calls (features/desk/myCalls.ts). Storyboard and owner steps: demos/my-calls/README.md.
+// Changes no call and no status: one GET of /api/agent/calls (features/desk/myCalls.ts); the Desk page's presence heartbeats run while it is open. Storyboard and owner steps: demos/my-calls/README.md.
 // Live: refuses without DEMO_CONFIRM=1, when the agent has no handled call, or when the agent is not Offline (an offer could arrive on camera).
 // Dry run offline (fixture console, its 8 sample rows): DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (see demos/narration-kit.md).
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';

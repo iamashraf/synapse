@@ -2,7 +2,7 @@
   {"id": "cold-1", "text": "A locked check stays locked until a person lifts it. Then the customer gets through.", "caption": "Locked, then lifted"},
   {"id": "title", "text": "This is Failed check and unlock. The bank and its customers are made up.", "caption": "Demo data"},
   {"id": "rule", "text": "Five wrong dates of birth in one day lock the check. Only staff can lift it.", "caption": "Five wrong dates a day: locked"},
-  {"id": "before", "text": "Earlier today, off camera, wrong dates were typed for this customer.", "caption": "Earlier: wrong dates, off camera"},
+  {"id": "before", "text": "Before this chat, off camera, wrong dates were typed for this customer.", "caption": "Before: wrong dates, off camera"},
   {"id": "line", "text": "The customer picks the line Balance and recent activity.", "caption": "Choose the line"},
   {"id": "ask", "text": "In the chat, they ask for their balance.", "caption": "A question in the chat"},
   {"id": "id-ask", "text": "The assistant asks for the Customer ID. It goes in a private field, shown as dots.", "caption": "Customer ID, as dots"},

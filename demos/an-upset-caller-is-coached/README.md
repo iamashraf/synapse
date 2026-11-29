@@ -50,7 +50,7 @@ The spec asserts every narrated claim before it is filmed: the call ended, then 
 ## Owner steps
 
 1. Build the product changes in "Blocked by code". Without them the gate cannot pass.
-2. Make the caller WAVs. Wanted: `DEMO_SET=upset` in `scripts/demo_caller_wavs.sh` writing `upset-fee.wav` ("I've been charged a fee again, and nobody has explained why."), `upset-fed-up.wav` ("This is the third time I've called. I'm really fed up.") and `upset-why.wav` ("Just tell me why you took my money."), into `$DEMO_OUT/wav-upset` (`DEMO_WAVS`).
+2. Make the caller WAVs. Wanted: `DEMO_SET=upset` in `scripts/demo_caller_wavs.sh` writing `upset-fee.wav` ("I've been charged a fee again, and nobody has explained why."), `upset-fed-up.wav` ("This is the third time I've called. I'm really fed up.") and `upset-why.wav` ("Just tell me why you took my money."), into `$DEMO_OUT/wav-upset` (`DEMO_WAVS`). The lines escalate on purpose: a coach intervention needs an `angry` or `distressed` reading, or `frustrated` getting worse (`decide_mood`).
 3. Start the one `observer` service (compose profile `observer`; `stack.sh up` never starts it). `scripts/stack.sh recreate observer` names it with the running stack's `STACK_DEMO` and `STACK_MTLS`; whether `recreate` starts a profile service other than `studio-assistant` is UNVERIFIED (`scripts/stack.sh` passes `--profile` for that one only). It needs `results/stack/staff_token`, the `observer-client` certificate under mTLS (`deploy/compose.mtls.yaml`) and `OBSERVER_SPEND_CAP_USD` (default 2).
 4. Live check, once: one test call with an upset line, then open its Langfuse session and look for `observer.sentiment` and `supervisor.intervention`. If both show, set `DEMO_OBSERVER_CHECKED=1` for the take.
 5. After the take: stop the observer service (the owner's step; it costs model credit on every caller turn) and note the spend in the demo spend ledger.
@@ -90,7 +90,8 @@ From a worktree, set `DEMO_ROSTER` and `DEMO_LANGFUSE_PASSWORD_FILE` to the main
 
 - Everything in "Blocked by code": the gate fails on main by design.
 - The Langfuse session URL `/project/synapse/sessions/<call id>`, and how Langfuse lays out scores: names and values found by text only.
-- The observer's sentiment reaching an upset value for these WAV lines (a model reading).
+- The observer's sentiment reaching an upset value for these WAV lines (a model reading), and a coach intervention at all: `control/supervisor.py` `decide_mood` coaches only on `angry` or `distressed`, or on `frustrated` with a worsening trend over the call, with a cooldown and a cap.
+- The Langfuse value lookups: the spec finds the mood value and `coach` by text on the whole session page, so transcript text on that page could match. Scope them to the score's own element once the layout is known.
 - Whisper's transcript keeping the words "fee" and "fed up".
 - The "Branch hours and fees" line answering a fee complaint without a hand-off.
 - The observer container reaching a model at all (no login in its compose service).

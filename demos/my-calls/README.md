@@ -2,7 +2,7 @@
 
 > Status: not recorded. The spec and `narration.json` are ready; nothing has run against the live stack.
 
-An agent opens My calls and sees only the calls and chats they handled, newest first. Each row says how it ended. A call shows only the last four characters of its ID, and the page has nothing to click. About 45 seconds, 10 lines, one seat. Nothing is written.
+An agent opens My calls and sees only the calls and chats they handled, newest first. Each row says how it ended. A call shows only the last four characters of its ID, and the page has nothing to click. About 45 seconds, 10 lines, one seat. No call or status changes.
 
 ## Seats
 
@@ -18,7 +18,7 @@ An agent opens My calls and sees only the calls and chats they handled, newest f
 | tbd | My calls | Nav "My calls", heading "My calls", "Calls and chats you handled, newest first. Only your own. Read only.", table "Calls you handled", column "How it ended", a Call cell "…" plus 4 characters, column "Summary" | DK7 |
 | tbd | Close | End card | |
 
-The spec asserts every narrated claim: the URL `/desk/calls`, the intro sentence, at least one row, the call cell matching `…` plus 4 hex characters, no link and no button in the table, and a row click that leaves the URL unchanged. Source: `features/desk/MyCallsScreen.tsx`, `myCallsMessages.ts`; `ui/Table.tsx` gives the table its `aria-label`.
+The spec asserts every narrated claim: the URL `/desk/calls`, the intro sentence, at least one row, the call cell matching `…` plus 4 hex characters, no link and no button in the table, and a row click that leaves the URL unchanged. Source: `features/desk/MyCallsScreen.tsx`, `myCallsMessages.ts`; `ui/Table.tsx` gives the table its `aria-label`, and with no `sorting` and no `onActivate` (My calls passes neither) it renders no header button and no row handler.
 
 ## What it does not show
 
@@ -34,7 +34,7 @@ The spec asserts every narrated claim: the URL `/desk/calls`, the intro sentence
 
 ## What a take changes
 
-Nothing. One GET of `/api/agent/calls`, and a page view.
+No call and no status. One GET of `/api/agent/calls`; the open Desk page sends its presence heartbeats (every 15 s) while it is up.
 
 ## Takes
 
@@ -66,5 +66,4 @@ cd e2e && DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test
 - The whole page live: "Built, not verified live" (`demos/demo.md`). No take or fixture run has opened it from a spec yet.
 - The fixture dry run: not run (no `node_modules` in the authoring worktree).
 - The Call cell found by its `aria-label` "Call ending xxxx" through `getByLabel`.
-- A row click doing nothing (the Table has no row handler in source).
 - demo-agent-1's current rows on the live stack.

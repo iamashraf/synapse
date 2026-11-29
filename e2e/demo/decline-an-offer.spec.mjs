@@ -27,7 +27,8 @@ test(`${ID} decline an offer: one agent declines, the next Ready agent is offere
   const lines = loadLines(ID);
   const dur = loadDurations(`${kase.dir}/narration`);
   const beat = (id) => lineSeconds(lines.find((l) => l.id === id), dur) + 1.5; // line + 1.1 s tail + 0.4 s fade
-  const need = beat('offer') + 1.2; // the offer beat, then Decline 1.2 s into its line
+  // the ring may start at the Ready click (0.6 s into its beat): the rest of that beat, up to 3 s of offer poll, the offer beat, then Decline 1.2 s into its line
+  const need = beat('ready') - 0.6 + 3 + beat('offer') + 1.2;
   if (need > RING_S - 2) throw new Error(`the offer beat and Decline need ${need.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band

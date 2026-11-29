@@ -86,10 +86,6 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
     const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
     const status = page.getByRole('status', { name: 'Verification status' });
     const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
-    const nextBot = async (after, what) => { // the agent's next message once typing has stopped
-      await expect.poll(async () => (await bots.count()) > after && (await typing.count()) === 0, { message: what, timeout: 120000, intervals: [200] }).toBe(true);
-      return (await bots.last().innerText()).trim();
-    };
     const typed = async (id, target, sel, text, o = { hold: 600 }) => { // Enter after the line: the dots stay lit while it is spoken
       await n.show(id, target, async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); }, o);
       await page.keyboard.press('Enter');
@@ -107,7 +103,15 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       await expect(page.getByText('[customer ID withheld]').last()).toBeVisible({ timeout: 30000 });
       await field('Date of birth');
     };
-    const giveDob = async (id, dob) => { const before = await bots.count(); await typed(id, secretForm, '#secret', dob); await expect(page.getByText('[date of birth withheld]').last()).toBeVisible({ timeout: 30000 }); return before; };
+    const retries = bots.filter({ hasText: DOB_RETRY }); // as safety-in-the-conversation finds its misses
+    const giveDob = async (id, dob) => { // returns once one more retry line is shown; the count is read after typing, just before Enter (the ask line may land late)
+      await n.show(id, secretForm, async () => { await page.locator('#secret').click(); await page.locator('#secret').pressSequentially(dob, { delay: 60 }); }, { hold: 600 });
+      const k = await retries.count();
+      await page.keyboard.press('Enter');
+      await expect(retries, 'the date gets the retry line').toHaveCount(k + 1, { timeout: 120000 });
+      await expect(typing).toHaveCount(0, { timeout: 120000 });
+      return (await bots.last().innerText()).trim();
+    };
     const endChat = async (id) => {
       const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
       await n.show(id, endBtn, async () => {
@@ -118,7 +122,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
     };
     const noSecrets = async () => { for (const v of [cid, onFile, WRONG]) await expect(chat.getByText(v), 'no typed secret is shown in the chat').toHaveCount(0); };
-    return { chat, bots, status, nextBot, pickLine, ask, giveId, giveDob, endChat, noSecrets };
+    return { chat, bots, status, pickLine, ask, giveId, giveDob, endChat, noSecrets };
   };
 
   const open = async (label) => {
@@ -185,17 +189,15 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
     });
 
     await test.step('1 locked out', async () => {
-      await chapterCard(page, n1, { num: 1, title: 'Locked out', subtitle: 'The customer\'s screen. Earlier today, off camera: wrong dates for this customer.' }, { say: 'before' });
+      await chapterCard(page, n1, { num: 1, title: 'Locked out', subtitle: 'The customer\'s screen. Before this chat, off camera: wrong dates for this customer.' }, { say: 'before' });
       await expect(c.status.getByText('Not yet verified')).toBeVisible();
       await c.pickLine('line');
       await c.ask('ask');
       await c.giveId('id-ask');
-      let before = await c.giveDob('dob-wrong', WRONG);
-      expect(await c.nextBot(before, 'the reply to the wrong date'), 'a wrong date gets the retry line').toBe(DOB_RETRY);
+      expect(await c.giveDob('dob-wrong', WRONG), 'a wrong date: the retry line is the newest message').toBe(DOB_RETRY);
       await expect(page.getByLabel('Date of birth', { exact: true }), 'the date is asked again').toBeVisible({ timeout: 30000 });
       await n1.point('dob-retry', c.bots.last(), { hold: 1500, pad: 4 });
-      before = await c.giveDob('dob-right', onFile);
-      expect(await c.nextBot(before, 'the reply to the date on file'), 'the date on file gets the same line').toBe(DOB_RETRY);
+      expect(await c.giveDob('dob-right', onFile), 'the date on file: the same line').toBe(DOB_RETRY);
       await expect(c.status.getByText('Not yet verified'), 'still not verified').toBeVisible();
       await expect(page.getByRole('group', { name: /^Demo phone/ }), 'no code was sent').toHaveCount(0);
       await expect(c.chat.getByText(/lock/i), 'the chat never says locked').toHaveCount(0);

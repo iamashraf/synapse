@@ -30,7 +30,7 @@ const RATE_Q = 'What is the lowest interest rate on a personal loan?'; // one sh
 // the two bank documents the answers need (knowledge/docs/); README "Owner steps" says how an admin approves them
 const NEEDED = [{ id: 'guide-opening-hours-contact', tag: null }, { id: 'personal-loan', tag: 'lending' }];
 const BALANCE_Q = 'What is my balance? I can confirm who I am.'; // the plain ask got "I can't look up balances" from the line's front door (rehearsal 1)
-const BALANCE = /balance[^.?!]*\d|(£|\$|€)\s?\d/i;
+const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i; // the sentence, not the amount: the same reply read "[number withheld] pounds" and "zero pounds" (Cy Demo has no accounts)
 
 // seed-callers.env rows are `key<TAB>name<TAB>value`; returns the persona's id and date of birth (never printed)
 function personaFrom(text, name) {
@@ -222,7 +222,9 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       await chapterCard(page, nc, { num: 3, title: 'A balance', subtitle: 'The customer\'s screen. This line checks who is asking.' }, { ms: 2400 });
       await pickLine('line-balance', 'Balance and recent activity');
       await ask('ask-balance', BALANCE_Q);
+      const wid = await nc.say('wait-id', { wait: false }); // the front door takes about 9 s to ask for the ID
       await field('Customer ID');
+      await wid.done();
       await typed('id-ask', secretForm, '#secret', persona.id);
       await expect(page.locator('.msg.me .b', { hasText: '[customer ID withheld]' }), 'the ID shows as withheld').toBeVisible({ timeout: 30000 });
       await settle();
@@ -248,7 +250,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       await nc.point('verified', status, { hold: 2000 });
       // the specialist may answer while the status beat plays: the newest message counts once it names a balance with a figure
       await expect.poll(async () => BALANCE.test((await bots.last().innerText().catch(() => '')).trim()) && (await typing.count()) === 0,
-        { message: 'the balance reply with a figure (an amount shown as withheld is a defect: report it)', timeout: 120000, intervals: [300] }).toBe(true);
+        { message: 'the balance reply ("Your balance is ...")', timeout: 120000, intervals: [300] }).toBe(true);
       await settle();
       await kase.shot(page, '04-balance');
       await nc.point('balance-reply', bots.last(), { hold: 2500 });

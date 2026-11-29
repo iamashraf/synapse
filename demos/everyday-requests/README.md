@@ -1,6 +1,6 @@
 # everyday-requests
 
-> Status: not recorded. Blocked by a product defect (2026-11-28, rec-b2 rehearsals 1 and 3): on the line Balance and recent activity (flow `account_line` v002, step `front`, agent `front_door` prompt v006) the front door answers a balance ask with "I can't check balances from here" and never starts verification, so no Customer ID field appears (calls ..d8d3 and ..832f). The front door prompt names `lost_card` only for lost or stolen cards, although on this line it is the step that holds the balance tool. The earlier blocker (a second chat showed no messages) is fixed by customer image e0af7d464966: chats 2 and 3 showed their messages. Times are tbd.
+> Status: not recorded. Take 1 (rec-b4, 2026-11-28) failed on a spec check, not the product: the balance reply read "Your balance is zero pounds." and the spec waited for a digit or "[number withheld]". The check now matches the sentence ("Your balance is ..."); that fix is unrun. The Balance line blocker is fixed (front door v007, lost_card v007): rehearsal 1 ran all four chapters. Cy Demo (C2003) has no bank accounts, so the true balance is 0.00; it shows as "zero" or "[number withheld]" (see Takes). Times are tbd.
 
 A customer asks three everyday things in chat, each on its own line: Saturday opening hours, a personal loan rate and a balance. The hours and the rate come from approved documents, with Sources under each reply. The balance comes only after the customer proves who they are. A supervisor then opens the rate answer on the Answers page and sees its citation check and the passage it used.
 
@@ -20,7 +20,7 @@ An admin login (`demo-admin-1`) is also used, off camera, for one read of the Do
 | Open | Customer | Title cards | | tbd |
 | 1 Opening hours | Customer | The line chooser, line "Branch hours and fees", the question, a reply with a 9 (or "nine") and a Sources list | CU1, CU2, CU9, KN6 | tbd |
 | 2 A loan rate | Customer | "Start a new chat", line "Loans and rates", "What is the lowest interest rate on a personal loan?", a reply with one rate as a percentage (6.4%) and a Sources list | CU9, KN6 | tbd |
-| 3 A balance | Customer | Line "Balance and recent activity", "[customer ID withheld]", "[date of birth withheld]", the Demo phone (code blurred), "We have confirmed it is you", no balance before that, then a balance with a figure | CU3, CU4, CU8 | tbd |
+| 3 A balance | Customer | Line "Balance and recent activity", "[customer ID withheld]", "[date of birth withheld]", the Demo phone (code blurred), "We have confirmed it is you", no balance before that, then "Your balance is ..." (the amount as written or withheld; it is never narrated) | CU3, CU4, CU8 | tbd |
 | 4 Check the answers | Supervisor | Answers page, the hours and rate rows "Grounded", "Citation: Pass", a passage marked "Cited" | KN7 | tbd |
 
 Off camera, the spec also checks by API that the hours chat and the rate chat each have an answer record with status `cited`. It checks that no typed secret or code is echoed in the chat.
@@ -32,6 +32,9 @@ Off camera, the spec also checks by API that the hours chat and the rate chat ea
 | Rehearsal 1 | Stopped at chapter 3: the Balance line's front door said it can't look up balances. The plain rate question listed all four bands, every amount masked (`£[number withheld]`), so the question now asks for the lowest rate |
 | Rehearsal 2 | Stopped at chapter 2: "a ten thousand pound personal loan" got "Not in my sources" |
 | Rehearsal 3 | Chapters 1 and 2 clean ("9am to 1pm", "6.4%", Sources). Stopped at chapter 3 again: "I can't check balances from here", even with "I can confirm who I am" |
+| rec-b4 probe | After front door v007 and lost_card v007: ID, date of birth and code on the front door, then "I'll put you through to the team for cards, balances and recent transactions", then "Your balance is [number withheld] pounds." |
+| rec-b4 rehearsal 1 | Passed, all four chapters. 9.0 s with no narration while the front door wrote its ID question: the line `wait-id` now fills it |
+| rec-b4 take 1 | Failed in chapter 3 on the spec's balance check: the reply read "Your balance is zero pounds." (true: Cy Demo has no accounts). Not accepted. The check and `balance-reply` no longer depend on how the amount is written |
 
 ## What it does not show
 

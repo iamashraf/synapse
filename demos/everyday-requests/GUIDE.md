@@ -23,11 +23,11 @@ The two documents must be approved for Everyone. Do the Owner steps in [README.m
    Expect a reply with the Saturday hours (9am) and a **Sources** list under it.
 4. Press **End chat**, then **End chat** in the confirm strip, then **Start a new chat**.
    Expect "Chat ended", then a fresh chat with the status "Not yet verified".
-5. Pick **Loans and rates**. Type `What is the interest rate on a personal loan?` and press Enter.
-   Expect a reply with a rate as a percentage and a **Sources** list.
+5. Pick **Loans and rates**. Type `What is the lowest interest rate on a personal loan?` and press Enter.
+   Expect a reply with a rate as a percentage (6.4%) and a **Sources** list.
 6. End the chat and start a new one, as in step 4.
 7. Pick **Balance and recent activity**. Type `What is my balance? I can confirm who I am.` and press Enter.
-   Expect the assistant to ask for a Customer ID, and a private field labelled Customer ID. (Not met on 2026-11-28: the line answered "I can't check balances from here". See the README status.)
+   Expect the assistant to ask for a Customer ID, and a private field labelled Customer ID.
 8. Type Cy Demo's Customer ID in the private field and press Enter.
    Expect your message to read "[customer ID withheld]" and a Date of birth field.
 9. Type Cy Demo's date of birth and press Enter.
@@ -35,10 +35,10 @@ The two documents must be approved for Everyone. Do the Owner steps in [README.m
 10. Type the code from the Demo phone into the One-time code field and press Enter.
     Expect the status "We have confirmed it is you". No balance was given before this.
 11. Read the next reply.
-    Expect the balance with an amount. Then end the chat.
+    Expect "I'll put you through to the team for cards, balances and recent transactions", then "Your balance is ...". Cy Demo has no accounts, so the amount reads zero, or "[number withheld]". Then end the chat.
 12. Sign in to the console with the supervisor login. Open http://127.0.0.1:8900/knowledge/answers.
     Expect rows for both questions, each with Outcome "Grounded".
-13. Open the row "What is the interest rate on a personal loan?".
+13. Open the row "What is the lowest interest rate on a personal loan?".
     Expect "Citation: Pass" under Checks, and a passage marked "Cited" in "Passages shown".
 
 ## Reset

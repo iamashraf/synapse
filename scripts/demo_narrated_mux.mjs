@@ -84,7 +84,7 @@ export function parseEbur128(stderr) {
   return { I: Number(/I:\s+(-?[\d.]+|-inf) LUFS/.exec(s)?.[1] ?? NaN), TP: Number(/Peak:\s+(-?[\d.]+|-inf) dBFS/.exec(s)?.[1] ?? NaN) };
 }
 // a gain, then a 4x oversampled limiter at the true-peak ceiling (alimiter alone is sample-peak)
-export const finalFilter = (gainDb, tp) => `volume=${gainDb}dB,aresample=${rate * 4},alimiter=limit=${(10 ** (tp / 20)).toFixed(4)}:level=disabled:attack=5:release=50,aresample=${rate}`;
+export const finalFilter = (gainDb, tp) => `volume=${gainDb}dB,aresample=${rate * 4},alimiter=limit=${(10 ** (tp / 20)).toFixed(4)}:level=disabled:attack=8:release=100,aresample=${rate}`;
 // silencedetect stderr + track length -> speech ranges [[a, b]] (bursts under minS dropped)
 export function parseSpeech(stderr, total, minS = 0.15) {
   const out = []; let from = 0;

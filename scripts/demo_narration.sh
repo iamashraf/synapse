@@ -42,7 +42,7 @@ speak() { # out dir, name, text on stdin
 measure() { ffmpeg -nostats -i "$1" -af ebur128=peak=true -f null - 2>&1 | awk '/Summary/{s=1} s&&/ I:/{i=$2} s&&/Peak:/{p=$2} END{print i, p}'; }
 LIM=$(awk -v t="$TP" 'BEGIN{printf "%.4f", 10 ^ ((t - 0.7) / 20)}') # 0.7 dB under the ceiling: the 4x limiter overshoots after downsampling (seen up to +0.6 dB)
 level() { # in, out, gain dB: exact linear gain, then a 4x oversampled limiter at the true-peak ceiling
-  ffmpeg -y -loglevel error -i "$1" -af "volume=${3}dB,aresample=$((RATE * 4)),alimiter=limit=$LIM:level=disabled:attack=5:release=50,aresample=$RATE" -ar "$RATE" -ac 1 "$2"
+  ffmpeg -y -loglevel error -i "$1" -af "volume=${3}dB,aresample=$((RATE * 4)),alimiter=limit=$LIM:level=disabled:attack=8:release=100,aresample=$RATE" -ar "$RATE" -ac 1 "$2"
 }
 fades() { d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"); ffmpeg -y -loglevel error -i "$1" -af "afade=t=in:d=$FADE,afade=t=out:st=$(awk -v d="$d" -v f="$FADE" 'BEGIN{printf "%.3f", d - f}'):d=$FADE" -ar "$RATE" -ac 1 "$2"; }
 ok_id() { case "$1" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; } # same rule as parseLines in e2e/demo/narrate.mjs: ^[a-z0-9][a-z0-9-]*$

@@ -14,7 +14,7 @@ How the demo narrator is written and spoken. Lines live in `demos/<id>/narration
 | `polish` | `highpass=f=70`, `equalizer=f=220:t=q:w=1:g=-3` | Measured on third-octave bands: `af_heart` sits about 5 dB hot at 200 to 250 Hz against 500 Hz. Its 2 to 10 kHz is already above the usual speech spectrum, so no presence or high-shelf boost. No compressor. |
 | `loudness` | I -16 LUFS, TP -2 dBTP, LRA 11 | Per clip and for the final mix. The limiter ceiling leaves 0.5 dB for the Opus encode, so the tracked MP4 stays at or under -1.5 dBTP. |
 | `asr` | whisper-small, min 0.95 | The gate on each finished clip. |
-| `call_audio` | -16 LUFS, duck -12 dB | Used by the mux. |
+| `call_audio` | -16 LUFS, duck -15 dB, max boost 12 dB | Used by the mux. |
 | `encode` | Opus 64k, `application audio`, 48 kHz mono | AAC 128k only with `--aac`. |
 
 Changing any byte of the lock changes its sha256. Clips made under an older lock are refused by the spec helper and the mux.

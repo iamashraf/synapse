@@ -12,7 +12,7 @@
   "polish": ["highpass=f=70", "equalizer=f=220:t=q:w=1:g=-3"],
   "asr": { "model": "mlx-community/whisper-small-mlx", "min": 0.95 },
   "loudness": { "I": -16, "TP": -2, "LRA": 11 },
-  "call_audio": { "I": -16, "duck_db": -12, "max_gain_db": 20 },
+  "call_audio": { "I": -16, "duck_db": -15, "max_gain_db": 12 },
   "encode": { "codec": "libopus", "bitrate": "64k", "application": "audio", "rate": 48000, "channels": 1 },
   "encode_fallback_aac": { "codec": "aac", "bitrate": "128k", "rate": 48000, "channels": 1 }
 }

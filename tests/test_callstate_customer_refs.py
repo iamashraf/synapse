@@ -37,6 +37,20 @@ def test_audit_and_chain_rows_carry_the_ref_not_the_bank_id(tmp_path):
     assert verify_dir(chain.log_dir, KeyRing(tmp_path / "keys")).ok  # the ref rows verify like any other
 
 
+def test_no_bank_id_or_tail_anywhere_in_the_logs_after_verify_action_unlock_and_forget(tmp_path):
+    chain, mem = make_chain(tmp_path), Memory(tmp_path)
+    e = make_env(tmp_path, audit_chain=chain, memory_delete=mem)
+    keypad(e, pin="0000")  # a miss first
+    assert keypad(e).status_code == 200
+    e.c.post(f"/calls/{e.id}/action/list_cards", json={"card": ""}, headers=e.auth)
+    console = TestClient(as_peer(e.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for path in ("/admin/customers/C1001/pin_unlock", "/admin/customers/C9999/pin_unlock", "/admin/customers/C1001/forget"):
+        assert console.post(path, headers={**STAFF, "X-Staff-User": "sue"}).status_code == 200
+    text = e.audit_path.read_text() + "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
+    assert "forget_me" in text and "pin_unlock" in text and "list_cards" in text
+    assert not re.search(r"\bC[0-9]{4}\b|C\*\*", text)
+
+
 def test_a_failed_verify_of_an_unknown_id_writes_no_customer(tmp_path):
     e = make_env(tmp_path)
     keypad(e, cid="C9999")

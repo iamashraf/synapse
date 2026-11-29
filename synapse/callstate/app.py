@@ -1089,7 +1089,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if why and hitl.close(bank, rev["id"], why, now):
                 if p.get("review") == rev["id"]:
                     release(call, "timeout" if why == "timeout" else "rejected")
-                audit(call, "review", "allowed", f"review {why}")
+                audit(call, "review", "allowed", hitl.REASON[why])
                 if why == "timeout":
                     audit(call, "review", "allowed", "callback needed")
         for rid in hitl.unused_for(bank, call["id"]):  # a decided approval whose action is gone can never be used

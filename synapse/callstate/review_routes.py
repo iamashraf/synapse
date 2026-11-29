@@ -178,7 +178,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
                 audit_as(call, "review_decide", "refused", "review stale", user)
                 raise HTTPException(409, "review stale")
             decided(call, hitl.get(bank, rid), outcome, card_id)
-            audit_as(call, "review_decide", "allowed", f"review {outcome}", user)
+            audit_as(call, "review_decide", "allowed", hitl.REASON[outcome], user)
         return {"id": rid, "state": outcome}
 
     return r

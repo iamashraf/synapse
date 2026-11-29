@@ -19,6 +19,8 @@ COACH_FRESH_S = 120.0  # a coach note older than this is not offered to the assi
 OPEN = ("open", "claimed")
 DECIDED = ("approved", "edited", "rejected")
 CLOSED = DECIDED + ("timeout", "cancelled", "abandoned", "superseded")
+REASON = {"approved": "review approved", "edited": "review edited", "rejected": "review rejected", "timeout": "review timeout",
+          "cancelled": "review cancelled", "abandoned": "review abandoned", "superseded": "review superseded"}  # registered literals
 
 INTERVENTIONS = """CREATE TABLE IF NOT EXISTS hitl_interventions(
     id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, kind TEXT NOT NULL, code TEXT, source TEXT NOT NULL,

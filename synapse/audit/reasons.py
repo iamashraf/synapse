@@ -40,7 +40,7 @@ _TEMPLATES = [
     "coach note stored", "coach limit", "coach too soon", "review open", "waiting for a person", "observer end", "observer flag",
     "observer redirect", "review pending", "review opened", "review claimed", "review approved", "review edited", "review rejected",
     "review timeout", "review cancelled", "review abandoned", "review superseded", "callback needed", "review not claimable",
-    "review stale", "not an approver", "edit not allowed",
+    "review stale", "review not open", "not an approver", "edit not allowed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

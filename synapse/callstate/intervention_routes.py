@@ -118,7 +118,7 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
                     ctx.audit(call, "intervention", "allowed", "guard lock engaged")
             else:  # flag, redirect: a wall alert; the call is not moved
                 event(call, "call.intervention", {"name": body.kind, "value": body.kind, "source": "observer"})
-                ctx.audit(call, "intervention", "allowed", f"observer {body.kind}")
+                ctx.audit(call, "intervention", "allowed", "observer flag" if body.kind == "flag" else "observer redirect")
         return Response(status_code=204)
 
     @r.post("/calls/{call_id}/turns/{turn}/verdict", status_code=204)

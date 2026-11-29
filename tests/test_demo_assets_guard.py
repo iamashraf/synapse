@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from check_demo_assets import DEFAULT_CAP, MP4_CAP, media_problems, problems  # noqa: E402
+from check_demo_assets import DEFAULT_CAP, MP4_CAP, encode_tag, media_problems, problems  # noqa: E402
 
 
 def test_flags_oversize_and_media():
@@ -65,16 +65,28 @@ LOCK = json.loads((ROOT / "demos" / "narration.lock.json").read_text())
 MP4 = "demos/x/x-demo.mp4"
 
 
-def test_media_check_wants_the_lock_codec_bitrate_and_loudness():
+TAG = "narration-lock encode libopus 64k audio 48000 1"  # what encodeTag (e2e/demo/narration-lock.mjs) writes for the lock's encode
+
+
+def test_media_check_wants_the_lock_codec_encode_tag_and_loudness():
     have = lambda tool: "/usr/bin/" + tool  # noqa: E731
-    ok, notes = media_problems([MP4, "demos/x/README.md"], LOCK, probe=lambda p: ("opus", 58_000), loud=lambda p: -16.3, have=have)
-    assert (ok, notes) == ([], [])
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 16_000), loud=lambda p: -16, have=have)
-    assert len(ps) == 1 and "16 kb/s" in ps[0]  # the old voip 16k encode
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("aac", 128_000), loud=lambda p: -16, have=have)
+    assert encode_tag(LOCK["encode"]) == TAG
+    ok, notes = media_problems([MP4, "demos/x/README.md"], LOCK, probe=lambda p: ("opus", 14_000, TAG), loud=lambda p: -16.3, have=have)
+    assert (ok, notes) == ([], [])  # a quiet demo averages far under 64k: fine, the tag names the target
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 16_000, ""), loud=lambda p: -16, have=have)
+    assert len(ps) == 1 and "encode tag" in ps[0]  # the old voip 16k encode carries no tag
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 90_000, TAG), loud=lambda p: -16, have=have)
+    assert len(ps) == 1 and "90 kb/s" in ps[0]
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("aac", 128_000, encode_tag(LOCK["encode_fallback_aac"])), loud=lambda p: -16, have=have)
     assert len(ps) == 1 and "audio aac" in ps[0]  # the AAC fallback is for sharing, not for a committed demo
-    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 64_000), loud=lambda p: -18.6, have=have)
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 60_000, TAG), loud=lambda p: -18.6, have=have)
     assert len(ps) == 1 and "-18.6 LUFS" in ps[0]
+
+
+def test_encode_tag_matches_the_node_side():
+    r = subprocess.run(["node", "-e", "import('./e2e/demo/narration-lock.mjs').then((m) => console.log(m.encodeTag(m.loadLock().encode)))"],
+                       cwd=ROOT, capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == TAG
 
 
 def test_media_check_skips_cleanly_without_the_tools():

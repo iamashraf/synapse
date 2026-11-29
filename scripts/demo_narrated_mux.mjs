@@ -282,7 +282,7 @@ export function run(argv, { exec = spawnSync } = {}) {
   const parts = seats.map((seat) => `${dir}/seat-${seat}.mp4`);
   const plans = seats.map((seat, i) => renderOne({ ...common, ...files.get(seat), out: parts[i], seat }));
   const wins = seats.map((seat, i) => seatWindow(log, seat, durations, { ...cuts.get(seat), last: i === seats.length - 1, fade, holds: plans[i].holds, clips: plans[i].clips }));
-  seats.forEach((seat, i) => i && checkFirstCue(plans[i].clips, { seat, win: wins[i], fade }));
+  seats.forEach((seat, i) => (i || wins[i].start > 0) && checkFirstCue(plans[i].clips, { seat, win: wins[i], fade })); // a later seat fades in; a cut seat starts mid-take
   const full = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
   const vdurs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec, 'stream=duration', ['-select_streams', 'v'])));
   // a dry run has no part to probe: an open-ended window is 0 s long there, as before

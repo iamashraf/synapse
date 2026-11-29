@@ -84,7 +84,7 @@ node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.web
 - A late line holds the seat's video on the frame at its cue for the delay. The call audio gets the same delay right after the covered turn, so that turn plays whole and is not pushed under the line. Later frames, call audio and chapters all move by the delay. A wait over 15 s fails.
 - The call track is set to -16 LUFS (boost capped at 20 dB) and ducked 12 dB under each line.
 - The final mix gets one linear gain to -16 LUFS, then a 4x oversampled limiter at -1.5 dBTP.
-- It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30`, the holds as `--hold H:D`, audio as the lock's `encode` (Opus 64k, `application audio`, 48 kHz mono). `--aac` picks the lock's AAC 128k fallback, for sharing only: the asset guard wants Opus.
+- It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30`, the holds as `--hold H:D`, audio as the lock's `encode` (Opus 64k, `application audio`, 48 kHz mono). `--aac` picks the lock's AAC 128k fallback, for sharing only: the asset guard wants Opus. The MP4's `comment` tag names the encode profile, since an Opus file's average bitrate (14 to 60 kb/s at 64k, by how much is quiet) cannot show its target.
 - It writes `DIR/schedule.json`: per seat the holds, and each line's start and end on the final video plus the call turns' times. Check a take against it.
 - With `--call`, the mux reads `call-audio.json` next to the call file and fails if its `t0` differs from the cue log's `marker` by more than 150 ms.
 - Hiding a secret on screen (blur) stays in the spec.

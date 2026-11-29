@@ -2,7 +2,7 @@
 
 Limits: 300 KB per file under demos and e2e/demo, 3 MB total under demos, 1 MB per file anywhere.
 Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, capped by MP4_CAP (the only cap table; others DEFAULT_CAP).
-Each tracked demo MP4 must carry the narration lock's audio (demos/narration.lock.json "encode": codec and bitrate, checked with ffprobe) at the lock's
+Each tracked demo MP4 must carry the narration lock's audio (demos/narration.lock.json "encode": codec, the mux's encode tag, bitrate ceiling; ffprobe) at the lock's
 integrated loudness +/- 0.5 LU (ffmpeg ebur128). Either check is skipped, with a note, when its tool is not installed.
 A demo's text files are narration.json, README.md and GUIDE.md (the steps to redo it by hand); the 300 KB limit applies. The only exception is
 e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
@@ -32,7 +32,8 @@ MP4_CAP: dict[str, int] = {
 }
 LOCK = ROOT / "demos" / "narration.lock.json"
 LU_TOL = 0.5
-BITRATE_TOL = (0.6, 1.15)  # Opus is VBR: speech with pauses averages under its target; measured on the end-to-end proof (see narration-kit.md)
+BITRATE_MAX = 1.15  # Opus is VBR: the average falls far under its target in quiet stretches (14 kb/s measured on a mostly silent 64k mix), so only
+# the ceiling is read from the file; the target itself is in the comment tag the mux writes (encodeTag in e2e/demo/narration-lock.mjs)
 FFPROBE_CODEC = {"libopus": "opus", "aac": "aac"}
 
 
@@ -66,12 +67,18 @@ def bits(rate: str) -> int:
     return int(float(rate.rstrip("kK")) * 1000) if rate[-1] in "kK" else int(rate)
 
 
-def probe_audio(path: Path) -> tuple[str, int]:
-    """(codec, bit rate) of the first audio stream, by ffprobe."""
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,bit_rate", "-of", "json", str(path)],
+def encode_tag(e: dict) -> str:
+    """The MP4 comment the mux writes for an encode profile (same as encodeTag in e2e/demo/narration-lock.mjs)."""
+    return " ".join(["narration-lock encode", e["codec"], e["bitrate"], e.get("application", "-"), str(e["rate"]), str(e["channels"])])
+
+
+def probe_audio(path: Path) -> tuple[str, int, str]:
+    """(codec, bit rate, comment tag) of the first audio stream and the file, by ffprobe."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,bit_rate:format_tags=comment", "-of", "json", str(path)],
                        capture_output=True, text=True, check=True)
-    s = json.loads(r.stdout)["streams"][0]
-    return s["codec_name"], int(s.get("bit_rate") or 0)
+    j = json.loads(r.stdout)
+    s = j["streams"][0]
+    return s["codec_name"], int(s.get("bit_rate") or 0), j.get("format", {}).get("tags", {}).get("comment", "")
 
 
 def loudness(path: Path) -> float:
@@ -94,11 +101,13 @@ def media_problems(paths: list[str], lock: dict, probe=probe_audio, loud=loudnes
         notes.append("ffmpeg not installed: demo MP4 loudness check skipped")
     for p in mp4s:
         if have("ffprobe"):
-            codec, br = probe(ROOT / p)
+            codec, br, tag = probe(ROOT / p)
             if codec != want:
                 out.append(f"{p}: audio {codec}, the narration lock wants {want}")
-            elif not BITRATE_TOL[0] * rate <= br <= BITRATE_TOL[1] * rate:
-                out.append(f"{p}: audio {br // 1000} kb/s, the narration lock wants {enc['bitrate']} ({BITRATE_TOL[0]:g}x to {BITRATE_TOL[1]:g}x)")
+            elif tag != encode_tag(enc):
+                out.append(f"{p}: encode tag {tag!r}, the narration lock wants {encode_tag(enc)!r} (mux it with scripts/demo_narrated_mux.mjs)")
+            elif br > BITRATE_MAX * rate:
+                out.append(f"{p}: audio {br // 1000} kb/s, over the narration lock's {enc['bitrate']}")
         if have("ffmpeg"):
             i = loud(ROOT / p)
             if abs(i - target) > LU_TOL:

@@ -97,7 +97,9 @@ done < "$T/.m1"
 # ASR gate: whisper on each final clip, letters-only similarity to the line text
 WPY="${TTS_LAB:-$HOME/synapse-run/tts-lab}/orpheus-venv/bin/python"
 if [ -x "$WPY" ]; then
-  HF_HUB_OFFLINE=1 "$WPY" "$REPO/scripts/narration_asr.py" "$SRC" "$D" "$(L asr.model)" "$(L asr.min)" | tee "$D/asr.txt" || { echo "ASR gate failed (min $(L asr.min)): reword the line, see $D/asr.txt" >&2; exit 1; }
+  rc=0; HF_HUB_OFFLINE=1 "$WPY" "$REPO/scripts/narration_asr.py" "$SRC" "$D" "$(L asr.model)" "$(L asr.min)" > "$D/asr.txt" || rc=$?
+  cat "$D/asr.txt"
+  [ "$rc" -eq 0 ] || { echo "ASR gate failed (min $(L asr.min)): reword the line, see $D/asr.txt" >&2; exit 1; }
 else
   echo "WARNING: ASR gate SKIPPED: no whisper venv at $WPY (scripts/tts_orpheus/setup.sh makes it)" >&2
 fi

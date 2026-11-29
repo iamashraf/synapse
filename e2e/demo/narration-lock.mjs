@@ -16,8 +16,10 @@ export function checkLock(durations, sha = lockSha(), where = 'durations.json') 
   return durations;
 }
 
-// ffmpeg audio encode args for a profile of the lock (encode, or encode_fallback_aac with aac)
+// the MP4 comment tag naming the encode profile: Opus is VBR, so the file's average bitrate cannot show its target; scripts/check_demo_assets.py reads this
+export const encodeTag = (e) => ['narration-lock encode', e.codec, e.bitrate, e.application ?? '-', e.rate, e.channels].join(' ');
+// ffmpeg audio encode args for a profile of the lock (encode, or encode_fallback_aac with aac), with the profile's tag
 export function encodeArgs(lock = loadLock(), aac = false) {
   const e = aac ? lock.encode_fallback_aac : lock.encode;
-  return ['-c:a', e.codec, '-b:a', e.bitrate, ...(e.application ? ['-application', e.application] : []), '-ar', String(e.rate), '-ac', String(e.channels)];
+  return ['-c:a', e.codec, '-b:a', e.bitrate, ...(e.application ? ['-application', e.application] : []), '-ar', String(e.rate), '-ac', String(e.channels), '-metadata', `comment=${encodeTag(e)}`];
 }

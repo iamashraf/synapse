@@ -386,3 +386,5 @@ def test_objects_lists_every_kind_and_name_with_a_draft_or_a_version(st):
     add(st, "alpha")
     add(st, "beta")
     assert st.objects() == [("agent", "alpha"), ("agent", "beta"), ("tool", "zed")]
+    add(st, "alpha")
+    assert st.latest_version("agent", "alpha").version == "v002" and st.latest_version("tool", "zed") is None

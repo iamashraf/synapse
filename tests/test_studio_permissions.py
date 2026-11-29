@@ -36,7 +36,7 @@ YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
     "studio.approve": {"admin"}, "studio.reject": {"admin"}, "studio.activate": {"admin"},
-    "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"},
+    "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
     "studio.assistant_use": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
     "studio.gate_report": set(), "studio.cosign": set(),
@@ -54,7 +54,8 @@ def test_permission_cell(action, role):
 
 
 def test_designer_cannot_approve_activate_disable_kill():
-    for a in ("studio.approve", "studio.reject", "studio.activate", "studio.disable", "studio.kill_switch", "studio.bind_x"):
+    for a in ("studio.approve", "studio.reject", "studio.activate", "studio.disable", "studio.kill_switch", "studio.rollback",
+              "studio.retire", "studio.bind_x"):
         assert not decide(staff("studio_designer"), a).allow
 
 
@@ -92,7 +93,7 @@ def test_watcher_can_only_turn_the_kill_switch_on():  # the KILL record file (bu
 
 
 @pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.retire", "studio.disable",
-                                    "studio.kill_switch"])
+                                    "studio.kill_switch", "studio.rollback"])
 def test_step_up_old_denies_each_step_up_action(action):
     assert decide(staff("admin", "ann", T - 301), action).reason == "step-up required"
     assert decide(staff("admin", "ann", T - 300), action).allow
@@ -115,25 +116,20 @@ def test_designer_cannot_edit_other_designers_draft_admin_can():
     assert decide(staff("studio_designer", "eve"), "studio.bind").reason == "not your draft"
 
 
-def test_author_cannot_approve_when_second_approver_exists_audited():
+def test_author_may_approve_an_approval_is_an_optional_record():  # owner decision 2026-11-28: no four-eyes
     d = decide(staff("admin", "dee"), "studio.approve", risk="R1")
-    assert (d.allow, d.reason, d.rule_id) == (False, "self approval refused", "P54")  # the row id is what the audit records
-    assert decide(staff("admin", "ann"), "studio.approve", risk="R1").allow
+    assert (d.allow, d.rule_id) == (True, "P54")
+    assert decide(staff("admin", "dee"), "studio.approve", risk="R1", mode="two_person", pool=frozenset({"dee"})).allow
+    assert decide(staff("admin", "dee"), "studio.approve", kind="agent", impact_seen=False).allow  # impact is read at promote
 
 
-def test_author_may_approve_single_signer_path():
-    d = decide(staff("admin", "dee"), "studio.approve", risk="R1", pool=frozenset({"dee"}))
-    assert d.allow
+def test_approve_still_needs_a_fresh_step_up():
+    assert decide(staff("admin", "dee", None), "studio.approve").reason == "step-up required"
 
 
-def test_two_person_mode_pool_of_one_denies():
-    d = decide(staff("admin", "ann"), "studio.approve", risk="R1", mode="two_person", pool=frozenset({"dee", "ann"}))
-    assert (d.allow, d.reason) == (False, "second approver required")
-
-
-def test_impact_seen_for_agents_only():
-    assert decide(staff("admin", "ann"), "studio.approve", kind="agent", impact_seen=False).reason == "impact not seen"
-    assert decide(staff("admin", "ann"), "studio.approve", kind="block", impact_seen=False).allow
+def test_rollback_is_admin_with_step_up_and_changes_state():
+    assert decide(staff("admin"), "studio.rollback").rule_id == "P57R"
+    assert pr.ACTIONS["studio.rollback"].state_changing
 
 
 def test_reason_code_free_text_denied():
@@ -148,8 +144,7 @@ def test_session_owner():
 
 
 def test_every_condition_reason_is_registered():
-    for reason in ("not a built-in edit", "not your draft", "step-up required", "self approval refused",
-                   "second approver required", "impact not seen", "reason code not allowed", "not your session"):
+    for reason in ("not a built-in edit", "not your draft", "step-up required", "reason code not allowed", "not your session"):
         assert registered(reason)
 
 
@@ -173,7 +168,5 @@ def test_existing_golden_table_rows_unchanged():
     assert json.loads((Path(__file__).parent / "fixtures" / "policy_golden.json").read_text())
 
 
-def test_an_editor_who_is_not_the_submitter_cannot_fill_the_other_seat():
-    d = decide(staff("admin", "ann"), "studio.approve", risk="R1", editors=("ann",))
-    assert (d.allow, d.reason) == (False, "self approval refused")
-    assert decide(staff("admin", "bob"), "studio.approve", risk="R1", editors=("ann",)).allow
+def test_an_editor_may_approve_too():
+    assert decide(staff("admin", "ann"), "studio.approve", risk="R1", editors=("ann",)).allow

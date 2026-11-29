@@ -763,6 +763,18 @@ def test_rollback_without_a_draft_creates_it_and_records_where_it_came_from(env)
     assert go_live(env, v, BOB).state == "active"
 
 
+@pytest.mark.parametrize("keep_draft", [True, False])
+def test_a_refused_rollback_leaves_the_draft_as_it_was(env, keep_draft):
+    _two_versions(env)
+    d = env.store.get_draft("template", "t_one")
+    if not keep_draft:
+        env.store.delete_draft("template", "t_one", expected_rev=d.rev, actor="alice")
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]  # the old body no longer validates
+    refused("invalid", lambda: env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE))
+    assert env.store.get_draft("template", "t_one") == (d if keep_draft else None)
+    assert len(env.store.list_versions("template", "t_one", after=None, limit=10).items) == 2
+
+
 def test_audit_down_changes_nothing_for_gate_promote_and_rollback(env):
     _two_versions(env)
     v = env.candidate()

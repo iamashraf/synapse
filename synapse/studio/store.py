@@ -366,6 +366,13 @@ class Store:
         return self._page(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=?", (kind, name), after, limit,
                           VERSION, "version", _version)
 
+    def latest_version(self, kind: str, name: str) -> Version | None:
+        _check(kind, name)
+        with self._lock:
+            r = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=? ORDER BY version DESC LIMIT 1",
+                                 (kind, name)).fetchone()
+        return _version(r) if r else None
+
     def had_history(self, kind: str, name: str, *, besides: str) -> bool:
         """True when a version other than `besides` was retired or disabled; no page limit."""
         _check(kind, name, besides)

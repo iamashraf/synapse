@@ -18,6 +18,7 @@ from synapse.policy.routes import RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision, route_key
 from synapse.studio import policy_rows
 from synapse.studio.api import jobs as jobs_api
+from synapse.studio.api import lifecycle as lifecycle_api
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
@@ -68,6 +69,33 @@ ROUTES: tuple[Route, ...] = (
           body_cap=BODY_CAPS["document"]),
     # piece 36 Task 5, cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
     Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
+    # plan 2026-11-28: the lifecycle (no four-eyes). Handlers live in synapse/studio/api/lifecycle.py
+    Route("GET", BASE + "/blocks", "studio.read", "lc_blocks"),
+    Route("GET", BASE + "/blocks/{kind}/{name}", "studio.read", "lc_block"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/draft", "studio.read", "lc_draft_get"),
+    Route("PUT", BASE + "/blocks/{kind}/{name}/draft", "studio.draft", "lc_draft_put", request=lifecycle_api.DraftBody,
+          body_cap=BODY_CAPS["document"]),
+    Route("POST", BASE + "/blocks/{kind}/{name}/draft/test", "studio.draft", "lc_draft_test"),
+    Route("POST", BASE + "/blocks/{kind}/{name}/publish", "studio.submit", "lc_publish", idempotent=True),
+    Route("GET", BASE + "/blocks/{kind}/{name}/versions", "studio.read", "lc_versions"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}", "studio.read", "lc_version"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/diff", "studio.read", "lc_diff"),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.submit", "lc_gate_run",
+          request=lifecycle_api.ConfirmBody),
+    Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.read", "lc_gate_get"),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.submit", "lc_promote_test"),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/live", "studio.activate", "lc_promote_live",
+          idempotent=True),
+    Route("POST", BASE + "/blocks/{kind}/{name}/rollback", "studio.rollback", "lc_rollback",
+          request=lifecycle_api.RollbackBody, idempotent=True),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/retire", "studio.retire", "lc_retire",
+          request=lifecycle_api.ReasonBody),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable", "lc_disable",
+          request=lifecycle_api.ReasonBody),
+    Route("GET", BASE + "/blocks/agent/{name}/impact", "studio.read", "lc_impact"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/history", "studio.read", "lc_history"),
+    Route("GET", BASE + "/kill-switch", "studio.read", "lc_kill_get"),
+    Route("PUT", BASE + "/kill-switch", "studio.kill_switch", "lc_kill_put", request=lifecycle_api.KillBody),
 )
 HANDLERS: dict[str, Callable[["Call"], Any]] = {}
 
@@ -294,3 +322,4 @@ from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers
 HANDLERS.update(_assistant.HANDLERS)
 HANDLERS.update(jobs_api.HANDLERS)
 HANDLERS.update(review_api.HANDLERS)
+HANDLERS.update(lifecycle_api.HANDLERS)

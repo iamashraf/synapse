@@ -432,7 +432,10 @@ class Studio:
             d = self.store.get_draft(kind, name)
             d = (self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user, also_editors=also) if d
                  else self.store.create_draft(kind, name, old.body, actor=subject.user, reopen=True, also_editors=also))
-            return self._candidate(d, old.locks, subject, "rollback", f"rollback from {from_version}")
+            out = self._candidate(d, old.locks, subject, "rollback", f"rollback from {from_version}")
+            if isinstance(out, Refused):  # raised, not returned: the working draft is not overwritten by a refused rollback
+                raise out
+            return out
 
         return self._run("studio.rollback", _ref(kind, name, None), old.sha256, subject, go, "rolled back")
 

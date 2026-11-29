@@ -9,7 +9,7 @@ import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './l
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
-import { statusButton, setStatus, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
+import { closeDesk, statusButton, setStatus, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'dispute-goes-to-a-person';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20); // an offer not answered in time sets the agent Away (missed offer): the take is lost
@@ -40,17 +40,6 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
   const saveBtn = desk.getByRole('button', { name: 'Save wrap-up' });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
   const handBack = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
-  const closeDesk = async () => { // hands back if still on the chat, saves the wrap-up, goes Offline; proven Offline
-    if (desk.isClosed() || !desk.url().includes('/desk')) return;
-    await handBack.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
-    if (await saveBtn.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
-      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
-      await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
-      await expect(saveBtn).toHaveCount(0, { timeout: 15000 }).catch(() => {});
-    }
-    await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
-    await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
-  };
 
   try {
     // off camera: demo-agent-1 signed in and Away, so the chat queues (with every agent Offline the assistant says nobody is free)
@@ -148,11 +137,11 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
     await test.step('close', async () => {
       await card(desk, { title: 'Try it', subtitle: 'The line Dispute a charge, and Desk in the console (an agent login).', tag: 'Demo data' }, { n, say: ['next'], keep: true });
       await pause(desk, 800);
-      await closeDesk(); // under the kept end card (DOM clicks), so the agent is Offline before the seat's video ends
+      await closeDesk(desk); // under the kept end card (DOM clicks), so the agent is Offline before the seat's video ends
     });
   } finally {
     writeCueLog(kase.dir, log);
     await endCallerChat(c);
-    await closeDesk().catch((e) => console.log(`desk cleanup: ${e.message}`));
+    await closeDesk(desk).catch((e) => console.log(`desk cleanup: ${e.message}`));
   }
 });

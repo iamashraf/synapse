@@ -51,7 +51,7 @@ def test_lock_is_kokoro_af_heart_and_pins_the_shipped_model():
 
 
 def test_lock_loudness_and_encode_targets():
-    assert LOCK["loudness"] == {"I": -16, "TP": -1.5, "LRA": 11}
+    assert LOCK["loudness"] == {"I": -16, "TP": -2, "LRA": 11}
     assert LOCK["call_audio"]["I"] == -16 and LOCK["call_audio"]["duck_db"] <= -12
     assert LOCK["encode"] == {"codec": "libopus", "bitrate": "64k", "application": "audio", "rate": 48000, "channels": 1}
     assert LOCK["encode_fallback_aac"]["bitrate"] == "128k"

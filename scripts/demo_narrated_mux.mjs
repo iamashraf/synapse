@@ -11,7 +11,7 @@
 // Schedule: a line starts at its cue, or later: 250 ms after the previous line, and 250 ms after any call speech it would cover. A late line holds the
 //   seat's video on the frame at its cue for the delay (the call audio gets the same delay after the covered speech), so every later picture, call
 //   sound and chapter moves with it and the line still lands on what it describes. Loudness: call track to -16 LUFS, ducked 12 dB under the
-//   narrator; the final mix gets one linear gain to -16 LUFS and a -1.5 dBTP limiter (numbers from the lock).
+//   narrator; the final mix gets one linear gain to -16 LUFS and a -2 dBTP limiter (numbers from the lock; the Opus encode adds up to 0.5 dB, so the file stays at or under -1.5 dBTP).
 // DIR is the case dir ($DEMO_OUT/<id>): it holds cues.json (written by the spec) and narration/<line id>.wav + durations.json (scripts/demo_narration.sh).
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

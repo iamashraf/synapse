@@ -10,7 +10,7 @@ import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './l
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
-import { statusButton, setStatus, callerAsksForPerson, awaitOffer, endCallerChat, logWrite } from './desk-common.mjs';
+import { closeDesk, callerAsksOnCamera, statusButton, setStatus, callerAsksForPerson, awaitOffer, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'after-hours';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20);
@@ -49,18 +49,6 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
   const saveBtn = desk.getByRole('button', { name: 'Save wrap-up' });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
   const handBack = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
-  const closeDesk = async () => {
-    if (desk.isClosed() || !desk.url().includes('/desk')) return;
-    await desk.getByRole('button', { name: 'Keep the call' }).evaluate((el) => el.click(), null, { timeout: 1000 }).catch(() => {});
-    await handBack.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
-    if (await saveBtn.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
-      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
-      await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
-      await expect(saveBtn).toHaveCount(0, { timeout: 15000 }).catch(() => {});
-    }
-    await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
-    await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
-  };
 
   try {
     await signIn(seat.context, 'agent');
@@ -81,13 +69,8 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
 
     await test.step('1 the team is closed (the customer)', async () => {
       await chapterCard(c, nc, { num: 1, title: 'The team is closed', subtitle: 'The customer\'s screen, while the team\'s queue is closed' }, { say: 'seat-customer' });
-      const tab = c.getByRole('tab', { name: 'Chat with us' });
-      if (await tab.count()) await tab.click();
       if (Date.now() > opens - 60 * 1000) throw new Error('General opens within a minute: the closed line cannot be shown. Set a later DEMO_GENERAL_OPENS and retake.');
-      const topic = c.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' });
-      await nc.show('cust-topic', topic, async () => { await clearPointer(c); await topic.click(); }, { actAt: 2200 });
-      await expect(c.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
-      logWrite(kase.dir, 'one customer chat asked for a person while General was closed');
+      await callerAsksOnCamera(c, nc, kase.dir, 'cust-topic', 'one customer chat asked for a person while General was closed');
       const closed = c.locator('.msg.bot').filter({ hasText: CLOSED_LINE });
       const w = await nc.say('cust-wait-ai', { wait: false });
       await expect(closed, 'the fixed outside-hours line').toHaveCount(1, { timeout: 120000 });
@@ -146,12 +129,12 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
     await test.step('close', async () => {
       await card(desk, { title: 'Try it', subtitle: 'Needs an owner to set queue hours first: see the README.', tag: 'Demo data' }, { n, say: ['next'], keep: true });
       await pause(desk, 800);
-      await closeDesk();
+      await closeDesk(desk, { keepCall: true });
     });
   } finally {
     writeCueLog(kase.dir, log);
     await endCallerChat(c);
     await endCallerChat(chat);
-    await closeDesk().catch((e) => console.log(`desk cleanup: ${e.message}`));
+    await closeDesk(desk, { keepCall: true }).catch((e) => console.log(`desk cleanup: ${e.message}`));
   }
 });

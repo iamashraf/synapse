@@ -8,7 +8,7 @@
 // Persona values are read at run time from the seeded callers file; nothing is hard-coded or logged.
 import { readFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
-import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
+import { narrator, loadLines, fixtureRunOk, stopBeforeYes } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, caption } from './ui.mjs';
 
@@ -177,6 +177,7 @@ test(`${ID} verify in chat, read-back, yes, replacement ordered, asked again: al
         await expect(bots.last(), 'the card number is withheld in the read-back').toContainText('[number withheld]');
         await nc.point('readback', bots.last(), { hold: 800 });
         const asked = await bots.count();
+        if (stopBeforeYes()) test.skip(true, 'stopped before the yes (DEMO_STOP_BEFORE_YES): nothing was ordered');
         await typed('yes', composer, '#msg', YES, { hold: 400 }); // sent only after the line, so the reply lands on its own line
         // soft from here on: the order is placed, a failed take needs another caller
         const done = await lastMatching(/is on its way|already|haven't done|didn't go through|can't tell/i, 'the order outcome', 120000, asked);

@@ -12,7 +12,7 @@ How the demo narrator is written and spoken. Lines live in `demos/<id>/narration
 | `speed` | 1.0 | About 3 words/s: 2.98 words/s over the 28 lines of chat-becomes-a-call (pauses included). 1.0 is the cap. |
 | `tts` | kokoro-onnx 0.4.7, model and voices sha256 | The service exposes no revision, so the lock pins what the tts image is built from. The script checks the pins against `deploy/manifest.toml` and `deploy/tts/requirements.lock`. |
 | `polish` | `highpass=f=70`, `equalizer=f=220:t=q:w=1:g=-3` | Measured on third-octave bands: `af_heart` sits about 5 dB hot at 200 to 250 Hz against 500 Hz. Its 2 to 10 kHz is already above the usual speech spectrum, so no presence or high-shelf boost. No compressor. |
-| `loudness` | I -16 LUFS, TP -1.5 dBTP, LRA 11 | Per clip and for the final mix. |
+| `loudness` | I -16 LUFS, TP -2 dBTP, LRA 11 | Per clip and for the final mix. The limiter ceiling leaves 0.5 dB for the Opus encode, so the tracked MP4 stays at or under -1.5 dBTP. |
 | `asr` | whisper-small, min 0.95 | The gate on each finished clip. |
 | `call_audio` | -16 LUFS, duck -12 dB | Used by the mux. |
 | `encode` | Opus 64k, `application audio`, 48 kHz mono | AAC 128k only with `--aac`. |
@@ -41,9 +41,9 @@ Want a longer beat? Split the sentence. Commas are not split: Kokoro already pau
 ## Per clip
 
 1. Speak each sentence, join with the pauses, apply the polish.
-2. Measure integrated loudness. Apply the exact gain to -16 LUFS, then a 4x oversampled limiter at -1.5 dBTP. A clip too short to measure takes the median gain.
+2. Measure integrated loudness. Apply the exact gain to -16 LUFS, then a 4x oversampled limiter at -2 dBTP. A clip too short to measure takes the median gain.
 3. Measure again and correct once for what the limiter took off. Add 30 ms fades.
-4. Fail if a clip over 1 s lands outside -16 +/- 0.5 LUFS or over -1.3 dBTP.
+4. Fail if a clip over 1 s lands outside -16 +/- 0.5 LUFS or over -1.8 dBTP.
 5. ASR gate: transcribe each clip with the local whisper and compare letters and digits to the text. Under 0.95 fails: reword the line. Without the whisper venv (`scripts/tts_orpheus/setup.sh` makes it) the gate prints a loud skip.
 
 `loudnorm linear=true` is not used for step 2: it lowers the gain when the peak would pass the ceiling, so the clip ends under target.

@@ -13,7 +13,7 @@ import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
 import { MIXER_INIT, say as mixSay, saveCallAudio } from './audio-mixer.mjs';
 import { keypadPersona } from './persona.mjs';
-import { narrator, loadLines, loadDurations, writeCueLog } from './narrate.mjs';
+import { narrator, loadLines, loadDurations, writeCueLog, stopBeforeYes } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { liveIds, newLiveCall } from './sv-lib.mjs';
@@ -156,6 +156,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       expect(tr.filter((x) => x.who === 'caller' && /\byes\b/i.test(x.text)), 'the yes spoken over the question is not taken as an answer').toEqual([]);
       expect((await call.actions()).map((a) => a.action), 'no confirmation from the early yes').not.toContain('confirm_freeze');
       await nc.say('early-heard');
+      if (stopBeforeYes()) test.skip(true, 'stopped before the yes (DEMO_STOP_BEFORE_YES): nothing was frozen');
       await nc.say('real-yes');
       expect(Date.now() - rbEnd, 'the real yes starts inside the answer window').toBeLessThan((ANSWER_WAIT_S - 3) * 1000);
       // FROM HERE ON every check is soft: the card is frozen by the next line, and a failed take needs a full owner reseed

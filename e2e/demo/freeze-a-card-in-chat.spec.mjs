@@ -9,7 +9,7 @@
 // Persona values are read at run time from the seeded callers file; nothing is hard-coded or logged.
 import { readFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
-import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
+import { narrator, loadLines, fixtureRunOk, stopBeforeYes } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, caption } from './ui.mjs';
 
@@ -201,6 +201,7 @@ test(`${ID} verify in chat, read-back, yes, card frozen; the supervisor reads ac
         await expect(bots.last(), 'the card number is withheld in the read-back').toContainText('[number withheld]');
         await nc.point('masked-card', textIn(bots.last(), /\[number withheld\]/), { hold: 800, pad: 4 });
         const asked = await bots.count();
+        if (stopBeforeYes()) test.skip(true, 'stopped before the yes (DEMO_STOP_BEFORE_YES): nothing was frozen');
         await typed('yes', composer, '#msg', YES, { hold: 400 }); // sent only after the line, so the reply lands on its own line
         const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome', 120000, asked);
         expect(done, `${PERSONA}'s card was frozen by an earlier take: use the retake spare or reset (demos/reseed-demo-callers.md)`).not.toMatch(/already/i);

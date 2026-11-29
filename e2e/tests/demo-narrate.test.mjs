@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { captionTop } from '../demo/ui.mjs';
-import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk, marker, loadDurations } from '../demo/narrate.mjs';
+import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk, stopBeforeYes, marker, loadDurations } from '../demo/narrate.mjs';
 import { lockSha, LOCK_KEY } from '../demo/narration-lock.mjs';
 
 test('parseLines accepts { id, text } and rejects bad or duplicate ids', () => {
@@ -101,6 +101,12 @@ test('a line without a caption clears the previous caption', () => withEnv(true,
   await n.marker(); await n.say('a'); await n.say('b');
   assert.deepEqual(caps, ['Cap', '']);
 }));
+
+test('stopBeforeYes: on only for DEMO_STOP_BEFORE_YES=1', () => {
+  assert.equal(stopBeforeYes({}), false);
+  assert.equal(stopBeforeYes({ DEMO_STOP_BEFORE_YES: '0' }), false);
+  assert.equal(stopBeforeYes({ DEMO_STOP_BEFORE_YES: '1' }), true);
+});
 
 test('fixtureRunOk: only a fixture run against a local dev server skips the live guard', () => {
   assert.equal(fixtureRunOk(true, 'http://127.0.0.1:5174'), true);

@@ -121,7 +121,7 @@ test('three seats (j5): seats in marker order, two cross-fades, chapter times on
   assert.match(a, /\[v0\]\[v1\]xfade=transition=fade:duration=0.5:offset=29.5\[x1\]/);
   assert.match(a, /\[x1\]\[v2\]xfade=transition=fade:duration=0.5:offset=49\[x2\]/);
   assert.match(a, /-map \[x2\] -map \[aout\]/);
-  assert.match(a, /\[y2\]volume=0dB,aresample=192000,alimiter=limit=0\.8414:level=disabled/); // the final gain and the -1.5 dBTP limiter
+  assert.match(a, /\[y2\]volume=0dB,aresample=192000,alimiter=limit=0\.7943:level=disabled/); // the final gain and the -2 dBTP limiter (headroom for the Opus encode: <= -1.5 dBTP after it)
   assert.deepEqual(chapterTimes(three, [30, 20, 10], 0.5).map((c) => +c.at.toFixed(2)), [0.4, 30.9, 50.4]);
 });
 
@@ -261,7 +261,7 @@ test('the clipped-first-cue case end to end: the dry run refuses it', () => {
   try { assert.throws(() => run([d, 'v.webm', 'o.mp4', '--dry-run']), /first line "a" starts 0\.30 s/); } finally { console.log = orig; }
 });
 
-test('loudness maths: the gain to the target, capped, nothing for silence; ebur128 parse; the -1.5 dBTP limiter', () => {
+test('loudness maths: the gain to the target, capped, nothing for silence; ebur128 parse; the -2 dBTP limiter', () => {
   assert.equal(gainTo(-16, -24.3), 8.3);
   assert.equal(gainTo(-16, -10), -6);
   assert.equal(gainTo(-16, -50, 20), 20);
@@ -269,7 +269,7 @@ test('loudness maths: the gain to the target, capped, nothing for silence; ebur1
   assert.equal(gainTo(-16, NaN), 0);
   const err = '[Parsed_ebur128_0] t: 1 TARGET:-23 LUFS M: -20 S: -20 I: -30.0 LUFS\n[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -17.2 LUFS\n    Threshold: -27.5 LUFS\n\n  True peak:\n    Peak:       -2.1 dBFS\n';
   assert.deepEqual(parseEbur128(err), { I: -17.2, TP: -2.1 });
-  assert.equal(finalFilter(1.5, -1.5), 'volume=1.5dB,aresample=192000,alimiter=limit=0.8414:level=disabled:attack=5:release=50,aresample=48000');
+  assert.equal(finalFilter(1.5, -2), 'volume=1.5dB,aresample=192000,alimiter=limit=0.7943:level=disabled:attack=5:release=50,aresample=48000');
   assert.equal(loadLock().loudness.I, -16);
 });
 

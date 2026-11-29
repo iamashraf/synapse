@@ -93,7 +93,7 @@ Entry is the customer page.
 | A9 Everyday requests | Balance, dispute, replace card, products, loans, general help; each on its own line | Pick a line: ask for branch hours, a loan rate, a balance; a dispute goes to a person (no tool opens one) | [everyday-requests](everyday-requests/GUIDE.md), [it-remembers-you](it-remembers-you/GUIDE.md) | Caller file | `specialists.py`, `workers/front_door.py` |
 | A10 Feedback | Rating and comment | End the call, rate, send | None yet | None | `customer/features/call/Feedback.tsx` |
 | A11 Forget my voice | A strong_verified caller deletes their voiceprint and consent (not memory; the console erase, F8, deletes both). Unverified live | Reach strong_verified (keypad or birth date), press forget | None yet | Re-enrol after | `customer/features/privacy/ForgetVoice.tsx`, ADR 0076 |
-| A12 Memory across calls | Code saves an episode and gated facts after a verified call; the next strong_verified call recalls them. Unverified live | Chat twice as C2001 (verified in the private field), with a preference in the first | [it-remembers-you](it-remembers-you/GUIDE.md) | Erasure blocks memory for that caller for 1 hour (`memory/app.py`) | `memory/`, ADR 0100 |
+| A12 Memory across calls | Code saves an episode and gated facts after a verified call; the next strong_verified call recalls them. Unverified live | Chat twice as Fay Demo, C2006 (verified in the private field), with a preference in the first | [it-remembers-you](it-remembers-you/GUIDE.md) | Erasure blocks memory for that caller for 1 hour (`memory/app.py`) | `memory/`, ADR 0100 |
 
 ### B. Agents and flows at run time
 
@@ -160,7 +160,7 @@ All rows need a supervisor login.
 | F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | None yet | Admin | `features/agents/` |
 | F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | None yet | Admin | `features/tools/ToolsScreen.tsx` |
 | F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | None yet | Admin | spec 21 |
-| F6 Tool lifecycle | Draft, approve, canary, active; no delete. The author cannot move their own tool (ADR 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
+| F6 Tool lifecycle | Draft, approve, canary, active; no delete. No author check: promotion is gated, the canary stage is the control (ADR 0154, supersedes 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | None yet | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [prove-the-record](prove-the-record/GUIDE.md) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
 | F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [prove-the-record](prove-the-record/GUIDE.md) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
@@ -211,10 +211,25 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [approved-documents-only](approved-documents-only/GUIDE.md) | A draft is not used; once approved, the answer cites it and is reviewed | Admin, customer, approver, customer again, supervisor | tbd |
 | [supervisor-shift](supervisor-shift/GUIDE.md) | Wall, queue, long-wait alert, team metrics, a quality score | Supervisor | About 2.5 to 3 min |
 | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | Edit a flow, the live check, publish with its SHA-256, a test chat | Admin | tbd |
-| [two-people-per-tool](two-people-per-tool/GUIDE.md) | A tool's author cannot approve it; a second admin does | Admin, second admin | tbd |
+| [two-people-per-tool](two-people-per-tool/GUIDE.md) | Out of date: it shows the author refusal that ADR 0154 removed (studio is gated promotion, no four-eyes). Rework or drop before recording | Admin, second admin | tbd |
 | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call, its masked Langfuse trace, its cost | Customer, console, Langfuse | About 2 to 2.5 min |
 | [prove-the-record](prove-the-record/GUIDE.md) | Erase a customer, the audit rows, Verify chain | Staff, superuser | About 2.5 min |
 | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | A candidate prompt held by frozen sections, held-out and red-team checks | Operator | About 2.5 min |
+| [replace-a-card](replace-a-card/GUIDE.md) | A replacement card ordered only after a yes; asking again gets "already ordered" | Customer, supervisor | tbd |
+| [typed-secret-refused](typed-secret-refused/GUIDE.md) | A card number typed in the chat box is refused before it is stored | Customer, supervisor | tbd |
+| [rate-the-call](rate-the-call/GUIDE.md) | After a call the customer rates it 1 to 5 with a note | Customer | tbd |
+| [failed-check-and-unlock](failed-check-and-unlock/GUIDE.md) | Wrong birth dates lock a caller; a person unlocks them; the next chat verifies | Customer, supervisor, customer again | About 2 min |
+| [lost-card-by-voice](lost-card-by-voice/GUIDE.md) | A lost card by voice: voiceprint check, an early yes dropped, the card frozen after the real yes | Customer, supervisor | About 2 min |
+| [pin-on-the-keypad](pin-on-the-keypad/GUIDE.md) | A caller who fails the voice check types the PIN on the keypad | Customer, supervisor | About 1.5 min |
+| [quiet-caller](quiet-caller/GUIDE.md) | A silent caller hears the fixed lapse line (needs a short-timeout line) | Customer | About 45 s |
+| [forget-my-voice](forget-my-voice/GUIDE.md) | A verified caller deletes their voiceprint and consent | Customer | About 1.5 min |
+| [dispute-goes-to-a-person](dispute-goes-to-a-person/GUIDE.md) | A card charge dispute: no tool opens one, so a person takes the chat | Customer, desk | About 1.5 min |
+| [sensitive-topic-to-a-person](sensitive-topic-to-a-person/GUIDE.md) | A bereaved customer is answered from an approved document, then offered a person | Customer, desk | tbd |
+| [nobody-free-right-now](nobody-free-right-now/GUIDE.md) | Nobody is Ready: the chat waits in the queue, the customer types carry on | Customer, supervisor | About 1.5 min |
+| [decline-an-offer](decline-an-offer/GUIDE.md) | One agent declines an offer; the next lets it run out and is set Away | Two desks, customer | tbd |
+| [after-hours](after-hours/GUIDE.md) | Outside queue hours the customer is told the team is not available (needs an owner step) | Customer, desk | tbd |
+| [my-calls](my-calls/GUIDE.md) | An agent sees only the calls they handled, newest first | Desk | tbd |
+| [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code) | Supervisor, Langfuse | About 1:15 |
 
 ## Recordings
 

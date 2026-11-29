@@ -1,7 +1,7 @@
 // Helpers shared by the desk demos 37 to 39 (area DK). Presence changes and the chat they start are logged to <case dir>/writes.json; no flow, tool or document is written.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { expect, pickOptionByLabel } from './lib.mjs';
-import { pause, THINK } from './ui.mjs';
+import { expect, pickOption, pickOptionByLabel } from './lib.mjs';
+import { pause, THINK, clearPointer } from './ui.mjs';
 
 export function logWrite(dir, what) {
   const file = `${dir}/writes.json`;
@@ -69,4 +69,31 @@ export async function endCallerChat(page) {
       await pause(page, THINK / 2);
     }
   } catch { /* already ended */ }
+}
+
+// The caller presses "Talk to a person" on camera: the narrator's clip `id` points at the chip and the press lands under it.
+// The caller's first bubble is checked, and the chat start is logged as `what`.
+export async function callerAsksOnCamera(c, nc, dir, id, what) {
+  const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  if (await tab.count()) await tab.click();
+  const topic = c.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' });
+  await nc.show(id, topic, async () => { await clearPointer(c); await topic.click(); }, { actAt: 2200 });
+  await expect(c.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
+  logWrite(dir, what);
+}
+
+// Closes an agent desk page: hands back if still on a chat, saves the wrap-up, goes Offline; proven Offline, so a refused toggle fails the take.
+// DOM clicks, because a kept end card may cover the page. keepCall also presses "Keep the call" first (an offered call).
+export async function closeDesk(desk, { keepCall = false } = {}) {
+  if (!desk || desk.isClosed() || !desk.url().includes('/desk')) return;
+  const saveBtn = desk.getByRole('button', { name: 'Save wrap-up' });
+  if (keepCall) await desk.getByRole('button', { name: 'Keep the call' }).evaluate((el) => el.click(), null, { timeout: 1000 }).catch(() => {});
+  await desk.getByRole('button', { name: 'Hand back to AI', exact: true }).evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
+  if (await saveBtn.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
+    await pickOption(desk, desk.getByRole('combobox', { name: 'How did it end' }), 'resolved').catch(() => {});
+    await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
+    await expect(saveBtn).toHaveCount(0, { timeout: 15000 }).catch(() => {});
+  }
+  await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
+  await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
 }

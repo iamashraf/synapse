@@ -92,7 +92,7 @@ From a git worktree, set `DEMO_CALLERS` and `DEMO_ROSTER` to the main checkout's
 
 UNVERIFIED from source:
 
-- The `balance` caller line does not exist yet (see Caller lines).
+- The `balance` caller line is made by `scripts/demo_caller_wavs.sh` (with `id`, `done`); not yet run live.
 - The seed file's label for C2002 is `Bo Demo (DOB check fails)` (from `demo_seed.py` `_PLAN`); `keypadPersona` and `demo_caller_wavs.sh` match it exactly.
 - The direct voice path on the balance line (Call us first, no chat) asks `ASK_CUSTOMER_ID`. Only the chat-then-call path is proven live.
 - The live binding of "Balance and recent activity" (this worktree's `flows/` is stale).

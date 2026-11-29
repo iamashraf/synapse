@@ -25,7 +25,7 @@ The chats are typed, so there is no call audio. The customer seat ends on a stil
 | tbd | 2 The next chat | customer2 | The same line, verified again in one beat, the letters question, a reply with "large print" | CU13, ME1 |
 | tbd | 3 On the record | supervisor | Chat 1's call page with the request; chat 2's call page: Verification strong_verified, the question, the reply naming large print, the values withheld | SV2, PG2 |
 
-The spec asserts every narrated claim: the withheld placeholders and the blurred, never echoed code in both chats, "We have confirmed it is you", a balance with a figure, "large print" in chat 2's reply while the question does not say it, chat 1's transcript holding the request, chat 2's strong_verified, the reply turn after the question, both "withheld" turns, and no customer ID or date of birth in either transcript.
+The spec asserts every narrated claim: the withheld placeholders and the blurred, never echoed code in both chats, "We have confirmed it is you", a balance reply, "large print" in chat 2's reply while the question does not say it, chat 1's transcript holding the request, chat 2's strong_verified, the reply turn after the question, both "withheld" turns, and no customer ID or date of birth in either transcript.
 
 ## Off camera: the memory gate
 
@@ -94,4 +94,4 @@ From a git worktree, set `DEMO_CALLERS`, `DEMO_ROSTER` and `DEMO_STACK_DIR` to t
 - The console transcript showing "[customer ID withheld]" and "[date of birth withheld]" as the customer page does.
 - The mux dropping the customer seat's still tail on "Chat ended".
 - C2006 present on the live bank (`add-callers` run) and listed in the console's `CONSOLE_SIM_CUSTOMERS`.
-- The balance reply naming a figure. The bank seeds customers and cards only, so a reply may read "zero pounds"; the spec's `BALANCE` check needs a digit or a currency sign and a digit, and would stop the take on words alone.
+- The balance reply naming a figure. The bank seeds customers and cards only, so a reply may read "zero pounds"; the spec's `BALANCE` check accepts the sentence "your balance is/of" (as everyday-requests), so a spoken zero does not stop the take, and the narration claims no figure.

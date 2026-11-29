@@ -42,6 +42,10 @@ export const fixtureRunOk = (fixtures, consoleUrl) => {
   return ['127.0.0.1', 'localhost'].includes(u.hostname) && u.port !== '' && u.port !== '8900';
 };
 
+// DEMO_STOP_BEFORE_YES=1: a rehearsal of a one-way-effect demo stops before the irreversible yes, so no demo caller is consumed. Default off.
+// A spec calls: if (stopBeforeYes()) test.skip(true, 'stopped before the yes (DEMO_STOP_BEFORE_YES)');
+export const stopBeforeYes = (env = process.env) => env.DEMO_STOP_BEFORE_YES === '1';
+
 // seconds a line takes: the clip length if known, else a text-length estimate
 export const lineSeconds = (line, durations = {}) => durations[line.id] ?? (line.text.length * MS_PER_CHAR) / 1000;
 

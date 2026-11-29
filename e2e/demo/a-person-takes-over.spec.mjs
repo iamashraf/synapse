@@ -9,7 +9,7 @@ import { test, expect, signIn, CALLER, CONSOLE, pickOption } from './lib.mjs';
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
-import { statusButton, setStatus, callerAsksForPerson, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
+import { closeDesk, callerAsksOnCamera, statusButton, setStatus, callerAsksForPerson, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'a-person-takes-over';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20); // an offer not answered in time sets the agent Away (missed offer): the take is lost
@@ -40,17 +40,6 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
   const handBack = (p) => p.getByRole('button', { name: 'Hand back to AI', exact: true });
   const empty = (p) => p.locator('main').getByText('No one is waiting for you');
   // a desk hands back (if still on a chat), saves the wrap-up and goes Offline; proven Offline, so a refused toggle fails the take
-  const closeDesk = async (p) => {
-    if (!p || p.isClosed() || !p.url().includes('/desk')) return;
-    await handBack(p).evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {}); // DOM clicks: a kept card may cover the page
-    if (await saveBtn(p).waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
-      await pickOption(p, wrapUp(p), 'resolved').catch(() => {});
-      await saveBtn(p).evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
-      await expect(saveBtn(p)).toHaveCount(0, { timeout: 15000 }).catch(() => {});
-    }
-    await statusButton(p, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
-    await expect(statusButton(p, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
-  };
   const offlineAtStart = async (p) => {
     await expect(p.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
     await expect(p.getByTestId('desk-offer'), 'no offer on the desk').toHaveCount(0, { timeout: 15000 });
@@ -77,12 +66,7 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
 
     await test.step('1 ask for a person (the customer)', async () => {
       await chapterCard(c, nc, { num: 1, title: 'Ask for a person', subtitle: 'The customer\'s screen' }, { say: 'seat-customer' });
-      const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
-      if (await tab.count()) await tab.click();
-      const topic = c.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' });
-      await nc.show('cust-topic', topic, async () => { await clearPointer(c); await topic.click(); }, { actAt: 2200 });
-      await expect(c.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
-      logWrite(kase.dir, 'one customer chat asked for a person (seat 1)');
+      await callerAsksOnCamera(c, nc, kase.dir, 'cust-topic', 'one customer chat asked for a person (seat 1)');
       const queued = c.getByRole('status').filter({ hasText: 'Waiting for a person' });
       const w = await nc.say('cust-wait-ai', { wait: false });
       await expect(c.locator('.msg.bot').first(), 'the assistant answers first').toBeVisible({ timeout: 60000 });

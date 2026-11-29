@@ -29,7 +29,7 @@ const JOB_WAIT_MS = Number(process.env.DEMO_JOB_WAIT_MS ?? 300000); // the extra
 const ASK = 'What is my balance, please?', ASK2 = 'Hello again. What is my balance, please?';
 const PREF = 'One more thing: please send my letters in large print from now on.';
 const RECALL = 'Do you have a note of how I like my letters sent?'; // does not say "large print"
-const BALANCE = /balance[^.?!]*\d|(£|\$|€)\s?\d/i;
+const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i; // the sentence, not the amount: the bank seeds no accounts, so a reply may read "zero pounds" (as everyday-requests)
 const HEX = /^[0-9a-f]{32}$/; // call ids are token_hex(16): checked before one goes into a query
 const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -203,8 +203,8 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await c.ask('ask-balance', ASK);
       call1 = await newLiveCall(apiCtx, CONSOLE, live); // this chat's id, for the memory gate and the call page (never shown)
       await c.verify({ id: 'id-ask', dob: 'dob-ask', phone: 'phone', code: 'code', verified: 'verified' });
-      // the specialist may answer while the status beat plays: the newest message counts once it names a balance with a figure
-      expect(await c.reply(BALANCE, 'the balance reply with a figure', (await c.bots.count()) - 1), 'the balance is given').toMatch(BALANCE);
+      // the specialist may answer while the status beat plays: the newest message counts once it gives the balance (the sentence; the bank seeds no accounts, so no figure is required)
+      expect(await c.reply(BALANCE, 'the balance reply', (await c.bots.count()) - 1), 'the balance is given').toMatch(BALANCE);
       await kase.shot(page, '01-balance');
       await n1.point('balance-reply', c.bots.last(), { hold: 2000 });
       const b = await c.ask('ask-pref', PREF);

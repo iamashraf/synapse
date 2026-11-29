@@ -10,7 +10,7 @@ import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './l
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
-import { statusButton, setStatus, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
+import { closeDesk, statusButton, setStatus, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'sensitive-topic-to-a-person';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20);
@@ -61,17 +61,6 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
   const saveBtn = desk.getByRole('button', { name: 'Save wrap-up' });
   const wrapUp = desk.getByRole('combobox', { name: 'How did it end' });
   const handBack = desk.getByRole('button', { name: 'Hand back to AI', exact: true });
-  const closeDesk = async () => {
-    if (desk.isClosed() || !desk.url().includes('/desk')) return;
-    await handBack.evaluate((el) => el.click(), null, { timeout: 2000 }).catch(() => {});
-    if (await saveBtn.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
-      await pickOption(desk, wrapUp, 'resolved').catch(() => {});
-      await saveBtn.evaluate((el) => el.click(), null, { timeout: 5000 }).catch(() => {});
-      await expect(saveBtn).toHaveCount(0, { timeout: 15000 }).catch(() => {});
-    }
-    await statusButton(desk, 'Offline').evaluate((el) => el.click(), null, { timeout: 5000 });
-    await expect(statusButton(desk, 'Offline')).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
-  };
 
   try {
     await signIn(seat.context, 'agent');
@@ -161,11 +150,11 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
     await test.step('close', async () => {
       await card(desk, { title: 'Try it', subtitle: 'Ask about a bereavement on Branch hours and fees, then say yes to a person.', tag: 'Demo data' }, { n, say: ['next'], keep: true });
       await pause(desk, 800);
-      await closeDesk();
+      await closeDesk(desk);
     });
   } finally {
     writeCueLog(kase.dir, log);
     await endCallerChat(c);
-    await closeDesk().catch((e) => console.log(`desk cleanup: ${e.message}`));
+    await closeDesk(desk).catch((e) => console.log(`desk cleanup: ${e.message}`));
   }
 });

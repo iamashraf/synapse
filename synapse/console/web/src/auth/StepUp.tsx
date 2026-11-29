@@ -1,11 +1,24 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { isApiError, request } from '@/api';
+import { field, isApiError, num, object, request, type Endpoint } from '@/api';
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input } from '@/ui';
-import { messages } from './messages';
-import { studioEndpoints } from './queries';
 
-const m = messages.stepUp;
+const m = {
+  title: 'Confirm it is you',
+  body: 'This step changes what is live. Enter your password again. It confirms this one step only.',
+  password: 'Password',
+  submit: 'Confirm',
+  busy: 'Checking',
+  wrong: 'That password is not right.',
+  throttled: 'Too many tries. Wait a few minutes, then try again.',
+  failed: 'Could not check the password. Try again.',
+  empty: 'Enter your password',
+} as const;
+
+/** The console's one password re-check (synapse/console/stepup.py); shared by every screen with a guarded step. */
+const stepUpEndpoint: Endpoint<'/api/studio/stepup', { readonly password: string; readonly challenge: string }, { readonly expiresInSeconds: number }> = {
+  key: 'studioStepUp', method: 'POST', path: '/api/studio/stepup', parse: object({ expiresInSeconds: field('expires_in_seconds', num) }),
+};
 
 /** The person closed the password dialog: the action stops, and no problem is shown. */
 export class StepUpCancelled extends Error {
@@ -74,7 +87,7 @@ function StepUpDialog({ open, challenge, onDone, onCancel }: {
 /** Mounts with the dialog, so the password never outlives it. */
 function StepUpForm({ challenge, onDone, onCancel }: { readonly challenge: string; readonly onDone: () => void; readonly onCancel: () => void }) {
   const [password, setPassword] = useState('');
-  const check = useMutation({ mutationFn: () => request(studioEndpoints.stepUp, { body: { password, challenge } }), onSuccess: onDone });
+  const check = useMutation({ mutationFn: () => request(stepUpEndpoint, { body: { password, challenge } }), onSuccess: onDone });
   const status = isApiError(check.error) ? check.error.status : undefined;
   const error = !check.isError ? undefined : status === 401 ? m.wrong : status === 429 ? m.throttled : m.failed;
   return (

@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
-import { Can, roleName, rolesFor, useMe } from '@/auth';
+import { Can, StepUpProvider, roleName, rolesFor, useMe } from '@/auth';
 import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
 import { KINDS, studioEndpoints, useBlocks, useKill, type Summary } from './queries';
-import { StepUpProvider } from './StepUp';
 import './workflows.css';
 
 const m = messages.list;

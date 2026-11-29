@@ -29,6 +29,9 @@ export const adminRoutes = [
   // One entry per path serves both lanes: studio.read is held by admins and supervisors (supervisors see read and Disable only).
   { path: '/workflows', title: 'Workflows', permission: 'studio.read', component: lazy(() => import('@/features/workflows/WorkflowsScreen')) },
   { path: '/workflows/:kind/:name', title: 'Workflow', permission: 'studio.read', navPath: '/workflows', component: lazy(() => import('@/features/workflows/WorkflowDetailScreen')) },
+  // Supervisors read and add feedback; admins also release (prompts.release).
+  { path: '/prompts', title: 'Prompts', permission: 'prompts.read', component: lazy(() => import('@/features/prompts/PromptsScreen')) },
+  { path: '/prompts/:agent', title: 'Prompt', permission: 'prompts.read', navPath: '/prompts', component: lazy(() => import('@/features/prompts/PromptDetailScreen')) },
   { path: '/builder', title: 'Builder chat', permission: 'studio.chat', component: lazy(() => import('@/features/builder/BuilderScreen')) },
   { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')) },
   { path: '/users', title: 'Users', permission: 'users.read', component: lazy(() => import('@/features/users/UsersScreen')) },

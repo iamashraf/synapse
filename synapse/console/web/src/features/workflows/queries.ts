@@ -56,7 +56,6 @@ const history = object({
 });
 const impact = object({ agent: str, flows: arrayOf(object({ name: str, version: str, state: str })) });
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
-const stepUp = object({ expiresInSeconds: field('expires_in_seconds', num) });
 
 export type Summary = ReturnType<typeof summary>;
 export type Detail = ReturnType<typeof detail>;
@@ -91,7 +90,6 @@ export const studioEndpoints = {
   history: ep<`${typeof B}/history`, never, ReturnType<typeof history>>('studioHistory', 'GET', `${B}/history`, history, PAGE),
   kill: ep<'/api/studio/kill-switch', never, ReturnType<typeof kill>>('studioKill', 'GET', '/api/studio/kill-switch', kill),
   setKill: ep<'/api/studio/kill-switch', { readonly on: boolean; readonly reason_code: Reason }, ReturnType<typeof kill>>('studioSetKill', 'PUT', '/api/studio/kill-switch', kill),
-  stepUp: ep<'/api/studio/stepup', { readonly password: string; readonly challenge: string }, ReturnType<typeof stepUp>>('studioStepUp', 'POST', '/api/studio/stepup', stepUp),
 } as const;
 
 const q = (value: string) => encodeURIComponent(value);

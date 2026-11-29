@@ -2,7 +2,7 @@ import { isApiError } from '@/api';
 import { Banner, Button, UntrustedText } from '@/ui';
 import { messages } from './messages';
 import { useRefresh } from './queries';
-import { StepUpCancelled } from './StepUp';
+import { StepUpCancelled } from '@/auth';
 
 const m = messages.problem;
 

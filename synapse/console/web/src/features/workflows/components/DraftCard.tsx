@@ -1,11 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
-import { Can } from '@/auth';
+import { Can, useGuard } from '@/auth';
 import { Banner, Button, Panel, Pill, UntrustedText, formatVersion, useToast } from '@/ui';
 import { messages } from '../messages';
 import { IssueList, Problem } from '../Problem';
 import { ifMatch, studioEndpoints, useRefresh, type Detail } from '../queries';
-import { useGuard } from '../StepUp';
 import { when } from '../format';
 
 const m = messages.draft;

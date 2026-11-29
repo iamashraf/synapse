@@ -167,7 +167,7 @@ def step_info(part: dict | None) -> dict | None:
     if isinstance(step, AgentStep):
         info["tools"] = list(step.tools)
         info["handoffs"] = sorted(e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_"))
-    elif step.type in ("confirm", "action"):
+    elif step.type in ("confirm", "action", "review"):  # a review step grants nothing: flow_refusal refuses every action there
         info["action"] = step.action
     return info
 

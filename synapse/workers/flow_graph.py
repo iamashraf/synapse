@@ -5,7 +5,7 @@ import hashlib
 import importlib.metadata
 import json
 from collections.abc import Awaitable, Callable
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -25,8 +25,11 @@ class FlowState(TypedDict):
     seq: int
 
 
+REVIEW_EVENTS = Literal["approved", "edited", "rejected", "timeout"]  # a review step resumes on one of these, from call-state only
+
+
 def is_waiting(step: Step) -> bool:
-    return step.type in ("agent", "collect", "confirm") or (step.type == "say" and step.required)
+    return step.type in ("agent", "collect", "confirm", "review") or (step.type == "say" and step.required)
 
 
 def route(step_id: str, on: dict[str, str]) -> Callable[[FlowState], str]:
@@ -66,8 +69,14 @@ def compile_flow(doc: FlowDoc, effects: EnterFn | None = None) -> StateGraph:
         graph.add_node(f"{sid}__enter", enter_node)
         source = f"{sid}__enter"
         if waiting:
-            def wait_node(state: FlowState, sid: str = sid) -> dict:
-                return {"event": interrupt({"step": sid})}
+            if step.type == "review":
+                # a person's decision: the resume value is checked against the closed list (a bad one raises and saves
+                # nothing, so the engine holds the call); the payload is ids only, never the action's arguments
+                def wait_node(state: FlowState, sid: str = sid) -> dict:
+                    return {"event": interrupt({"step": sid, "review": True}, response_schema=REVIEW_EVENTS)}
+            else:
+                def wait_node(state: FlowState, sid: str = sid) -> dict:
+                    return {"event": interrupt({"step": sid})}
 
             graph.add_node(f"{sid}__wait", wait_node)
             graph.add_edge(source, f"{sid}__wait")

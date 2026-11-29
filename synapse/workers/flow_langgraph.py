@@ -26,7 +26,7 @@ class GraphLLM(StepGuardLLM):
     a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE. It reads the engine's cached position, never the graph."""
 
     def _admit(self, view: PositionView | None) -> None:
-        if view is None or view.type not in ("agent", "action", "confirm"):  # the last two: no tools, as on the direct engine
+        if view is None or view.type not in ("agent", "action", "confirm", "review"):  # the last three: no tools, as on the direct engine
             raise FlowRefused("not_an_agent_step")
 
 

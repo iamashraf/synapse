@@ -16,7 +16,7 @@ def catalogue(tmp_path):
 def test_shape_is_the_contract(tmp_path):
     _, c = catalogue(tmp_path)
     assert set(c) == {"step_types", "agents", "tools", "lines", "limits"}
-    assert {t["type"] for t in c["step_types"]} == {"say", "collect", "agent", "confirm", "action", "end", "escalate"}
+    assert {t["type"] for t in c["step_types"]} == {"say", "collect", "agent", "confirm", "review", "action", "end", "escalate"}
     for t in c["step_types"]:
         assert set(t) == {"type", "fields", "events"} and set(t["events"]) == {"fixed", "prefixes"}
         for f in t["fields"]:

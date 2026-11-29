@@ -88,6 +88,14 @@ class ConfirmStep(_Step):
     timeout_s: int = Field(default=120, ge=5, le=300)
 
 
+class ReviewStep(_Step):
+    """A person approves, rejects or edits the pending action before the caller is asked. Call-state opens the review when the
+    agent asks for the action and moves the position on the decision; the deadline is `timeout_s`, and nothing defaults to approve."""
+    type: Literal["review"]
+    action: Name
+    timeout_s: int = Field(default=90, ge=30, le=300)
+
+
 class ActionStep(_Step):
     type: Literal["action"]
     action: Name
@@ -105,7 +113,7 @@ class EscalateStep(_Step):
     line: LineId | None = None
 
 
-Step = Annotated[SayStep | CollectStep | AgentStep | ConfirmStep | ActionStep | EndStep | EscalateStep,
+Step = Annotated[SayStep | CollectStep | AgentStep | ConfirmStep | ReviewStep | ActionStep | EndStep | EscalateStep,
                  Field(discriminator="type")]
 
 

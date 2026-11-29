@@ -190,10 +190,10 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       await expect(page.getByRole('group', { name: 'Enter your PIN on this keypad' }), 'no keypad on a voice match').toBeHidden();
       expect(squash(await page.locator('body').innerText()), 'the caller page does not show the spoken ID').not.toContain(squash(persona.id));
       await expect(status.locator('.pill', { hasText: 'Partly verified' }), 'the caller page shows the voice match').toBeVisible({ timeout: 30000 });
-      await expect(status.getByText('Your voice matches.', { exact: false })).toBeVisible();
+      await expect(page.getByText(/^Your voice matches\./), 'the line next to the pill (a sibling of the status, not inside it)').toBeVisible();
       await kase.shot(page, '01-partly-verified');
       await centre(status);
-      await call.point('partly', status, { hold: 2000 });
+      await call.point('partly', status.locator('xpath=..'), { hold: 2000 }); // the pill and "Your voice matches." next to it
       await card(page, { title: 'Next: the agent\'s desk', tag: 'Demo data' }, { ms: 1500, keep: true }); // a still end: mpdecimate drops the frames after it, so the seat ends here
       expect(await save(page, 'call-audio-customer'), 'the customer audio was recorded').toBeGreaterThan(10000); // the mic keeps working for the later lines
     });

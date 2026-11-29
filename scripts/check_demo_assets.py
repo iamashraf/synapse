@@ -1,7 +1,7 @@
 """Fail if git tracks big or video/audio demo files. Run by hand: python3 scripts/check_demo_assets.py
 
 Limits: 300 KB per file under demos and e2e/demo, 3 MB total under demos, 1 MB per file anywhere.
-Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, at most 4 MB unless MP4_CAP names another cap (build-and-publish-a-flow: 4 MB, a 3:07 take of 3.0 MB; two-people-per-tool: 2 MB, a 1:32 take of 1.4 MB; supervisor-shift: 3 MB, a 2:38 take of 2.2 MB; a-person-takes-over: 2 MB, a 1:49 take of 1.2 MB). A demo's text files are narration.json, README.md and GUIDE.md (the steps to redo it by hand); the 300 KB limit applies. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
+Videos, audio and archives are banned there, except one combined demos/<id>/*-demo.mp4 per demo, at most 4 MB unless MP4_CAP names another cap (build-and-publish-a-flow: 4 MB, a 3:07 take of 3.0 MB; two-people-per-tool: 2 MB, a 1:32 take of 1.4 MB; supervisor-shift: 3 MB, a 2:38 take of 2.2 MB; a-person-takes-over: 2 MB, a 1:49 take of 1.2 MB; chat-becomes-a-call: 3 MB, a 3:12 take of 1.9 MB). A demo's text files are narration.json, README.md and GUIDE.md (the steps to redo it by hand); the 300 KB limit applies. The only exception is e2e/demo/wav/*.wav, tiny caller fixtures for the voice specs.
 Repo-wide allowlist (path -> reason): empty, nothing tracked is over 1 MB.
 """
 import re
@@ -14,7 +14,7 @@ ALLOW_BIG: dict[str, str] = {}
 BANNED = (".webm", ".mp4", ".mov", ".wav", ".mp3", ".zip")
 DEMO = ("demos/", "e2e/demo/")
 DEMO_MP4 = re.compile(r"demos/[^/]+/[^/]+-demo\.mp4")
-MP4_CAP: dict[str, int] = {"build-and-publish-a-flow": 4_000_000, "two-people-per-tool": 2_000_000, "supervisor-shift": 3_000_000, "a-person-takes-over": 2_000_000}  # demo folder -> cap in bytes; default 4 MB
+MP4_CAP: dict[str, int] = {"build-and-publish-a-flow": 4_000_000, "two-people-per-tool": 2_000_000, "supervisor-shift": 3_000_000, "a-person-takes-over": 2_000_000, "chat-becomes-a-call": 3_000_000}  # demo folder -> cap in bytes; default 4 MB
 
 
 def problems(files: list[tuple[str, int]]) -> list[str]:

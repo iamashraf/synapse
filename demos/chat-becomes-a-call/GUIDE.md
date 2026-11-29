@@ -17,7 +17,7 @@ You switch a chat to a call, prove who you are, get a person on the desk and lis
 4. Pick the line "Balance and recent activity". In Chat with us, type "What is my balance, please?" and press Enter. Expect a private Customer ID field under the chat.
 5. Press Call instead at the top of the chat, and allow the microphone. Expect "On a call" and "Your chat is kept. You will not need to repeat yourself." The private field is gone.
 6. Wait for the assistant to ask for your Customer ID. Say Ana Demo's ID, one character at a time.
-7. With the enrolled voice, expect "We have confirmed it is you" and the status "Partly verified". With your own voice, expect "That didn't match" up to three times, then the PIN keypad: type the Customer ID, the card's last 4 digits and the PIN, press Send PIN. Expect "We have confirmed it is you".
+7. With the enrolled voice, expect "We have confirmed it is you", the status "Partly verified" and next to it "Your voice matches.". The assistant then moves you to "the team for cards, balances and recent transactions" and may give the balance (zero for Ana Demo). With your own voice, expect "That didn't match" up to three times, then the PIN keypad: type the Customer ID, the card's last 4 digits and the PIN, press Send PIN. Expect "We have confirmed it is you".
 8. Desk window: press Ready. Expect "No one is waiting for you".
 9. Customer window: say "I would like to talk to a person, please." Expect the assistant to say it is getting a person.
 10. Desk window: expect a Voice call offer. Its Summary reads "The caller asked for a person." The badge reads "verified: voice" (or "verified: keypad" after step 7's keypad).

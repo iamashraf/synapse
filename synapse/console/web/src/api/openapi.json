@@ -7059,6 +7059,22 @@
         "summary": "Studio Get Blocks Kind Name Versions V"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/approve": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_approve_api_studio_blocks__kind___name__versions__v__approve_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Approve"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions/{v}/disable": {
       "post": {
         "operationId": "studio_post_blocks_kind_name_versions_v_disable_api_studio_blocks__kind___name__versions__v__disable_post",
@@ -7483,20 +7499,6 @@
       }
     },
     "/api/studio/stepup": {
-      "get": {
-        "operationId": "stepup_state_api_studio_stepup_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Stepup State"
-      },
       "post": {
         "operationId": "stepup_api_studio_stepup_post",
         "requestBody": {
@@ -7505,6 +7507,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "challenge": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "title": "Challenge",
+                    "type": "string"
+                  },
                   "password": {
                     "maxLength": 256,
                     "title": "Password",
@@ -7512,7 +7519,8 @@
                   }
                 },
                 "required": [
-                  "password"
+                  "password",
+                  "challenge"
                 ],
                 "title": "StepUpBody",
                 "type": "object"

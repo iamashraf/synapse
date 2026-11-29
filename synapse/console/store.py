@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS review_scores(
 CREATE TABLE IF NOT EXISTS lockout(
   user TEXT NOT NULL, dev TEXT NOT NULL, fails INTEGER NOT NULL, window_start REAL NOT NULL, until REAL NOT NULL,
   PRIMARY KEY(user, dev));
+CREATE TABLE IF NOT EXISTS stepup_grants(
+  sid_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, digest TEXT NOT NULL, expires_at REAL NOT NULL);  -- stepup.py
 """
 
 

@@ -45,6 +45,7 @@ ROUTES = [
     ("GET", f"{G}/versions/v001/gate", None, "studio.read"),
     ("POST", f"{G}/versions/v001/promote/test", None, "studio.build"),
     ("POST", f"{G}/versions/v001/promote/live", None, "studio.promote"),
+    ("POST", f"{G}/versions/v001/approve", None, "studio.promote"),
     ("POST", f"{G}/rollback", {"to": "v001"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/retire", {"reason_code": "manual"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/disable", {"reason_code": "manual"}, "studio.disable"),
@@ -116,7 +117,7 @@ def err(r, status, code):
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 20
+    assert console == studio and len(ROUTES) == len(studio) == 21
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():
@@ -332,84 +333,157 @@ def test_an_audit_outage_blocks_the_call(env, alice):
     assert env.fake.seen == []
 
 
-# -- step-up
+# -- step-up: one password check pays for one exact request (synapse/console/stepup.py)
 
-def stepup(env, c, password=PW):
-    return c.post(f"{A}/stepup", json={"password": password}, headers=c.h)
+NEEDS = (403, {"error": {"code": "forbidden", "reason": "step-up required", "rule_id": "P56"}}, {})
+LIVE = f"{G}/versions/v001/promote/live"
+IFM = {"If-Match": f'"{SHA}"'}
+
+
+def challenge(env, c, method="POST", path=LIVE, body=None, headers=IFM):
+    """The studio refuses for want of a step-up: the console answers with the digest of the refused request."""
+    env.fake.reply = NEEDS
+    e = err(env.send(c, method, path, body, headers), 403, "step_up_required")
+    env.fake.reply = (200, {"ok": True}, {})
+    assert stamp(env) == "" and len(e["details"]["challenge"]) == 64
+    return e["details"]["challenge"]
+
+
+def stepup(env, c, ch, password=PW):
+    return c.post(f"{A}/stepup", json={"password": password, "challenge": ch}, headers=c.h)
 
 
 def stamp(env):
     return env.staff_header().split(";")[2]
 
 
-def test_a_wrong_password_is_401_audited_and_sends_no_stamp(env, alice):
-    err(stepup(env, alice, "wrong password"), 401, "invalid_credentials")
+def test_a_wrong_password_is_401_audited_and_grants_nothing(env, alice):
+    ch = challenge(env, alice)
+    err(stepup(env, alice, ch, "wrong password"), 401, "invalid_credentials")
     assert ("studio.stepup", "failure", "sign_in_failed") in [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows]
-    env.send(alice, "POST", f"{G}/versions/v001/promote/live")
+    env.send(alice, "POST", LIVE, headers=IFM)
     assert stamp(env) == ""
-    assert alice.get(f"{A}/stepup").json() == {"fresh_for_seconds": 0}
+    assert "wrong password" not in json.dumps(env.audit.rows) and PW not in json.dumps(env.audit.rows)
 
 
 def test_wrong_passwords_are_throttled_like_sign_in(env, alice):
-    codes = [stepup(env, alice, f"wrong {i}").status_code for i in range(12)]
+    ch = challenge(env, alice)
+    codes = [stepup(env, alice, ch, f"wrong {i}").status_code for i in range(12)]
     assert codes[0] == 401 and 429 in codes
-    r = stepup(env, alice)
+    r = stepup(env, alice, ch)
     assert r.status_code == 429 and "retry-after" in r.headers  # locked: even the right password waits
     assert ("studio.stepup", "denied", "locked") in [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows]
 
 
 def test_the_stepup_body_is_strict(env, alice):
-    assert alice.post(f"{A}/stepup", json={"password": PW, "user": "x"}, headers=alice.h).status_code == 422
-    assert alice.post(f"{A}/stepup", json={"password": 1}, headers=alice.h).status_code == 422
-    assert alice.post(f"{A}/stepup", json={"password": PW}).status_code == 403  # no CSRF token
-    assert env.login("ann").post(f"{A}/stepup", json={"password": PW}).status_code == 403
+    ch = "a" * 64
+    assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": ch, "user": "x"}, headers=alice.h).status_code == 422
+    assert alice.post(f"{A}/stepup", json={"password": 1, "challenge": ch}, headers=alice.h).status_code == 422
+    assert alice.post(f"{A}/stepup", json={"password": PW}, headers=alice.h).status_code == 422  # no challenge
+    assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": "A" * 64}, headers=alice.h).status_code == 422
+    assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": ch}).status_code == 403  # no CSRF token
+    assert env.login("ann").post(f"{A}/stepup", json={"password": PW, "challenge": ch}).status_code == 403
 
 
-def test_the_right_password_stamps_the_session_for_five_minutes(env, alice):
-    r = stepup(env, alice)
-    assert r.status_code == 200 and r.json() == {"fresh_for_seconds": 300}
+def test_the_right_password_pays_for_that_one_request_once(env, alice):
+    ch = challenge(env, alice)
+    r = stepup(env, alice, ch)
+    assert r.status_code == 200 and r.json() == {"expires_in_seconds": 120}
     assert ("studio.stepup", "success", "ok") in [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows]
-    t0 = env.clock.t
-    env.send(alice, "POST", f"{G}/versions/v001/promote/live")
-    assert float(stamp(env)) == t0
-    env.clock.t = t0 + 120
-    assert alice.get(f"{A}/stepup").json() == {"fresh_for_seconds": 180}
-    env.send(alice, "POST", f"{G}/rollback", {"to": "v001"})
-    assert float(stamp(env)) == t0
-    env.clock.t = t0 + 301
-    env.send(alice, "POST", f"{G}/versions/v001/promote/live")
+    env.clock.t += 5
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert float(stamp(env)) == env.clock.t  # the time of this request, not of the password check
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) == ""  # single use
+
+
+@pytest.mark.parametrize("method,path,body,headers", [
+    ("POST", f"{G}/versions/v002/promote/live", None, IFM),  # another version
+    ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),  # another sha
+    ("POST", f"{G}/rollback", {"to": "v001"}, None),  # another action
+    ("POST", f"{A}/blocks/guardrail/g_two/versions/v001/promote/live", None, IFM),  # another target
+])
+def test_a_grant_pays_for_nothing_else_and_stays_for_its_own_request(env, alice, method, path, body, headers):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    env.send(alice, method, path, body, headers)
     assert stamp(env) == ""
-    assert alice.get(f"{A}/stepup").json() == {"fresh_for_seconds": 0}
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) != ""
+
+
+def test_the_body_is_bound_so_kill_on_never_pays_for_kill_off(env, alice):
+    on = {"on": True, "reason_code": "incident"}
+    assert stepup(env, alice, challenge(env, alice, "PUT", f"{A}/kill-switch", on, None)).status_code == 200
+    env.send(alice, "PUT", f"{A}/kill-switch", {"on": False, "reason_code": "incident"})
+    assert stamp(env) == ""
+    env.send(alice, "PUT", f"{A}/kill-switch", on)
+    assert stamp(env) != ""
+
+
+def test_a_grant_expires_after_two_minutes(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    env.clock.t += 121
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) == ""
+
+
+def test_a_new_step_up_replaces_the_last_grant_of_the_session(env, alice):
+    first = challenge(env, alice)
+    assert stepup(env, alice, first).status_code == 200
+    assert stepup(env, alice, challenge(env, alice, "POST", f"{G}/rollback", {"to": "v001"}, None)).status_code == 200
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) == ""
 
 
 def test_a_supervisor_may_step_up_to_disable(env):
     sam = env.login("sam")
-    assert stepup(env, sam).status_code == 200
-    env.send(sam, "POST", f"{G}/versions/v001/disable", {"reason_code": "incident"})
+    path, body = f"{G}/versions/v001/disable", {"reason_code": "incident"}
+    assert stepup(env, sam, challenge(env, sam, "POST", path, body, None)).status_code == 200
+    env.send(sam, "POST", path, body)
     assert env.staff_header() == f"sam;supervisor;{env.clock.t!r}"
 
 
-def test_another_session_of_the_same_user_does_not_inherit_the_stamp(env, alice):
-    assert stepup(env, alice).status_code == 200
+def test_another_session_of_the_same_user_does_not_inherit_the_grant(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
     other = env.login("alice")
-    env.send(other, "POST", f"{G}/versions/v001/promote/live")
+    env.send(other, "POST", LIVE, headers=IFM)
     assert stamp(env) == ""
     assert other.post("/api/logout", headers=other.h).status_code == 204
-    env.send(alice, "POST", f"{G}/versions/v001/promote/live")
+    env.send(alice, "POST", LIVE, headers=IFM)
     assert stamp(env) != ""  # the first session keeps its own
 
 
-def test_logout_ends_the_stamp(env, alice):
-    assert stepup(env, alice).status_code == 200
+def test_logout_ends_the_grant(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
     assert alice.post("/api/logout", headers=alice.h).status_code == 204
     again = env.login("alice")
-    env.send(again, "POST", f"{G}/versions/v001/promote/live")
+    env.send(again, "POST", LIVE, headers=IFM)
     assert stamp(env) == ""
+
+
+def test_the_builder_chat_and_draft_routes_never_carry_a_step_up(env, alice):
+    """The assistant's path: whatever grant the person holds, the studio sees no step-up time on it."""
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    for method, path, body in (("POST", f"{A}/chat/sessions", None), ("POST", f"{A}/drafts/flow/f_one/submit", {"expected_rev": 1}),
+                               ("GET", f"{A}/drafts/flow/f_one", None)):
+        env.send(alice, method, path, body)
+        assert env.staff_header().endswith(";"), path
+    env.send(alice, "POST", LIVE, headers=IFM)
+    assert stamp(env) != ""  # the grant was not spent on them
+
+
+def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
+    assert stepup(env, alice, challenge(env, alice)).status_code == 200
+    import sqlite3
+    db = env.ctx.sessions.path
+    rows = sqlite3.connect(db).execute("SELECT * FROM stepup_grants").fetchall()
+    assert len(rows) == 1 and PW not in repr(rows) and all(v not in repr(rows) for v in alice.cookies.values())
 
 
 # -- end to end: the real studio behind the console, one admin, draft to live
 
-def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(tmp_path, monkeypatch):
+def real_studio(tmp_path):
+    """The console in front of the real studio app (GatewayStaff behind the peer layer), one clock for both."""
     clock = Clock()
     clock.t = 1_764_324_000.0  # one clock for the console's stamp and the studio's wall
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
@@ -422,7 +496,22 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     env = Env(tmp_path, client)
     env.clock = clock
     env.app = create_app(data_dir=tmp_path / "console2", clock=clock, audit=env.audit, studio=client)
-    env.app.state.ctx.users.add_user("alice", PW, "admin")
+    for name in ("alice", "bob"):
+        env.app.state.ctx.users.add_user(name, PW, "admin")
+    return env, store, app, clock
+
+
+def stepped(env, c, method, path, body=None, headers=None):
+    """Send; on step_up_required enter the password for that request and send it once more, as the page does."""
+    r = env.send(c, method, path, body, headers)
+    if r.status_code == 403 and r.json()["error"]["code"] == "step_up_required":
+        assert stepup(env, c, r.json()["error"]["details"]["challenge"]).status_code == 200
+        r = env.send(c, method, path, body, headers)
+    return r
+
+
+def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(tmp_path, monkeypatch):
+    env, store, app, clock = real_studio(tmp_path)
     a = env.login("alice")
 
     put = env.send(a, "PUT", f"{G}/draft", {"body": GUARD}, headers={"If-None-Match": "*"})
@@ -440,8 +529,8 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     pt = env.send(a, "POST", f"{G}/versions/{v}/promote/test", headers={"If-Match": f'"{sha}"'})
     assert pt.status_code == 200, pt.text
     early = env.send(a, "POST", f"{G}/versions/{v}/promote/live", headers={"If-Match": f'"{sha}"'})
-    err(early, 403, "step_up_required")
-    assert stepup(env, a).status_code == 200
+    ch = err(early, 403, "step_up_required")["details"]["challenge"]
+    assert stepup(env, a, ch).status_code == 200
     clock.t += 30
     live = env.send(a, "POST", f"{G}/versions/{v}/promote/live", headers={"If-Match": f'"{sha}"'})
     assert live.status_code == 200, live.text
@@ -460,4 +549,35 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
         mine, theirs = a.get(G + tail).json(), direct.get("/internal/studio/v1/blocks/guardrail/g_one" + tail).json()
         assert mine == theirs, tail
     assert a.get(f"{A}/blocks?limit=1").json() == direct.get("/internal/studio/v1/blocks?limit=1").json()
+    store.close()
+
+
+def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_real_studio(tmp_path):
+    env, store, _, _ = real_studio(tmp_path)
+    a, b = env.login("alice"), env.login("bob")
+
+    def publish(body, headers):
+        put = env.send(a, "PUT", f"{G}/draft", {"body": body}, headers=headers)
+        assert put.status_code in (200, 201), put.text
+        pub = env.send(a, "POST", f"{G}/publish", headers={"If-Match": put.headers["etag"]})
+        v, sha = pub.json()["version"], pub.json()["sha256"]
+        for r in (env.send(a, "POST", f"{G}/versions/{v}/gate", {"confirm": True}),
+                  env.send(a, "POST", f"{G}/versions/{v}/promote/test", headers={"If-Match": f'"{sha}"'})):
+            assert r.status_code == 200, r.text
+        return v, {"If-Match": f'"{sha}"'}
+
+    v1, h1 = publish(GUARD, {"If-None-Match": "*"})
+    assert stepped(env, a, "POST", f"{G}/versions/{v1}/promote/live", headers=h1).status_code == 200  # R0: alice alone
+    v2, h2 = publish(GUARD | {"screen": "standard"}, {"If-Match": f'"{store.get_draft("guardrail", "g_one").rev}"'})  # R1
+    live = f"{G}/versions/{v2}/promote/live"
+    assert err(stepped(env, a, "POST", live, headers=h2), 409, "conflict")["details"]["refusal"] == "second_approver"
+    mine = next(x for x in a.get(G).json()["versions"]["items"] if x["version"] == v2)["approval"]
+    assert mine == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
+    approve = f"{G}/versions/{v2}/approve"
+    assert err(stepped(env, a, "POST", approve, headers=h2), 409, "conflict")["details"]["refusal"] == "self_approval"
+    r = stepped(env, b, "POST", approve, headers=h2)
+    assert r.status_code == 200 and r.json()["approval"]["ok"] is True, r.text
+    assert stepped(env, a, "POST", live, headers=h2).status_code == 200
+    assert store.active_version("guardrail", "g_one").version == v2
+    assert [(x.approver, x.channel) for x in store.approvals("guardrail", "g_one", v2)] == [("bob", "browser")]
     store.close()

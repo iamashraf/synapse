@@ -6,7 +6,8 @@ reaches that header. Every call writes an attempt row before the studio is asked
 Responses are masked with the one masker; opaque ids pass untouched.
 
 /api/studio/<tail> (build_lifecycle_router) mirrors the studio's lifecycle routes the same way, plus POST /api/studio/stepup:
-a password re-check whose time goes in X-Synapse-Staff for five minutes, which the studio policy needs for live changes."""
+a password re-check that pays for one exact request (stepup.py). Only that request carries the step-up time in
+X-Synapse-Staff, which the studio policy needs for live changes and approvals. The chat and draft routes never carry one."""
 import json
 import logging
 import re
@@ -18,7 +19,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import masking
+from . import masking, stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .authz import highest
 from .errors import ApiError
@@ -127,7 +128,6 @@ LC_BASE = "/internal/studio/v1"
 KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")  # = synapse.studio.store.KINDS (a test checks)
 NAME = re.compile(r"[a-z][a-z_]{0,31}")  # = synapse.studio.blocks.common.NAME (a test checks)
 VERSION = re.compile(r"v[0-9]{3}")
-STEPUP_FRESH = 300  # the studio policy's step-up window
 DRAFT_CAP, BODY_CAP, STEPUP_CAP = 64 * 1024, 8 * 1024, 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?")
@@ -172,7 +172,7 @@ def _short(v: Any, n: int = 80) -> str | None:
     return mask(v)[:n] if isinstance(v, str) else None
 
 
-def studio_error(res: httpx.Response) -> ApiError:
+def studio_error(res: httpx.Response, challenge: str | None = None) -> ApiError:
     """The console error shape for a studio refusal: fixed text, the studio's facts (masked, capped) under details."""
     try:
         e = res.json().get("error")
@@ -197,12 +197,15 @@ def studio_error(res: httpx.Response) -> ApiError:
         code, message = "invalid", "The block has problems. Fix them and try again."
     if status == 403 and details.get("reason") == "step-up required":
         code, message = "step_up_required", "Enter your password again to do this."
+        if challenge is not None:
+            details["challenge"] = challenge  # the digest of the refused request: a step-up for it pays for it once
     return ApiError(out, code, message, details)
 
 
 class StepUpBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(max_length=256)
+    challenge: str = Field(pattern=r"^[0-9a-f]{64}$")  # from the step_up_required answer it pays for
 
 
 # (method, console path under /api/studio, console action, audited verb); the studio path is the same tail under LC_BASE
@@ -222,6 +225,7 @@ LIFECYCLE = (
     ("GET", V + "/gate", "studio.read", "studio.read"),
     ("POST", V + "/promote/test", "studio.build", "studio.promote_test"),
     ("POST", V + "/promote/live", "studio.promote", "studio.promote_live"),
+    ("POST", V + "/approve", "studio.promote", "studio.approve"),
     ("POST", B + "/rollback", "studio.promote", "studio.rollback"),
     ("POST", V + "/retire", "studio.promote", "studio.retire"),
     ("POST", V + "/disable", "studio.disable", "studio.disable"),
@@ -241,13 +245,6 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
     """The lifecycle routes, and the password step-up the studio policy asks for on live changes. `clock` is wall time:
     the studio compares the step-up stamp with its own wall clock."""
     r = APIRouter(prefix="/api/studio")
-    # shortcut: per process, keyed by session id; a restart forgets it (the person enters the password again). Upgrade to a
-    # sessions-table column if the console ever runs more than one process.
-    stamps: dict[str, float] = {}
-
-    def fresh(sid: str) -> float | None:
-        t = stamps.get(sid)
-        return t if t is not None and 0 <= clock() - t < STEPUP_FRESH else None
 
     def make(method: str, path: str, action: str, verb: str):
         cap = DRAFT_CAP if (method, path) == ("PUT", B + "/draft") else BODY_CAP
@@ -267,11 +264,16 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
             if client is None:
                 raise ApiError(503, "not_configured", "The studio is not configured on this server.")
-            t = fresh(who.sid)
-            headers = {"X-Synapse-Staff": f"{who.user.name};{highest(who.user.all_roles)};{'' if t is None else repr(t)}"}
+            headers = {}
             for k, rx in FORWARD.items():
                 if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
                     headers[k] = x.strip()
+            # this exact request, as forwarded: a grant minted for it pays for it once (stepup.py)
+            challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
+                                                                   headers.get("if-match", ""), raw or b"")
+            paid = challenge is not None and await run_in_threadpool(
+                grants.consume, ctx.sessions.path, who.user.id, who.sid, challenge, clock())
+            headers["X-Synapse-Staff"] = f"{who.user.name};{highest(who.user.all_roles)};{repr(clock()) if paid else ''}"
             if raw:
                 headers["Content-Type"] = "application/json"
             params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
@@ -286,7 +288,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             except Exception as e:  # best effort: the studio has already acted
                 log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
             if res.status_code >= 400:
-                raise studio_error(res)
+                raise studio_error(res, challenge)
             try:
                 body = json.dumps(lc_mask(res.json()))
             except ValueError:
@@ -316,12 +318,9 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             audit(ctx, u.id, "studio.stepup", "stepup", "failure", "sign_in_failed")
             raise ApiError(401, "invalid_credentials", BAD_LOGIN)
         ctx.throttle.clear(str(u.id), dev)
-        audit(ctx, u.id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no stamp
-        now = clock()
-        for k in [k for k, t in stamps.items() if now - t >= STEPUP_FRESH]:
-            del stamps[k]
-        stamps[who.sid] = now
-        return {"fresh_for_seconds": STEPUP_FRESH}
+        audit(ctx, u.id, "studio.stepup", "stepup", "success", "ok")  # fail closed: no row, no grant
+        grants.mint(ctx.sessions.path, u.id, who.sid, body.challenge, clock())
+        return {"expires_in_seconds": int(grants.TTL)}
 
     @r.post("/stepup", responses={401: {}, 429: {}},
             openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": StepUpBody.model_json_schema()}}}})
@@ -332,10 +331,5 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body(), StepUpBody)
         return await run_in_threadpool(_stepup, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""))
-
-    @r.get("/stepup")
-    def stepup_state(who: Subject = Depends(require("studio.read"))):
-        t = fresh(who.sid)
-        return {"fresh_for_seconds": 0 if t is None else max(0, int(STEPUP_FRESH - (clock() - t)))}
 
     return r

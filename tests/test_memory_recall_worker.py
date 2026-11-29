@@ -103,4 +103,4 @@ def test_the_agent_main_starts_the_extractor():
 
     from synapse.workers import agent
     src = inspect.getsource(agent.main)
-    assert "extract.start()" in src and src.index("extract.start()") < src.index("cli.run_app(server)")
+    assert "extract.start(" in src and src.index("extract.start(") < src.index("cli.run_app(server)")

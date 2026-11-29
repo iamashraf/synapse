@@ -224,6 +224,8 @@ services:
       CONSOLE_KNOWLEDGE_URL: http://knowledge:8802
       CONSOLE_KNOWLEDGE_TOKEN_FILE: /run/secrets/knowledge_read_token
       CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE: /run/secrets/knowledge_write_token  # the documents page's bearer: a separate secret from the read token
+      # builder voice input: host Whisper through the egress relay below (the console itself stays offline); https under the mtls overlay
+      CONSOLE_STT_URL: http://stt-relay:8711/v1
     secrets: [staff_token, studio_gateway_token, knowledge_read_token, knowledge_write_token]
     volumes:
       - ../flows:/app/flows
@@ -239,6 +241,25 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # A forward-only relay (decision 0059's EGRESS_FORWARD): one fixed TCP port to host Whisper, so an offline service (the console,
+  # for builder voice input) reaches it without joining egress. No EGRESS_ALLOW: every CONNECT is denied. TLS, when on, runs end
+  # to end through the tunnel, so Whisper sees the caller's own certificate (the console names the server `egress`, its certificate's name).
+  stt-relay:
+    <<: *hardened
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline, egress]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.egress"]
+    environment:
+      EGRESS_FORWARD: 8711=host.containers.internal:8711
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
   memory:
     <<: *hardened

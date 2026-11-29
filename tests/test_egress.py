@@ -129,6 +129,12 @@ def test_policy_from_env_requires_allow():
             Policy.from_env(env)
 
 
+def test_a_forward_only_relay_starts_with_no_allow_list_and_tunnels_nothing():
+    """The base stack's egress service only forwards Whisper for the console: CONNECT stays default deny."""
+    p = Policy.from_env({"EGRESS_FORWARD": "8711=host.containers.internal:8711"})
+    assert p.connect == frozenset() and p.forwards == {8711: ("host.containers.internal", 8711)}
+
+
 def test_policy_from_env_parses_allow_and_forward():
     p = Policy.from_env(
         {"EGRESS_ALLOW": f"{NAME}:443, Example.org:8443", "EGRESS_FORWARD": "8711=gateway.test:8711"}

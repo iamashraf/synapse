@@ -120,6 +120,8 @@ services:
       CONSOLE_KNOWLEDGE_URL: https://knowledge:8802  # the base file's plain-http URL is replaced; the bearer still goes with it (knowledge checks both layers)
       CONSOLE_STUDIO_URL: https://studio:8804  # the base file's plain-http URL (and its bearer, never sent over https) is replaced
       STUDIO_CLIENT_TLS_DIR: /run/synapse/tls/gateway  # the studio client (used when CONSOLE_STUDIO_URL is set) presents the staff-gateway identity
+      CONSOLE_STT_URL: https://stt-relay:8711/v1  # Whisper's mTLS listener through the relay's TCP forward; the console identity (TLS_CLIENT_DIR) may transcribe only
+      CONSOLE_STT_SERVER_NAME: egress  # the stt certificate names egress and host.containers.internal; the CA's name constraints allow no new name
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro
       # the studio trusts X-Synapse-Staff only from the peer identity staff-gateway; a certificate carries one identity, so this is a second folder

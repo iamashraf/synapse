@@ -66,6 +66,7 @@ def filler(text: str) -> bool:
 class TranscribeConfig:
     client: httpx.AsyncClient | None = None  # base URL is Whisper's /v1; None: not configured, the route answers 503
     model: str = STT_MODEL_DEFAULT
+    server_name: str | None = None  # TLS name to check when the URL names a relay (stt-relay forwards to Whisper, whose certificate says egress)
 
 
 class AudioIn(BaseModel):
@@ -131,7 +132,8 @@ async def _run(cfg: TranscribeConfig, limiter: RateLimit, shared: RateLimit, bus
 async def _whisper(cfg: TranscribeConfig, wav: bytes) -> str:
     try:
         res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
-                                    data={"model": cfg.model, "response_format": "json", "language": "en"})
+                                    data={"model": cfg.model, "response_format": "json", "language": "en"},
+                                    extensions={"sni_hostname": cfg.server_name} if cfg.server_name else None)
         res.raise_for_status()
         text = res.json()["text"]
         if not isinstance(text, str):

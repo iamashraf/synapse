@@ -167,12 +167,25 @@ def test_whisper_failure_is_one_fixed_503(tmp_path, answer):
     assert w.rows()[-1] == ("error", "503")
 
 
+def test_the_relay_hop_checks_whisper_under_its_certificate_name(tmp_path):
+    seen = []
+    client = httpx.AsyncClient(base_url="https://stt-relay:8711/v1", transport=httpx.MockTransport(
+        lambda r: seen.append(r.extensions.get("sni_hostname")) or httpx.Response(200, json={"text": "add a step"})))
+    app = create_app(data_dir=tmp_path / "c", clock=Clock(), audit=Rows(), transcribe=TranscribeConfig(client, server_name="egress"))
+    app.state.ctx.users.add_user("alice", PW, "admin")
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    c.post("/api/login", json={"username": "alice", "password": PW})
+    assert c.post(URL, headers={"X-CSRF-Token": c.get("/api/me").json()["csrf"]}, json={"audio": b64(wav())}).status_code == 200
+    assert seen == ["egress"]
+
+
 def test_config_from_env_is_off_until_the_url_is_set():
     from synapse.console.__main__ import transcribe_config
     assert transcribe_config({}).client is None
     cfg = transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1", "STT_MODEL": "m1"})
     assert (str(cfg.client.base_url), cfg.model) == ("http://stt:8711/v1/", "m1")
     assert transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1"}).model == TranscribeConfig.model
+    assert transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1", "CONSOLE_STT_SERVER_NAME": "egress"}).server_name == "egress"
 
 
 def test_silence_never_reaches_whisper(world):

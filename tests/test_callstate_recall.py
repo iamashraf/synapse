@@ -55,3 +55,17 @@ def test_recall_text_is_gone_from_the_state_file_after_the_call_ends(env, tmp_pa
     assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
     left = [p.name for p in tmp_path.iterdir() if p.is_file() and b"zanzibarquokka" in p.read_bytes()]
     assert left == [], left
+
+
+def test_recall_keeps_counts_only_for_the_call_page(env):
+    from synapse.callmemory import CallMemory
+    from synapse.callstate.staff import memory_counts
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    put(c, call, ["20 Nov, lost card: done nothing; pending freeze debit card; outcome open.", "21 Nov, balance: done nothing; pending nothing; outcome no action.",
+                  "Fact: Prefers email", "Fact: Large print"])
+    rec = record(c, call)
+    assert (rec["recalled_facts"], rec["recalled_open"]) == (2, 1)
+    assert memory_counts(CallMemory(**{k: rec[k] for k in ("recalled_facts", "recalled_open")})) == {"facts": 2, "open_items": 1}
+    assert memory_counts(CallMemory()) is None  # nothing recalled: no line on the page

@@ -25,6 +25,9 @@ class CallMemory(BaseModel):
     summary: str = Field("", max_length=SUMMARY_MAX)  # the worker's summariser text, masked and cut by the service (ADR 0083)
     recall: list[str] = Field(default_factory=list, max_length=RECALL_ITEMS)  # memory of earlier calls: data, set once at the recall tier
 
+    recalled_facts: int = Field(0, ge=0, le=RECALL_ITEMS)  # counts only, set with `recall` and kept after the call ends: what the call page shows
+    recalled_open: int = Field(0, ge=0, le=RECALL_ITEMS)  # earlier calls recalled that left an item pending
+
     @field_validator("facts")
     @classmethod
     def _facts(cls, v: dict[str, str]) -> dict[str, str]:

@@ -47,9 +47,10 @@ export const detailMessages = {
   chatLength: 'Chat length',
   facts: {
     state: 'State', channel: 'Type', verification: 'Verification', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by',
-    time: 'Call length', inStep: 'Time on this step', trace: 'Trace', traceId: 'Trace id', traceRef: 'Trace ref',
+    memory: 'Memory', time: 'Call length', inStep: 'Time on this step', trace: 'Trace', traceId: 'Trace id', traceRef: 'Trace ref',
   },
   endedBody: 'This call is over. The path and transcript below are final.',
+  memoryLine: (facts: number, open: number) => `${String(facts)} ${facts === 1 ? 'fact' : 'facts'} used, ${String(open)} open ${open === 1 ? 'item' : 'items'}`,
   copy: (what: string) => `Copy ${what}`,
   copied: (what: string) => `Copied ${what}`,
   heading: 'Call',

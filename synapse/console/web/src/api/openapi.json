@@ -484,6 +484,16 @@
             ],
             "title": "Line"
           },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "path": {
             "items": {
               "$ref": "#/components/schemas/PathItem"
@@ -2056,6 +2066,28 @@
           "since"
         ],
         "title": "Member",
+        "type": "object"
+      },
+      "MemoryCounts": {
+        "properties": {
+          "facts": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Facts",
+            "type": "integer"
+          },
+          "open_items": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Open Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "facts",
+          "open_items"
+        ],
+        "title": "MemoryCounts",
         "type": "object"
       },
       "MessageBody": {

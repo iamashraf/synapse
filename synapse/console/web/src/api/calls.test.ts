@@ -59,6 +59,13 @@ describe('call parsers: nulls from the gateway', () => {
     expect(() => parseCall({ ...item, line: 5 })).toThrow(ShapeError);
   });
 
+  it('reads the memory counts, and a bad count is a failure', () => {
+    expect(parseCallDetail(detail).memory).toBeUndefined();
+    expect(parseCallDetail({ ...detail, memory: null }).memory ?? null).toBeNull();
+    expect(parseCallDetail({ ...detail, memory: { facts: 3, open_items: 1 } }).memory).toEqual({ facts: 3, openItems: 1 });
+    expect(() => parseCallDetail({ ...detail, memory: { facts: '3', open_items: 1 } })).toThrow(ShapeError);
+  });
+
   it('accepts a null graph_ref and null members; a number member is still a failure', () => {
     expect(parseCallDetail({ ...detail, graph_ref: null }).graphRef).toBeNull();
     expect(parseCallDetail({ ...detail, graph_ref: { flow: null, version: null } }).graphRef).toEqual({ flow: null, version: null });

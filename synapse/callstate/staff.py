@@ -51,6 +51,11 @@ def _ended_key(call: dict) -> float:
     return trace[-1]["at"] if trace else call["created_at"]  # shortcut: a call without ended_at (older rows), last trace entry stands in
 
 
+def memory_counts(rec) -> dict | None:
+    """What memory gave this call, as counts only: recalled facts and earlier calls with an item left pending. None: nothing."""
+    return {"facts": rec.recalled_facts, "open_items": rec.recalled_open} if rec.recalled_facts or rec.recalled_open else None
+
+
 def router(ctx: Ctx) -> APIRouter:
     auth = staff_auth(ctx)
     r = APIRouter(dependencies=[Depends(auth)])
@@ -99,6 +104,7 @@ def router(ctx: Ctx) -> APIRouter:
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
+                "memory": memory_counts(call["record"]),
                 "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
                 "ended_at": _iso(call.get("ended_at")),
                 "owner": ctx.call_owner(call_id) if ctx.call_owner else None,  # internal: the console checks it and drops it

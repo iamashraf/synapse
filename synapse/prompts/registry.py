@@ -60,6 +60,11 @@ class VersionEntry(_Strict):
     token_model: str | None = None  # the model token_count was measured on; None means LEGACY_MODEL (a pre-4c record)
     # per model, the verdict of a gate run on that model (decision, checks, token count, hashes, when): see regate
     model_gates: dict[str, dict] = {}
+    # lineage of an optimizer-written candidate (the loop); all None on a version a person wrote
+    optimizer: str | None = None
+    optimizer_version: str | None = None
+    dataset_sha256: str | None = None  # the scenario files the run used (loop.run.dataset_sha256)
+    cost_usd: float | None = None  # model spend of the run that wrote it; None when a model had no price row
 
 
 class AgentEntry(_Strict):

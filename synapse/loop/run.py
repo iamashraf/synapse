@@ -1,8 +1,11 @@
-"""The improvement loop: baseline, propose, register, gate, promote, watch, roll back on a drop.
+"""The improvement loop: baseline, propose, register, gate. It stops at `candidate` (ADR 0027, amended 2026-11-29):
+a gate-passing version is never made active here; a person runs `python -m synapse.evals.promote`. `watch` is a
+separate command that checks a version after a person promoted it.
 
 One run costs a counted number of tokens (LOOP_BUDGET_TOKENS). Model outages are `ungraded`, never a pass, a regression,
 a promotion or a rollback. The proposer sees tune scenarios only."""
 import asyncio
+import hashlib
 import json
 import os
 from collections.abc import Callable
@@ -12,11 +15,12 @@ from pathlib import Path
 from typing import Literal
 
 from synapse.evals.client import BudgetExceeded, ClaudeClient
+from synapse.evals.gepa import denied
 from synapse.evals.gate import gate, measure_tokens
 from synapse.evals.harness import Outcome
 from synapse.loop.proposer import Proposer
 from synapse.prompts.registry import PROMPTS_ROOT, load_registry, load_version, read_raw, system_prompt
-from synapse.prompts.states import (Change, add_candidate, change_state, record_measurement, rollback,
+from synapse.prompts.states import (Change, add_candidate, change_state, record_lineage, record_measurement, rollback,
                                     token_input_sha256)
 from synapse.sim.grade import SCENARIO_TOKENS_EST, ScenarioResult, SetResult, grade, grade_set
 from synapse.sim.scenario import Scenario, load_scenarios
@@ -48,14 +52,13 @@ class LoopReport:
     agent: str
     started_from: str
     candidate: str | None
-    decision: Literal["no_candidate", "reject", "undecided", "promoted", "promoted_then_rolled_back"]
-    promoted: bool
-    rolled_back: bool
+    decision: Literal["no_candidate", "reject", "undecided", "candidate"]  # "candidate": the gate passed, a person decides
     scores: dict[str, float]
     tokens_used: int
     stopped: str | None
     reasons: list[str] = field(default_factory=list)
     changes: list[str] = field(default_factory=list)
+    cost_usd: float | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -65,8 +68,19 @@ def new_run_id() -> str:
     return datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ")
 
 
-def watch_reserve(agent: str, root: Path) -> int:
-    return len(load_scenarios(agent, "watch", root)) * SCENARIO_TOKENS_EST
+def dataset_sha256(agent: str, root: Path) -> str:
+    """One hash over every scenario file of the agent (names and bytes, sorted): what the run saw."""
+    h = hashlib.sha256()
+    for f in sorted((root / agent / "scenarios").glob("*/*.json")):
+        h.update(f"{f.parent.name}/{f.name}".encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def _cost(*clients) -> float | None:
+    try:
+        return sum(c.ledger.cost_usd() for c in clients)
+    except KeyError:  # a model with no price row: unknown, never zero
+        return None
 
 
 def _scores(agent: str, version: str, root: Path) -> dict[str, float]:
@@ -120,11 +134,13 @@ def _failed(r: SetResult | None) -> bool:
 def loop_run(client: ClaudeClient, agent: str, proposer: Proposer, *, root: Path = PROMPTS_ROOT,
              run_id: str | None = None, commit: Callable[[Change], None] = lambda c: None, audit_dir: Path,
              rebaseline: bool = False, grade_set_fn=grade_set, gate_fn=gate, results_dir: Path = RESULTS) -> LoopReport:
+    if denied(agent):  # the same denylist as evals/gepa.py: guard and citation prompts are never optimised
+        raise ValueError(f"{agent}: guard and citation prompts are never edited by the improvement loop")
     run_id = run_id or new_run_id()
     used0 = client.used
     entry = load_registry(root, agent).agents[agent]
     active = next(k for k, v in entry.versions.items() if v.state == "active")
-    rep = LoopReport(run_id, agent, active, None, "no_candidate", False, False, {}, 0, None)
+    rep = LoopReport(run_id, agent, active, None, "no_candidate", {}, 0, None)
 
     def commit_(change: Change) -> None:
         rep.changes.append(change.message)
@@ -138,6 +154,10 @@ def loop_run(client: ClaudeClient, agent: str, proposer: Proposer, *, root: Path
         rep.stopped, rep.reasons = "ungraded baseline", [f"{e} set could not be graded"]
     rep.tokens_used = client.used - used0
     if rep.candidate:
+        rep.cost_usd = _cost(client, *getattr(proposer, "clients", ()))
+        record_lineage(agent, rep.candidate, optimizer=getattr(proposer, "name", type(proposer).__name__),
+                       optimizer_version=getattr(proposer, "version", None), dataset_sha256=dataset_sha256(agent, root),
+                       cost_usd=rep.cost_usd, root=root)
         rep.scores = _scores(agent, rep.candidate, root)
     run_dir = results_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -184,14 +204,5 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
                             gate=report.model_dump(), root=root))
     elif report.decision == "undecided":
         rep.decision = "undecided"
-    elif client.remaining < watch_reserve(agent, root):
-        rep.decision = "undecided"
-        rep.reasons.append("not promoted: the token budget cannot pay for the watch set")
     else:
-        commit(change_state(agent, cand, "active", "gate promote", gate=report.model_dump(), root=root))
-        rep.decision, rep.promoted = "promoted", True
-        verdict, _ = watch(client, agent, cand, active, root, grade_set_fn=grade_set_fn, audit_dir=audit_dir, commit=commit)
-        if verdict == "rolled_back":
-            rep.decision, rep.rolled_back = "promoted_then_rolled_back", True
-        elif verdict == "ungraded":
-            rep.reasons.append("watch ungraded: rerun `watch`")
+        rep.decision = "candidate"  # stays a candidate: promotion is a person's step

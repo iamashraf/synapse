@@ -1,11 +1,12 @@
 """Only small demo material is committed: no videos or audio under demos or e2e/demo, no big files anywhere in git."""
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from check_demo_assets import problems  # noqa: E402
+from check_demo_assets import DEFAULT_CAP, MP4_CAP, media_problems, problems  # noqa: E402
 
 
 def test_flags_oversize_and_media():
@@ -47,40 +48,46 @@ def test_mp4_cap_override_only_for_named_folders(monkeypatch):
     assert problems([("demos/x/x-demo.mp4", 5_000_000)])  # the default stays 4 MB
 
 
-def test_build_and_publish_a_flow_capped_at_4_mb():
-    mp4 = "demos/build-and-publish-a-flow/build-and-publish-a-flow-demo.mp4"
-    assert problems([(mp4, 3_900_000)]) == []
-    assert problems([(mp4, 4_100_000)])
+def test_cap_table_is_sized_for_opus_64k():
+    assert MP4_CAP == {"a-person-takes-over": 2_500_000, "build-and-publish-a-flow": 5_000_000, "chat-becomes-a-call": 4_000_000,
+                       "supervisor-shift": 4_000_000, "transfer-and-coach": 4_000_000, "two-people-per-tool": 2_500_000}
+    assert DEFAULT_CAP == 4_000_000
 
 
-def test_two_people_per_tool_capped_at_2_mb():
-    mp4 = "demos/two-people-per-tool/two-people-per-tool-demo.mp4"
-    assert problems([(mp4, 1_900_000)]) == []
-    assert problems([(mp4, 2_100_000)])
+def test_each_named_demo_is_held_to_its_own_cap():
+    for d, cap in MP4_CAP.items():
+        mp4 = f"demos/{d}/{d}-demo.mp4"
+        assert problems([(mp4, cap - 100_000)]) == [], d
+        assert problems([(mp4, cap + 100_000)]), d
 
 
-def test_supervisor_shift_capped_at_3_mb():
-    mp4 = "demos/supervisor-shift/supervisor-shift-demo.mp4"
-    assert problems([(mp4, 2_900_000)]) == []
-    assert problems([(mp4, 3_100_000)])
+LOCK = json.loads((ROOT / "demos" / "narration.lock.json").read_text())
+MP4 = "demos/x/x-demo.mp4"
 
 
-def test_a_person_takes_over_capped_at_2_mb():
-    mp4 = "demos/a-person-takes-over/a-person-takes-over-demo.mp4"
-    assert problems([(mp4, 1_900_000)]) == []
-    assert problems([(mp4, 2_100_000)])
+def test_media_check_wants_the_lock_codec_bitrate_and_loudness():
+    have = lambda tool: "/usr/bin/" + tool  # noqa: E731
+    ok, notes = media_problems([MP4, "demos/x/README.md"], LOCK, probe=lambda p: ("opus", 58_000), loud=lambda p: -16.3, have=have)
+    assert (ok, notes) == ([], [])
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 16_000), loud=lambda p: -16, have=have)
+    assert len(ps) == 1 and "16 kb/s" in ps[0]  # the old voip 16k encode
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("aac", 128_000), loud=lambda p: -16, have=have)
+    assert len(ps) == 1 and "audio aac" in ps[0]  # the AAC fallback is for sharing, not for a committed demo
+    ps, _ = media_problems([MP4], LOCK, probe=lambda p: ("opus", 64_000), loud=lambda p: -18.6, have=have)
+    assert len(ps) == 1 and "-18.6 LUFS" in ps[0]
 
 
-def test_chat_becomes_a_call_capped_at_3_mb():
-    mp4 = "demos/chat-becomes-a-call/chat-becomes-a-call-demo.mp4"
-    assert problems([(mp4, 2_900_000)]) == []
-    assert problems([(mp4, 3_100_000)])
+def test_media_check_skips_cleanly_without_the_tools():
+    def boom(p):
+        raise AssertionError("must not run")
+    ps, notes = media_problems([MP4], LOCK, probe=boom, loud=boom, have=lambda tool: None)
+    assert ps == [] and len(notes) == 2 and "skipped" in notes[0]
 
 
-def test_transfer_and_coach_capped_at_3_mb():
-    mp4 = "demos/transfer-and-coach/transfer-and-coach-demo.mp4"
-    assert problems([(mp4, 2_900_000)]) == []
-    assert problems([(mp4, 3_100_000)])
+def test_tracked_mp4s_carry_the_lock_audio():
+    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode().split("\0")
+    ps, _ = media_problems(names, LOCK)  # none tracked today: nothing to check
+    assert ps == []
 
 
 def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():

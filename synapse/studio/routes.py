@@ -60,6 +60,9 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/tools/{tool}", "studio.assistant_use", "assistant_tool", principal="machine",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/status", "studio.read", "assistant_status"),
+    # staff review of a draft: read it whole, submit it as a candidate. Handlers live in synapse/studio/api/drafts.py
+    Route("GET", BASE + "/drafts/{kind}/{name}", "studio.read", "draft_get"),
+    Route("POST", BASE + "/drafts/{kind}/{name}/submit", "studio.submit", "draft_submit"),
     # piece 37: the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
     Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
     Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
@@ -319,7 +322,10 @@ def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes
 
 from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers the assistant handlers; needs the names above)
 
+from synapse.studio.api import drafts as _drafts  # noqa: E402
+
 HANDLERS.update(_assistant.HANDLERS)
 HANDLERS.update(jobs_api.HANDLERS)
 HANDLERS.update(review_api.HANDLERS)
 HANDLERS.update(lifecycle_api.HANDLERS)
+HANDLERS.update(_drafts.HANDLERS)

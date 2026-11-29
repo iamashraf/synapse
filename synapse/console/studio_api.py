@@ -26,6 +26,7 @@ from .errors import ApiError
 log = logging.getLogger("synapse.console")
 ACTION = "studio.chat"
 BASE = "/internal/studio/v1/assistant/sessions"
+DRAFTS = "/internal/studio/v1/drafts"
 SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
 OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")  # the studio's session, proposal and request ids
@@ -46,6 +47,7 @@ def mask(v: Any) -> Any:
 def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     """`client` is built for the studio's base URL with mutual TLS under the identity staff-gateway; None answers 503."""
     r = APIRouter(prefix="/api/studio/chat")
+    d = APIRouter(prefix="/api/studio/drafts")
 
     async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None) -> Response:
         ctx = request.app.state.ctx
@@ -77,6 +79,20 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         return v
 
+    def draft(kind: str, name: str) -> str:
+        if kind not in KINDS or not NAME.fullmatch(name):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        return f"{DRAFTS}/{kind}/{name}"
+
+    # review: the whole saved draft, then submit it as a candidate. Approval and activation are not served (spec: step-up)
+    @d.get("/{kind}/{name}")
+    async def draft_get(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
+
+    @d.post("/{kind}/{name}/submit")
+    async def draft_submit(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", draft(kind, name) + "/submit", "studio.draft.submit", await request.body())
+
     @r.post("/sessions")
     async def create(request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", BASE, "studio.chat.open")
@@ -99,7 +115,10 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         return await proxy(request, who, "POST", f"{BASE}/{sid(s)}/proposals/{p}/accept", "studio.chat.accept", await request.body())
 
-    return r
+    top = APIRouter()
+    top.include_router(r)
+    top.include_router(d)
+    return top
 
 
 # -- the lifecycle (plan 2026-11-28): /api/studio/<tail> -> /internal/studio/v1/<tail>, one to one ---------------------------

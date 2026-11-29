@@ -173,6 +173,116 @@ def test_the_builder_page_calls_answer_as_the_committed_capture(stack):
     assert builder_page_bodies(stack) == json.loads(CAPTURE.read_text()), "regenerate the capture from builder_page_bodies"
 
 
+def _turn(stack, sid, body, base_rev=None, text="change it"):
+    from synapse.studio.assistant.model import ModelReply
+    assert stack.alice.post(f"{API}/sessions/{sid}/messages", headers=stack.alice.h, json={"text": text}).status_code == 202
+    propose = ModelReply("draft.propose", {"kind": "guardrail", "name": "strict_bank", "body": body, "base_rev": base_rev}, 100)
+    assert stack.worker(Scripted(propose, SAY)).run_once() is True
+    return stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"][-1]
+
+
+def _save(stack, sid, prop):
+    return stack.alice.post(f"{API}/sessions/{sid}/proposals/{prop['id']}/accept", headers=stack.alice.h,
+                            json={"change_ids": [c["id"] for c in prop["diff"]["changes"]], "if_match_rev": prop["base_rev"] or 0})
+
+
+def test_voice_mode_iterates_one_draft_turn_by_turn_through_the_gateway(stack):
+    """Builder voice mode: each turn's proposal is saved before the next turn starts, so each builds on the last revision."""
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    first = _turn(stack, sid, GUARDRAIL)
+    assert _save(stack, sid, first).json()["rev"] == 1
+    second = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)  # the model read the saved draft
+    assert second["base_rev"] == 1
+    r = _save(stack, sid, second)
+    assert (r.status_code, r.json()["rev"]) == (200, 2), r.text
+    assert [x["action"] for x in stack.audit.rows].count("studio.chat.accept") == 4  # attempt + outcome per save, as a click
+
+
+def test_a_turn_staged_before_the_last_save_goes_stale(stack):
+    """Why voice mode holds the next utterance until the last proposal is saved: a proposal on an old revision is refused."""
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, GUARDRAIL)).status_code == 200
+    one = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)
+    two = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 4}, base_rev=1)  # staged before `one` was saved
+    assert _save(stack, sid, one).status_code == 200
+    assert _save(stack, sid, two).status_code in (409, 412)
+
+
+DRAFTS = "/api/studio/drafts"
+
+
+def _saved_draft(stack):
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, GUARDRAIL)).status_code == 200
+
+
+def test_admin_reviews_the_whole_saved_draft_with_its_revision(stack):
+    _saved_draft(stack)
+    r = stack.alice.get(f"{DRAFTS}/guardrail/strict_bank")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert (d["kind"], d["name"], d["rev"], d["body"]["refusal"]) == ("guardrail", "strict_bank", 1, "out_of_scope_cards")
+    assert d["validation"] is None and d["active_version"] is None
+    assert stack.alice.get(f"{DRAFTS}/guardrail/nothing_here").status_code == 404
+
+
+def test_submit_makes_a_candidate_and_never_activates(stack):
+    _saved_draft(stack)
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 1})
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "candidate"  # approval and activation stay with the gated lifecycle
+    d = stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()
+    assert d["validation"]["ok"] is True and d["active_version"] is None
+    assert [x["action"] for x in stack.audit.rows].count("studio.draft.submit") == 2  # attempt + outcome
+
+
+def test_a_second_submit_and_a_submit_after_a_new_change_are_what_the_lifecycle_says(stack):
+    """With no approve route served: the same body is not submitted twice, and a changed draft makes a new candidate."""
+    _saved_draft(stack)
+    url = f"{DRAFTS}/guardrail/strict_bank/submit"
+    first = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 1})
+    assert stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()["waiting_version"] == "v001"
+    again = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 1})
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)).status_code == 200
+    assert stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()["waiting_version"] is None
+    after = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 2})
+    assert (first.status_code, first.json()["version"]) == (200, "v001")
+    assert again.status_code == 409
+    assert (after.status_code, after.json()["version"]) == (200, "v002")  # v001 still waits for an approver beside it
+
+
+def test_a_studio_audit_outage_on_submit_is_a_503(stack):
+    _saved_draft(stack)
+    stack.chain.fail = True
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 1})
+    assert r.status_code in (502, 503)
+
+
+def test_submit_on_an_old_revision_is_refused(stack):
+    _saved_draft(stack)
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 0})
+    assert r.status_code == 412
+
+
+def test_review_and_submit_are_admin_only_and_submit_needs_csrf(stack):
+    _saved_draft(stack)
+    for c in (stack.sam, stack.ann):
+        assert c.get(f"{DRAFTS}/guardrail/strict_bank").status_code == 403
+        assert c.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=c.h, json={"expected_rev": 1}).status_code == 403
+    assert stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", json={"expected_rev": 1}).status_code == 403
+
+
+def test_a_bad_kind_or_name_is_404_without_asking_the_studio(stack):
+    stack.seen.clear()
+    assert stack.alice.get(f"{DRAFTS}/nope/strict_bank").status_code == 404
+    assert stack.alice.get(f"{DRAFTS}/guardrail/..%2Fx").status_code == 404
+    assert stack.seen == []
+
+
 def test_a_bad_session_id_is_404_without_asking_the_studio(stack):
     stack.seen.clear()
     assert stack.alice.get(f"{API}/sessions/..%2Fx/messages").status_code == 404

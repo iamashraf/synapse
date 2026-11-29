@@ -25,6 +25,23 @@ def test_console_is_published_on_loopback_only_and_on_offline_only():
     assert d["image"] == svc("callstate")["image"]
 
 
+def test_console_reaches_whisper_only_through_the_forward_only_egress_relay():
+    """Builder voice input, mtls overlay only (plain Whisper has no route policy): the console stays on offline, and the relay
+    forwards one TCP port to host Whisper and tunnels nothing else. Without the overlay the console has no STT URL and answers 503."""
+    assert "CONSOLE_STT_URL" not in svc("console")["environment"] and "stt-relay" not in yaml.safe_load(COMPOSE.read_text())["services"]
+    mtls = yaml.safe_load((ROOT / "deploy" / "compose.mtls.yaml").read_text())["services"]
+    d, relay = mtls["console"], mtls["stt-relay"]
+    assert "depends_on" not in d  # voice input down must not stop the console
+    assert relay["networks"] == ["offline", "egress"]
+    assert relay["command"] == ["python", "-m", "synapse.egress"]
+    assert relay["environment"] == {"EGRESS_FORWARD": "8711=host.containers.internal:8711"}  # no EGRESS_ALLOW: CONNECT denies all
+    assert "ports" not in relay
+    assert relay["read_only"] is True and relay["cap_drop"] == ["ALL"] and relay["security_opt"] == ["no-new-privileges"]
+    env = d["environment"]  # TLS runs console to Whisper through the tunnel; the stt certificate names `egress`, and the CA allows no new name
+    assert (env["CONSOLE_STT_URL"], env["CONSOLE_STT_SERVER_NAME"]) == ("https://stt-relay:8711/v1", "egress")
+    assert env["STT_MODEL"] == "${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}"
+
+
 def test_console_is_hardened_like_the_other_services():
     d = svc("console")
     assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and "/tmp" in d["tmpfs"]

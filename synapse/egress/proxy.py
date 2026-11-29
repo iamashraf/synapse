@@ -67,8 +67,8 @@ class Policy:
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Policy":
         items = [s.strip() for s in env.get("EGRESS_ALLOW", "").split(",") if s.strip()]
-        if not items:
-            raise ValueError("EGRESS_ALLOW is empty: the proxy denies everything, so it refuses to start")
+        if not items and not env.get("EGRESS_FORWARD", "").strip():  # a forward-only relay (Whisper for the console) is fine
+            raise ValueError("EGRESS_ALLOW and EGRESS_FORWARD are empty: the proxy denies everything, so it refuses to start")
         # Allow-list entries meet the same rules as a request, so an IP literal cannot be listed.
         connect = frozenset(parse_connect(f"CONNECT {i} HTTP/1.1".encode()) for i in items)
         forwards: dict[int, tuple[str, int]] = {}

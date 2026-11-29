@@ -10,10 +10,13 @@ const ids = { s: 's1', p: 'p1' };
 /** One valid call per assistant endpoint, in session order. Each answer is parsed by the endpoint's own parser. */
 const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantSessionCreate', () => request(endpoints.assistantSessionCreate)],
+  ['assistantTranscribe', () => request(endpoints.assistantTranscribe, { body: { audio: 'UklGRg==' } })],
   ['assistantMessagePost', () => request(endpoints.assistantMessagePost, { params: ids, body: { text: 'hello' } })],
   ['assistantMessages', () => request(endpoints.assistantMessages, { params: ids })],
   ['assistantProposals', () => request(endpoints.assistantProposals, { params: ids })],
   ['assistantAccept', () => request(endpoints.assistantAccept, { params: ids, body: { change_ids: ['c0'], if_match_rev: 3 } })],
+  ['assistantDraft', () => request(endpoints.assistantDraft, { params: { kind: 'flow', name: 'card-lost' } })],
+  ['assistantDraftSubmit', () => request(endpoints.assistantDraftSubmit, { params: { kind: 'flow', name: 'card-lost' }, body: { expected_rev: 4 } })],
 ];
 
 describe('assistant contract coverage', () => {

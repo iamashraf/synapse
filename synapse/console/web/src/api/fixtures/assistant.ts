@@ -41,7 +41,7 @@ let proposals: Proposal[] = [];
 
 export const setFixtureAssistantMode = (value: AssistantMode): void => { mode = value; };
 export function resetAssistantFixture(): void {
-  mode = 'ok'; session = null; messages = []; proposals = [];
+  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null; drafts.clear();
 }
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
@@ -54,7 +54,24 @@ const blocked = (): Outcome | null =>
   : null;
 const mine = (sid: string): boolean => session !== null && session.id === sid;
 
+/** What the fake Whisper hears next; null answers the 503 an unwired console gives. Reset to the default by resetAssistantFixture. */
+const HEARD = 'Add a step to check the balance.';
+let heard: string | null = HEARD;
+let failAccept: string | null = null;
+interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null }
+const drafts = new Map<string, Draft>();
+/** The next accept of this proposal id answers 412, as a stale save does. */
+export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
+export const setFixtureHeard = (value: string | null): void => { heard = value; };
+
 export const assistantFixture = {
+  transcribe(body: unknown): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    if (heard === null) return fail(503, 'not_configured', 'Voice input is not configured on this server.');
+    const audio = (body as { audio?: unknown } | undefined)?.audio;
+    return typeof audio === 'string' && audio.length > 0 ? ok({ text: heard }) : fail(400, 'bad_request', 'The recording could not be read.');
+  },
   create(): Outcome {
     const no = blocked();
     if (no !== null) return no;
@@ -79,9 +96,10 @@ export const assistantFixture = {
       : /hold the answer/i.test(text) ? [] : null;
     messages = [...messages, { id, role: 'admin', text }, ...(refused ?? say(`I drafted a change for: ${text}`))];
     if (/over the cap/i.test(text)) session = { ...session, status: 'limit' };
-    if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal }];
+    if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];
     if (/validator/i.test(text) && !proposals.some((p) => p.id === 'p3')) proposals = [...proposals, { ...fixtureNoValidatorProposal }];
+    if (/two drafts/i.test(text)) proposals = [...proposals, { ...fixtureProposal, id: 'p4', name: 'branch-hours' }];
     session = { ...session, turns: session.turns + 1 };
     return ok({ message_id: id }, 202);
   },
@@ -104,7 +122,32 @@ export const assistantFixture = {
     const { change_ids: ids, if_match_rev: rev } = (body ?? {}) as { change_ids?: unknown; if_match_rev?: unknown };
     if (!Array.isArray(ids) || ids.length === 0 || typeof rev !== 'number') return fail(400, 'bad_request', 'Pick at least one change.');
     if (found.base_rev !== null && rev !== found.base_rev) return fail(412, 'stale_revision', 'The draft changed.');
+    if (found.id === failAccept) return fail(412, 'stale_revision', 'The draft changed.');
     found.status = 'accepted';
-    return ok({ kind: found.kind, name: found.name, rev: (found.base_rev ?? 0) + 1 });
+    const saved = (found.base_rev ?? 0) + 1;
+    const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
+    drafts.set(`${found.kind}/${found.name}`, {
+      kind: found.kind, name: found.name, rev: saved, updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null,
+      body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path ?? '?', c.after ?? null])),
+    });
+    return ok({ kind: found.kind, name: found.name, rev: saved });
+  },
+  draft(kind: string, name: string): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const d = drafts.get(`${kind}/${name}`);
+    return d === undefined ? fail(404, 'not_found', 'Nothing was found here.') : ok(d);
+  },
+  submit(kind: string, name: string, body: unknown): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const d = drafts.get(`${kind}/${name}`);
+    if (d === undefined) return fail(404, 'not_found', 'Nothing was found here.');
+    const rev = (body as { expected_rev?: unknown } | undefined)?.expected_rev;
+    if (rev !== d.rev) return fail(412, 'stale_revision', 'The draft changed.');
+    if (d.waiting_version !== null) return fail(409, 'state_conflict', 'This draft already waits for approval.');
+    d.validation = { ok: true, issues: [] };
+    d.waiting_version = 'v001';
+    return ok({ kind, name, version: 'v001', state: 'candidate' });
   },
 };

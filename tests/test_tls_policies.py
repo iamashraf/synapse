@@ -107,7 +107,7 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
-STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}
+STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}  # console: builder voice input
 
 
 WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")  # STT and RELAY keep `agent` only until the worker presents a per-agent identity there

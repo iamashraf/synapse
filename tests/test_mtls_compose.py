@@ -68,7 +68,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text  # the only ways an overlay drops base keys or services
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls"}  # a service the overlay adds is named here on purpose
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay"}  # a service the overlay adds is named here on purpose
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -166,7 +166,8 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls"}
+    # stt-relay: builder voice input reaches host Whisper only where Whisper enforces its route policy
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay"}
 
 
 def test_no_key_material_in_the_overlay():

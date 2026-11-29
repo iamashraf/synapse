@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
 import { Banner, Button, Link, Pill, UntrustedText, href, useToast } from '@/ui';
+import { DraftReview } from './DraftReview';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
 
@@ -26,13 +27,32 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
   );
 }
 
-export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void }) {
+/** The chat turn that puts a saved proposal back: the assistant proposes the reverse, through the same gates.
+ * Null when a value would have to be cut (over 200 characters, or the turn over 2000): a cut value would be restored wrong. */
+export function undoText(p: Proposal): string | null {
+  const steps = [];
+  for (const c of p.diff.changes) {
+    const path = c.path ?? c.id;
+    const was = c.before === undefined || c.before === null ? null : JSON.stringify(c.before);
+    if (was !== null && was.length > CLIP) return null;
+    steps.push(c.op === 'remove' ? m.undoStep.restore(path) : was === null ? m.undoStep.remove(path) : m.undoStep.back(path, was));
+  }
+  const text = m.undoMessage(p.name, steps);
+  return text.length > 2000 ? null : text;
+}
+
+export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }: {
+  readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void;
+  readonly onUndo?: (text: string, onError: (error: unknown) => void) => void; readonly undoBusy?: boolean;
+}) {
   const toast = useToast();
   const accept = useAccept(sid, proposal.id);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(proposal.diff.changes.map((c) => c.id)));
   const [failure, setFailure] = useState<{ readonly text: string; readonly ref: string | undefined } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
+  const undoable = proposal.status === 'accepted' ? undoText(proposal) : null;
 
   const fail = (error: unknown) => {
     if (isDown(error)) { onDown(error); return; }
@@ -83,6 +103,26 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
       {failure !== null && (
         <Banner tone="danger" title={failure.text}>{failure.ref !== undefined && m.ref(failure.ref)}</Banner>
       )}
+      {proposal.status === 'accepted' && (
+        <div className="row">
+          <Button size="sm" aria-expanded={reviewing} onClick={() => { setReviewing((r) => !r); }}>{reviewing ? m.reviewClose : m.reviewOpen}</Button>
+          {onUndo !== undefined && (
+            <Button
+              size="sm"
+              icon="undo"
+              {...(undoable === null ? { disabledReason: m.undoTooLong } : undoBusy ? { disabledReason: m.busyError } : {})}
+              onClick={() => {
+                if (undoable === null) return;
+                setFailure(null);
+                onUndo(undoable, (e) => { if (isDown(e)) onDown(e); else setFailure({ text: m.undoFailed, ref: isApiError(e) ? e.ref : undefined }); });
+              }}
+            >
+              {m.undo}
+            </Button>
+          )}
+        </div>
+      )}
+      {reviewing && <DraftReview kind={proposal.kind} name={proposal.name} />}
       {open && (
         <>
           <p className="sm muted">{m.saveNote}</p>

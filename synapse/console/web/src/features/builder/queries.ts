@@ -26,12 +26,34 @@ export function useSend(sid: string) {
   });
 }
 
+/** Voice mode saves each valid proposal, whole, through the same accept route as the button. It never publishes. */
+export function useAutoSave(sid: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { readonly id: string; readonly changeIds: readonly string[]; readonly baseRev: number | null }) =>
+      request(endpoints.assistantAccept, { params: { s: sid, p: p.id }, body: { change_ids: p.changeIds, if_match_rev: p.baseRev ?? 0 } }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['assistantProposals'] }), client.invalidateQueries({ queryKey: ['assistantDraft'] })]),
+  });
+}
+
+export const useDraft = (kind: string, name: string) =>
+  useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind, name } }), retry: retryUnlessClient });
+
+/** Submit makes a candidate version only: approval and activation stay with the approver. */
+export function useSubmitDraft(kind: string, name: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (rev: number) => request(endpoints.assistantDraftSubmit, { params: { kind, name }, body: { expected_rev: rev } }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['assistantDraft'] }),
+  });
+}
+
 /** Accept stages a draft only. It never publishes. */
 export function useAccept(sid: string, pid: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: { readonly changeIds: readonly string[]; readonly baseRev: number | null }) =>
       request(endpoints.assistantAccept, { params: { s: sid, p: pid }, body: { change_ids: body.changeIds, if_match_rev: body.baseRev ?? 0 } }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['assistantProposals'] }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['assistantProposals'] }), client.invalidateQueries({ queryKey: ['assistantDraft'] })]),
   });
 }

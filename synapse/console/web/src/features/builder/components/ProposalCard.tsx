@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
-import { Banner, Button, Link, Pill, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Pill, UntrustedText, useToast } from '@/ui';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
 
@@ -26,18 +26,23 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
   );
 }
 
-/** The chat turn that puts a saved proposal back: the assistant proposes the reverse, through the same gates. */
-export function undoText(p: Proposal): string {
-  const steps = p.diff.changes.map((c) => {
+/** The chat turn that puts a saved proposal back: the assistant proposes the reverse, through the same gates.
+ * Null when a value would have to be cut (over 200 characters, or the turn over 2000): a cut value would be restored wrong. */
+export function undoText(p: Proposal): string | null {
+  const steps = [];
+  for (const c of p.diff.changes) {
     const path = c.path ?? c.id;
-    return c.removed === true ? m.undoStep.restore(path) : c.before === undefined || c.before === null ? m.undoStep.remove(path) : m.undoStep.back(path, show(JSON.stringify(c.before)));
-  });
-  return m.undoMessage(p.name, steps).slice(0, 2000);
+    const was = c.before === undefined || c.before === null ? null : JSON.stringify(c.before);
+    if (was !== null && was.length > CLIP) return null;
+    steps.push(c.removed === true ? m.undoStep.restore(path) : was === null ? m.undoStep.remove(path) : m.undoStep.back(path, was));
+  }
+  const text = m.undoMessage(p.name, steps);
+  return text.length > 2000 ? null : text;
 }
 
 export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }: {
   readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void;
-  readonly onUndo?: (text: string) => void; readonly undoBusy?: boolean;
+  readonly onUndo?: (text: string, onError: (error: unknown) => void) => void; readonly undoBusy?: boolean;
 }) {
   const toast = useToast();
   const accept = useAccept(sid, proposal.id);
@@ -45,6 +50,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
   const [failure, setFailure] = useState<{ readonly text: string; readonly ref: string | undefined } | null>(null);
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
+  const undoable = proposal.status === 'accepted' ? undoText(proposal) : null;
 
   const fail = (error: unknown) => {
     if (isDown(error)) { onDown(error); return; }
@@ -94,9 +100,19 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
       )}
       {proposal.status === 'accepted' && (
         <div className="row">
-          {proposal.kind === 'flow' && <Link to={`/flows/${encodeURIComponent(proposal.name)}`}>{m.review(proposal.name)}</Link>}
           {onUndo !== undefined && (
-            <Button size="sm" icon="undo" {...(undoBusy ? { disabledReason: m.busyError } : {})} onClick={() => { onUndo(undoText(proposal)); }}>{m.undo}</Button>
+            <Button
+              size="sm"
+              icon="undo"
+              {...(undoable === null ? { disabledReason: m.undoTooLong } : undoBusy ? { disabledReason: m.busyError } : {})}
+              onClick={() => {
+                if (undoable === null) return;
+                setFailure(null);
+                onUndo(undoable, (e) => { if (isDown(e)) onDown(e); else setFailure({ text: m.undoFailed, ref: isApiError(e) ? e.ref : undefined }); });
+              }}
+            >
+              {m.undo}
+            </Button>
           )}
         </div>
       )}

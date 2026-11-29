@@ -8,6 +8,8 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import type * as MicModule from './voice/mic';
 import type { MicEvents } from './voice/mic';
+import { undoText } from './components/ProposalCard';
+import type { Proposal } from '@/api';
 
 /** The fake microphone: tests speak through `events`, and `stop` records the release. */
 const mic = vi.hoisted(() => ({ events: null as MicEvents | null, stop: vi.fn(), fail: null as string | null }));
@@ -139,17 +141,29 @@ describe('builder voice input', () => {
     expect(invalid && within(invalid).getByText('Not valid')).toBeTruthy();
   });
 
-  it('offers undo on a saved change, as a normal chat turn, and a link to review the flow', async () => {
+  it('offers undo on a saved change, as a normal chat turn', async () => {
     await start();
     await speak('add a step to check the balance');
     const card = await screen.findByRole('article');
     await within(card).findByText('Saved as draft');
-    expect(within(card).getByRole('link', { name: /Review card-lost in Flows/ }).getAttribute('href')).toBe('/flows/card-lost');
     await userEvent.click(within(card).getByRole('button', { name: 'Undo this change' }));
     const thread = await log();
     expect(await within(thread).findByText(/^Undo the change you saved to card-lost/)).toBeTruthy();
     expect(within(thread).getAllByText(/steps\.greet\.prompt back to "Say hello\."; remove steps\.block\.tool; restore steps\.old_check/).length).toBeGreaterThan(0);
   });
+
+  it('saves the last proposal before the next spoken turn goes, so each turn builds on the saved draft', async () => {
+    const seen: string[] = [];
+    setTransport((req) => { if (req.method === 'POST') seen.push(req.url.replace(/\?.*/, '')); return fixtureTransport(req); });
+    await start();
+    await speak('add a step to check the balance');
+    await within(await log()).findByText('add a step to check the balance');
+    await speak('then rename it');
+    await within(await log()).findByText('then rename it', {}, { timeout: 8000 });
+    const posts = seen.filter((u) => u.includes('/sessions/s1/'));
+    expect(posts.indexOf('/api/studio/chat/sessions/s1/proposals/p1/accept')).toBeGreaterThan(-1);
+    expect(posts.indexOf('/api/studio/chat/sessions/s1/proposals/p1/accept')).toBeLessThan(posts.lastIndexOf('/api/studio/chat/sessions/s1/messages'));
+  }, 15000);
 
   it('never calls a publish, approve, reject or confirm route', async () => {
     const seen: string[] = [];
@@ -169,5 +183,20 @@ describe('builder voice input', () => {
     await within(await log()).findByText(/spend cap/);
     expect(mic.stop).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Start voice input' }).getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('undoText', () => {
+  const proposal = (before: unknown): Proposal => ({
+    id: 'p1', kind: 'flow', name: 'card-lost', baseRev: 3, risk: 'R0', class: 'R0', riskRaising: false, status: 'accepted', issues: [],
+    diff: { changes: [{ id: 'c0', path: 'steps.greet.prompt', before, after: 'x' }] },
+  } as unknown as Proposal);
+
+  it('puts every value back exactly', () => {
+    expect(undoText(proposal('Say hello.'))).toBe('Undo the change you saved to card-lost. Put back: steps.greet.prompt back to "Say hello.".');
+  });
+
+  it('refuses rather than restore a value it would have to cut', () => {
+    expect(undoText(proposal('x'.repeat(300)))).toBeNull();
   });
 });

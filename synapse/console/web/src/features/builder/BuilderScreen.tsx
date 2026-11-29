@@ -54,19 +54,30 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
   const down = (e: unknown) => { if (isDown(e)) onDown(isUnconfigured(e) ? 'unconfigured' : 'down'); };
   const [voice, setVoice] = useState(false);
   const [saveFailed, setSaveFailed] = useState<string | null>(null);
-  const seen = useRef(new Set<string>());
+  // proposals that were already there when voice started, or that failed to save: they wait for a click
+  const [skip, setSkip] = useState<ReadonlySet<string>>(new Set());
+  const tried = useRef(new Set<string>());
   const autoSave = useAutoSave(sid);
   const undo = useSend(sid);
   const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
+  const [waiting, setWaiting] = useState(0);
+  const onVoice = (on: boolean) => {
+    setVoice(on);
+    if (on) setSkip(new Set(proposals.data?.items.map((p) => p.id)));
+  };
+  const toSave = voice ? (proposals.data?.items ?? []).filter((p) => p.status === 'staged' && p.issues.length === 0 && !skip.has(p.id)) : [];
+  // Spoken text waits until the proposals were read after the latest turn and every save is done: the next turn builds on the saved draft.
+  const behind = voice && !proposals.isError && proposals.dataUpdatedAt < thread.dataUpdatedAt;
+  const hold = voice && (autoSave.isPending || behind || toSave.length > 0);
+  useEffect(() => { if (behind && waiting > 0 && !proposals.isFetching) void proposals.refetch({ cancelRefetch: false }); });
 
-  // Voice mode: a valid proposal that first shows up while voice is on is saved into the draft. Earlier ones wait for a click.
+  // Voice mode: a valid proposal that shows up while voice is on is saved into the draft, through the same accept route as the button.
   useEffect(() => {
-    for (const p of proposals.data?.items ?? []) {
-      if (seen.current.has(p.id)) continue;
-      seen.current.add(p.id);
-      if (!voice || p.status !== 'staged' || p.issues.length > 0) continue;
+    for (const p of toSave) {
+      if (tried.current.has(p.id)) continue;
+      tried.current.add(p.id);
       autoSave.mutate({ id: p.id, changeIds: p.diff.changes.map((c) => c.id), baseRev: p.baseRev }, {
-        onError: (e) => { if (isDown(e)) down(e); else setSaveFailed(p.name); },
+        onError: (e) => { setSkip((now) => new Set([...now, p.id])); if (isDown(e)) down(e); else setSaveFailed(p.name); },
       });
     }
   });
@@ -74,7 +85,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
   return (
     <div className="builder-grid">
       <div className="builder-col">
-        <ChatPanel sid={sid} thread={thread} onDown={down} onVoice={setVoice} />
+        <ChatPanel sid={sid} thread={thread} onDown={down} onVoice={onVoice} hold={hold} onWaiting={setWaiting} />
         <Button onClick={onNew}>{m.newChat}</Button>
       </div>
       <Panel title={m.proposalsTitle}>
@@ -85,7 +96,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
             <EmptyState title={m.noProposalsTitle}>{m.noProposalsBody}</EmptyState>
           ) : (
             <div className="builder-col">
-              {proposals.data.items.map((p) => <ProposalCard key={p.id} sid={sid} proposal={p} onDown={down} undoBusy={working || undo.isPending} onUndo={(text) => { undo.mutate(text, { onError: down }); }} />)}
+              {proposals.data.items.map((p) => <ProposalCard key={p.id} sid={sid} proposal={p} onDown={down} undoBusy={working || undo.isPending} onUndo={(text, onError) => { undo.mutate(text, { onError }); }} />)}
             </div>
           )
         ) : proposals.isError ? (

@@ -143,6 +143,43 @@ def test_unconfigured_studio_is_503(tmp_path):
     assert c.post(f"{API}/sessions", headers=h).json()["error"]["code"] == "not_configured"
 
 
+def _turn(stack, sid, body, base_rev=None, text="change it"):
+    from synapse.studio.assistant.model import ModelReply
+    assert stack.alice.post(f"{API}/sessions/{sid}/messages", headers=stack.alice.h, json={"text": text}).status_code == 202
+    propose = ModelReply("draft.propose", {"kind": "guardrail", "name": "strict_bank", "body": body, "base_rev": base_rev}, 100)
+    assert stack.worker(Scripted(propose, SAY)).run_once() is True
+    return stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"][-1]
+
+
+def _save(stack, sid, prop):
+    return stack.alice.post(f"{API}/sessions/{sid}/proposals/{prop['id']}/accept", headers=stack.alice.h,
+                            json={"change_ids": [c["id"] for c in prop["diff"]["changes"]], "if_match_rev": prop["base_rev"] or 0})
+
+
+def test_voice_mode_iterates_one_draft_turn_by_turn_through_the_gateway(stack):
+    """Builder voice mode: each turn's proposal is saved before the next turn starts, so each builds on the last revision."""
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    first = _turn(stack, sid, GUARDRAIL)
+    assert _save(stack, sid, first).json()["rev"] == 1
+    second = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)  # the model read the saved draft
+    assert second["base_rev"] == 1
+    r = _save(stack, sid, second)
+    assert (r.status_code, r.json()["rev"]) == (200, 2), r.text
+    assert [x["action"] for x in stack.audit.rows].count("studio.chat.accept") == 4  # attempt + outcome per save, as a click
+
+
+def test_a_turn_staged_before_the_last_save_goes_stale(stack):
+    """Why voice mode holds the next utterance until the last proposal is saved: a proposal on an old revision is refused."""
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, GUARDRAIL)).status_code == 200
+    one = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)
+    two = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 4}, base_rev=1)  # staged before `one` was saved
+    assert _save(stack, sid, one).status_code == 200
+    assert _save(stack, sid, two).status_code in (409, 412)
+
+
 def test_a_bad_session_id_is_404_without_asking_the_studio(stack):
     stack.seen.clear()
     assert stack.alice.get(f"{API}/sessions/..%2Fx/messages").status_code == 404

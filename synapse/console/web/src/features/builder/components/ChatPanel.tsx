@@ -36,8 +36,10 @@ function Job({ items }: { readonly items: ChatMessages['items'] }) {
   );
 }
 
-export function ChatPanel({ sid, thread, onDown, onVoice }: {
+export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaiting }: {
   readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly onDown: (error: unknown) => void; readonly onVoice?: (on: boolean) => void;
+  /** Keep spoken text back: the last turn's proposal is not saved yet, so the next turn would build on an old revision. */
+  readonly hold?: boolean; readonly onWaiting?: (n: number) => void;
 }) {
   const send = useSend(sid);
   const [text, setText] = useState('');
@@ -50,7 +52,7 @@ export function ChatPanel({ sid, thread, onDown, onVoice }: {
 
   // Spoken text waits while a turn runs (the studio takes one turn at a time), then goes as one normal message.
   useEffect(() => {
-    if (waiting === 0 || spoken.current.length === 0 || working || closed || send.isPending || thread.data === undefined) return;
+    if (waiting === 0 || spoken.current.length === 0 || working || hold || closed || send.isPending || thread.data === undefined) return;
     let n = 1, len = spoken.current[0]?.length ?? 0;
     while (n < spoken.current.length && len + 1 + (spoken.current[n]?.length ?? 0) <= MAX_CHARS) len += 1 + (spoken.current[n++]?.length ?? 0);
     const batch = spoken.current.splice(0, n).join(' ').slice(0, MAX_CHARS);
@@ -58,7 +60,8 @@ export function ChatPanel({ sid, thread, onDown, onVoice }: {
       onError: (e) => { setText((t) => (t === '' ? batch : `${t} ${batch}`).slice(0, MAX_CHARS)); onDown(e); },
       onSettled: () => { setWaiting(spoken.current.length); },
     });
-  }, [waiting, working, closed, send, thread.data, onDown]);
+  }, [waiting, working, hold, closed, send, thread.data, onDown]);
+  useEffect(() => { onWaiting?.(waiting); }, [waiting, onWaiting]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();

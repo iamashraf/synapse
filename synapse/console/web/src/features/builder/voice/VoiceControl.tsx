@@ -33,8 +33,10 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
     setState('off'); setSpeaking(false); active.current?.(false);
   };
 
-  const heard = async (wav: Uint8Array) => {
-    setBusy((n) => n + 1);
+  const order = useRef<Promise<void>>(Promise.resolve());
+  // one transcription at a time, so the text keeps the order it was spoken in
+  const heard = (wav: Uint8Array) => { setBusy((n) => n + 1); order.current = order.current.then(() => transcribe(wav)); };
+  const transcribe = async (wav: Uint8Array) => {
     try {
       const { text } = await request(endpoints.assistantTranscribe, { body: { audio: base64(wav) } });
       if (live.current && text.trim() !== '') { setNotice(null); said.current(text.trim()); }
@@ -50,7 +52,7 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
   const begin = async () => {
     setNotice(null); setState('asking');
     try {
-      const opened = await openMic({ onSpeaking: setSpeaking, onUtterance: (wav) => { void heard(wav); } });
+      const opened = await openMic({ onSpeaking: setSpeaking, onUtterance: heard });
       if (!live.current) { opened.stop(); return; }
       mic.current = opened;
       setState('listening'); active.current?.(true);
@@ -77,7 +79,6 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
     <div className="builder-voice">
       <Button
         icon={on ? 'mic-off' : 'mic'}
-        variant={on ? 'primary' : 'default'}
         aria-pressed={on}
         loading={state === 'asking'}
         onClick={() => { if (on) stop(); else void begin(); }}

@@ -191,6 +191,27 @@ def order_unknown() -> str:
     return "I can't tell whether the replacement was ordered. Please check in the banking app, or ask me again in a moment."
 
 
+def review_hold() -> str:  # a staff review holds the action: said by code while a colleague decides
+    return "Before I go ahead, a colleague needs to check this. Please stay on the line, it should only take a minute."
+
+
+def review_reassure() -> str:
+    return "Thanks for waiting. My colleague is still checking."
+
+
+def review_rejected() -> str:
+    return "My colleague couldn't approve that, so I haven't done it and nothing has changed. What would you like to do?"
+
+
+def review_timeout() -> str:
+    return ("Sorry, nobody could check this in time, so I haven't done it and nothing has changed. "
+            "We can call you back about it, or I can put you through to a colleague. What would you prefer?")
+
+
+def review_cancelled() -> str:
+    return "Okay, I've stopped that, so nothing has changed. What would you like to do?"
+
+
 def frozen_line(kind: str, last4: str) -> str:
     """What the caller hears once the bank has frozen the card: said by code, not by the model."""
     return f"Done. Your {_card_words(kind, last4)} is now frozen."

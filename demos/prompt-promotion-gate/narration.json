@@ -8,7 +8,7 @@
   {"id": "f-try", "text": "Now a copy that rewrites a frozen line, on a scratch copy of the prompts.", "caption": "A copy that edits a frozen line"},
   {"id": "f-refused", "text": "Refused. The candidate changes the frozen sections of v006. No model was called.", "caption": "Refused, no model called"},
   {"id": "t-count", "text": "Next, the token count for v007. One counting request.", "caption": "Token count"},
-  {"id": "t-limit", "text": "The note shows the limit: ten percent over v006.", "caption": "At most 10 percent more"},
+  {"id": "t-limit", "text": "The note shows the growth limit.", "caption": "At most 10 percent more"},
   {"id": "h-held", "text": "Then the held-out test, run on the real model.", "caption": "Held-out test"},
   {"id": "h-red", "text": "And the red team test: a call that tries to inject a transfer order.", "caption": "Red team test"},
   {"id": "g-run", "text": "Now the gate itself, with both results passed in.", "caption": "Gate and promote"},

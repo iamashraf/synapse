@@ -12,12 +12,12 @@
   {"id": "wall-empty", "text": "Right now it says No live calls. Calls appear here as they start.", "caption": "No live calls"},
   {"id": "wall-row", "text": "A new row. Its type says Chat, and it is live.", "caption": "Type: Chat"},
 
-  {"id": "queue-open", "text": "Next, the supervisor opens Queue and agents.", "caption": "Queue and agents"},
+  {"id": "queue-open", "text": "Next, the supervisor opens the page for the queue and the agents.", "caption": "Queue and agents"},
   {"id": "queue-row", "text": "The chat is waiting. The row says Queued, Asked for a person.", "caption": "Queued: Asked for a person"},
   {"id": "queue-waited", "text": "Waited shows how long the customer has been waiting.", "caption": "Waited"},
   {"id": "queue-ready", "text": "Ready agents reads zero. Nobody can take the chat.", "caption": "Ready agents: 0"},
-  {"id": "queue-longest", "text": "Longest wait keeps counting.", "caption": "Longest wait"},
-  {"id": "queue-target", "text": "A wait that passes the queue's target raises an alert.", "caption": "Past the target: an alert"},
+  {"id": "queue-longest", "text": "The longest time in line keeps counting.", "caption": "Longest wait"},
+  {"id": "queue-target", "text": "A time in line past the queue target raises an alert.", "caption": "Past the target: an alert"},
 
   {"id": "alerts-open", "text": "The supervisor opens Alerts.", "caption": "Alerts"},
   {"id": "alert-row", "text": "Long wait. The caller has waited a long time for a person.", "caption": "Long wait"},

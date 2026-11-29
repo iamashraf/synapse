@@ -10,7 +10,7 @@
   {"id": "transfer", "text": "To pass the call to another team, the agent presses Transfer.", "caption": "Transfer"},
   {"id": "transfer-dialog", "text": "The dialog says the customer waits in the new queue, and the agent moves to wrap-up.", "caption": "Transfer to another queue"},
   {"id": "transfer-pick", "text": "The agent picks Specialists, then Transfer.", "caption": "Specialists"},
-  {"id": "transferred", "text": "Done: Transferred to Specialists.", "caption": "Transferred to Specialists."},
+  {"id": "transferred", "text": "Done. The chat moved to the specialists.", "caption": "Transferred to Specialists."},
 
   {"id": "seat-specialist", "text": "Now a Specialists desk.", "caption": "The Specialists desk"},
   {"id": "spec-offer", "text": "The offer says Transferred from General.", "caption": "Transferred from General"},

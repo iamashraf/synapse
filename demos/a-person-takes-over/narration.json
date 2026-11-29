@@ -6,7 +6,7 @@
   {"id": "cust-wait-ai", "text": "The assistant answers first, and passes the chat on.", "caption": "The assistant passes it on"},
   {"id": "cust-queued", "text": "The page says Waiting for a person. A person will join this chat soon.", "caption": "Waiting for a person"},
   {"id": "cust-wait-join", "text": "One moment while a person picks up the chat.", "caption": "A person picks it up"},
-  {"id": "cust-joined", "text": "A line says A colleague has joined the chat.", "caption": "A colleague has joined"},
+  {"id": "cust-joined", "text": "The chat says a colleague has joined.", "caption": "A colleague has joined"},
   {"id": "cust-reply", "text": "The staff member's reply arrives, marked A person.", "caption": "The person's reply"},
   {"id": "cust-left", "text": "When the staff member hands back, the chat says the assistant is helping again.", "caption": "Back to the assistant"},
   {"id": "cust-end", "text": "The customer presses End chat.", "caption": "End chat"},

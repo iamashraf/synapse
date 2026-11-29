@@ -7,7 +7,7 @@
   {"id": "ai-reply", "text": "Here is the assistant's reply on the transcript.", "caption": "The reply"},
   {"id": "lf-seat", "text": "Now the same call in Langfuse, where the observer's scores are kept.", "caption": "Langfuse: this call"},
   {"id": "lf-sentiment", "text": "This score is the observer's reading of the caller's mood.", "caption": "observer.sentiment"},
-  {"id": "lf-value", "text": "It reads upset, not calm.", "caption": "Not calm"},
+  {"id": "lf-value", "text": "The caller is upset, and not calm.", "caption": "Not calm"},
   {"id": "lf-coach", "text": "This one records a coach intervention for the assistant.", "caption": "A coach intervention"},
   {"id": "limits", "text": "An upset caller is scored, and a coach intervention is recorded. The note's words are not shown.", "caption": "Scored and coached"}
 ]

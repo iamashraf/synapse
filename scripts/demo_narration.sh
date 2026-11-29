@@ -40,7 +40,7 @@ speak() { # out dir, name, text on stdin
 }
 # integrated loudness and true peak of a file: "I TP" (I is -70.0 when the clip is too short or quiet to measure)
 measure() { ffmpeg -nostats -i "$1" -af ebur128=peak=true -f null - 2>&1 | awk '/Summary/{s=1} s&&/ I:/{i=$2} s&&/Peak:/{p=$2} END{print i, p}'; }
-LIM=$(awk -v t="$TP" 'BEGIN{printf "%.4f", 10 ^ (t / 20)}')
+LIM=$(awk -v t="$TP" 'BEGIN{printf "%.4f", 10 ^ ((t - 0.7) / 20)}') # 0.7 dB under the ceiling: the 4x limiter overshoots after downsampling (seen up to +0.6 dB)
 level() { # in, out, gain dB: exact linear gain, then a 4x oversampled limiter at the true-peak ceiling
   ffmpeg -y -loglevel error -i "$1" -af "volume=${3}dB,aresample=$((RATE * 4)),alimiter=limit=$LIM:level=disabled:attack=5:release=50,aresample=$RATE" -ar "$RATE" -ac 1 "$2"
 }

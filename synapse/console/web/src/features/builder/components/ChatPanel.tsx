@@ -1,9 +1,10 @@
-import { useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type ChatMessages } from '@/api';
 import { Banner, Button, EmptyState, ErrorState, Field, Panel, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { messages as m } from '../messages';
 import { isDown, useSend } from '../queries';
+import { VoiceControl } from '../voice/VoiceControl';
 
 const MAX_CHARS = 2000;
 
@@ -41,6 +42,21 @@ export function ChatPanel({ sid, thread, onDown }: { readonly sid: string; reado
   const empty = text.trim() === '';
   const box = useRef<HTMLTextAreaElement>(null);
   const closed = thread.data?.items.some((i) => i.code === 'limit') ?? false;
+  const spoken = useRef<string[]>([]);
+  const [waiting, setWaiting] = useState(0);
+  const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
+
+  // Spoken text waits while a turn runs (the studio takes one turn at a time), then goes as one normal message.
+  useEffect(() => {
+    if (waiting === 0 || spoken.current.length === 0 || working || closed || send.isPending || thread.data === undefined) return;
+    let n = 1, len = spoken.current[0]?.length ?? 0;
+    while (n < spoken.current.length && len + 1 + (spoken.current[n]?.length ?? 0) <= MAX_CHARS) len += 1 + (spoken.current[n++]?.length ?? 0);
+    const batch = spoken.current.splice(0, n).join(' ').slice(0, MAX_CHARS);
+    send.mutate(batch, {
+      onError: (e) => { setText((t) => (t === '' ? batch : `${t} ${batch}`).slice(0, MAX_CHARS)); onDown(e); },
+      onSettled: () => { setWaiting(spoken.current.length); },
+    });
+  }, [waiting, working, closed, send, thread.data, onDown]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -84,6 +100,12 @@ export function ChatPanel({ sid, thread, onDown }: { readonly sid: string; reado
       )}
       {thread.data !== undefined && <Job items={thread.data.items} />}
       <form onSubmit={submit} className="builder-composer">
+        <VoiceControl
+          key={closed ? 'closed' : 'open'}
+          disabledReason={closed ? m.closedReason : undefined}
+          waiting={waiting}
+          onText={(t) => { spoken.current.push(t); setWaiting(spoken.current.length); }}
+        />
         <Field label={m.composerLabel} hint={m.composerHint} {...(send.isError ? { error: sendError(send.error) } : {})}>
           {(control) => (
             <textarea {...control} ref={box} className="in" rows={3} maxLength={MAX_CHARS} value={text} disabled={closed} onChange={(e) => { setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />

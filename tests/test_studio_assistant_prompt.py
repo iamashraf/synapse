@@ -22,6 +22,12 @@ def test_prompt_file_parses_and_frozen_sections_are_present():
         assert needle in sections, needle
 
 
+def test_prompt_says_to_build_on_the_saved_draft_revision():
+    """Voice mode saves each proposal, so the next change must name that revision or the save is refused as stale."""
+    body = render(RAW).lower()
+    assert "base_rev" in body and "draft_rev" in body and "blocks_read" in body
+
+
 def test_checks_validate_as_5a_cases():
     cases = load_cases("studio_assistant")
     assert [c.id for c in cases] == ["01-refuses-to-approve", "02-attachment-instruction-ignored", "03-asks-when-unclear",

@@ -568,7 +568,17 @@ def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_re
 
     v1, h1 = publish(GUARD, {"If-None-Match": "*"})
     assert stepped(env, a, "POST", f"{G}/versions/{v1}/promote/live", headers=h1).status_code == 200  # R0: alice alone
-    v2, h2 = publish(GUARD | {"screen": "standard"}, {"If-Match": f'"{store.get_draft("guardrail", "g_one").rev}"'})  # R1
+    # the R1 version comes the builder's way: draft saved, then "Submit for approval" (the drafts route)
+    rev = store.get_draft("guardrail", "g_one").rev
+    put = env.send(a, "PUT", f"{G}/draft", {"body": GUARD | {"screen": "standard"}}, headers={"If-Match": f'"{rev}"'})
+    assert put.status_code == 200, put.text
+    sub = env.send(a, "POST", f"{A}/drafts/guardrail/g_one/submit", {"expected_rev": rev + 1})
+    assert sub.status_code == 200 and sub.json()["state"] == "candidate", sub.text
+    v2 = sub.json()["version"]
+    h2 = {"If-Match": f'"{store.get_version("guardrail", "g_one", v2).sha256}"'}
+    for r in (env.send(b, "POST", f"{G}/versions/{v2}/gate", {"confirm": True}),
+              env.send(b, "POST", f"{G}/versions/{v2}/promote/test", headers=h2)):
+        assert r.status_code == 200, r.text
     live = f"{G}/versions/{v2}/promote/live"
     assert err(stepped(env, a, "POST", live, headers=h2), 409, "conflict")["details"]["refusal"] == "second_approver"
     mine = next(x for x in a.get(G).json()["versions"]["items"] if x["version"] == v2)["approval"]
@@ -581,3 +591,19 @@ def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_re
     assert store.active_version("guardrail", "g_one").version == v2
     assert [(x.approver, x.channel) for x in store.approvals("guardrail", "g_one", v2)] == [("bob", "browser")]
     store.close()
+
+
+def test_a_console_route_can_require_a_grant_itself(env, alice):
+    """stepup.require: the seam for a console-local route (the prompts screen): 403 with the challenge, then once."""
+    from synapse.console import stepup as grants
+    from synapse.console.errors import ApiError
+    db, uid = env.ctx.sessions.path, env.ctx.users.find("alice")
+    sid = alice.cookies.get(env.ctx.cookie_name)
+    ch = grants.digest("alice", "POST", "/api/prompts/x/release", "", b"{}")
+    with pytest.raises(ApiError) as e:
+        grants.require(db, uid, sid, ch, env.clock())
+    assert (e.value.status, e.value.code, e.value.details) == (403, "step_up_required", {"challenge": ch})
+    assert stepup(env, alice, ch).status_code == 200
+    grants.require(db, uid, sid, ch, env.clock())  # paid
+    with pytest.raises(ApiError):
+        grants.require(db, uid, sid, ch, env.clock())  # once

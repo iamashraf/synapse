@@ -10,6 +10,7 @@ import hmac
 import json
 from pathlib import Path
 
+from .errors import ApiError
 from .sessions import _h
 from .store import tx
 
@@ -44,3 +45,10 @@ def consume(db: Path, user_id: int, sid: str, challenge: str, now: float) -> boo
             return False
         c.execute("DELETE FROM stepup_grants WHERE sid_hash=?", (_h(sid),))
         return True
+
+
+def require(db: Path, user_id: int, sid: str, challenge: str, now: float) -> None:
+    """For a console-local route that needs a step-up itself: spend the grant, or answer 403 step_up_required with the
+    challenge the page sends back with the password."""
+    if not consume(db, user_id, sid, challenge, now):
+        raise ApiError(403, "step_up_required", "Enter your password again to do this.", {"challenge": challenge})

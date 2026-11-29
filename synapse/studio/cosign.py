@@ -45,7 +45,8 @@ def main(argv: list[str], *, transport: Transport = _mtls_post) -> int:
         print(f"cosign failed: {type(e).__name__}", file=sys.stderr)
         return 1
     if not isinstance(reply, dict) or reply.get("ok") is not True:
-        code = reply.get("code") if isinstance(reply, dict) else None
+        err = reply.get("error") if isinstance(reply, dict) else None  # the studio error shape: {"error": {"code", ...}}
+        code = err.get("code") if isinstance(err, dict) else reply.get("code") if isinstance(reply, dict) else None
         print(f"cosign refused: {code if isinstance(code, str) and re.fullmatch(r'[a-z_]{1,40}', code) else 'unknown'}", file=sys.stderr)
         return 1
     print(version, sha[:12], "ok")

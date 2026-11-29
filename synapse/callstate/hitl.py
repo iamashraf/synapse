@@ -138,6 +138,17 @@ def consume(conn, rid: str, now: float) -> bool:
     return cur.rowcount == 1
 
 
+def unused_for(conn, call_id: str) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT id FROM hitl_reviews WHERE call_id=? AND state IN ('approved','edited') "
+                                       "AND consumed_at IS NULL", (call_id,))]
+
+
+def latest_for(conn, call_id: str, rid: str) -> dict | None:
+    """The review `rid` if it belongs to this call (a worker asks only about its own)."""
+    rev = get(conn, rid)
+    return rev if rev is not None and rev["call_id"] == call_id else None
+
+
 def void_unused(conn, rid: str, now: float) -> None:
     """A decided approval whose pending action is gone can never be used: mark it consumed without a run."""
     conn.execute("UPDATE hitl_reviews SET consumed_at=?, version=version+1 WHERE id=? AND state IN ('approved','edited') "

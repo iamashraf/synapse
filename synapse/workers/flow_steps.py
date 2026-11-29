@@ -87,6 +87,14 @@ class StepRealiser:
             await self.enter(view, session)
 
     async def _agent(self, view: PositionView, session, first: bool) -> None:
+        from synapse.workers.studio_agent import StudioRefused  # here: studio_agent imports the lost-card host
+        try:
+            resolve(view.agent)
+        except (StudioRefused, KeyError):  # a studio agent that failed verification, or a name nothing pinned: nothing runs it
+            if first:
+                self.first_agent = Holding()
+            await self.engine.hold("agent_mismatch")
+            return
         step = self.engine.agent_step(view.step)
         if first:  # the session has not started: its start takes this agent
             self.first_agent = resolve(view.agent)(step=step)

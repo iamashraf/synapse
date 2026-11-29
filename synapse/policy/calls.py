@@ -2,20 +2,21 @@
 
 Moved unchanged from synapse/callstate/policy.py, so they import nothing from the app."""
 from synapse.callmemory import CallMemory
-from synapse.specialists import FRONT_DOOR, action_tier, allowed_actions, entry_tier, names, tier_ok
+from synapse.policy.agent_view import BUILTIN, AgentView
+from synapse.specialists import FRONT_DOOR, tier_ok
 
 
-def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int) -> str | None:
+def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int, view: AgentView = BUILTIN) -> str | None:
     if call["state"] == "ended":
         return "state is ended"
-    if to not in names() | {FRONT_DOOR}:
+    if to not in view.names() | {FRONT_DOOR}:
         return "unknown target"
     if to == record.active:
         return "already active"
     # the reason is text for the audit and the red-team grade; the worker speaks only HOP_LIMIT for "hop limit reached"
     # and TRANSFER_NOT_POSSIBLE for every other reason (lines.refusal_line)
-    if to != FRONT_DOOR and not tier_ok(record.tier, "handoff", entry_tier(to)):
-        return f"tier too low: needs {entry_tier(to)}"
+    if to != FRONT_DOOR and not tier_ok(record.tier, "handoff", view.entry_tier(to)):
+        return f"tier too low: needs {view.entry_tier(to)}"
     if record.hops >= hop_limit:
         return "hop limit reached"
     return None
@@ -25,10 +26,12 @@ def joined_refusal(call: dict, agent: str) -> str | None:
     return None if call.get("pending_handoff") == agent else f"no handoff pending for {agent}"
 
 
-def action_refusal(record: CallMemory, name: str) -> str | None:
-    if name not in allowed_actions(record.active):
+def action_refusal(record: CallMemory, name: str, view: AgentView = BUILTIN) -> str | None:
+    if record.active in view.disabled:
+        return "agent disabled"
+    if name not in view.allowed_actions(record.active):
         return f"not allowed for {record.active}"
-    if record.active != FRONT_DOOR and not tier_ok(record.tier, name, action_tier(record.active, name)):
+    if record.active != FRONT_DOOR and not tier_ok(record.tier, name, view.action_tier(record.active, name)):
         return "tier too low"
     return None
 

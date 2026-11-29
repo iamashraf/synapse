@@ -62,7 +62,7 @@ class ActiveSet:
         # and call-state still applies the tier and confirmed_in_window rules when it runs
         present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))
         runnable |= DEFAULT.runnable_actions & present
-        return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable)
+        return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable, agents=frozenset(self.agents))
 
     def agent_names(self) -> frozenset[str]:
         return frozenset(self.agents)

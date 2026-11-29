@@ -3,7 +3,8 @@
 Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
 `Resource.attrs`; call facts come from `Context.call`. The reasons are the text call-state has always answered with.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
-from synapse.specialists import FRONT_DOOR, TIERS, names, tier_ok
+from synapse.policy.agent_view import BUILTIN, AgentView
+from synapse.specialists import FRONT_DOOR, TIERS, tier_ok
 
 from . import calls
 from .engine import condition
@@ -14,6 +15,10 @@ def _call(ctx: Context) -> CallFacts:
     if ctx.call is None:
         raise LookupError("no call facts")
     return ctx.call
+
+
+def _view(c: CallFacts) -> AgentView:
+    return c.agents if c.agents is not None else BUILTIN
 
 
 def _legacy_call(c: CallFacts) -> dict:
@@ -76,19 +81,20 @@ def handoff_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
     if c.pending_handoff == to:  # a repeat is the same request: no extra hop
         return None
     call = _legacy_call(c)
-    return calls.pending_refusal(call, to) or calls.handoff_refusal(call, c.record, to, ctx.limits["hop_limit"])
+    return calls.pending_refusal(call, to) or calls.handoff_refusal(call, c.record, to, ctx.limits["hop_limit"], _view(c))
 
 
 @condition("joined_ok")
 def joined_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
     agent = r.attrs["agent"]
     # an unknown name is never echoed into a reason; none can be pending, so it is always refused
-    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in names() | {FRONT_DOOR} else "unknown")
+    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in _view(_call(ctx)).names() | {FRONT_DOOR} else "unknown")
 
 
 @condition("action_allowed")
 def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
-    return calls.action_refusal(_call(ctx).record, r.attrs["name"])
+    c = _call(ctx)
+    return calls.action_refusal(c.record, r.attrs["name"], _view(c))
 
 
 CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}  # actions that name no card; open_dispute names a transaction, which call-state checks

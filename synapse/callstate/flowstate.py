@@ -29,9 +29,14 @@ def new(resolved, now: float, wall: float) -> dict:
     """The flow part for a call just pinned to `resolved` (a flow.lines.Resolved)."""
     doc = json.loads(loader.canonical(resolved.doc))  # a copy: a later publish, rebind or rollback never reaches it
     pos = machine.start(resolved.doc, now)
-    return {"line": resolved.line, "name": resolved.flow, "version": resolved.version, "sha256": resolved.sha256,
+    part = {"line": resolved.line, "name": resolved.flow, "version": resolved.version, "sha256": resolved.sha256,
             "doc": doc, "pos": asdict(pos), "last": None,
             "trace": [{"step": pos.step, "event": "start", "at": int(wall)}]}
+    if resolved.source == "studio":  # where it came from, kept for the life of the call: a promotion never reaches it
+        part["studio"] = {"seq": resolved.seq, "version_sha": resolved.version_sha, "binding_version": resolved.binding_version}
+        if resolved.agents:  # a copy: the policy and the worker read this pinned record for the whole call
+            part["studio"]["agents"] = json.loads(json.dumps(resolved.agents))
+    return part
 
 
 @lru_cache(maxsize=64)
@@ -152,10 +157,13 @@ def view(part: dict | None, now: float) -> dict | None:
     doc, pos = doc_of(part), position(part)
     step = doc.steps[pos.step]
     has_deadline = hasattr(step, "timeout_s")
-    return {"line": part["line"], "flow": part["name"], "version": part["version"], "sha256": part["sha256"],
-            "step": pos.step, "type": step.type, "body": body_of(step), "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
-            "turns": pos.turns, "seq": pos.transitions, "effects_done": pos.effects_done,
-            "path": [dict(t) for t in part["trace"][-PATH_LAST:]]}
+    out = {"line": part["line"], "flow": part["name"], "version": part["version"], "sha256": part["sha256"],
+           "step": pos.step, "type": step.type, "body": body_of(step), "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
+           "turns": pos.turns, "seq": pos.transitions, "effects_done": pos.effects_done,
+           "path": [dict(t) for t in part["trace"][-PATH_LAST:]]}
+    if agents := (part.get("studio") or {}).get("agents"):  # the pinned studio agents: the worker builds them only from this
+        out["studio_agents"] = agents
+    return out
 
 
 def step_info(part: dict | None) -> dict | None:

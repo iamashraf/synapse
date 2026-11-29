@@ -63,6 +63,9 @@ class PositionView:
         """`d` is call-state's flow view; `graph` its `flow/graph` answer's `graph` (the pinned flow, which never
         changes in a call). The step body comes from the graph only; no graph, or a step it lacks: no body."""
         deadline = d["deadline_in"]
+        if d.get("studio_agents"):  # the call's pinned studio agents: verified once, before any step resolves one
+            from synapse.workers import studio_agent
+            studio_agent.register(d["studio_agents"])
         node = next((n for n in (graph or {}).get("nodes", ()) if n["id"] == d["step"]), None)
         edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
         body = {} if node is None else {

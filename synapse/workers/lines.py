@@ -105,7 +105,14 @@ CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/c
 def transfer_line(target: str) -> str:
     if target == specialists.FRONT_DOOR:
         return "Sure, let me take you back to the main menu."
-    return f"Sure, I'll put you through to the team for {specialists.get(target).menu}."
+    return f"Sure, I'll put you through to the team for {_menu(target)}."
+
+
+def _menu(name: str) -> str:
+    if name in specialists.names():
+        return specialists.get(name).menu
+    from synapse.workers import studio_agent  # a pinned studio agent (ADR 0155); imported here: it imports this module
+    return studio_agent.menu(name)
 
 
 def voice_ok() -> str:

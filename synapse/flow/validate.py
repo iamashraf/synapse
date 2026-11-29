@@ -125,8 +125,8 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
     return issues
 
 
-def _known_agent(name: str) -> bool:
-    return name == specialists.FRONT_DOOR or name in specialists.names()
+def _known_agent(name: str, cat: Catalogue = DEFAULT) -> bool:
+    return name == specialists.FRONT_DOOR or name in specialists.names() or name in cat.agents
 
 
 def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
@@ -184,12 +184,16 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
 
 
 def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
-    known = _known_agent(step.agent)
+    known = _known_agent(step.agent, cat)
+    studio = step.agent in cat.agents and step.agent not in specialists.names() | {specialists.FRONT_DOOR}
     if not known:
         add("unknown_agent", sid, f"agent {step.agent} is not the front door or a specialist")
-    elif not _prompt_active(step.agent, prompts_root, prompts):
+    elif not studio and not _prompt_active(step.agent, prompts_root, prompts):
         add("agent_prompt_inactive", sid, f"agent {step.agent} has no usable active prompt")
-    allowed = specialists.allowed_actions(step.agent) if known else frozenset()
+    if studio:  # what its grants give it; call-state enforces the same set from the pinned definition
+        allowed = frozenset().union(*(t.call_actions for t in cat.tools if step.agent in t.agents))
+    else:
+        allowed = specialists.allowed_actions(step.agent) if known else frozenset()
     for name in step.tools:
         tool = cat.tool(name)
         if tool is None:
@@ -213,7 +217,7 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
             if to == "human":  # not an agent: the edge is the person_line trigger and leads to an escalate step
                 if dest is None or dest.type != "escalate":
                     add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
-            elif not _known_agent(to):
+            elif not _known_agent(to, cat):
                 add("handoff_target_unknown", sid, f"{event}: {to} is not the front door or a specialist")
             elif to == step.agent:
                 add("handoff_to_self", sid, f"{event} hands off to the same agent")

@@ -15,7 +15,7 @@ from pydantic import TypeAdapter, ValidationError
 from synapse.guard import mask_display, quote_untrusted
 from synapse.memory.app import FactOp, read_job_token
 from synapse.tls.clients import sync_transport
-from synapse.tracing import AGENT_HEADER
+from synapse.tracing import AGENT_HEADER, call_attributes
 
 log = logging.getLogger(__name__)
 ROLE = "memory.extract"
@@ -57,7 +57,7 @@ def run_once(http, model, tracer=None) -> bool:
         return False
     tracer = tracer or trace.get_tracer(__name__)
     # ids and timings only: the prompt and the reply quote the caller, and erasure never reaches the trace store
-    with tracer.start_as_current_span("memory.extract", attributes={"synapse.call_id": job["call_id"],
+    with tracer.start_as_current_span("memory.extract", attributes={"synapse.call_id": job["call_id"], **call_attributes(job["call_id"], "memory"),
                                                                      "langfuse.observation.type": "generation"}) as span:
         t = time.monotonic()
         try:
@@ -113,7 +113,7 @@ def loop(http, model, stop: threading.Event, idle: float = IDLE, backoff_max: fl
             stop.wait(wait)
 
 
-def start(env=os.environ, model=None) -> threading.Thread | None:
+def start(env=os.environ, model=None, tracer=None) -> threading.Thread | None:
     """The extractor thread, or None when it cannot run: no job token file, or the role refused. Calls are unaffected."""
     token = read_job_token()
     if not token:
@@ -124,7 +124,7 @@ def start(env=os.environ, model=None) -> threading.Thread | None:
     except Exception as e:  # the role's entry is missing or not gated: say which, never a value
         log.warning("memory extraction off: role %s refused (%s)", ROLE, type(e).__name__)
         return None
-    t = threading.Thread(target=loop, args=(JobHttp(token, env.get("MEMORY_URL")), model, threading.Event()),
+    t = threading.Thread(target=loop, args=(JobHttp(token, env.get("MEMORY_URL")), model, threading.Event(), IDLE, BACKOFF_MAX, tracer),
                          daemon=True, name="memory-extract")
     t.start()
     return t

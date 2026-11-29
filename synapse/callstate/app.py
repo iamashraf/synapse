@@ -86,7 +86,7 @@ from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
-from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests
+from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
@@ -918,6 +918,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
+        use_moments(provider)  # escalation.move / escalation.route run in this process
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input

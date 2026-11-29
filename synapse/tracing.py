@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import math
 import re
@@ -49,8 +50,8 @@ def call_attributes(call_id: str, agent: str) -> dict[str, str]:
 class CallSpanProcessor(SpanProcessor):
     """Stamps call ID and agent on every span, root or child."""
 
-    def __init__(self, resolve: Callable[[], tuple[str, str] | None]):
-        self._resolve = resolve
+    def __init__(self, resolve: Callable[[], tuple[str, str] | None], extra: Callable[[str], Mapping] | None = None):
+        self._resolve, self._extra = resolve, extra  # extra(agent): more ids for that agent (its prompt pin, the flow version)
 
     def on_start(self, span, parent_context=None) -> None:
         try:
@@ -63,6 +64,11 @@ class CallSpanProcessor(SpanProcessor):
         if AGENT_KEY in (span.attributes or {}):
             del attrs[AGENT_KEY]
         span.set_attributes(attrs)
+        try:
+            more = self._extra(found[1]) if self._extra else {}
+            span.set_attributes({k: v for k, v in more.items() if k not in (span.attributes or {})})
+        except Exception:
+            pass  # a registry fault never costs the span
 
 
 _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
@@ -122,15 +128,18 @@ SPAN_KEYS = frozenset({
     "synapse.esc.id", "synapse.esc.event", "synapse.esc.state", "synapse.esc.mode", "synapse.esc.routing_mode",
     "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
     "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
-    "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s"})
-STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.")
+    "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s",
+    "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow"})
+STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
 # value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
 _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
           "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None,
           "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
           "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
-          "synapse.tool.outcome": re.compile(r"success|refused|error")}
+          "synapse.tool.outcome": re.compile(r"success|refused|error"), "synapse.prompt.id": re.compile(r"[a-z][a-z_]{0,31}"),
+          "synapse.prompt.version": re.compile(r"v[0-9]{3}"), "synapse.prompt.sha": re.compile(r"[0-9a-f]{64}"),
+          "synapse.flow": re.compile(r"[A-Za-z0-9_.-]{1,64}@v[0-9]{3}")}  # flow id @ version
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s"})
 _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
@@ -272,6 +281,13 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     return out
 
 
+log = logging.getLogger(__name__)
+# livekit opens three spans per model request; Langfuse prices any span with a model, so only `llm_request` keeps the
+# model and the usage (llm_node and the retry attempt are plain spans), or each request is counted twice
+_NOT_GENERATIONS = frozenset({"llm_node", "llm_request_run"})
+_GENERATION_ONLY = ("gen_ai.usage.", "gen_ai.response.", "gen_ai.request.", "gen_ai.provider.", "gen_ai.operation.", "gen_ai.output.")
+
+
 class MaskingExporter(SpanExporter):
     """Last line of defence: every string attribute and event value is masked before export unless its key is on the
     short PLAIN_KEYS / PLAIN_PREFIXES allowlist (ids, counts, model names). With allow_pii=True the framework hands this
@@ -282,14 +298,25 @@ class MaskingExporter(SpanExporter):
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         # start order, so a cue span is read before the spans that follow it
-        return self._inner.export([self._copy(s) for s in sorted(spans, key=lambda s: s.start_time or 0)])
+        try:
+            result = self._inner.export([self._copy(s) for s in sorted(spans, key=lambda s: s.start_time or 0)])
+        except Exception as e:
+            log.error("trace export raised %s: %d spans dropped", type(e).__name__, len(spans))
+            return SpanExportResult.FAILURE
+        if result is not SpanExportResult.SUCCESS:
+            log.error("trace export failed: %d spans dropped", len(spans))
+        return result
 
     @staticmethod
     def _copy(s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
         events = tuple(Event(e.name, _mask(e.attributes, call_id), e.timestamp) for e in s.events)
+        attrs = _mask(s.attributes, call_id)
+        if s.name in _NOT_GENERATIONS:
+            attrs = {k: v for k, v in attrs.items() if not k.startswith(_GENERATION_ONLY)}
+            attrs["langfuse.observation.type"] = "span"
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
-                            attributes=_mask(s.attributes, call_id), events=events, links=s.links, kind=s.kind,
+                            attributes=attrs, events=events, links=s.links, kind=s.kind,
                             status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,
                             instrumentation_scope=s.instrumentation_scope)
 
@@ -356,6 +383,16 @@ def set_outcome(outcome: Literal["allowed", "refused", "error"], reason: str = "
         span.set_attribute("synapse.refusal_reason", reason)
 
 
+_moments: trace.Tracer | None = None
+
+
+def use_moments(provider: TracerProvider | None) -> None:
+    """Route emit_span through this process's own provider. No process sets the OTel global one (livekit and otel.py each keep
+    theirs), so without this call every moment span is a no-op."""
+    global _moments
+    _moments = provider.get_tracer("synapse.moments") if provider else None
+
+
 def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
     """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
     reason), never free text. Never raises: tracing must not fail the call."""
@@ -363,7 +400,7 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
         safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
-        with trace.get_tracer("synapse.moments").start_as_current_span(name, attributes=safe):
+        with (_moments or trace.get_tracer("synapse.moments")).start_as_current_span(name, attributes=safe):
             pass
     except Exception:
         pass

@@ -4,7 +4,8 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 
-from opentelemetry import trace
+from livekit.agents import get_job_context
+from livekit.agents.telemetry import tracer  # the worker's provider (setup_tracing); a global get_tracer has none
 
 from synapse.callstate.flowstate import worker_deliverable
 from synapse.flow.model import AgentStep
@@ -14,7 +15,6 @@ from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_steps import LINES, StepRealiser
 
 log = logging.getLogger(__name__)
-tracer = trace.get_tracer(__name__)
 sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
@@ -352,5 +352,7 @@ class DirectEngine:
         v = view or self.view
         attrs = {**call_attributes(self.client.call_id, v.agent or ""), "synapse.flow": f"{v.flow}@{v.version}",
                  "synapse.flow.step": v.step, "synapse.flow.event": event, "synapse.flow.via": how}
+        if job := get_job_context(required=False):
+            job.proc.userdata["synapse_flow"] = attrs["synapse.flow"]  # every later span of the call carries it (job_pins)
         with tracer.start_as_current_span("flow.transition", attributes=attrs):
             log.info("call %s: flow %s@%s step %s event %s via %s", self.client.call_id, v.flow, v.version, v.step, event, how)

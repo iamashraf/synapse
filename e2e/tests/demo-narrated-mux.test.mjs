@@ -269,7 +269,7 @@ test('loudness maths: the gain to the target, capped, nothing for silence; ebur1
   assert.equal(gainTo(-16, NaN), 0);
   const err = '[Parsed_ebur128_0] t: 1 TARGET:-23 LUFS M: -20 S: -20 I: -30.0 LUFS\n[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -17.2 LUFS\n    Threshold: -27.5 LUFS\n\n  True peak:\n    Peak:       -2.1 dBFS\n';
   assert.deepEqual(parseEbur128(err), { I: -17.2, TP: -2.1 });
-  assert.equal(finalFilter(1.5, -2), 'volume=1.5dB,aresample=192000,alimiter=limit=0.7943:level=disabled:attack=5:release=50,aresample=48000');
+  assert.equal(finalFilter(1.5, -2), 'volume=1.5dB,aresample=192000,alimiter=limit=0.7943:level=disabled:attack=8:release=100,aresample=48000');
   assert.equal(loadLock().loudness.I, -16);
 });
 

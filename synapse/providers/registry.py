@@ -354,6 +354,17 @@ class Providers:
         return "; ".join(out)
 
 
+def span_tags(resolved: Resolved | None) -> dict:
+    """Trace attributes for one model call: the entry, and for a free (local) model an explicit zero cost, so Langfuse shows
+    0 rather than no cost for a model id it has no price row for. Names and numbers only."""
+    if resolved is None:
+        return {}
+    out = {"synapse.provider": resolved.entry_name, "synapse.data_leaves_machine": resolved.data_leaves_machine}
+    if resolved.price_spec == "free":
+        out["langfuse.observation.cost_details"] = '{"input": 0, "output": 0, "total": 0}'
+    return out
+
+
 def price_for(resolved: Resolved) -> ModelPrice | None:
     """None for 'builtin' (piece 5b fills it and fails closed on an unknown price), zero for 'free'."""
     spec = resolved.price_spec

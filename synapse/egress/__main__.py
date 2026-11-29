@@ -1,4 +1,5 @@
-"""Run the egress proxy: `python -m synapse.egress`. Reads EGRESS_ALLOW, EGRESS_FORWARD, EGRESS_PORT."""
+"""Run the egress proxy: `python -m synapse.egress`. Reads EGRESS_ALLOW, EGRESS_FORWARD, EGRESS_HTTP_FORWARD,
+EGRESS_HTTP_ROUTES and EGRESS_PORT."""
 
 import asyncio
 import logging

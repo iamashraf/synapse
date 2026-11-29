@@ -1,0 +1,122 @@
+"""The local model profile in compose: an overlay behind SYNAPSE_MODEL_PROFILE=local. The model-calling services lose the open
+egress network and the ant login; model-relay is their one way out. Parses files and runs stack.sh's compose() with a fake
+podman; the merged render uses docker-compose when it is installed. Starts nothing."""
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from synapse.egress.proxy import Policy
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy"
+OVERLAY = DEPLOY / "compose.local-models.yaml"
+STACK = ROOT / "scripts" / "stack.sh"
+MODEL_SERVICES = ("agent", "observer", "studio-assistant")
+LOGIN = "/home/app/.config/anthropic"
+
+
+class Loader(yaml.SafeLoader):
+    pass
+
+
+Loader.add_constructor("!override", lambda ld, n: {"!override": ld.construct_sequence(n)})
+
+
+def overlay() -> dict:
+    return yaml.load(OVERLAY.read_text(), Loader=Loader)["services"]
+
+
+def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file():
+    o = overlay()
+    assert set(o) == {"model-relay", *MODEL_SERVICES}
+    for name in MODEL_SERVICES:
+        assert o[name]["networks"] == {"!override": ["offline"]}, name  # replaced, not merged: compose unions a plain list
+        env = o[name]["environment"]
+        assert env["SYNAPSE_MODEL_PROFILE"] == "local" and env["SYNAPSE_MODEL_RELAY"] == "model-relay", name
+        assert "./providers.local.toml:/app/deploy/providers.local.toml:ro" in o[name]["volumes"], name
+        assert ".config/anthropic:" not in str(o[name]["volumes"]), name  # the login is never mounted
+    assert {"type": "tmpfs", "target": LOGIN} in o["agent"]["volumes"]  # replaces the base file's login mount by target
+    assert o["agent"]["environment"]["STT_URL"] == "http://model-relay:8711/v1"
+
+
+def test_the_relay_forwards_only_ollama_chat_and_models_and_whisper():
+    r = overlay()["model-relay"]
+    assert r["networks"] == ["offline", "egress"] and r["command"] == ["python", "-m", "synapse.egress"]
+    p = Policy.from_env(r["environment"])
+    assert p.connect == frozenset()  # no EGRESS_ALLOW: every CONNECT is denied
+    assert p.http_forwards == {11434: ("host.containers.internal", 11434)}
+    assert p.routes == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
+    assert not any(path.startswith("/api/") for _, path in p.routes)  # pull, delete, create, push: never
+    assert p.forwards == {8711: ("host.containers.internal", 8711)}
+    for k in ("read_only", "cap_drop", "security_opt"):
+        assert k in r
+
+
+def test_the_base_compose_is_unchanged_by_this_profile():
+    text = (DEPLOY / "compose.yaml").read_text()
+    assert "model-relay" not in text and "providers.local" not in text and "SYNAPSE_MODEL_PROFILE" not in text
+
+
+def compose_files(tmp_path, **env) -> list[str]:
+    body = re.search(r"^compose\(\) \{.*?^\}", STACK.read_text(), re.S | re.M).group(0)
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
+    fake.chmod(0o755)
+    e = {k: v for k, v in os.environ.items() if k not in ("STACK_MTLS", "STACK_DEMO", "SYNAPSE_MODEL_PROFILE", "STACK_OTEL",
+                                                          "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE")}
+    out = subprocess.run(["bash", "-c", f"ROOT=/r ENV_FILE=/r/.env\n{body}\ncompose up"], env={**e, **env,
+                         "PATH": f"{tmp_path}:{os.environ['PATH']}"}, capture_output=True, text=True, check=True).stdout.split()
+    return [out[i + 1] for i, a in enumerate(out) if a == "-f"]
+
+
+def test_stack_layers_the_overlay_last_and_only_for_local(tmp_path):
+    assert compose_files(tmp_path) == ["/r/deploy/compose.yaml"]
+    assert compose_files(tmp_path, SYNAPSE_MODEL_PROFILE="cloud") == ["/r/deploy/compose.yaml"]
+    files = compose_files(tmp_path, SYNAPSE_MODEL_PROFILE="local", STACK_DEMO="1", STACK_OTEL="1")
+    assert files[0] == "/r/deploy/compose.yaml" and files[-1] == "/r/deploy/compose.local-models.yaml"
+
+
+@pytest.mark.parametrize("env, msg", [({"SYNAPSE_MODEL_PROFILE": "Local"}, "must be unset, cloud or local"),
+                                      ({"SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"}, "does not run with STACK_MTLS=1"),
+                                      ({"SYNAPSE_MODEL_PROFILE": "local", "STUDIO_USE_ANT_LOGIN": "1"}, "mounts no ant login")])
+def test_stack_refuses_a_bad_profile_or_a_pair_it_cannot_run(env, msg):
+    e = {k: v for k, v in os.environ.items() if k not in ("STACK_MTLS", "STUDIO_USE_ANT_LOGIN")}
+    r = subprocess.run(["sh", str(STACK), "status"], env={**e, **env}, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 1 and msg in r.stderr and "nothing started" in r.stderr
+
+
+def test_recreate_knows_the_overlay_services():
+    text = STACK.read_text()
+    assert '$([ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && echo compose.local-models.yaml)' in text
+
+
+COMPOSE_BIN = shutil.which("docker-compose")
+
+
+@pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
+@pytest.mark.parametrize("extra", [[], ["compose.demo.yaml"]])
+def test_merged_render_has_no_egress_and_no_login_on_any_model_service(tmp_path, extra):
+    """compose itself merges the files: the assertion is on what the services would actually get."""
+    files = [x for f in ["compose.yaml", *extra, "compose.local-models.yaml"] for x in ("-f", str(DEPLOY / f))]
+    env = {**os.environ, "LIVEKIT_API_KEY": "x", "LANGFUSE_PUBLIC_KEY": "x", "SECRETS_DIR": str(tmp_path), "G": str(tmp_path),
+           "COMPOSE_PROFILES": ""}
+    r = subprocess.run([COMPOSE_BIN, "-p", "synapse-render-test", *files, "--profile", "observer", "--profile", "studio-assistant",
+                        "config", "--no-interpolate", "--format", "json"], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    svcs = json.loads(r.stdout)["services"]
+    for name in MODEL_SERVICES:
+        assert list(svcs[name]["networks"]) == ["offline"], name
+        targets = {v["target"]: v for v in svcs[name].get("volumes", [])}
+        assert not any("anthropic" in str(v.get("source", "")) for v in targets.values()), name
+        assert targets["/app/deploy/providers.local.toml"]["read_only"] is True, name
+        env = svcs[name]["environment"]
+        assert ("SYNAPSE_MODEL_PROFILE=local" in env) if isinstance(env, list) else env["SYNAPSE_MODEL_PROFILE"] == "local", name
+    assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["type"] == "tmpfs"  # the login mount, replaced
+    assert sorted(svcs["model-relay"]["networks"]) == ["egress", "offline"]
+    assert "model-relay" in svcs["agent"]["depends_on"]

@@ -478,6 +478,105 @@ def test_connection_cap_answers_503():
     run(go())
 
 
+# --- the route-filtered HTTP forward (model-relay: Ollama for the local profile) ------------------------------------
+
+ROUTES = {"EGRESS_HTTP_FORWARD": "0=127.0.0.1:1", "EGRESS_HTTP_ROUTES": "POST /v1/chat/completions,GET /v1/models"}
+
+
+class Http:
+    """A loopback upstream that records each connection's bytes and answers one fixed response, then closes."""
+
+    def __init__(self):
+        self.got: list[bytes] = []
+        self.port = 0
+
+    async def _serve(self, reader, writer):
+        data = b""
+        try:
+            while b"\r\n\r\n" not in data:
+                if not (chunk := await reader.read(65536)):
+                    break
+                data += chunk
+            try:
+                data += await asyncio.wait_for(reader.read(65536), 0.2)
+            except TimeoutError:
+                pass
+        except OSError:
+            pass
+        self.got.append(data)
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+        await writer.drain()
+        writer.close()
+
+    @asynccontextmanager
+    async def up(self):
+        server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
+        self.port = server.sockets[0].getsockname()[1]
+        try:
+            yield self
+        finally:
+            server.close()
+
+
+def http_policy(port):
+    return Policy(frozenset(), {}, {0: ("127.0.0.1", port)},
+                  frozenset({("POST", "/v1/chat/completions"), ("GET", "/v1/models")}))
+
+
+def test_http_forward_policy_from_env():
+    p = Policy.from_env(ROUTES)
+    assert p.connect == frozenset() and p.forwards == {} and p.http_forwards == {0: ("127.0.0.1", 1)}
+    assert p.routes == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
+    for env in ({"EGRESS_HTTP_FORWARD": "11434=h:11434"},  # no route: it would pass nothing
+                {**ROUTES, "EGRESS_HTTP_ROUTES": "post /v1/models"}, {**ROUTES, "EGRESS_HTTP_ROUTES": "GET v1/models"},
+                {**ROUTES, "EGRESS_HTTP_ROUTES": "GET /v1/models?x=1"},
+                {**ROUTES, "EGRESS_FORWARD": "0=h:1"}):  # one port, two forwards
+        with pytest.raises(ValueError):
+            Policy.from_env(env)
+
+
+def test_http_forward_passes_a_listed_route_with_host_set_and_one_request_per_connection():
+    async def go():
+        async with Http().up() as up:
+            async with running(http_policy(up.port)) as (_, fwd):
+                resp = await exchange(fwd, b"POST /v1/chat/completions HTTP/1.1\r\nHost: model-relay:11434\r\n"
+                                           b"Connection: keep-alive\r\nUpgrade: h2c\r\nContent-Length: 2\r\n\r\n{}")
+            assert status(resp) == 200 and resp.endswith(b"ok")
+            [got] = up.got
+            head, _, body = got.partition(b"\r\n\r\n")
+            lines = head.split(b"\r\n")
+            assert lines[0] == b"POST /v1/chat/completions HTTP/1.1" and body == b"{}"
+            assert f"Host: 127.0.0.1:{up.port}".encode() in lines and b"Connection: close" in lines  # Ollama refuses a foreign Host
+            assert not any(x.lower().startswith((b"upgrade", b"connection: keep-alive", b"host: model-relay")) for x in lines)
+
+    run(go())
+
+
+@pytest.mark.parametrize("line", [b"POST /api/pull HTTP/1.1", b"DELETE /api/delete HTTP/1.1", b"POST /api/create HTTP/1.1",
+                                  b"GET /v1/models?all=1 HTTP/1.1", b"GET /v1/models/../../api/tags HTTP/1.1",
+                                  b"GET http://127.0.0.1:11434/v1/models HTTP/1.1", b"POST /v1/chat/completions HTTP/2"])
+def test_http_forward_refuses_any_other_route_without_connecting(line):
+    async def go():
+        async with Http().up() as up:
+            async with running(http_policy(up.port)) as (_, fwd):
+                resp = await exchange(fwd, line + b"\r\nHost: x\r\n\r\n")
+            assert status(resp) in (400, 403) and up.got == []
+
+    run(go())
+
+
+def test_http_forward_refuses_a_body_framed_two_ways_and_a_bad_header():
+    async def go():
+        async with Http().up() as up:
+            async with running(http_policy(up.port)) as (_, fwd):
+                both = await exchange(fwd, b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 2\r\n"
+                                           b"Transfer-Encoding: chunked\r\n\r\n")
+                bad = await exchange(fwd, b"GET /v1/models HTTP/1.1\r\nno colon here\r\n\r\n")
+            assert status(both) == 400 and status(bad) == 400 and up.got == []
+
+    run(go())
+
+
 def test_log_has_decision_and_counts_but_nothing_from_the_request(caplog):
     caplog.set_level(logging.INFO, logger="synapse.egress")
 

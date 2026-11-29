@@ -272,6 +272,17 @@ def test_the_observer_spend_cap_does_not_refuse_a_local_model():
         assert asyncio.run(m.ask("sentiment", "p", "hi", SentimentOut, 5)).error is None
 
 
+def test_span_tags_mark_a_free_model_zero_cost_for_langfuse_and_name_the_entry():
+    from synapse.providers.registry import span_tags
+    local = Providers(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), env={}).resolve("summariser")
+    tags = span_tags(local)
+    assert tags["synapse.provider"] == "ollama-t1" and tags["synapse.data_leaves_machine"] is False
+    assert json.loads(tags["langfuse.observation.cost_details"]) == {"input": 0, "output": 0, "total": 0}
+    cloud = span_tags(Providers(load_config(env={}), env={}).resolve("summariser"))
+    assert "langfuse.observation.cost_details" not in cloud and cloud["synapse.data_leaves_machine"] is True
+    assert span_tags(None) == {}
+
+
 # --- the judge is a stronger tier than the agents ---------------------------------------------------------------------
 
 def test_cloud_judge_is_one_tier_above_the_agents_and_the_loop_can_build_its_client():

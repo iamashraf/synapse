@@ -1,0 +1,22 @@
+.wf-stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+/* A flex item defaults to min-width: auto, which lets a table push the page wider; 0 makes the table's own wrapper scroll. */
+.wf-stack > * { min-width: 0; }
+.wf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min), 100%), 1fr)); gap: var(--gap); align-items: start; }
+.wf-grid > * { min-width: 0; }
+.wf-card { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.wf-card > p { margin: 0; }
+/* The quiet note: plain secondary text, not a banner, so it reads as a fact about the page rather than an alert. */
+.wf-note { display: flex; align-items: center; gap: var(--s-1); margin: 0; color: var(--text-2); }
+.wf-kill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.wf-kill > p { margin: 0; max-inline-size: var(--field-max); }
+.wf-badges { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
+/* Names, versions and people stay on one line; the table scrolls instead. */
+.wf-nowrap, .wf-nowrap .untrusted { white-space: nowrap; }
+.wf-h { margin: var(--s-2) 0 0; font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); }
+.wf-checks, .wf-changes, .wf-flows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.wf-checks li { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.wf-change { display: flex; flex-direction: column; gap: var(--s-1); padding-bottom: var(--s-2); border-bottom: var(--bw) solid var(--line); overflow-wrap: anywhere; }
+.wf-change:last-child { border-bottom: 0; padding-bottom: 0; }
+.wf-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
+.wf-issues { margin: var(--s-2) 0 0; padding-left: var(--s-5); }
+.wf-pad { margin: 0; padding: var(--pad); }

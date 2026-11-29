@@ -220,6 +220,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))  # no public call-state client: the sim routes answer 503
         app.include_router(studio_api.build_router(studio))  # an httpx.AsyncClient to the studio, or None: 503
+        app.include_router(studio_api.build_lifecycle_router(studio, clock))  # the step-up stamp is wall time, as the studio reads it
     for r in routers:
         app.include_router(r)
 

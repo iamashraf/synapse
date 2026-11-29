@@ -2,6 +2,25 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Studio lifecycle and Workflows (branch `feat/studio-complete`)
+
+Studio objects move by a gated promotion. A second person is not required (ADR 0154, supersedes 0140).
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Studio store | Migration v9 adds the table `studio_env` (the test pointer) at start | None. Back up `studio.db` first as usual |
+| Studio routes | `/internal/studio/v1/blocks/...` lifecycle routes and `GET`/`PUT /kill-switch`. Rule P54 loses its four-eyes conditions; new rule P57R (`studio.rollback`). The policy hash changes | Rebuild and restart the studio and the console together |
+| Activation | No approval or shell co-sign is needed. Promote to live needs the version in test, a passed and current gate, and step-up. `scripts/studio.sh cosign` still records a signature | `STUDIO_OWNER_OS_USER` is needed only for the optional co-sign |
+| Console | New `/api/studio/...` proxy, `POST /api/studio/stepup` (password re-check), actions `studio.read`, `studio.build`, `studio.promote`, `studio.disable`, `studio.stepup`, and a Workflows page | None |
+| Console tools | The author check is removed: the same admin may approve, canary and activate their own tool | Scripts that used a second admin keep working |
+| Known limit | Nothing publishes the studio bundle to call-state, so "live" is studio state. The gate runs no model evals | None |
+
+### Rollback
+
+Redeploy the previous studio and console images together. The `studio_env` table stays and the previous build ignores it. Versions promoted without approvals stay active. The old build would refuse new activations until they are approved.
+
 ## Chat room life and chat job end (branch `fix/sources-answers`)
 
 A chat's job ends within seconds of the call ending, and its room lives as long as the chat (ADR 0151).

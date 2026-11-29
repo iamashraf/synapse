@@ -132,27 +132,14 @@ describe('tools page: lifecycle buttons', () => {
     expect(await screen.findByText(/Not moved. You cannot change tools/)).toBeTruthy();
   });
 
-  it('your own tool: the next step is blocked and says someone else must take it (mutant: an author moves their own tool)', async () => {
+  it('your own tool: the author may take the next step, no note and no block (ADR 0154)', async () => {
     await open();
     const row = await rowOf('Branch hours');
-    for (const v of verbs) expect(disabled(buttonOf(row, v, 'Branch hours')), v).toBe(true);
-    expect(buttonOf(row, 'Approve', 'Branch hours').getAttribute('aria-describedby')).toBeTruthy();
-    expect(within(row).getAllByText('Someone else must approve a tool you created.').length).toBeGreaterThan(0);
+    expect(disabled(buttonOf(row, 'Approve', 'Branch hours'))).toBe(false);
+    expect(within(row).queryByText(/Someone else must/)).toBeNull();
     await userEvent.click(buttonOf(row, 'Approve', 'Branch hours'));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fixtureControl.calls).toEqual([]);
-    expect(within(await rowOf('Order status')).queryByText(/Someone else must/)).toBeNull(); // not yours: no note
-  });
-
-  it('on 403 separation_of_duties says another administrator must move it, not that you lack the role', async () => {
-    await open();
-    await userEvent.click(buttonOf(await rowOf('Order status'), 'Approve', 'Order status'));
-    const dialog = await screen.findByRole('dialog');
-    const t = fixtureControl.tools.find((x) => x.name === 'order_status');
-    if (t) t.yours = true; // the list was read before: the server's answer is the guard
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve Order status' }));
-    expect(await screen.findByText('Not moved. You created this tool.')).toBeTruthy();
-    expect(screen.queryByText(/You cannot change tools/)).toBeNull();
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve Branch hours' }));
+    await waitFor(() => { expect(fixtureControl.calls).toEqual(['POST /api/tools/branch_hours/approve']); });
   });
 
   it('never shows action buttons without tools.transition (mutant: activate shown to a non-admin)', async () => {
@@ -271,26 +258,14 @@ describe('tools page: canary allow-list (real GET/PUT /api/tools/{name}/canary)'
     expect(await screen.findByText('Allow-list for Loyalty points saved.')).toBeTruthy();
   });
 
-  it('your own tool: the allow-list cannot be saved and says why (mutant: an author sets the share of their own tool)', async () => {
+  it('your own tool: the allow-list can be saved by its author (ADR 0154)', async () => {
     await open();
     const d = await detailsOf('Branch hours');
     await within(d).findByLabelText('Share of calls (percent)');
     const save = within(d).getByRole('button', { name: 'Save allow-list' });
-    expect(save.getAttribute('aria-disabled')).toBe('true');
-    expect(within(d).getByText('Someone else must set the canary of a tool you created.')).toBeTruthy();
+    expect(save.getAttribute('aria-disabled')).not.toBe('true');
     await userEvent.click(save);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('a 403 separation_of_duties on save says another administrator must set it', async () => {
-    await open();
-    const d = await detailsOf('Loyalty points');
-    await within(d).findByLabelText('Share of calls (percent)');
-    await userEvent.click(within(d).getByRole('button', { name: 'Save allow-list' }));
-    const t = fixtureControl.tools.find((x) => x.name === 'loyalty_points');
-    if (t) t.yours = true;
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save allow-list for Loyalty points' }));
-    expect(await screen.findByText('Not saved. You created this tool.')).toBeTruthy();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
   it('does not send a share that is not a whole number from 0 to 100, or a bad call id', async () => {

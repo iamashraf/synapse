@@ -86,6 +86,11 @@ export const PERMISSIONS = [
   'tools.draft',
   'tools.transition',
   'studio.chat',
+  'studio.read',
+  'studio.build',
+  'studio.promote',
+  'studio.disable',
+  'studio.stepup',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

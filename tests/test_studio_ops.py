@@ -55,19 +55,17 @@ class Env:
         self.s.set_gate(v.kind, v.name, v.version, status=status, report_sha=sha, report=report, subject=RUNNER)
         return sha
 
-    def ready(self, v, *, r1=False, approvers=(ALICE,)):
+    def ready(self, v, who=ALICE):
+        """Gate passed and promoted to test by `who`, who also read the impact list of an agent. No approval: none is needed."""
         self.gate(v)
-        for a in approvers:
-            if v.kind == "agent":
-                self.store.record_impact_seen(v.kind, v.name, v.version, a.user)
-            self.s.approve(v.kind, v.name, v.version, subject=a)
-        if r1:
-            self.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
+        if v.kind == "agent":
+            self.store.record_impact_seen(v.kind, v.name, v.version, who.user)
+        self.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=who)
         return v
 
-    def live(self, kind="template", name="t_one", body=BODY, **kw):
-        v = self.ready(self.candidate(kind, name, body), **kw)
-        return self.s.activate(kind, name, v.version, subject=ALICE)
+    def live(self, kind="template", name="t_one", body=BODY):
+        v = self.ready(self.candidate(kind, name, body))
+        return go_live(self, v)
 
 
 @pytest.fixture
@@ -85,7 +83,11 @@ def refused(code, fn):
 
 
 def act(env, v, who=ALICE):
-    return lambda: env.s.activate(v.kind, v.name, v.version, subject=who)
+    return lambda: env.s.activate(v.kind, v.name, v.version, sha=v.sha256, subject=who)
+
+
+def go_live(env, v, who=ALICE):
+    return act(env, v, who)()
 
 
 def test_submit_invalid_creates_no_version(env):
@@ -134,11 +136,12 @@ def test_activate_with_changed_hash_refused(env, field):
     refused("gate_stale", act(env, v))
 
 
-def test_activate_without_approval_refused(env):
+def test_activate_needs_no_approval_but_needs_the_version_in_test(env):
     v = env.candidate()
     env.gate(v)
-    e = refused("approval", act(env, v))
-    assert e.missing == ("fresh_stepup",)
+    refused("not_in_test", act(env, v))
+    env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
+    assert go_live(env, v).state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
 
 
 def test_approve_before_gate_refused(env):
@@ -160,16 +163,16 @@ def test_self_approval_refused_and_audited_when_pool_nonempty(env):
 def test_author_never_approves_a_guardrail_tool_or_policy_even_at_r0(env, kind):
     v = env.candidate(kind, "g_one")
     env.gate(v)
-    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))
-    env.s.approve(kind, "g_one", v.version, subject=BOB)
-    assert env.s.activate(kind, "g_one", v.version, subject=BOB).state == "active"
+    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))  # the optional record keeps its rule
+    env.s.promote_test(kind, "g_one", v.version, sha=v.sha256, subject=ALICE)
+    assert go_live(env, v, ALICE).state == "active"  # but the author promotes with no approval at all
 
 
 @pytest.mark.parametrize("kind,body", [("guardrail", {"screen": "strict"}), ("template", BODY), ("agent", {"grants": []})])
 def test_after_a_retire_the_old_version_is_no_parent_and_the_author_never_approves(env, kind, body):
     env.pool = {"alice", "bob", "carol"}
-    old = env.live(kind, "x_one", body, approvers=(BOB,), r1=kind == "agent")
-    env.s.retire(kind, "x_one", old.version, reason_code="old", subject=ALICE)
+    old = env.live(kind, "x_one", body)
+    env.s.retire(kind, "x_one", old.version, sha=old.sha256, reason_code="old", subject=ALICE)
     assert env.s._parent(old) is None
     v = env.candidate(kind, "x_one", body)  # an identical body: R0 by diff, still no author approval
     env.gate(v)
@@ -181,36 +184,41 @@ def test_after_a_retire_the_old_version_is_no_parent_and_the_author_never_approv
 
 def test_a_disabled_active_version_is_no_parent_either(env):
     old = env.live("template", "t_one")
-    env.s.disable("template", "t_one", old.version, reason_code="incident", subject=ALICE)
+    env.s.disable("template", "t_one", old.version, sha=old.sha256, reason_code="incident", subject=ALICE)
     assert env.s._parent(env.candidate("template", "t_one", {"title": "two"})) is None
 
 
-def test_single_signer_path_activates_with_browser_and_shell(env):
-    v = env.ready(env.candidate("agent", "a_one"), r1=True)
-    assert env.s.activate(v.kind, v.name, v.version, subject=ALICE).state == "active"
-
-
-def test_r1_without_shell_cosign_refused(env):
+def test_an_r1_agent_activates_with_no_browser_approval_and_no_shell_cosign(env):
     v = env.ready(env.candidate("agent", "a_one"))
-    assert refused("approval", act(env, v)).missing == ("shell_cosign",)
+    assert go_live(env, v, ALICE).state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
 
 
-def test_two_person_path_activates_with_two_users(tmp_path):
+def test_a_cosign_is_an_optional_record_that_nothing_requires(env):
+    v = env.candidate("agent", "a_one")
+    env.gate(v)
+    env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
+    env.ready(v)
+    assert go_live(env, v).state == "active"
+    assert [a.channel for a in env.store.approvals(v.kind, v.name, v.version)] == ["shell"]
+
+
+def test_two_person_mode_no_longer_blocks_a_single_promoter(tmp_path):
     e = Env(tmp_path, mode="two_person")
     e.pool = {"bob", "carol"}
-    v = e.ready(e.candidate("agent", "a_one"), approvers=(BOB, CAROL))
-    assert e.s.activate(v.kind, v.name, v.version, subject=BOB).state == "active"
-    one = e.ready(e.candidate("agent", "a_two"), approvers=(BOB,))
-    refused("approval", act(e, one))
+    v = e.ready(e.candidate("agent", "a_one", who=BOB), BOB)
+    assert go_live(e, v, BOB).state == "active"
     e.store.close()
 
 
-def test_agent_needs_impact_seen(env):
+def test_agent_needs_the_promoter_to_have_read_the_impact_list(env):
     v = env.candidate("agent", "a_one")
     env.gate(v)
-    env.s.approve(v.kind, v.name, v.version, subject=ALICE)
-    env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
-    refused("shared_impact_unseen", act(env, v))
+    env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
+    env.store.record_impact_seen(v.kind, v.name, v.version, "bob")  # someone else read it: not enough
+    refused("shared_impact_unseen", act(env, v, ALICE))
+    assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
+    env.store.record_impact_seen(v.kind, v.name, v.version, "alice")
+    assert go_live(env, v, ALICE).state == "active"
 
 
 def test_revalidate_refuses_a_body_that_no_longer_validates(env):
@@ -237,7 +245,7 @@ def test_activate_retires_previous_as_superseded(env):
     env.live()
     env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
     v2 = env.ready(env.candidate())
-    env.s.activate("template", "t_one", v2.version, subject=ALICE)
+    go_live(env, v2, ALICE)
     v1 = env.store.get_version("template", "t_one", "v001")
     assert (v1.state, v1.retired_reason) == ("retired", "superseded")
     assert env.store.get_version("template", "t_one", "v002").state == "active"
@@ -246,7 +254,7 @@ def test_activate_retires_previous_as_superseded(env):
 def test_exactly_one_active_after_activate(env):
     env.live()
     env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
-    env.s.activate("template", "t_one", env.ready(env.candidate()).version, subject=ALICE)
+    go_live(env, env.ready(env.candidate()), ALICE)
     vs = env.store.list_versions("template", "t_one", after=None, limit=10).items
     assert [v.state for v in vs].count("active") == 1
 
@@ -254,48 +262,48 @@ def test_exactly_one_active_after_activate(env):
 def _two_versions(env):
     env.live()
     env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
-    env.s.activate("template", "t_one", env.ready(env.candidate()).version, subject=ALICE)
+    go_live(env, env.ready(env.candidate()), ALICE)
 
 
 def test_retire_active_version(env):
     v = env.live()
-    out = env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE)
+    out = env.s.retire(v.kind, v.name, v.version, sha=v.sha256, reason_code="old", subject=ALICE)
     assert (out.state, out.retired_reason) == ("retired", "retired")
-    refused("state", lambda: env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE))
+    refused("state", lambda: env.s.retire(v.kind, v.name, v.version, sha=v.sha256, reason_code="old", subject=ALICE))
 
 
 @pytest.mark.parametrize("kind,name", [("guardrail", "g_one"), ("policy", "p_one"), ("tool", "t_one")])
 def test_retire_refused_while_an_active_agent_uses_the_block(env, kind, name):
-    blk = env.live(kind, name, BODY, approvers=(BOB,))
+    blk = env.live(kind, name, BODY)
     agent = env.live("agent", "a_one", {"grants": [name] if kind == "tool" else [], "guardrail": name if kind == "guardrail" else None,
-                                        "policies": [name] if kind == "policy" else []}, r1=True)
-    e = refused("in_use", lambda: env.s.retire(kind, name, blk.version, reason_code="old", subject=ALICE))
+                                        "policies": [name] if kind == "policy" else []})
+    e = refused("in_use", lambda: env.s.retire(kind, name, blk.version, sha=blk.sha256, reason_code="old", subject=ALICE))
     assert [i.path for i in e.issues] == ["agent:a_one"]
     assert env.store.active_version(kind, name).version == blk.version
-    env.s.retire("agent", "a_one", agent.version, reason_code="old", subject=ALICE)
-    assert env.s.retire(kind, name, blk.version, reason_code="old", subject=ALICE).state == "retired"
+    env.s.retire("agent", "a_one", agent.version, sha=agent.sha256, reason_code="old", subject=ALICE)
+    assert env.s.retire(kind, name, blk.version, sha=blk.sha256, reason_code="old", subject=ALICE).state == "retired"
 
 
 def test_activation_refuses_a_flow_lock_the_bundle_writer_would_refuse(env):
-    f2 = env.live("flow", "f_two", BODY, r1=True)
-    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"flow:f_two": {"version": f2.version, "sha256": f2.sha256}}), r1=True)
+    f2 = env.live("flow", "f_two", BODY)
+    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"flow:f_two": {"version": f2.version, "sha256": f2.sha256}}))
     refused("lock_unresolved", act(env, v))
     assert env.store.get_version("flow", "f_one", v.version).state == "candidate"
 
 
 def test_activation_accepts_a_policy_lock(env):
-    p = env.live("policy", "p_one", BODY, approvers=(BOB,))
-    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"policy:p_one": {"version": p.version, "sha256": p.sha256}}), r1=True)
-    assert env.s.activate("flow", "f_one", v.version, subject=ALICE).state == "active"
+    p = env.live("policy", "p_one", BODY)
+    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"policy:p_one": {"version": p.version, "sha256": p.sha256}}))
+    assert go_live(env, v, ALICE).state == "active"
 
 
 def test_disable_sets_flag_and_never_unsets(env):
     v = env.live()
-    assert env.s.disable(v.kind, v.name, v.version, reason_code="breach", subject=ALICE).disabled
-    env.s.disable(v.kind, v.name, v.version, reason_code="breach", subject=ALICE)
-    env.s.retire(v.kind, v.name, v.version, reason_code="done", subject=ALICE)
+    assert env.s.disable(v.kind, v.name, v.version, sha=v.sha256, reason_code="breach", subject=ALICE).disabled
+    env.s.disable(v.kind, v.name, v.version, sha=v.sha256, reason_code="breach", subject=ALICE)
+    env.s.retire(v.kind, v.name, v.version, sha=v.sha256, reason_code="done", subject=ALICE)
     assert env.store.get_version(v.kind, v.name, v.version).disabled
-    refused("state", lambda: env.s.disable(v.kind, v.name, v.version, reason_code="x", subject=ALICE))
+    refused("state", lambda: env.s.disable(v.kind, v.name, v.version, sha=v.sha256, reason_code="x", subject=ALICE))
 
 
 def test_kill_switch_toggles_meta_and_bumps_desired_seq(env):
@@ -311,19 +319,20 @@ def test_activate_bumps_desired_seq_and_writes_transitions(env):
     v = env.live()
     assert env.store.meta_get("desired_seq") == "1"
     assert [(t.from_state, t.to_state, t.op) for t in env.store.transitions(v.kind, v.name)] == [
-        (None, "candidate", "submit"), ("candidate", "active", "activate")]
+        (None, "candidate", "submit"), ("candidate", "candidate", "gate"), ("candidate", "candidate", "promote_test"),
+        ("candidate", "active", "activate")]
 
 
 def test_every_operation_writes_attempt_and_outcome_rows_with_ref_and_sha(env):
     v = env.live()
-    env.s.disable(v.kind, v.name, v.version, reason_code="x", subject=ALICE)
-    env.s.retire(v.kind, v.name, v.version, reason_code="x", subject=ALICE)
+    env.s.disable(v.kind, v.name, v.version, sha=v.sha256, reason_code="x", subject=ALICE)
+    env.s.retire(v.kind, v.name, v.version, sha=v.sha256, reason_code="x", subject=ALICE)
     r = env.candidate("template", "t_two")
     env.s.reject(r.kind, r.name, r.version, reason_code="no", subject=BOB)
     ev = env.chain.events
     assert [e.kind for e in ev] == ["attempt", "outcome"] * (len(ev) // 2)
     assert all(e.ref and e.sha for e in ev)
-    assert [e.action for e in ev[::2]] == ["studio.submit", "studio.gate", "studio.approve", "studio.activate",
+    assert [e.action for e in ev[::2]] == ["studio.submit", "studio.gate", "studio.promote_test", "studio.activate",
                                            "studio.disable", "studio.retire", "studio.submit", "studio.reject"]
     assert ev[0].ref == "block:t_one" and ev[6 * 2 - 2].ref == "block:t_one@v001"
     assert {e.decision for e in ev if e.kind == "outcome"} == {"ok"}
@@ -339,7 +348,7 @@ def test_operation_refused_when_audit_unavailable_changes_nothing(env):
     v = env.ready(env.candidate())
     env.chain.down = True
     with pytest.raises(StudioUnavailable):
-        env.s.activate(v.kind, v.name, v.version, subject=ALICE)
+        go_live(env, v, ALICE)
     with pytest.raises(StudioUnavailable):
         env.s.kill_switch(True, reason_code="x", subject=ALICE)
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
@@ -347,15 +356,15 @@ def test_operation_refused_when_audit_unavailable_changes_nothing(env):
 
 
 def test_flow_activation_needs_locked_blocks_unchanged(env):
-    a = env.live("agent", "a_one", r1=True)
+    a = env.live("agent", "a_one")
     lock = {"agent:a_one": {"version": a.version, "sha256": a.sha256}}
-    ok = env.ready(env.candidate("flow", "f_one", {"steps": 1}, locks=lock), r1=True)
-    assert env.s.activate("flow", "f_one", ok.version, subject=ALICE).state == "active"
+    ok = env.ready(env.candidate("flow", "f_one", {"steps": 1}, locks=lock))
+    assert go_live(env, ok, ALICE).state == "active"
     bad = env.ready(env.candidate("flow", "f_two", {"steps": 1},
-                                  locks={"agent:a_one": {"version": a.version, "sha256": "0" * 64}}), r1=True)
+                                  locks={"agent:a_one": {"version": a.version, "sha256": "0" * 64}}))
     refused("lock_stale", act(env, bad))
-    env.s.retire("agent", "a_one", a.version, reason_code="gone", subject=ALICE)
-    refused("lock_stale", act(env, env.ready(env.candidate("flow", "f_three", {"steps": 1}, locks=lock), r1=True)))
+    env.s.retire("agent", "a_one", a.version, sha=a.sha256, reason_code="gone", subject=ALICE)
+    refused("lock_stale", act(env, env.ready(env.candidate("flow", "f_three", {"steps": 1}, locks=lock))))
 
 
 def test_reject_is_terminal(env):
@@ -402,7 +411,7 @@ def test_concurrent_activate_one_wins(env):
     def go():
         gate.wait()
         try:
-            env.s.activate(v.kind, v.name, v.version, subject=ALICE)
+            go_live(env, v, ALICE)
             out.append("ok")
         except Refused as e:
             out.append(e.code)
@@ -427,15 +436,15 @@ TOOL = {"name": "t_one", "impl": "list_cards", "title": "one", "config": {"min_t
 
 
 def _tool_and_agent(env):
-    env.live("tool", "t_one", TOOL, approvers=(BOB,))
-    return env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)
+    env.live("tool", "t_one", TOOL)
+    return env.live("agent", "a_one", {"grants": ["t_one"]})
 
 
 def test_a_tool_tier_raise_keeps_the_agent_active_and_marks_it_for_regate(env):
     agent = _tool_and_agent(env)
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
-    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
-    assert env.s.activate("tool", "t_one", v2.version, subject=ALICE).state == "active"
+    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}))
+    assert go_live(env, v2, ALICE).state == "active"
     assert env.store.active_version("agent", "a_one").version == agent.version
     assert env.store.active_version("agent", "a_one").regate is True
     assert [(t.op, t.reason) for t in env.store.transitions("agent", "a_one")][-1] == ("regate", "tool:t_one@v002")
@@ -444,7 +453,7 @@ def test_a_tool_tier_raise_keeps_the_agent_active_and_marks_it_for_regate(env):
 def test_a_supersede_that_breaks_an_active_agent_otherwise_is_refused_in_use(env):
     _tool_and_agent(env)
     env.issues["agent"] = [BlockIssue("guardrail_unknown", "guardrail", "x")]
-    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
+    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}))
     e = refused("in_use", act(env, v2))
     assert [i.path for i in e.issues] == ["agent:a_one"] and env.store.active_version("tool", "t_one").version == "v001"
 
@@ -504,7 +513,7 @@ def test_rollback_candidate_from_a_pre_v4_version_carries_its_creator(env):
 
 def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_other(env):
     env.pool = {"bob", "carol"}
-    env.live("guardrail", "g_one", {"screen": "strict"}, approvers=(BOB,))
+    env.live("guardrail", "g_one", {"screen": "strict"})
     env.store._db.execute("UPDATE drafts SET editors='[]'")  # a draft that lost its editor history
     v = env.s.rollback_candidate("guardrail", "g_one", "v001", subject=BOB)
     assert "alice" in v.editors
@@ -519,36 +528,34 @@ def test_a_tier_raise_flags_the_dependent_template_and_flow_and_a_passed_gate_ne
     tpl = env.live("template", "t_uses", {"uses": "a_one"})
     other = env.live("template", "t_other", BODY)
     lock = {"agent:a_one": {"version": agent.version, "sha256": agent.sha256}}
-    flow = env.s.activate("flow", "f_one", env.ready(env.candidate("flow", "f_one", BODY, locks=lock), r1=True).version, subject=ALICE)
+    flow = go_live(env, env.ready(env.candidate("flow", "f_one", BODY, locks=lock)), ALICE)
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
-    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,)).version,
-                   subject=ALICE)
+    go_live(env, env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"})), ALICE)
     flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
     assert [flagged(v) for v in (agent, tpl, flow, other)] == [True, True, True, False]
     refused("state", lambda: env.gate(agent))  # re-gating the same body cannot clear it
     assert flagged(agent) is True
     env.issues["agent"] = []
-    v2 = env.s.activate("agent", "a_one", env.ready(env.candidate("agent", "a_one", {"grants": ["t_one"], "v": 2}), r1=True).version,
-                        subject=ALICE)
+    v2 = go_live(env, env.ready(env.candidate("agent", "a_one", {"grants": ["t_one"], "v": 2})), ALICE)
     assert flagged(v2) is False
 
 
 def _flow_locking(env, name, tool, ver):
     lock = {f"tool:{tool}": {"version": ver.version, "sha256": ver.sha256}}
-    return env.s.activate("flow", name, env.ready(env.candidate("flow", name, BODY, locks=lock), r1=True).version, subject=ALICE)
+    return go_live(env, env.ready(env.candidate("flow", name, BODY, locks=lock)), ALICE)
 
 
 def test_a_tier_raise_flags_flows_locking_any_lower_tier_version_with_no_agent_flagged(env):
     low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
-    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    v1 = env.live("tool", "t_one", low)
     old = _flow_locking(env, "f_old", "t_one", v1)
-    v2 = env.live("tool", "t_one", {**low, "title": "two"}, approvers=(BOB,))  # same tier: nothing is flagged
+    v2 = env.live("tool", "t_one", {**low, "title": "two"})  # same tier: nothing is flagged
     cur = _flow_locking(env, "f_cur", "t_one", v2)
     assert not env.store.get_version("flow", "f_old", old.version).regate
-    env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)  # the one grantee has no issue at the new tier
+    env.live("agent", "a_one", {"grants": ["t_one"]})  # the one grantee has no issue at the new tier
     d = env.store.get_draft("tool", "t_one")
     env.store.put_draft("tool", "t_one", {**TOOL, "title": "three"}, expected_rev=d.rev, actor="alice")
-    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one"), approvers=(BOB,)).version, subject=ALICE)
+    go_live(env, env.ready(env.candidate("tool", "t_one")), ALICE)
     flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
     assert flagged(old) and flagged(cur) and not flagged(env.store.active_version("agent", "a_one"))
 
@@ -556,41 +563,41 @@ def test_a_tier_raise_flags_flows_locking_any_lower_tier_version_with_no_agent_f
 def test_a_tier_raise_over_a_builtin_flags_the_flow_locked_to_v000_with_no_grantee(env):
     b = env.active.tools["check_verification"]
     cfg = {"min_tier": "voice_verified", "max_calls": 1}
-    flow = env.s.activate("flow", "f_one", env.ready(env.candidate(
-        "flow", "f_one", BODY, locks={"tool:check_verification": {"version": "v000", "sha256": b[0].sha256}}), r1=True).version, subject=ALICE)
+    flow = go_live(env, env.ready(env.candidate(
+        "flow", "f_one", BODY, locks={"tool:check_verification": {"version": "v000", "sha256": b[0].sha256}})), ALICE)
     tool = {"name": "check_verification", "impl": b[1].impl, "title": "cv", "config": cfg}
-    env.s.activate("tool", "check_verification", env.ready(env.candidate("tool", "check_verification", tool), approvers=(BOB,)).version,
-                   subject=ALICE)
+    go_live(env, env.ready(env.candidate("tool", "check_verification", tool)), ALICE)
     assert env.store.get_version("flow", "f_one", flow.version).regate is True
 
 
 def test_a_tier_raise_flags_nothing_until_it_is_activated(env):
     low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
-    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    v1 = env.live("tool", "t_one", low)
     old = _flow_locking(env, "f_old", "t_one", v1)
-    agent = env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)
+    agent = env.live("agent", "a_one", {"grants": ["t_one"]})
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
     flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
     d = env.store.get_draft("tool", "t_one") or env.store.create_draft("tool", "t_one", low, actor="alice")
     d = env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")  # the raise, as a draft
     v2 = env.s.submit("tool", "t_one", expected_rev=d.rev, subject=ALICE)  # a candidate
     assert not (flagged(old) or flagged(agent))
+    env.s.run_gate("tool", "t_one", v2.version, subject=ALICE)  # the gate's supersede dry run
     env.gate(v2)
-    env.s.approve("tool", "t_one", v2.version, subject=BOB)
-    assert not (flagged(old) or flagged(agent))  # gate and approval flag nothing either
-    env.s.activate("tool", "t_one", v2.version, subject=ALICE)
+    env.s.promote_test("tool", "t_one", v2.version, sha=v2.sha256, subject=ALICE)
+    assert not (flagged(old) or flagged(agent))  # gate and promotion to test flag nothing either
+    go_live(env, v2, ALICE)
     assert flagged(old) and flagged(agent)
 
 
 def test_a_flow_lock_that_is_not_a_dict_is_skipped_by_the_tier_cascade(env):
     low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
-    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    v1 = env.live("tool", "t_one", low)
     flow = env.store.add_version("flow", "f_one", BODY, parent=None, locks={"tool:t_one": "v001", "agent:x": 5},
                                  compiled_sha256=None, actor="alice")
     env.store.set_state("flow", "f_one", flow.version, "active", None)
     d = env.store.get_draft("tool", "t_one")
     env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")
-    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one"), approvers=(BOB,)).version, subject=ALICE)
+    go_live(env, env.ready(env.candidate("tool", "t_one")), ALICE)
     assert env.store.get_version("flow", "f_one", flow.version).regate is False
 
 
@@ -605,3 +612,190 @@ def test_rollback_candidate_keeps_every_old_editor_out_of_the_other_seat(env):
     env.gate(v)
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=Actor("dan", "admin", "browser", NOW - 10)))
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+
+
+# -- 2026-11-28: gated promotion, no four-eyes (the same person may do every step)
+
+def gate_run(env, v, who=ALICE):
+    return env.s.run_gate(v.kind, v.name, v.version, subject=who)
+
+
+def checks(g):
+    return {c["id"]: c["ok"] for c in g.report["checks"]}
+
+
+def test_run_gate_passes_a_valid_template_and_binds_the_report_to_the_active_set(env):
+    v = env.candidate()
+    g = gate_run(env, v)
+    a = env.active
+    assert g.status == "passed" and checks(g) == {"validate": True, "locks": True}
+    assert g.report["model_eval"] == "not_run" and g.report["version_sha"] == v.sha256 == g.version_sha
+    assert (g.catalogue_sha256, g.floor_sha256, g.packs_sha256) == (a.catalogue_sha256, a.floor_sha256, a.packs_sha256)
+    assert g.report_sha == hashlib.sha256(canonical_json(g.report)).hexdigest()
+    t = env.store.transitions(v.kind, v.name)[-1]
+    assert (t.from_state, t.to_state, t.op, t.reason, t.actor) == ("candidate", "candidate", "gate", "passed", "alice")
+    assert [(e.action, e.kind, e.reason) for e in env.chain.events[-2:]] == [
+        ("studio.gate", "attempt", "allowed"), ("studio.gate", "outcome", "gate passed")]
+
+
+def test_run_gate_fails_on_validator_issues(env):
+    v = env.candidate()
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]
+    g = gate_run(env, v)
+    assert g.status == "failed" and checks(g)["validate"] is False
+    assert env.store.transitions(v.kind, v.name)[-1].reason == "failed"
+    refused("gate_failed", lambda: env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE))
+
+
+def test_run_gate_walks_a_flow_and_fails_one_that_does_not_load_or_leaves_an_edge(env):
+    from flow_fixtures import example_data
+    ok = gate_run(env, env.candidate("flow", "f_one", example_data()))
+    assert ok.status == "passed" and checks(ok) == {"validate": True, "walk": True, "locks": True}
+    bad = gate_run(env, env.candidate("flow", "f_two", BODY))  # does not load as a flow
+    assert bad.status == "failed" and checks(bad)["walk"] is False
+    doc = example_data()
+    doc["steps"]["orphan"] = {**doc["steps"]["lost_card"], "on": {"timeout": "bye", "max_turns": "bye"}}  # no path reaches it
+    g = gate_run(env, env.candidate("flow", "f_three", doc))
+    assert g.status == "failed" and checks(g)["walk"] is False
+
+
+def test_run_gate_composes_an_agent_and_fails_one_the_composer_refuses(env):
+    from test_studio_agent import body as agent_body
+    ok = gate_run(env, env.candidate("agent", "a_one", agent_body(name="a_one")))
+    assert ok.status == "passed" and checks(ok) == {"validate": True, "frozen": True, "locks": True}
+    bad = gate_run(env, env.candidate("agent", "a_two", {"grants": []}))
+    assert bad.status == "failed" and checks(bad)["frozen"] is False
+
+
+def test_run_gate_fails_on_a_stale_lock(env):
+    a = env.live("agent", "a_one")
+    v = env.candidate("flow", "f_one", BODY, locks={"agent:a_one": {"version": a.version, "sha256": "0" * 64}})
+    assert checks(gate_run(env, v))["locks"] is False
+
+
+def test_run_gate_supersede_dry_run_fails_in_use_and_flags_nothing(env):
+    env.live("tool", "t_one", TOOL)
+    agent = env.live("agent", "a_one", {"grants": ["t_one"]})
+    env.issues["agent"] = [BlockIssue("guardrail_unknown", "guardrail", "x")]
+    g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "two"}))
+    assert g.status == "failed" and checks(g)["supersede"] is False
+    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]  # a regate case: passes, writes nothing
+    g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "three"}))
+    assert g.status == "passed" and checks(g)["supersede"] is True
+    assert env.store.active_version("agent", "a_one").regate is False
+    assert [t.op for t in env.store.transitions("agent", "a_one")] == ["submit", "gate", "promote_test", "activate"]
+    assert agent.regate is False
+
+
+def test_a_gate_goes_stale_when_the_active_set_hash_changes(env):
+    v = env.candidate()
+    gate_run(env, v)
+    env.active = replace(env.active, packs_sha256="0" * 64)
+    refused("gate_stale", lambda: env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE))
+    assert gate_run(env, v).status == "passed"  # a new run against the new set
+    env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
+
+
+def test_promote_test_needs_a_passed_gate_and_the_matching_sha(env):
+    v = env.candidate()
+    pt = lambda sha=v.sha256: env.s.promote_test(v.kind, v.name, v.version, sha=sha, subject=ALICE)  # noqa: E731
+    refused("gate_missing", pt)
+    env.gate(v, "failed")
+    refused("gate_failed", pt)
+    env.gate(v)
+    refused("hash", lambda: pt("0" * 64))
+    assert env.store.test_pointer(v.kind, v.name) is None
+    pt()
+    t = env.store.test_pointer(v.kind, v.name)
+    assert (t.version, t.sha256, t.promoted_by) == (v.version, v.sha256, "alice")
+    assert [(e.action, e.kind, e.reason) for e in env.chain.events[-2:]] == [
+        ("studio.promote_test", "attempt", "allowed"), ("studio.promote_test", "outcome", "promoted to test")]
+
+
+def test_promote_test_refuses_a_version_that_is_not_a_candidate(env):
+    v = env.live()
+    refused("state", lambda: env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE))
+
+
+def test_live_needs_the_current_test_pointer_and_the_sha(env):
+    v1 = env.ready(env.candidate())
+    env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
+    v2 = env.ready(env.candidate())  # the test pointer moved on to v002
+    refused("not_in_test", act(env, v1))
+    assert env.chain.events[-1].reason == "not in test"
+    refused("hash", lambda: env.s.activate(v2.kind, v2.name, v2.version, sha="0" * 64, subject=ALICE))
+    assert go_live(env, v2).state == "active"
+
+
+def test_one_user_does_every_step(env):
+    d = env.store.create_draft("guardrail", "g_one", {"screen": "strict"}, actor="alice")
+    v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=ALICE)
+    assert gate_run(env, v).status == "passed"
+    env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
+    assert go_live(env, v).state == "active"
+    env.s.disable(v.kind, v.name, v.version, sha=v.sha256, reason_code="incident", subject=ALICE)
+    assert {t.actor for t in env.store.transitions(v.kind, v.name)} == {"alice"}
+
+
+@pytest.mark.parametrize("op", ["retire", "disable"])
+def test_retire_and_disable_check_the_sha(env, op):
+    v = env.live()
+    refused("hash", lambda: getattr(env.s, op)(v.kind, v.name, v.version, sha="0" * 64, reason_code="x", subject=ALICE))
+    after = env.store.get_version(v.kind, v.name, v.version)
+    assert (after.state, after.disabled) == ("active", False)
+
+
+def test_rollback_without_a_draft_creates_it_and_records_where_it_came_from(env):
+    _two_versions(env)
+    d = env.store.get_draft("template", "t_one")
+    env.store.delete_draft("template", "t_one", expected_rev=d.rev, actor="alice")
+    v = env.s.rollback_candidate("template", "t_one", "v001", subject=BOB)
+    assert (v.version, v.state, v.body) == ("v003", "candidate", BODY)
+    assert env.store.get_draft("template", "t_one").body == BODY
+    t = env.store.transitions("template", "t_one")[-1]
+    assert (t.version, t.from_state, t.to_state, t.op, t.reason, t.actor) == (
+        "v003", None, "candidate", "rollback", "rollback from v001", "bob")
+    assert [(e.action, e.kind, e.reason) for e in env.chain.events[-2:]] == [
+        ("studio.rollback", "attempt", "allowed"), ("studio.rollback", "outcome", "rolled back")]
+    assert env.store.active_version("template", "t_one").version == "v002"
+    gate_run(env, v, BOB)
+    env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=BOB)
+    assert go_live(env, v, BOB).state == "active"
+
+
+@pytest.mark.parametrize("keep_draft", [True, False])
+def test_a_refused_rollback_leaves_the_draft_as_it_was(env, keep_draft):
+    _two_versions(env)
+    d = env.store.get_draft("template", "t_one")
+    if not keep_draft:
+        env.store.delete_draft("template", "t_one", expected_rev=d.rev, actor="alice")
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]  # the old body no longer validates
+    refused("invalid", lambda: env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE))
+    assert env.store.get_draft("template", "t_one") == (d if keep_draft else None)
+    assert len(env.store.list_versions("template", "t_one", after=None, limit=10).items) == 2
+
+
+def test_audit_down_changes_nothing_for_gate_promote_and_rollback(env):
+    _two_versions(env)
+    v = env.candidate()
+    env.chain.down = True
+    with pytest.raises(StudioUnavailable):
+        gate_run(env, v)
+    assert env.store.get_gate(v.kind, v.name, v.version) is None
+    env.chain.down = False
+    env.gate(v)
+    env.chain.down = True
+    with pytest.raises(StudioUnavailable):
+        env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
+    assert env.store.test_pointer(v.kind, v.name).version == "v002"
+    d = env.store.get_draft("template", "t_one")
+    with pytest.raises(StudioUnavailable):
+        env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE)
+    assert env.store.get_draft("template", "t_one") == d
+    assert len(env.store.list_versions("template", "t_one", after=None, limit=10).items) == 3
+    live = env.store.active_version("template", "t_one")
+    for fn in (lambda: env.s.retire(live.kind, live.name, live.version, sha=live.sha256, reason_code="x", subject=ALICE),
+               lambda: env.s.disable(live.kind, live.name, live.version, sha=live.sha256, reason_code="x", subject=ALICE)):
+        with pytest.raises(StudioUnavailable):
+            fn()
+    assert env.store.active_version("template", "t_one") == live

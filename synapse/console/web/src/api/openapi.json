@@ -2846,10 +2846,6 @@
           "title": {
             "title": "Title",
             "type": "string"
-          },
-          "yours": {
-            "title": "Yours",
-            "type": "boolean"
           }
         },
         "required": [
@@ -2857,8 +2853,7 @@
           "title",
           "connector",
           "state",
-          "builtin",
-          "yours"
+          "builtin"
         ],
         "title": "ToolItem",
         "type": "object"
@@ -6631,6 +6626,290 @@
         "summary": "Voice Leg"
       }
     },
+    "/api/studio/blocks": {
+      "get": {
+        "operationId": "studio_get_blocks_api_studio_blocks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks"
+      }
+    },
+    "/api/studio/blocks/agent/{name}/impact": {
+      "get": {
+        "operationId": "studio_get_blocks_agent_name_impact_api_studio_blocks_agent__name__impact_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Agent Name Impact"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_api_studio_blocks__kind___name__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/diff": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_diff_api_studio_blocks__kind___name__diff_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Diff"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/draft": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_draft_api_studio_blocks__kind___name__draft_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Draft"
+      },
+      "put": {
+        "operationId": "studio_put_blocks_kind_name_draft_api_studio_blocks__kind___name__draft_put",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Put Blocks Kind Name Draft"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/draft/test": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_draft_test_api_studio_blocks__kind___name__draft_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Draft Test"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/history": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_history_api_studio_blocks__kind___name__history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name History"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/publish": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_publish_api_studio_blocks__kind___name__publish_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Publish"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/rollback": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_rollback_api_studio_blocks__kind___name__rollback_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Rollback"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_versions_api_studio_blocks__kind___name__versions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Versions"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_versions_v_api_studio_blocks__kind___name__versions__v__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Versions V"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/disable": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_disable_api_studio_blocks__kind___name__versions__v__disable_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Disable"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/gate": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_versions_v_gate_api_studio_blocks__kind___name__versions__v__gate_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Versions V Gate"
+      },
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_gate_api_studio_blocks__kind___name__versions__v__gate_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Gate"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/live": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_promote_live_api_studio_blocks__kind___name__versions__v__promote_live_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Promote Live"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/test": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_promote_test_api_studio_blocks__kind___name__versions__v__promote_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Promote Test"
+      }
+    },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/retire": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_retire_api_studio_blocks__kind___name__versions__v__retire_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Retire"
+      }
+    },
     "/api/studio/chat/sessions": {
       "post": {
         "operationId": "create_api_studio_chat_sessions_post",
@@ -6800,6 +7079,94 @@
           }
         },
         "summary": "Accept"
+      }
+    },
+    "/api/studio/kill-switch": {
+      "get": {
+        "operationId": "studio_get_kill_switch_api_studio_kill_switch_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Kill Switch"
+      },
+      "put": {
+        "operationId": "studio_put_kill_switch_api_studio_kill_switch_put",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Put Kill Switch"
+      }
+    },
+    "/api/studio/stepup": {
+      "get": {
+        "operationId": "stepup_state_api_studio_stepup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stepup State"
+      },
+      "post": {
+        "operationId": "stepup_api_studio_stepup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "maxLength": 256,
+                    "title": "Password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ],
+                "title": "StepUpBody",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Stepup"
       }
     },
     "/api/team/presence": {

@@ -1,0 +1,64 @@
+import { useMutation } from '@tanstack/react-query';
+import { request } from '@/api';
+import { Can } from '@/auth';
+import { Banner, Button, Panel, Pill, UntrustedText, formatVersion, useToast } from '@/ui';
+import { messages } from '../messages';
+import { IssueList, Problem } from '../Problem';
+import { ifMatch, studioEndpoints, useRefresh, type Detail } from '../queries';
+import { useGuard } from '../StepUp';
+import { when } from '../format';
+
+const m = messages.draft;
+
+/** The working draft: test it (nothing saved but the result), then publish it as a new version that cannot change. */
+export function DraftCard({ detail, onPublished }: { readonly detail: Detail; readonly onPublished: (version: string) => void }) {
+  const guard = useGuard();
+  const refresh = useRefresh();
+  const { push } = useToast();
+  const { kind, name, draft } = detail;
+  const test = useMutation({
+    mutationFn: () => guard(() => request(studioEndpoints.draftTest, { params: { kind, name } })),
+    onSettled: () => refresh(),
+  });
+  const publish = useMutation({
+    mutationFn: (rev: number) => guard(() => request(studioEndpoints.publish, { params: { kind, name }, headers: { ...ifMatch(rev), 'Idempotency-Key': crypto.randomUUID() } })),
+    onSuccess: async (v) => {
+      await refresh();
+      push({ tone: 'success', title: m.published(formatVersion(v.version)), body: m.publishedBody });
+      onPublished(v.version);
+    },
+  });
+
+  if (draft === null) {
+    return <Panel title={m.title}><p className="muted">{m.none}</p></Panel>;
+  }
+  const last = draft.lastValidation;
+  const result = test.data;
+  return (
+    <Panel title={m.title} actions={<Pill tone="unverified" icon="file">{m.rev(draft.rev)}</Pill>}>
+      <div className="wf-card">
+        <p className="sm muted">{m.updated(when(draft.updatedAt))} <UntrustedText text={draft.updatedBy} /></p>
+        <p className="sm">{last === undefined ? m.validationNone : last.ok ? m.validationOk : m.validationBad(last.issues.length)}</p>
+        {result !== undefined && (
+          result.ok ? (
+            <Banner tone="verified" title={m.tested}>{result.walk !== undefined && m.walk(result.walk.edgesCovered, result.walk.edges)}</Banner>
+          ) : (
+            <Banner tone="danger" title={m.issuesTitle(result.issues.length)}>
+              <IssueList issues={result.issues} />
+            </Banner>
+          )
+        )}
+        {result?.walk !== undefined && result.walk.issues.length > 0 && <Banner tone="warning" title={m.walkIssues(result.walk.issues)} />}
+        {test.isError && <Problem error={test.error} />}
+        {publish.isError && <Problem error={publish.error} />}
+        <Can action="studio.build">
+          <p className="sm muted">{m.publishNote}</p>
+          <div className="row g2">
+            <Button loading={test.isPending} onClick={() => { test.mutate(); }}>{test.isPending ? m.testing : m.test}</Button>
+            <Button variant="primary" loading={publish.isPending} onClick={() => { publish.mutate(draft.rev); }}>{publish.isPending ? m.publishing : m.publish}</Button>
+          </div>
+        </Can>
+      </div>
+    </Panel>
+  );
+}

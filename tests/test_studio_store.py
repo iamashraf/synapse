@@ -337,3 +337,54 @@ def test_had_history_counts_a_disabled_version_and_a_retired_one(st):
     assert st.had_history("agent", "alpha", besides="v001") is False
     st.set_state("agent", "alpha", "v001", "retired", "old")  # disabled then retired
     assert st.had_history("agent", "alpha", besides="v003") is True
+
+
+def test_v9_migration_adds_the_test_pointer_to_a_database_made_by_v8(tmp_path, monkeypatch):
+    p = tmp_path / "s.db"
+    with monkeypatch.context() as m:
+        m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:8])
+        s = Store(p)
+        add(s, "one")
+        assert s.meta_get("schema_version") == "8"
+        s.close()
+    s = Store(p)
+    assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 9
+    assert s.test_pointer("agent", "one") is None
+    s.set_test_pointer("agent", "one", "v001", "a" * 64, actor="u1")
+    t = s.test_pointer("agent", "one")
+    assert (t.version, t.sha256, t.promoted_by) == ("v001", "a" * 64, "u1")
+    s.close()
+
+
+def test_test_pointer_moves_and_is_test_only(st):
+    add(st)
+    add(st, body={"title": "two"})
+    st.set_test_pointer("agent", "alpha", "v001", "a" * 64, actor="u1")
+    st.set_test_pointer("agent", "alpha", "v002", "b" * 64, actor="u2")
+    assert st.test_pointer("agent", "alpha").version == "v002"
+    with pytest.raises(sqlite3.IntegrityError):
+        st._db.execute("INSERT INTO studio_env VALUES ('agent','alpha','live','v001','a','u','t')")
+    with pytest.raises(sqlite3.IntegrityError):  # only a version the store holds
+        st.set_test_pointer("agent", "alpha", "v009", "a" * 64, actor="u1")
+
+
+def test_create_draft_reopen_after_the_draft_was_deleted(st):
+    st.create_draft("agent", "alpha", BODY, actor="u1")
+    add(st)
+    st.delete_draft("agent", "alpha", expected_rev=1, actor="u1")
+    with pytest.raises(StoreError):
+        st.create_draft("agent", "alpha", BODY, actor="u2")
+    d = st.create_draft("agent", "alpha", BODY, actor="u2", reopen=True, also_editors=("u1",))
+    assert d.rev == 1 and d.editors == ("u1", "u2")
+    with pytest.raises(StoreError):  # a draft that exists is never replaced
+        st.create_draft("agent", "alpha", BODY, actor="u2", reopen=True)
+
+
+def test_objects_lists_every_kind_and_name_with_a_draft_or_a_version(st):
+    st.create_draft("tool", "zed", BODY, actor="u1")
+    st.create_draft("agent", "alpha", BODY, actor="u1")
+    add(st, "alpha")
+    add(st, "beta")
+    assert st.objects() == [("agent", "alpha"), ("agent", "beta"), ("tool", "zed")]
+    add(st, "alpha")
+    assert st.latest_version("agent", "alpha").version == "v002" and st.latest_version("tool", "zed") is None

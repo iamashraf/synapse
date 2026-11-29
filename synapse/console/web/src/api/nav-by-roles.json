@@ -73,6 +73,13 @@
         "path": "/builder"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -88,12 +95,17 @@
       "users.disable",
       "teams.assign",
       "routing.mode",
+      "studio.read",
+      "studio.disable",
+      "studio.stepup",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
       "teams.manage",
       "studio.chat",
+      "studio.build",
+      "studio.promote",
       "tools.read",
       "tools.draft",
       "tools.transition",
@@ -193,6 +205,13 @@
         "path": "/builder"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -211,12 +230,17 @@
       "users.disable",
       "teams.assign",
       "routing.mode",
+      "studio.read",
+      "studio.disable",
+      "studio.stepup",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
       "teams.manage",
       "studio.chat",
+      "studio.build",
+      "studio.promote",
       "tools.read",
       "tools.draft",
       "tools.transition",
@@ -372,6 +396,13 @@
         "path": "/builder"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -406,12 +437,17 @@
       "cost.read",
       "audit.read",
       "customers.unlock",
+      "studio.read",
+      "studio.disable",
+      "studio.stepup",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
       "teams.manage",
       "studio.chat",
+      "studio.build",
+      "studio.promote",
       "tools.read",
       "tools.draft",
       "tools.transition",
@@ -542,6 +578,13 @@
         "path": "/settings"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -576,7 +619,10 @@
       "answer.review",
       "cost.read",
       "audit.read",
-      "customers.unlock"
+      "customers.unlock",
+      "studio.read",
+      "studio.disable",
+      "studio.stepup"
     ]
   },
   "superuser": {
@@ -756,6 +802,13 @@
         "path": "/settings"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -789,7 +842,10 @@
       "answer.review",
       "cost.read",
       "audit.read",
-      "customers.unlock"
+      "customers.unlock",
+      "studio.read",
+      "studio.disable",
+      "studio.stepup"
     ]
   }
 }

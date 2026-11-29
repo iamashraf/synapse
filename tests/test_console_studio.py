@@ -180,6 +180,56 @@ def test_a_turn_staged_before_the_last_save_goes_stale(stack):
     assert _save(stack, sid, two).status_code in (409, 412)
 
 
+DRAFTS = "/api/studio/drafts"
+
+
+def _saved_draft(stack):
+    stack.port.heartbeat()
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, GUARDRAIL)).status_code == 200
+
+
+def test_admin_reviews_the_whole_saved_draft_with_its_revision(stack):
+    _saved_draft(stack)
+    r = stack.alice.get(f"{DRAFTS}/guardrail/strict_bank")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert (d["kind"], d["name"], d["rev"], d["body"]["refusal"]) == ("guardrail", "strict_bank", 1, "out_of_scope_cards")
+    assert d["validation"] is None and d["active_version"] is None
+    assert stack.alice.get(f"{DRAFTS}/guardrail/nothing_here").status_code == 404
+
+
+def test_submit_makes_a_candidate_and_never_activates(stack):
+    _saved_draft(stack)
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 1})
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "candidate"  # approval and activation stay with the gated lifecycle
+    d = stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()
+    assert d["validation"]["ok"] is True and d["active_version"] is None
+    assert [x["action"] for x in stack.audit.rows].count("studio.draft.submit") == 2  # attempt + outcome
+
+
+def test_submit_on_an_old_revision_is_refused(stack):
+    _saved_draft(stack)
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 0})
+    assert r.status_code == 412
+
+
+def test_review_and_submit_are_admin_only_and_submit_needs_csrf(stack):
+    _saved_draft(stack)
+    for c in (stack.sam, stack.ann):
+        assert c.get(f"{DRAFTS}/guardrail/strict_bank").status_code == 403
+        assert c.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=c.h, json={"expected_rev": 1}).status_code == 403
+    assert stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", json={"expected_rev": 1}).status_code == 403
+
+
+def test_a_bad_kind_or_name_is_404_without_asking_the_studio(stack):
+    stack.seen.clear()
+    assert stack.alice.get(f"{DRAFTS}/nope/strict_bank").status_code == 404
+    assert stack.alice.get(f"{DRAFTS}/guardrail/..%2Fx").status_code == 404
+    assert stack.seen == []
+
+
 def test_a_bad_session_id_is_404_without_asking_the_studio(stack):
     stack.seen.clear()
     assert stack.alice.get(f"{API}/sessions/..%2Fx/messages").status_code == 404

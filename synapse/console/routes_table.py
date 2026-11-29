@@ -94,6 +94,8 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/studio/chat/sessions/{s}/proposals", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/proposals/{p}/accept", "studio.chat"),
     ("POST", "/api/studio/chat/transcribe", "studio.chat"),
+    ("GET", "/api/studio/drafts/{kind}/{name}", "studio.chat"),
+    ("POST", "/api/studio/drafts/{kind}/{name}/submit", "studio.chat"),
     ("GET", "/api/routing/mode", "routing.mode"),
     ("PUT", "/api/routing/mode", "routing.mode"),
     ("GET", "/api/retrieval/settings", "retrieval.read"),

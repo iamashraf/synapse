@@ -94,7 +94,7 @@ class LostCard(AccountTools, SynapseAgent):
         why = r["refused"]
         try:
             hint = self.session.userdata.lines.KEYPAD_HINT  # the channel's wording: a chat has no keypad
-        except RuntimeError:  # an agent that is not running (the eval fixtures build the refusal text)
+        except (RuntimeError, AttributeError):  # an agent that is not running (the eval fixtures and unit tests build the refusal text)
             hint = lines.KEYPAD_HINT
         return f"Refused: {why}. " + (hint if "unverified" in why else "Do not retry; explain to the caller.")
 

@@ -83,11 +83,11 @@ RULES: tuple[Rule, ...] = (
                    "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
          listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
-    Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+    Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read", "call.review_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
     # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
-                   "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+                   "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.review_cancel"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # the worker reports a flagged caller turn: the call locks (call-state keeps it; nothing releases it before the end)
     Rule("P5g", F({"call.guard_flag"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "call_open")),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
@@ -102,7 +102,11 @@ RULES: tuple[Rule, ...] = (
     Rule("P34", F({"staff.dob_unlock", "staff.pin_unlock"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # lifts a date-of-birth or keypad lock; audited. console: the supervisor's lock page
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
     # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
-    Rule("P36", F({"staff.events_read", "staff.signal_write"}), listeners=INTERNAL, identities=F({"observer"})),
+    Rule("P36", F({"staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write"}), listeners=INTERNAL,
+         identities=F({"observer"})),
+    # the supervisor's coach code and the desk's staff reviews; the role is the route's own check (X-Staff-Role, from the console)
+    Rule("P39", F({"staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide"}), listeners=INTERNAL,
+         identities=F({"console"})),
     Rule("P37", F({"knowledge.answers_read"}), listeners=INTERNAL, identities=F({"console"})),  # the answers page reads the log: read-only, no call binding
     Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"}), listeners=INTERNAL, identities=F({"console"})),  # console writes behind the write bearer: drafts, approve, answer review; the service adds its own bearer
     Rule("P28", F({"staff.manage"}), effect="deny"),
@@ -116,7 +120,8 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback", "call.token_refresh",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
-          "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
+          "staff.flows_reload", "staff.signal_write", "staff.intervention_write", "staff.verdict_write", "staff.coach", "staff.approval_claim",
+          "staff.approval_decide", "call.review_cancel", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),

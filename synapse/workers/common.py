@@ -536,6 +536,12 @@ class CallStateClient:
     async def order_card(self, card, flow=False):  # call-state runs it only on the recorded yes, once
         return await self._action("order_card", card=card, flow=flow)
 
+    async def review(self, rid):  # the staff review the hold waits on: its state, and the card a person approved or picked
+        return await self._call("GET", "review", caller=True, params={"id": rid}, timeout=3.0)
+
+    async def review_cancel(self, rid):  # the caller's cancel phrase while held; no retry: the caller said it once
+        return await self._call("POST", "review/cancel", caller=True, json={"id": rid})
+
     # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
     # event was not due, so the engine re-reads it
     async def _flow(self, method, path, **kw):

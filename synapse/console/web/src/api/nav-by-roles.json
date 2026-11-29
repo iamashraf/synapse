@@ -135,6 +135,13 @@
         "path": "/desk/calls"
       },
       {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -223,6 +230,7 @@
       "calls.read",
       "desk.handle",
       "desk.transfer",
+      "approvals.decide",
       "flows.read",
       "lines.read",
       "users.read",
@@ -268,6 +276,13 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
       },
       {
         "group": "Monitor",
@@ -420,9 +435,11 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "approvals.decide",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",
@@ -475,12 +492,20 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
       }
     ],
     "permissions": [
       "calls.read",
       "desk.handle",
-      "desk.transfer"
+      "desk.transfer",
+      "approvals.decide"
     ]
   },
   "agent+supervisor": {
@@ -499,6 +524,13 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
       },
       {
         "group": "Monitor",
@@ -603,9 +635,11 @@
       "calls.read",
       "desk.handle",
       "desk.transfer",
+      "approvals.decide",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",
@@ -725,6 +759,13 @@
         "path": "/desk/calls"
       },
       {
+        "group": "My work",
+        "icon": "flag",
+        "id": "approvals",
+        "label": "Approvals",
+        "path": "/approvals"
+      },
+      {
         "group": "Monitor",
         "icon": "activity",
         "id": "calls",
@@ -826,9 +867,11 @@
     "permissions": [
       "calls.read",
       "desk.handle",
+      "approvals.decide",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
+      "calls.coach",
       "flows.read",
       "lines.read",
       "users.read",

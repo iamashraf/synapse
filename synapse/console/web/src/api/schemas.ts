@@ -342,3 +342,38 @@ export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: f
 export const parseDeclineAck = object({ eid: str, state: str });
 export const parseEndAck = object({ eid: str, state: str });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
+
+// Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.
+const parseApprovalCard = object({ card: str, kind: literal('debit', 'credit'), status: literal('active', 'frozen') });
+export const parseApproval = object({
+  id: str,
+  callId: field('call_id', str),
+  callerLabel: field('caller_label', str),
+  line: str,
+  tool: literal('order_replacement_card', 'request_freeze'),
+  state: literal('open', 'claimed'),
+  card: nullable(parseApprovalCard),
+  options: arrayOf(parseApprovalCard),
+  approvers: arrayOf(str),
+  editable: arrayOf(str),
+  deadlineIn: field('deadline_in', num),
+  claimedBy: field('claimed_by', nullable(str)),
+  leaseIn: field('lease_in', nullable(num)),
+  version: num,
+});
+
+/** One bad row is dropped, not the list: an unknown action or card kind never blanks the screen. */
+export const parseApprovalList: Parser<{ approvals: Infer<typeof parseApproval>[] }> = (value, path = '$') => {
+  const { rows } = object({ rows: field('approvals', arrayOf((row: unknown) => row)) })(value, path);
+  return {
+    approvals: rows.flatMap((row, index) => {
+      try {
+        return [parseApproval(row, `${path}.approvals[${String(index)}]`)];
+      } catch (error) {
+        if (error instanceof ShapeError) return [];
+        throw error;
+      }
+    }),
+  };
+};
+export const parseDecideAck = object({ id: str, state: literal('approved', 'rejected', 'edited') });

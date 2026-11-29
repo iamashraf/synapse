@@ -69,7 +69,7 @@ from synapse.escalation.model import Queue
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask
 from .transcript_routes import Window
-from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, hitl, intervention_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -107,6 +107,8 @@ CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
 CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip plus the JSON around it
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
+REVIEWABLE = review_rules.reviewable(FLOW_CATALOGUE)  # tool -> (request, confirm, run): what a staff review can hold
+REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
 # the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
 FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
@@ -802,6 +804,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     escalations_global = env_setting("ESCALATIONS_GLOBAL_HOUR", "120", int, 1)  # new escalations per hour across everyone: the ceiling
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
     connector_cap = env_setting("CONNECTOR_MAX_CALLS", "5", int, 1)  # connector tool calls one call may make
+    rules = review_rules.load()  # a malformed rules file stops the start: a dropped rule would let an action run unreviewed
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
     names = ["127.0.0.1", "localhost"]
     # the call page is served by this app, so its origin is the loopback names and the port this service listens on
@@ -944,6 +947,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     lock = threading.RLock()
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
     bank = store.conn
+    hitl.init(bank)
     _seed(bank)
     _migrate(bank, dob_pepper, wall_clock())
     if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
@@ -1133,6 +1137,110 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Refused as e:
             refuse("not in this step" if e.reason == "event_not_in_step" else e.reason)
 
+    # --- staff review of a pending action (HITL): one record in hitl_reviews, one gate here, one invariant in mutate
+
+    def review_step(call, tool):
+        """The pinned flow's review step for `tool`: (step id, timeout_s), or None."""
+        part = call.get("flow")
+        if part is None:
+            return None
+        return next(((sid, s.timeout_s) for sid, s in flowstate.doc_of(part).steps.items()
+                     if s.type == "review" and s.action == tool), None)
+
+    def review_need(call, tool):
+        rs = review_step(call, tool)
+        return rules.need(tool, rs[1] if rs else None) if tool in REVIEWABLE else None
+
+    def review_held(call, tool):
+        """The position still waits on this tool's review or confirmation (the flow has not moved on by itself)."""
+        part = call.get("flow")
+        if part is None:
+            return True
+        step = flowstate.step_of(part)
+        return step.type in ("review", "confirm") and getattr(step, "action", None) == tool
+
+    def release(call, event):
+        """The pending action will not run (rejected, timed out, cancelled): drop it and move the flow off the hold, on the review
+        step's own edge (`rejected` or `timeout`) or, on a confirm step, its `failed` edge. Caller holds the lock."""
+        part = call.get("flow")
+        call["pending"], call["record"].pending = None, []
+        if part is None:
+            return
+        step = flowstate.step_of(part)
+        try:
+            if step.type == "review":
+                if event == "timeout":  # the record's wall clock owns the deadline; the step's monotonic one re-arms on a restart
+                    part["pos"]["deadline_at"] = min(part["pos"]["deadline_at"], clock())
+                flowstate.enter(part, event, clock(), time.time(), flow_audit(call))
+            elif step.type == "confirm":
+                flowstate.enter(part, "failed", clock(), time.time(), flow_audit(call))
+        except Refused:
+            pass  # audited by enter; the pending action is gone either way, so nothing can run
+
+    def hold_for_review(call, tool, card_id, result):
+        """A request whose tool needs a person: open its review (a repeat for the same card keeps the open one) and name it in the
+        pending action, so the yes and the run wait for the decision. The worker learns it from `review` in the answer."""
+        need = review_need(call, tool)
+        if need is None:
+            return
+        now, old = time.time(), hitl.open_for(bank, call["id"])
+        rev = old if old and old["tool"] == tool and old["card_id"] == card_id else hitl.open_review(
+            bank, call["id"], tool, card_id, {}, list(need.approvers), list(need.edit), now, need.deadline_s, need.lease_s)
+        call["pending"]["review"] = rev["id"]
+        if rev is not old:
+            audit(call, "review", "allowed", "review opened", card_id=card_id)
+        result["review"] = {"id": rev["id"], "deadline_in": round(max(0.0, rev["deadline"] - now), 1)}
+
+    def review_cards(call, tool):
+        """The caller's cards a reviewer may pick, by handle: kind, status and whether this tool may act on it. Never the last 4."""
+        handle_of = {v: k for k, v in call["handles"].items()}
+        ordered = {r[0] for r in bank.execute("SELECT card_id FROM card_orders WHERE customer_id=?", (call["customer_id"],))}
+        rows = bank.execute("SELECT card_id, kind, status FROM cards WHERE customer_id=? ORDER BY card_id", (call["customer_id"],)).fetchall()
+        def ok(cid, status):
+            return status in ("active", "frozen") and cid not in ordered if tool == "order_replacement_card" else status != "frozen"
+        return [{"card": handle_of[c], "kind": k, "status": s, "eligible": ok(c, s), "card_id": c} for c, k, s in rows if c in handle_of]
+
+    def decided(call, rev, outcome, card_id=None):
+        """After a staff decision is stored: rejected drops the pending action; approved or edited moves the review step on its own
+        edge to the confirm step (or gives a confirm step a fresh window), so the caller hears a new read-back. Caller holds the lock."""
+        if outcome == "rejected":
+            release(call, "rejected")
+            return
+        if card_id is not None and card_id != call["pending"]["card_id"]:  # edited: the read-back and the run name the new card
+            (kind,) = bank.execute("SELECT kind FROM cards WHERE card_id=?", (card_id,)).fetchone()
+            call["pending"]["card_id"] = card_id
+            verb = "replace" if call["pending"]["action"] == "order_card" else "freeze"
+            call["record"].set_pending(f"{verb} {kind} card")
+        part = call.get("flow")
+        if part is None:
+            return
+        step = flowstate.step_of(part)
+        if step.type == "review":
+            flowstate.enter(part, outcome, clock(), time.time(), flow_audit(call))
+        elif step.type == "confirm":
+            flowstate.rearm(part, clock())
+
+    def settle_reviews(call):
+        """The one invariant, checked at the end of every mutate: a review stays open only while the call's pending action names it,
+        the call is live, the deadline has not passed and the flow still waits on it. Every path that drops `pending` is covered."""
+        now, p = time.time(), call.get("pending") or {}
+        rev = hitl.open_for(bank, call["id"])
+        if rev is not None:
+            why = ("abandoned" if call["state"] == "ended" else "superseded" if p.get("review") != rev["id"]
+                   else "timeout" if now >= rev["deadline"] else None)
+            if why is None and not review_held(call, rev["tool"]):  # the flow moved without a decision (its own timer, a handoff)
+                last = (call["flow"]["trace"] or [{}])[-1].get("event")
+                why = "timeout" if last == "timeout" else "superseded"
+            if why and hitl.close(bank, rev["id"], why, now):
+                if p.get("review") == rev["id"]:
+                    release(call, "timeout" if why == "timeout" else "rejected")
+                audit(call, "review", "allowed", hitl.REASON[why])
+                if why == "timeout":
+                    audit(call, "review", "allowed", "callback needed")
+        for rid in hitl.unused_for(bank, call["id"]):  # a decided approval whose action is gone can never be used
+            if rid != p.get("review"):
+                hitl.void_unused(bank, rid, now)
+
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
 
@@ -1310,6 +1418,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         yield work
                     except HTTPException as e:
                         refusal = e
+                    settle_reviews(work)  # in the same transaction: a review never outlives the pending action it holds
                     if work != before:
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
@@ -2183,6 +2292,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                       "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
                       "voice_status": voice_status(call["customer_id"])}  # status only, never a template
                      if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
+            # a fresh coach code, only while no review holds the call: the worker adds its fixed note once (the key is absent otherwise)
+            if not hitl.open_for(bank, call_id) and (coach := hitl.latest_coach(bank, call_id, time.time())):
+                extra["coach"] = coach
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
@@ -2303,6 +2415,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 info = flowstate.step_info(call.get("flow"))
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
                 refuse(reason)
+            tool, rid = REVIEW_TOOL.get(name), (call.get("pending") or {}).get("review")
+            if tool and name != REVIEWABLE[tool][0] and (rid or review_need(call, tool)) \
+                    and not hitl.usable(hitl.get(bank, rid) if rid else None, real):
+                refuse("review pending")  # the yes and the run wait for a person's approval of this very card; never a default
             def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
                 return last4 if tier_ok(rec.tier, "card.last4") else "****"
             if name == "get_balance":
@@ -2335,12 +2451,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     call["pending"] = {"card_id": real, "confirmed_at": None, "action": "order_card"}
                     rec.set_pending(f"replace {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": shown(last4)}
+                    hold_for_review(call, tool, real, result)
                 elif name == "confirm_order_card":
                     flow_move(call, "yes", refuse)
                     call["pending"]["confirmed_at"] = time.monotonic()
                     result = {"confirmed": True}
                 elif name == "order_card":  # on a confirmation worker code recorded for this card, once (P7a checked it)
                     call["pending"] = None
+                    if rid:
+                        hitl.consume(bank, rid, time.time())  # single use, in the same transaction as the order
                     bank.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (real, cust))
                     rec.finish_pending(f"replace {kind} card", f"ordered a replacement {kind} card")
                     result = {"card": body.card, "ordered": True}
@@ -2351,12 +2470,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     rec.set_fact("card", f"{kind} card")
                     rec.set_pending(f"freeze {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": shown(last4)}
+                    hold_for_review(call, tool, real, result)
                 elif name == "confirm_freeze":
                     flow_move(call, "yes", refuse)  # before the yes is recorded
                     call["pending"]["confirmed_at"] = time.monotonic()
                     result = {"confirmed": True}
                 else:  # freeze_card runs only on a confirmation that worker code recorded, once (P7a checked it)
                     call["pending"] = None
+                    if rid:
+                        hitl.consume(bank, rid, time.time())
                     bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (real,))
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
                     result = {"card": body.card, "status": "frozen"}
@@ -2898,6 +3020,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
+
+    def end_by_intervention(call_id, detail):
+        finish(get_call(call_id), "intervention", "closed", detail)
+        call_ended(call_id)
+
+    def remove_caller(call):
+        if call.get("room") and getattr(dispatcher, "remove_participant", None) is not None:
+            dispatcher.remove_participant(call["room"], f"caller-{call['id']}")
+
+    def person_waited_for(call_id):
+        eng = getattr(app.state, "escalation", None)
+        if eng is None:
+            return False
+        with eng.lock:
+            e = eng.store.open_escalation_of(call_id)
+        return e is not None  # queued, offered, connecting or live: the assistant is not the one answering
+
+    app.router.routes.extend(intervention_routes.router(ctx, end_call=end_by_intervention, remove_caller=remove_caller,
+                                                        waiting=person_waited_for).routes)
+    app.router.routes.extend(review_routes.router(
+        ctx, cards=review_cards, decided=decided, release=release,
+        audit_as=lambda call, action, outcome, reason, actor: audit(call, action, outcome, reason, actor=actor),
+        shown=lambda call, last4: last4 if tier_ok(call["record"].tier, "card.last4") else "****").routes)
 
     if simulator:
         def phone_peek(call_id):

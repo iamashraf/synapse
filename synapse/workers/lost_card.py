@@ -11,12 +11,39 @@ from synapse.workers.account_tools import AccountTools, bank_down
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
+from synapse.workers.review_hold import ReviewHold
 from synapse.workers.flow_engine import confirm_over_without_engine
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
 log = logging.getLogger(__name__)
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
+
+
+async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
+    """A request call-state holds for a colleague's review: hold the caller until a person decides. -> the (card, kind, last4)
+    to read back (an edit names another of the caller's cards), or None when it will not run: the fixed line is said here.
+    Without a `review` in the answer nothing is held and the request goes on as before."""
+    if "review" not in r:
+        return card, kind, last4
+    deps, engine = context.userdata, context.userdata.engine
+    try:
+        out = await ReviewHold(deps.client, r["review"]["id"], float(r["review"]["deadline_in"]))
+    except Exception as e:  # the hold task failed: nothing runs without call-state's approval, so say the safe line
+        log.warning("call %s: review hold failed: %s", deps.call_id, type(e).__name__)
+        out = {"state": "timeout"}
+    if engine is not None:  # a decision moved the position in call-state (review step -> confirm step): read it again
+        try:
+            d = await deps.client.get_flow()
+            if "refused" not in d:
+                await engine.observed(d)
+        except Exception as e:
+            log.warning("call %s: flow not read after the review: %s", deps.call_id, type(e).__name__)
+    state = out.get("state")
+    if state in ("approved", "edited") and out.get("card") and out.get("kind"):
+        return out["card"], out["kind"], out.get("last4", last4)
+    context.session.say({"rejected": lines.review_rejected(), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
+    return None
 
 
 async def _release_confirm(client, engine) -> None:
@@ -124,7 +151,9 @@ class LostCard(AccountTools, SynapseAgent):
             raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
-        kind, last4 = r["kind"], r["last4"]
+        if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
+            raise StopResponse()  # rejected, timed out or cancelled: said by code, nothing was frozen
+        card, kind, last4 = picked
 
         async def freeze():
             try:
@@ -253,7 +282,9 @@ class LostCard(AccountTools, SynapseAgent):
             raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
-        kind, last4 = r["kind"], r["last4"]
+        if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
+            raise StopResponse()  # rejected, timed out or cancelled: said by code, nothing was ordered
+        card, kind, last4 = picked
         over: str | None = "failed"  # what call-state is told if the confirmation ends without an order (None: it ran)
         try:
             try:

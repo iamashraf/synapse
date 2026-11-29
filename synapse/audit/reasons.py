@@ -37,13 +37,18 @@ _TEMPLATES = [
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
     "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "jobs unavailable", "job gone", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    # observer and supervisor interventions, staff reviews (human in the loop)
+    "coach note stored", "coach limit", "coach too soon", "review open", "waiting for a person", "observer end", "observer flag",
+    "observer redirect", "review pending", "review opened", "review claimed", "review approved", "review edited", "review rejected",
+    "review timeout", "review cancelled", "review abandoned", "review superseded", "callback needed", "review not claimable",
+    "review stale", "review not open", "not an approver", "edit not allowed",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",
     # edge limits
     "origin", "rate_limit", "client_cap", "peer_cap", "concurrent_cap", "escalation limit",
     # chat message refusals (call.chat_send)
-    "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended",
+    "rate", "too_long", "session_cap", "pin_or_card", "not_chat", "ended", "nothing asked", "not a clip",  # the last two: call.chat_voice (no open ask; a bad PCM clip)
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
     "identity_mismatch", "identity_mismatch: expected {identity}",

@@ -109,6 +109,10 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
             kind = "observer_weak_quality" if name == "quality" else "observer_frustrated"
             alerts.append({"id": _id(call_id, kind), "kind": kind, "call_id": call_id, "caller_label": _label(call_id),
                            "line": _line(ctx, call_id), "detail_code": value, "raised_at": at, "waited_seconds": None})
+    for call_id, name, _value, at in ctx.store.latest_interventions():  # an observer flag: one alert per call until it ends
+        if call_id in live and name == "flag":
+            alerts.append({"id": _id(call_id, "observer_flag"), "kind": "observer_flag", "call_id": call_id, "caller_label": _label(call_id),
+                           "line": _line(ctx, call_id), "detail_code": "flag", "raised_at": at, "waited_seconds": None})
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
     return {"server_time": _iso(now), "members": members, "queues": counts, "metrics": metrics,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,

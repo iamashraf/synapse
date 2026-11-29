@@ -918,6 +918,40 @@
         "title": "CheckOut",
         "type": "object"
       },
+      "Claim": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "Claim",
+        "type": "object"
+      },
+      "Coach": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "apologise_then_answer",
+              "calm_and_brief",
+              "check_in"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "Coach",
+        "type": "object"
+      },
       "ConfirmIn": {
         "additionalProperties": false,
         "properties": {
@@ -1052,6 +1086,43 @@
           "covered"
         ],
         "title": "CoverageOut",
+        "type": "object"
+      },
+      "Decide": {
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "pattern": "^card-[0-9]{1,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card"
+          },
+          "outcome": {
+            "enum": [
+              "approve",
+              "reject",
+              "edit"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "version"
+        ],
+        "title": "Decide",
         "type": "object"
       },
       "DraftIn": {
@@ -4536,6 +4607,116 @@
         "summary": "Review Answer"
       }
     },
+    "/api/approvals": {
+      "get": {
+        "operationId": "approvals_api_approvals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Approvals"
+      }
+    },
+    "/api/approvals/{rid}/claim": {
+      "post": {
+        "operationId": "approval_claim_api_approvals__rid__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval Claim"
+      }
+    },
+    "/api/approvals/{rid}/decide": {
+      "post": {
+        "operationId": "approval_decide_api_approvals__rid__decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "title": "Rid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval Decide"
+      }
+    },
     "/api/audit": {
       "get": {
         "description": "Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).\n`refusals` says the same for call-state's refused verification attempts: ok, off or unavailable.",
@@ -4795,6 +4976,53 @@
           }
         },
         "summary": "Call Actions"
+      }
+    },
+    "/api/calls/{call_id}/coach": {
+      "post": {
+        "operationId": "coach_api_calls__call_id__coach_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Coach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coach"
       }
     },
     "/api/calls/{call_id}/cost": {

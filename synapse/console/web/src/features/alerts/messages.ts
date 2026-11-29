@@ -35,6 +35,16 @@ export const messages = {
     body: 'The live wall still shows calls.',
     action: 'Go to the live wall',
   },
+  coach: {
+    label: (caller: string) => `Coach the assistant, ${caller}`,
+    codes: { apologise_then_answer: 'Apologise, then answer', calm_and_brief: 'Stay calm and brief', check_in: 'Check in gently' },
+    send: 'Send',
+    results: {
+      sent: 'Sent. The assistant reads it on its next turn.',
+      refused: 'Not sent. A note went in moments ago, the limit is reached, or a colleague or person is handling the call.',
+      failed: 'Not sent. Try again.',
+    },
+  },
   retry: 'Try again',
   error: { title: 'Alerts did not load.', body: 'Nothing was changed. Try again.' },
   forbidden: 'Alerts need the supervisor role. Ask a supervisor or an administrator.',

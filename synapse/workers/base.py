@@ -23,6 +23,7 @@ from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
+from synapse.interventions import COACH_NOTES
 from synapse.workers import lines, pace
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn,
                                     load_recall, recall_query)
@@ -92,6 +93,7 @@ class CallDeps:
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
     ended: asyncio.Event = field(default_factory=asyncio.Event)  # set when the job shuts down or the room disconnects (agent.py): waits stop
     recall_task: Any = None  # the call's one recall fetch (ADR 0100), started when the record first shows the recall tier
+    coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -105,6 +107,16 @@ def start_recall(deps: CallDeps, record: dict) -> None:
             or not specialists.tier_ok(record.get("tier", "unverified"), "memory.recall")):
         return
     deps.recall_task = asyncio.create_task(load_recall(deps.memory, deps.client, recall_query(record)))
+def coach_note(deps: CallDeps, turn_ctx, coach) -> bool:
+    """A supervisor's or observer's coach code from the call record: its fixed note goes into this turn's request only, once
+    per code (the seq is remembered), never spoken and never into the saved context. A code outside the fixed list is ignored."""
+    if not isinstance(coach, dict) or coach.get("code") not in COACH_NOTES or not isinstance(coach.get("seq"), int) \
+            or coach["seq"] <= deps.coach_seq:
+        return False
+    deps.coach_seq = coach["seq"]
+    turn_ctx.items.append(llm.ChatMessage(role="system", content=[COACH_NOTES[coach["code"]]], extra={"coach": coach["seq"]}))
+    log.info("call %s: coach note added: %s", deps.call_id, coach["code"])  # the code only, a closed list
+    return True
 
 
 EXPECT_KINDS = ("pin", "")  # the only values synapse.expect ever carries: a fixed enum, never text or digits
@@ -371,6 +383,7 @@ class SynapseAgent(Agent):
             log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return
         start_recall(deps, record)
+        coach_note(deps, turn_ctx, record.get("coach"))
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
         if tier != told:  # the note in the conversation says what changed, right before the caller's question

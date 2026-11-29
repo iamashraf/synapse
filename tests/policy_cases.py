@@ -312,8 +312,18 @@ for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voi
 
 # P36 the observer service: it reads the event feed and writes signals, nothing else (deny by default)
 OBS = Subject("observer", "internal")
-for act in ("staff.events_read", "staff.signal_write"):
+for act in ("staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write"):
     add("P36", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), True)
+    for who, subj in (("the console", Subject("console", "internal")), ("the agent", AGENT_CAP)):
+        if act != "staff.events_read":
+            add("P36", f"{act} from {who}", subj, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+
+# P39 the console: the supervisor's coach code and the desk's staff reviews (the role is the route's check); nobody else
+for act in ("staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide"):
+    add("P39", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
+    add("P39", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add("P39", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add("P39", f"{act} on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
     add("P36", f"{act} on public", Subject("observer", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
 for act in ("staff.calls_list", "staff.call_read", "staff.call_state_read", "staff.flows_reload", "staff.customer_forget", "staff.dob_unlock",
             "staff.pin_unlock", "staff.customer_locks",

@@ -78,6 +78,7 @@ class StepRealiser:
         elif view.type == "end":
             await self._end(view, session)
         # confirm: realised by request_freeze's ConfirmedAction, which the engine hears of through the flow field.
+        # review: realised by the same tool's ReviewHold (review_hold.py); call-state moves it on a person's decision.
         # action: call-state runs it and the worker only observes. Nothing else in the committed flows.
 
     async def started(self, session) -> None:

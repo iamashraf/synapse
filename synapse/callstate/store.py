@@ -174,6 +174,11 @@ class Store:
         return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
                                  "WHERE kind='call.signal'").fetchall()
 
+    def latest_interventions(self) -> list[tuple[str, str, str, str]]:
+        """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag, redirect)."""
+        return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
+                                 "WHERE kind='call.intervention'").fetchall()
+
     def last_seq(self) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]
 

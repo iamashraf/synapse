@@ -1,0 +1,184 @@
+"""Staff review of a pending action (HITL phase 2): the worker's hold reads, the caller's cancel, and the desk's list, claim and
+decision. call-state holds the record (hitl_reviews) and the gate (run_action); these routes only move the record.
+
+  GET  /calls/{id}/review?id=          the call's worker: the state of its review (hold polls this)
+  POST /calls/{id}/review/cancel       the call's worker: the caller said the cancel phrase
+  GET  /staff/approvals                console identity, X-Staff-User and X-Staff-Role: open reviews this role may decide
+  POST /staff/approvals/{id}/claim     the same: first claim wins (compare-and-set), a 30 s lease
+  POST /staff/approvals/{id}/decide    the same: approve, reject or edit (a closed card choice), by the claimant, on its version
+
+Every answer is ids, codes, card kinds and statuses: no caller text, no card number. Nothing ever defaults to approve.
+"""
+import functools
+import re
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+
+from synapse.callstate import hitl
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.staff_auth import staff_auth
+
+RID = re.compile(r"[0-9a-f]{16}")
+USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+ROLES = ("agent", "supervisor")
+_TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # as the wall: no digit run leaves in a label
+
+
+class CancelBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=RID.pattern)
+
+
+class ClaimBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: StrictInt = Field(ge=1)
+
+
+class DecideBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: Literal["approve", "reject", "edit"]
+    version: StrictInt = Field(ge=1)
+    card: str | None = Field(None, pattern=r"card-[0-9]{1,2}")  # edit only: a handle of the caller's own cards
+
+
+OUTCOME = {"approve": "approved", "reject": "rejected", "edit": "edited"}
+
+
+def staff_errors(fn):
+    """The desk's routes answer in staff_escalation's fixed error body (the console reads its codes); worker routes keep theirs."""
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except HTTPException as e:
+            raise hitl.staff_refusal(e) from None
+    return run
+
+
+def _label(call_id: str) -> str:
+    return "Call ref " + call_id[-4:].upper().translate(_TAG)
+
+
+def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
+    """cards(call, tool) -> [{card, kind, status, eligible, card_id}]; decided(call, rev, outcome, card_id); release(call, event);
+    audit_as(call, action, outcome, reason, actor); shown(call, last4) masks the last 4 below the strong tier."""
+    r = APIRouter()
+    auth = staff_auth(ctx)
+    bank = ctx.store.conn
+
+    def who(x_staff_user: str, x_staff_role: str) -> tuple[str, str]:
+        if not USER.fullmatch(x_staff_user) or x_staff_user.startswith("caller-") or x_staff_role not in ROLES:
+            raise HTTPException(403, "forbidden")  # the console vouches for both; anything else fails closed
+        return x_staff_user.lower(), x_staff_role
+
+    def view(call, rev, now) -> dict:
+        own = cards(call, rev["tool"])
+        current = next((c for c in own if c["card_id"] == rev["card_id"]), None)
+        lease = (rev["lease_until"] or 0) - now if rev["state"] == "claimed" else None
+        return {"id": rev["id"], "call_id": call["id"], "caller_label": _label(call["id"]),
+                "line": (call.get("flow") or {}).get("line") or "Unknown line", "tool": rev["tool"], "state": rev["state"],
+                "card": current and {k: current[k] for k in ("card", "kind", "status")},
+                "options": [{k: c[k] for k in ("card", "kind", "status")} for c in own if c["eligible"] and c["card_id"] != rev["card_id"]]
+                           if "card" in rev["edit"] else [],
+                "approvers": rev["approvers"], "editable": rev["edit"], "deadline_in": round(max(0.0, rev["deadline"] - now), 1),
+                "claimed_by": rev["claimed_by"] if lease and lease > 0 else None,
+                "lease_in": round(lease, 1) if lease and lease > 0 else None, "version": rev["version"]}
+
+    # --- the worker's side
+
+    @r.get("/calls/{call_id}/review")
+    def review_state(call_id: str, id: str = Query(pattern=RID.pattern), x_caller_sid: str = Header(""),
+                     _gate=ctx.gate("call.review_read")):
+        with ctx.mutate(call_id) as call:  # the invariant runs at the end: a lapsed deadline is a timeout by the time this answers
+            pass
+        rev = hitl.latest_for(bank, call_id, id)
+        if rev is None:
+            raise HTTPException(404, "not found")
+        out = {"id": rev["id"], "state": rev["state"], "deadline_in": round(max(0.0, rev["deadline"] - ctx.wall()), 1)}
+        if rev["state"] in ("approved", "edited"):
+            call = ctx.fresh(call_id)
+            handle = next((h for h, c in call["handles"].items() if c == rev["card_id"]), None)
+            row = bank.execute("SELECT kind, last4 FROM cards WHERE card_id=?", (rev["card_id"],)).fetchone()
+            out |= {"card": handle, "kind": row[0], "last4": shown(call, row[1])}  # the read-back names the card the person approved
+        return out
+
+    @r.post("/calls/{call_id}/review/cancel")
+    def review_cancel(call_id: str, body: CancelBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.review_cancel")):
+        with ctx.mutate(call_id) as call:
+            ctx.check_caller(call, x_caller_sid, chat_ok=True)
+            if (call.get("pending") or {}).get("review") != body.id or not hitl.close(bank, body.id, "cancelled", ctx.wall()):
+                raise HTTPException(409, "review not open")
+            release(call, "rejected")
+            audit_as(call, "review", "allowed", "review cancelled", None)
+        return {"state": "cancelled"}
+
+    # --- the desk's side
+
+    def open_one(rid: str):
+        rev = hitl.get(bank, rid) if RID.fullmatch(rid) else None
+        if rev is None:
+            raise HTTPException(404, "not found")
+        return rev
+
+    @r.get("/staff/approvals", dependencies=[Depends(auth)])
+    @staff_errors
+    def approvals(x_staff_user: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_user, x_staff_role)
+        for rev in hitl.all_open(bank):  # a lapsed deadline closes here too, so the desk never shows a dead review
+            if ctx.wall() >= rev["deadline"]:
+                with ctx.mutate(rev["call_id"]):
+                    pass
+        now, out = ctx.wall(), []
+        for rev in hitl.all_open(bank):
+            if role in rev["approvers"]:
+                out.append(view(ctx.fresh(rev["call_id"]), rev, now))
+        return {"approvals": out, "server_time": now}
+
+    @r.post("/staff/approvals/{rid}/claim", dependencies=[Depends(auth)])
+    @staff_errors
+    def claim(rid: str, body: ClaimBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_user, x_staff_role)
+        rev = open_one(rid)
+        with ctx.mutate(rev["call_id"]) as call:
+            rev, now = hitl.get(bank, rid), ctx.wall()  # read again under the call's lock
+            if role not in rev["approvers"]:
+                audit_as(call, "review_claim", "refused", "not an approver", user)
+                raise HTTPException(403, "forbidden")
+            if rev["version"] != body.version or not hitl.claimable(rev, user, now) or not hitl.claim(bank, rev, user, now):
+                audit_as(call, "review_claim", "refused", "review not claimable", user)
+                raise HTTPException(409, "review not claimable")
+            audit_as(call, "review_claim", "allowed", "review claimed", user)
+            rev = hitl.get(bank, rid)
+            return view(call, rev, now)
+
+    @r.post("/staff/approvals/{rid}/decide", dependencies=[Depends(auth)])
+    @staff_errors
+    def decide(rid: str, body: DecideBody, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
+        user, role = who(x_staff_user, x_staff_role)
+        rev = open_one(rid)
+        outcome = OUTCOME[body.outcome]
+        with ctx.mutate(rev["call_id"]) as call:
+            rev, now = hitl.get(bank, rid), ctx.wall()
+            if role not in rev["approvers"]:
+                audit_as(call, "review_decide", "refused", "not an approver", user)
+                raise HTTPException(403, "forbidden")
+            card_id = None
+            if outcome == "edited":
+                pick = next((c for c in cards(call, rev["tool"]) if c["card"] == body.card), None)
+                if "card" not in rev["edit"] or pick is None or not pick["eligible"] or pick["card_id"] == rev["card_id"]:
+                    audit_as(call, "review_decide", "refused", "edit not allowed", user)
+                    raise HTTPException(422, "edit not allowed")
+                card_id = pick["card_id"]
+            elif body.card is not None:
+                raise HTTPException(422, "edit not allowed")
+            # the compare-and-set comes before any other write: a refusal here leaves nothing changed
+            if (call.get("pending") or {}).get("review") != rid or not hitl.decide(bank, rev, user, outcome, body.version, now, card_id):
+                audit_as(call, "review_decide", "refused", "review stale", user)
+                raise HTTPException(409, "review stale")
+            decided(call, hitl.get(bank, rid), outcome, card_id)
+            audit_as(call, "review_decide", "allowed", hitl.REASON[outcome], user)
+        return {"id": rid, "state": outcome}
+
+    return r

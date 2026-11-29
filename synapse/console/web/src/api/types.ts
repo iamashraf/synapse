@@ -26,6 +26,7 @@ import type {
   parseDeclineAck,
   parseOffer,
   parseOfferList,
+  parseApproval,
   parseWrapupAck,
   parseTransferOut,
   parseTransferTargets,
@@ -91,6 +92,8 @@ export const PERMISSIONS = [
   'studio.promote',
   'studio.disable',
   'studio.stepup',
+  'approvals.decide',
+  'calls.coach',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -114,6 +117,13 @@ export type Presence = PresenceAck['presence'];
 
 export type Offer = Infer<typeof parseOffer>;
 export type OfferList = Infer<typeof parseOfferList>;
+export type Approval = Infer<typeof parseApproval>;
+/** POST /api/approvals/{rid}/decide. `card` goes only with `edit`, and is one of the approval's `options`. */
+export type DecideBody =
+  | { readonly outcome: 'approve' | 'reject'; readonly version: number }
+  | { readonly outcome: 'edit'; readonly version: number; readonly card: string };
+/** The fixed coach notes (synapse/interventions.py COACH_NOTES). No free text reaches the assistant. */
+export type CoachCode = 'apologise_then_answer' | 'calm_and_brief' | 'check_in';
 export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
 export type Restore = Infer<typeof parseRestore>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;

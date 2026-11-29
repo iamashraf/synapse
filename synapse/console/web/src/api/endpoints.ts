@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseHeartbeat, parseAside, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
+  parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
@@ -7,7 +7,7 @@ import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseSubmitResult,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
-import type { AcceptBody, AgentPresenceAck, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, CoachCode, DecideBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -119,6 +119,14 @@ export const endpoints = {
     'agentTransfer', 'POST', '/api/agent/escalations/{eid}/transfer', parseTransferOut,
   ),
   agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
+  approvals: endpoint('approvals', 'GET', '/api/approvals', parseApprovalList),
+  approvalClaim: endpoint<'/api/approvals/{rid}/claim', ReturnType<typeof parseApproval>, { readonly version: number }>(
+    'approvalClaim', 'POST', '/api/approvals/{rid}/claim', parseApproval,
+  ),
+  approvalDecide: endpoint<'/api/approvals/{rid}/decide', ReturnType<typeof parseDecideAck>, DecideBody>(
+    'approvalDecide', 'POST', '/api/approvals/{rid}/decide', parseDecideAck,
+  ),
+  coachCall: endpoint<'/api/calls/{id}/coach', undefined, { readonly code: CoachCode }>('coachCall', 'POST', '/api/calls/{id}/coach', nothing),
 } as const;
 
 export interface Route {
@@ -179,6 +187,17 @@ export const monitorRoutes: readonly Route[] = [
   contractRoute('DELETE', '/api/calls/{id}/monitor'),
   contractRoute('POST', '/api/calls/{id}/monitor/renew'),
   contractRoute('POST', '/api/calls/{id}/take-over'),
+];
+
+/**
+ * Staff review of a pending action, and coaching the assistant (gateway agent_api.py, permissions approvals.decide and calls.coach).
+ * Only features/approvals and features/alerts may call them.
+ */
+export const hitlRoutes: readonly Route[] = [
+  contractRoute('GET', '/api/approvals'),
+  contractRoute('POST', '/api/approvals/{rid}/claim'),
+  contractRoute('POST', '/api/approvals/{rid}/decide'),
+  contractRoute('POST', '/api/calls/{id}/coach'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

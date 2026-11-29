@@ -6,7 +6,7 @@ from pathlib import Path
 
 from synapse import specialists
 from synapse.flow.catalogue import DEFAULT, Catalogue
-from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, Step
+from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
 # The events each step type must have a target for. Optional families are in PREFIXES_BY_TYPE.
@@ -15,6 +15,7 @@ EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
     "collect": frozenset({"unclear", "timeout"}),  # plus choice_<label> for every option
     "agent": frozenset({"timeout", "max_turns"}),
     "confirm": frozenset({"yes", "no", "unclear", "failed", "timeout"}),
+    "review": frozenset({"approved", "edited", "rejected", "timeout"}),  # call-state's own events, from a person's decision or the clock
     "action": frozenset({"ok", "refused", "error"}),
     "end": frozenset(),
     "escalate": frozenset(),
@@ -172,6 +173,8 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
             _agent_policy(doc, cat, sid, step, add, prompts, prompts_root)
         elif isinstance(step, ConfirmStep):
             _confirm_policy(doc, cat, sid, step, add)
+        elif isinstance(step, ReviewStep):
+            _review_policy(doc, cat, sid, step, add, incoming[sid])
         elif isinstance(step, ActionStep):
             if step.action not in cat.runnable_actions:
                 add("action_not_runnable", sid, f"{step.action} is not an action call-state can run in a step")
@@ -209,8 +212,8 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
         if event.startswith("confirm_"):
             tool_name = event.removeprefix("confirm_")
             dest = doc.steps.get(target)
-            if tool_name not in step.tools or not isinstance(dest, ConfirmStep) or dest.action != tool_name:
-                add("confirm_target_wrong", sid, f"{event} must lead to a confirm step for {tool_name}, and the step must grant it")
+            if tool_name not in step.tools or not isinstance(dest, ConfirmStep | ReviewStep) or dest.action != tool_name:
+                add("confirm_target_wrong", sid, f"{event} must lead to a confirm or review step for {tool_name}, and the step must grant it")
         elif event.startswith("handoff_"):
             to = event.removeprefix("handoff_")
             dest = doc.steps.get(target)
@@ -242,6 +245,25 @@ def _confirm_policy(doc, cat, sid, step, add) -> None:
         if dest is not None and not (back or runs):
             add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}"
                 + (" or an end step" if event == "timeout" else ""))
+
+
+def _review_policy(doc, cat, sid, step, add, incoming) -> None:
+    """A review sits between the agent's request and the caller's yes: entered only on the agent's confirm_<tool> edge, and a
+    person's approval or edit always leads to a confirm step for the same tool, so the caller hears a fresh read-back."""
+    tool = cat.tool(step.action)
+    if tool is None or not tool.state_changing:
+        add("review_target_wrong", sid, f"{step.action} is not a catalogue tool that changes state")
+        return
+    if any(ev != f"confirm_{step.action}" or not isinstance(doc.steps[src], AgentStep) for src, ev in incoming) or doc.start == sid:
+        add("review_entered_wrong", sid, f"a review step is entered only on an agent step's confirm_{step.action} edge")
+    for event in ("approved", "edited"):
+        dest = doc.steps.get(step.on.get(event, ""))
+        if dest is not None and not (isinstance(dest, ConfirmStep) and dest.action == step.action):
+            add("review_skips_readback", sid, f"{event} must lead to a confirm step for {step.action}")
+    for event in ("rejected", "timeout"):
+        dest = doc.steps.get(step.on.get(event, ""))
+        if dest is not None and not ((isinstance(dest, AgentStep) and step.action in dest.tools) or isinstance(dest, EndStep)):
+            add("review_not_returning", sid, f"{event} must lead to an agent step that grants {step.action} or an end step")
 
 
 def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> Report:

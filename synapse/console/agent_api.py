@@ -16,6 +16,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
+from synapse.interventions import COACH_NOTES
+
 from . import masking
 from .auth import Subject, audit, require
 from .calls_api import SEEN_MAX, CallsConfig, Name, Stamp, _cause, _down as _calls_down
@@ -166,6 +168,26 @@ def _down(*a) -> ApiError:
     elif e.code == "dependency_down":
         e.message = "The agent desk is not available right now."
     return e
+
+
+RID = re.compile(r"[0-9a-f]{16}")  # call-state's review id: secrets.token_hex(8)
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: StrictInt = Field(ge=1)  # the version read: a claim on a changed review is refused
+
+
+class Decide(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: Literal["approve", "reject", "edit"]
+    version: StrictInt = Field(ge=1)
+    card: str | None = Field(None, pattern=r"^card-[0-9]{1,2}$")  # edit only: one of the caller's own card handles
+
+
+class Coach(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Literal[tuple(COACH_NOTES)]  # type: ignore[valid-type]  the fixed list; no free text reaches the model
 
 
 class RoutingMode(BaseModel):
@@ -375,8 +397,41 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def routing_save(body: RoutingMode, request: Request, who: Subject = Depends(require("routing.mode"))):
         return await proxy(request, who, "PUT", "/staff/routing/mode", body.model_dump(), "routing.mode")
 
+    # staff review of a pending action (HITL): the console authorises approvals.decide and vouches the role; call-state's rule
+    # narrows it per tool (its approvers), runs the claim's compare-and-set and the decision. Bodies are closed codes and handles.
+    def approver(who: Subject) -> str:
+        roles = who.user.all_roles
+        return "supervisor" if "supervisor" in roles else "agent" if "agent" in roles else ""  # fail closed: call-state refuses ""
+
+    def rid_of(rid: str) -> str:
+        if not RID.fullmatch(rid):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        return rid
+
+    appr = APIRouter()
+
+    @appr.get("/api/approvals")
+    async def approvals(request: Request, who: Subject = Depends(require("approvals.decide"))):
+        return await proxy(request, who, "GET", "/staff/approvals", None, None, approver(who))  # polled by the desk: not audited
+
+    @appr.post("/api/approvals/{rid}/claim")
+    async def approval_claim(rid: str, body: Claim, request: Request, who: Subject = Depends(require("approvals.decide"))):
+        return await proxy(request, who, "POST", f"/staff/approvals/{rid_of(rid)}/claim", body.model_dump(), "approval.claim", approver(who))
+
+    @appr.post("/api/approvals/{rid}/decide")
+    async def approval_decide(rid: str, body: Decide, request: Request, who: Subject = Depends(require("approvals.decide"))):
+        return await proxy(request, who, "POST", f"/staff/approvals/{rid_of(rid)}/decide", body.model_dump(exclude_none=True),
+                           f"approval.{body.outcome}", approver(who))
+
+    @appr.post("/api/calls/{call_id}/coach")
+    async def coach(call_id: str, body: Coach, request: Request, who: Subject = Depends(require("calls.coach"))):
+        # a fixed code from the closed list; its note reaches the assistant's next turn, never the caller, never free text
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/coach", body.model_dump(), "call.coach",
+                           supervisor(who), call_id=call_of(call_id))
+
     r.routes.extend(mon.routes)
     r.routes.extend(routing.routes)  # full paths: they sit beside the /api/agent ones
+    r.routes.extend(appr.routes)
     return r
 
 

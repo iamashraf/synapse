@@ -43,11 +43,18 @@ class SignalOnly:
 
     def __init__(self, cs):
         self._cs = cs
+        self._told: set[tuple[str, str]] = set()  # (call, kind) already logged: one line each, a bounded set
 
     async def post_signal(self, call_id, turn, name, value, reason="") -> bool:
         return await self._cs.post_signal(call_id, turn, name, value, "")
 
-    async def post_intervention(self, *a, **kw) -> bool:
+    async def post_intervention(self, call_id, iv, *a, **kw) -> bool:
+        """Dropped by design in this profile, and said so: a decided intervention never vanishes without a line."""
+        if (call_id, iv.kind) not in self._told:
+            if len(self._told) > 4096:
+                self._told.clear()
+            self._told.add((call_id, iv.kind))
+            log.warning("intervention not sent (signal-only observer): kind=%s call=%s", iv.kind, call_id)
         return False
 
     async def post_verdict(self, *a, **kw) -> bool:

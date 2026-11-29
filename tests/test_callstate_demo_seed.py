@@ -523,15 +523,17 @@ def test_the_seed_fills_the_ref_store_and_a_reset_tombstones_the_replaced_caller
     assert rows(db, f"SELECT customer_id, status FROM customer_refs WHERE ref='{first['C2001']}'") == [(None, "erased")]
 
 
-def test_a_restart_backfills_seeded_callers_with_their_names(tmp_path):
+def test_a_restart_keeps_the_refs_and_never_backfills(tmp_path):  # the store is the source of truth: an old bank is wiped, not migrated
     db, out = str(tmp_path / "state.db"), str(tmp_path / "seed.env")
     create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
     demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
-    with sqlite3.connect(db) as c:  # a bank seeded before the ref store existed
-        c.execute("DELETE FROM customer_refs")
+    before = active_refs(db)
     create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
-    assert dict(rows(db, "SELECT customer_id, display_name FROM customer_refs WHERE customer_id IN ('C1001','C2002')")) == {
-        "C1001": "Marta Lindqvist", "C2002": "Bo Demo (DOB check fails)"}
+    assert active_refs(db) == before
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM customer_refs WHERE customer_id='C2001'")
+    create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    assert "C2001" not in active_refs(db)
 
 
 def test_add_customer_makes_a_callable_customer_with_a_ref(world):

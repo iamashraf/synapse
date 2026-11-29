@@ -35,7 +35,7 @@ _PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
     ("C2006", "Fay Demo", [("CARD-2006-A", "debit"), ("CARD-2006-B", "credit")]),
 )
 IDS = tuple(p[0] for p in _PLAN)
-NAMES = {cid: label for cid, label, _ in _PLAN}  # the ref store's display names for the backfill
+NAMES = {cid: label for cid, label, _ in _PLAN}  # the demo plan's labels: an added customer may not take one
 BASE_IDS = IDS[:3]  # what a plain seed and --reset replace; the fresh ones are added once (--add) and replaced only with --all
 _REFUSE_FLAG = "demo seed refused: set SYNAPSE_DEMO_SEED=1"
 _REFUSE_TLS = "demo seed refused: the product posture (SYNAPSE_REQUIRE_TLS=1) never holds demo callers"

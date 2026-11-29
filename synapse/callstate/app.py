@@ -306,9 +306,7 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
-    from .demo_seed import NAMES  # here, not at the top: demo_seed imports this module
-    refs.create_table(db)
-    refs.ensure(db, {**DEMO_CALLERS, **NAMES})  # backfill: every bank customer gets its opaque ref once
+    refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/demo_wipe.sh), not migrated
     if pepper:
         for cid, dob in DEMO_DOBS.items():
             if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():

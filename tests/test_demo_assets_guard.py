@@ -65,6 +65,12 @@ def test_supervisor_shift_capped_at_3_mb():
     assert problems([(mp4, 3_100_000)])
 
 
+def test_a_person_takes_over_capped_at_2_mb():
+    mp4 = "demos/a-person-takes-over/a-person-takes-over-demo.mp4"
+    assert problems([(mp4, 1_900_000)]) == []
+    assert problems([(mp4, 2_100_000)])
+
+
 def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000), ("demos/x/GUIDE.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])

@@ -1,30 +1,31 @@
 # Transfer and coach
 
-> Status: not recorded. The spec and `narration.json` are ready; no live take or rehearsal has run. Times are tbd.
+> Status: not recorded. Rehearsal 2 passed (2:20); take 1 failed on a spec bug, since fixed but not yet run live (see Takes). Times are rehearsal 2's.
 
-One phone call moves between people. An agent takes it and transfers it to the Specialists queue. A Specialists agent picks it up, the supervisor whispers to that agent, then takes the call over on their own desk and hands it back to the assistant. About 2.5 minutes (25 lines), narrated, two screens in turn: the first agent's desk, then the supervisor's console.
+One phone call moves between people. An agent takes it and transfers it to the Specialists queue. A Specialists agent picks it up, the supervisor whispers to that agent, then takes the call over on their own desk and hands it back to the assistant. About 2:20 (30 lines), narrated, three screens in turn: the first agent's desk, the Specialists agent's desk, then the supervisor's console.
 
 ## Seats
 
 | Seat | Login | On camera |
 |---|---|---|
 | Agent desk | agent `demo-agent-1` | Chapter 1 |
-| Supervisor | supervisor `demo-sup-1` | Chapter 2 |
-| Specialists desk | agent `demo-agent-2` | Never: asserted only |
+| Specialists desk | agent `demo-agent-2` | Chapter 2 |
+| Supervisor | supervisor `demo-sup-1` | Chapter 3 |
 | Caller | none (help page, voice) | Never |
 
-The contract names two desks. The second desk is off camera, because the mux plays each seat once, from its sync marker to its page closing. `demo-agent-2` must stay on the call until the take-over: closing that page drops its audio, and the call goes back to the AI 20 s later. Showing that desk needs a mux that cuts between seats by cue (a shared change, reported, not made).
+`demo-agent-2` must stay on the call until the take-over: closing that page drops its audio, and the call goes back to the AI 20 s later. So its page stays open, and the mux shows only its own lines: `--cut specialist=seat-specialist..` starts the seat at its chapter card, and the per-seat end trim ends it after its last line. Its page loads first, so its sync marker is the earliest; the seats play in the order the spec takes their markers (agent, specialist, supervisor). Its chapter card is drawn and kept once agent 2 is Ready (before the transfer), so the cross-fade into seat 2 shows the card, not the offer ringing under it.
 
 ## Chapters
 
 | Time | Chapter | Proof on screen | Function ids |
 |---|---|---|---|
-| tbd | Title | Title card | |
-| tbd | 1 Move the call | "Away: Break", Ready, a "Voice call offer" with Summary "The caller asked for a person.", Accept, Join audio, "You are on the call.", Transfer, the dialog "Transfer to another queue" with "The customer waits in the new queue. You move to wrap-up.", Specialists, "Transferred to Specialists." | DK1, DK2, AG6, DK4, DK5 |
-| tbd | 2 Coach, then take over | The call's page: Whisper to agent, "Whisper is open. Your microphone is off until you press Talk.", Talk, "You are talking to the agent only." and the whisper heard, Stop monitoring, "Take over this call", the dialog "The agent on this call goes to wrap-up and you take the call on your desk.", the call on the supervisor's desk, Join audio, "You are on the call.", Hand back to AI, Resolved and Save wrap-up, "You are offline" | SV2, SV4, SV5, DK4, DK6 |
-| tbd | Close | End card "Try it" | |
+| 0:00 | Title | Title card | |
+| 0:06 | 1 Move the call | "Away: Break", Ready, a "Voice call offer" with Summary "The caller asked for a person.", Accept, Join audio, "You are on the call.", Transfer, the dialog "Transfer to another queue" with "The customer waits in the new queue. You move to wrap-up.", Specialists, "Transferred to Specialists." | DK1, DK2, AG6, DK4, DK5 |
+| 0:54 | 2 Take the transfer | A "Voice call offer" with "Transferred from General", Accept, Join audio, "You are on the call." | DK2, DK5 |
+| 1:09 | 3 Coach, then take over | The call's page: Whisper to agent, "Whisper is open. Your microphone is off until you press Talk.", Talk, "You are talking to the agent only." and the whisper heard, Stop monitoring, "Take over this call", the dialog "The agent on this call goes to wrap-up and you take the call on your desk.", the call on the supervisor's desk, Join audio, "You are on the call.", Hand back to AI, Resolved and Save wrap-up, "You are offline" | SV2, SV4, SV5, DK4, DK6 |
+| 2:14 | Close | End card "Try it" | |
 
-Asserted off camera, never narrated: the Specialists offer reads "Transferred from General" with Trigger "Transferred" (DK2, DK5); the Specialists desk shows "A supervisor is whispering to you. The caller cannot hear it." and hears the whisper (DK8); the caller does not hear it; the jump to the desk is a router navigation (no reload); no call id is on the supervisor's screen.
+Asserted off camera, never narrated: the Specialists offer's Trigger "Transferred"; the Specialists desk shows "A supervisor is whispering to you. The caller cannot hear it." and hears the whisper (DK8); the caller does not hear it; the jump to the desk is a router navigation (no reload); no call id is on the supervisor's screen.
 
 ## Not shown
 
@@ -32,6 +33,7 @@ Asserted off camera, never narrated: the Specialists offer reads "Transferred fr
 - The Live wall row: the supervisor's page opens at the call.
 - The voices of the agent and the caller: the first desk's microphone is silent and only the supervisor's page records audio. The only voice heard is the whisper.
 - The first agent's Save wrap-up after the transfer (it is saved off camera, ADR 0090).
+- The Specialists desk's whisper banner: the seats play one after another, and that desk's seat ends before the supervisor's starts. The banner is asserted off camera.
 - The Specialists desk after the take-over: that page is not told (ADR 0098 point 7). The spec reloads it off camera.
 
 ## Owner steps before each take
@@ -69,19 +71,26 @@ cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md \
 cd .. && node scripts/check_demo_gaps.mjs $DEMO_OUT/transfer-and-coach
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/transfer-and-coach demos/transfer-and-coach/transfer-and-coach-demo.mp4 \
   --seat agent=$DEMO_OUT/transfer-and-coach/agent.webm \
+  --seat specialist=$DEMO_OUT/transfer-and-coach/specialist.webm --cut specialist=seat-specialist.. \
   --seat supervisor=$DEMO_OUT/transfer-and-coach/supervisor.webm,$DEMO_OUT/transfer-and-coach/call-audio-sup.webm
 python3 scripts/check_demo_assets.py
 ```
 
 There is no fixture dry run: the spec opens the live caller page. To do it by hand, see [GUIDE.md](GUIDE.md).
 
+## Takes
+
+| Run | Result |
+|---|---|
+| Rehearsal 1 | Failed in seat 2: "You are on the call." also matched the caption. The locator is now scoped to the desk |
+| Rehearsal 2 | Passed, 2:20, 1.6 MB muxed with `--cut specialist=seat-specialist..`. Gaps ok (smallest 1.10 s; 3.3 s before the offer, 5.6 s while the whisper plays). Agent 2 accepted with 8 s of ring left. The cross-fade into seat 2 showed the offer ringing before the card |
+| Take 1 | Failed, not a product defect: the kept card, drawn before agent 2 went Ready, took the Ready click. The card is now drawn after Ready |
+
+Proven live in rehearsal 2: the voice transfer (dialog, `desk-wrapup-transferred`, "Transferred from General", Trigger "Transferred"), agent 2's seat cut by cue, the whisper heard by agent 2 and not by the caller, the voice take-over with Join audio inside the 20 s grace, seat 1's late marker and the silent microphone.
+
 ## Unverified until a live run
 
-- The transfer on a live voice call: the dialog, `desk-wrapup-transferred` and the Specialists offer text (C5 in `demos/demo.md` is "unverified live"; the old j3 ran it only against fixtures).
-- A voice take-over and the taker's Join audio inside the 20 s grace. j4 took over a chat only.
-- Seat 1 takes its sync marker late (a black flash once the call is queued); the mux cuts the footage before it. The kit supports this but no recorded demo has used it.
-- The silent microphone on the first desk (spec-local `SILENT_MIC`, in place of the fake device's beep).
-- Real clip lengths, so the timing checks and the 2.5 minute estimate.
+- The kept seat 2 card drawn after agent 2's Ready (the fix after take 1).
 
 ## Source
 

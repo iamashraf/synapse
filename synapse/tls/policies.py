@@ -69,6 +69,7 @@ CALLSTATE = _table({
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/locks": {"console"},
+    "POST /staff/customers/ref": {"console"},  # the ref store: its audit rows and the audit page's resolve (audit.read)
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},  # the observer service writes a fixed-enum signal, an intervention code and a verdict
     "POST /calls/{call_id}/interventions": {"observer"},

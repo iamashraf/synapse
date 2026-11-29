@@ -15,7 +15,7 @@ def db():
 
 def test_ref_shape_is_letters_only_and_random():
     a, b = refs.new_ref(), refs.new_ref()
-    assert re.fullmatch(r"cus_[a-z]{28}", a) and a != b
+    assert re.fullmatch(r"cus_[bcdfghjklmnpqrstvwxz]{30}", a) and a != b
     assert refs.is_ref(a) and not refs.is_ref("C1001") and not refs.is_ref(None)
 
 
@@ -43,4 +43,4 @@ def test_erase_tombstones_the_mapping_and_mints_a_fresh_ref():
     assert refs.resolve(c, old) == {"ref": old, "customer_id": None, "display_name": None, "status": "erased"}
     new = refs.ref_of(c, "C1001")
     assert refs.is_ref(new) and new != old
-    assert refs.resolve(c, "cus_" + "a" * 28) is None
+    assert refs.resolve(c, "cus_" + "a" * 30) is None

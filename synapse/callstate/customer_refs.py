@@ -1,4 +1,4 @@
-"""The customer reference store: the one place that maps an opaque ref (cus_ + 28 random letters) to the readable bank id.
+"""The customer reference store: the one place that maps an opaque ref (cus_ + 30 random consonants) to the readable bank id.
 
 Audit rows and the chain carry the ref. Erasing tombstones the mapping (id and name cleared), so those rows no longer lead to
 a person. Refs are random, never derived from the id: an HMAC of the id could be recomputed by anyone holding the key.
@@ -7,10 +7,10 @@ Every function runs in the caller's transaction and lock."""
 import re
 import secrets
 import sqlite3
-import string
 import time
 
-REF = re.compile(r"cus_[a-z]{28}")  # about 131 random bits
+REF = re.compile(r"cus_[a-z]{30}")
+CONSONANTS = "bcdfghjklmnpqrstvwxz"  # no vowels (and no y): a random ref never spells a word; 30 of 20 letters is about 130 bits
 DDL = ("CREATE TABLE IF NOT EXISTS customer_refs(ref TEXT PRIMARY KEY, customer_id TEXT, display_name TEXT, "
        "created_at REAL NOT NULL, status TEXT NOT NULL DEFAULT 'active', erased_at REAL)")
 ACTIVE = "CREATE UNIQUE INDEX IF NOT EXISTS customer_refs_active ON customer_refs(customer_id) WHERE status='active'"
@@ -22,7 +22,7 @@ def create_table(db: sqlite3.Connection) -> None:
 
 
 def new_ref() -> str:
-    return "cus_" + "".join(secrets.choice(string.ascii_lowercase) for _ in range(28))
+    return "cus_" + "".join(secrets.choice(CONSONANTS) for _ in range(30))
 
 
 def is_ref(v) -> bool:

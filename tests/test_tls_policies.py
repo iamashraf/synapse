@@ -57,6 +57,7 @@ CALLSTATE = {
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/locks": {"console"},  # the lock page's read: staff only, never a customer route
+    "POST /staff/customers/ref": {"console"},  # the ref store's lookup: staff only
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},
     "POST /calls/{call_id}/interventions": {"observer"},

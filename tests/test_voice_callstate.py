@@ -12,6 +12,7 @@ from peer import Peer
 
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
+from synapse.callstate import customer_refs as refs
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
@@ -829,8 +830,9 @@ def test_pin_unlock_of_an_unknown_a_not_locked_or_a_decayed_customer_answers_ali
     w.t += 86400
     assert console.post("/admin/customers/C1001/pin_unlock").json() == {"unlocked": False}  # the lock already ended
     rows = [(r["outcome"], r["reason"], r["customer_id"], r.get("customer_class")) for r in audit(env) if r["action"] == "pin_unlock"]
-    assert rows == [("refused", "was not locked", "C**01", None), ("refused", "was not locked", None, "unknown"),
-                    ("refused", "was not locked", "C**01", None)]  # a typed id: the tail, or nothing when no customer has it
+    ref = refs.ref_of(env.app.state.bank, "C1001")
+    assert rows == [("refused", "was not locked", ref, None), ("refused", "was not locked", None, "unknown"),
+                    ("refused", "was not locked", ref, None)]  # a typed id: its opaque ref, or nothing when no customer has it
     assert "C9999" not in env.audit_path.read_text()
 
 

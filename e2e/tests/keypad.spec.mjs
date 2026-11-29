@@ -32,7 +32,8 @@ test('keypad: wrong PIN refused, right PIN verified, hang-up ends the call, no s
         const r = await keypadVerify(page, c);
         expect(r).toEqual({ verified: true, refused: false, cleared: true });
         const v = rowsOf(call.call_id, 'verify');
-        expect(v.at(-1)).toMatchObject({ outcome: 'allowed', customer_id: c.id });
+        expect(v.at(-1)).toMatchObject({ outcome: 'allowed' });
+        expect(v.at(-1).customer_id).toMatch(/^cus_[a-z]{30}$/); // the opaque ref, never the bank id
         expect(v.some((x) => x.reason === 'account locked')).toBe(false);
       });
 
@@ -43,7 +44,7 @@ test('keypad: wrong PIN refused, right PIN verified, hang-up ends the call, no s
         expect(v.map((x) => `${x.outcome} ${x.reason}`)).toEqual(['refused bad credentials', 'allowed ', 'refused bad credentials']);
         // the service keeps the call verified (a refusal never changes the call's state: the row still names the customer)
         // and counts the failure; the next right PIN resets the count, so this test leaves 1 failure behind
-        expect(v.at(-1).customer_id).toBe(c.id);
+        expect(v.at(-1).customer_id).toBe(v.at(-2).customer_id); // the same customer's ref
         expect(v.some((x) => x.reason === 'account locked')).toBe(false);
       });
 

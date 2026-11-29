@@ -8,6 +8,8 @@ from tests.test_staff_take_over import take
 
 import pytest
 
+from synapse.callstate.customer_refs import ref_of
+
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
@@ -104,7 +106,7 @@ def test_a_supervisor_cannot_unlock_a_customer_whose_call_they_handled(w):
     assert (r.status_code, r.json()["error"]["code"]) == (403, "separation_of_duties")
     assert w.app.state.store.conn.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0] == 3  # still locked
     row = [x for x in w.rows() if x["action"] == "pin_unlock"][-1]
-    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", "C**01")
+    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", ref_of(w.app.state.bank, "C1001"))
     assert unlock(w, "bob").json() == {"unlocked": True}  # another supervisor may
 
 
@@ -170,7 +172,7 @@ def test_the_supervisor_who_took_the_lockout_call_cannot_unlock_that_customer(w)
     r = unlock(w, "sue")
     assert (r.status_code, r.json()["error"]["code"]) == (403, "separation_of_duties")
     row = [x for x in w.rows() if x["action"] == "pin_unlock"][-1]
-    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", "C**01")
+    assert (row["outcome"], row["reason"], row["customer_id"]) == ("refused", "own call unlock refused", ref_of(w.app.state.bank, "C1001"))
     assert unlock(w, "sue", kind="dob").json()["error"]["code"] == "separation_of_duties"
     assert unlock(w, "bob").json() == {"unlocked": True}  # another supervisor may
 

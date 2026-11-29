@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from flow_registry_fixtures import v002_flows
 from synapse.callstate import policy
+from synapse.callstate.customer_refs import ref_of
 from synapse.callstate.app import FLOW_ROUTES, INTERNAL_ROUTES, create_app
 from synapse.flow.catalogue import DEFAULT
 
@@ -624,7 +625,7 @@ def test_a_hold_is_204_with_exactly_one_audit_row(env, code):
     r = hold(c, call, {"reason": code})
     assert r.status_code == 204 and r.content == b""
     (row,) = hold_rows(tmp)
-    assert row == {"ts": row["ts"], "call_id": call["call_id"], "customer_id": "C1001", "action": "flow",
+    assert row == {"ts": row["ts"], "call_id": call["call_id"], "customer_id": ref_of(app.state.bank, "C1001"), "action": "flow",
                    "outcome": "hold", "reason": code, "trace_id": None}  # no tracer in this fixture
 
 

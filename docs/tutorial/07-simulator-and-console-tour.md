@@ -38,7 +38,21 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 
 ## Tools
 
-An admin moves a custom tool one step at a time: draft, approved, canary, active. The admin who drafted a tool cannot approve, canary or activate it, or set its canary share (ADR 0140). Another admin must, and the Tools page says so on that row. A refused step writes one audit row (`tools.approve`, `refused`, `own_tool_move`). The superuser has no tools permission.
+An admin moves a custom tool one step at a time: draft, approved, canary, active. The same admin may do every step (ADR 0154). The canary is the control, and every step writes an audit row. The superuser has no tools permission.
+
+## Workflows
+
+Workflows (`/workflows`) lists everything the studio holds: tools, guardrails, policies, templates, specialists, flows and line bindings. A draft comes from a Builder chat Accept. Each object moves the same way, and one admin may do every step (ADR 0154):
+
+1. Test the draft. The validators run, and a flow is walked over every edge.
+2. Publish. This makes an immutable version.
+3. Run the gate on that version. The checks are code: validator, flow walk, locks, and the effect on active specialists. Model evals show as "Not run".
+4. Promote to test. This needs a passed gate.
+5. Promote to live. This needs the version in test and a gate that is still current. For a specialist, the impact list must be opened first.
+
+Roll back makes a new version from an older one, and that version goes through the gate again. Promote to live, roll back, retire and the kill switch ask for your password again (step-up, 5 minutes). A supervisor may read and disable only. The History table lists each step with who did it, when, and on which version.
+
+"Live" is studio state today. Calls do not use studio versions yet.
 
 ## Privacy page
 

@@ -6,6 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
+import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureDecide } from './approvals';
 import { fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
@@ -90,6 +91,13 @@ const refuseReasons = (name: string, version: string, use: 'publish' | 'bind'): 
 /** An assistant fixture outcome as a reply. */
 const assistantReply = (outcome: ReturnType<typeof assistantFixture.create>): Reply =>
   outcome.ok ? { status: outcome.status, body: outcome.body } : failure(outcome.error.status, outcome.error.code, outcome.error.message);
+
+/** An approvals fixture outcome as a reply, with the contract's error body. */
+const outcomeReply = ({ status, body, code }: { readonly status: number; readonly body?: unknown; readonly code?: string }): Reply =>
+  code === undefined ? { status, body } : failure(status, code, 'The request conflicts with the current state.');
+
+/** call-state's staff user: the console login name, lower-cased (review_routes.py who()). */
+const staffName = () => fixtureUsers[getFixtureUser()].name.toLowerCase();
 
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
@@ -268,6 +276,10 @@ const routes: readonly Route[] = [
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
+  route('GET', '/api/approvals', ({ empty }) => ({ status: 200, body: empty ? { approvals: [], server_time: Date.now() / 1000 } : fixtureApprovalList() }), 'approvals.decide'),
+  route('POST', '/api/approvals/{rid}/claim', ({ params, body }) => outcomeReply(fixtureClaim(params['rid'] ?? '', body, staffName())), 'approvals.decide'),
+  route('POST', '/api/approvals/{rid}/decide', ({ params, body }) => outcomeReply(fixtureDecide(params['rid'] ?? '', body, staffName())), 'approvals.decide'),
+  route('POST', '/api/calls/{id}/coach', ({ params, body }) => outcomeReply(fixtureCoach(params['id'] ?? '', body)), 'calls.coach'),
 ];
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

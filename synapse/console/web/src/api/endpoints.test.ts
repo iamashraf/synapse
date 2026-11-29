@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assistantRoutes, endpoints, foundationRoutes, monitorRoutes, retrievalRoutes, routeCatalogue } from './endpoints';
+import { assistantRoutes, endpoints, foundationRoutes, hitlRoutes, monitorRoutes, retrievalRoutes, routeCatalogue } from './endpoints';
 
 const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
 
@@ -19,7 +19,7 @@ describe('endpoints', () => {
   });
 
   it('puts every modelled endpoint in the contract or in foundationRoutes, with the same method and path', () => {
-    const known = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes, ...monitorRoutes].map(label);
+    const known = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes, ...monitorRoutes, ...hitlRoutes].map(label);
     for (const endpoint of Object.values(endpoints)) {
       expect(known, `${label(endpoint)} is in neither list`).toContain(label(endpoint));
     }
@@ -38,10 +38,20 @@ describe('endpoints', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('uses an approvals or coach endpoint only in features/approvals, features/alerts and tests', () => {
+    const hitl = Object.entries(endpoints).filter(([, endpoint]) => hitlRoutes.some((route) => label(route) === label(endpoint))).map(([name]) => name);
+    expect(hitl).toHaveLength(4);
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/approvals|features\/alerts)\//.test(path))
+      .filter(([, text]) => hitl.some((name) => new RegExp(`endpoints\\.${name}\\b`).test(text)))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
   it('has unique keys and no duplicate routes', () => {
     const keys = Object.values(endpoints).map((endpoint) => endpoint.key);
     expect(new Set(keys).size).toBe(keys.length);
-    const routes = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes, ...monitorRoutes].map(label);
+    const routes = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes, ...monitorRoutes, ...hitlRoutes].map(label);
     expect(new Set(routes).size).toBe(routes.length);
   });
 

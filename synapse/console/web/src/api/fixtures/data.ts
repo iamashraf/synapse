@@ -22,6 +22,7 @@ const statesNav = nav('states', 'Panel states', 'Tools', '/states', 'layers');
 // Entries follow the personas mockup: sections My work, Monitor, Set up, People.
 const deskNav = nav('desk', 'Desk', 'My work', '/desk', 'headset');
 const myCallsNav = nav('history', 'My calls', 'My work', '/desk/calls', 'history');
+const approvalsNav = nav('approvals', 'Approvals', 'My work', '/approvals', 'flag');
 const wallNav = nav('wall', 'Live wall', 'Monitor', '/wall', 'activity');
 const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
 const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
@@ -43,11 +44,11 @@ const privacyNav = nav('privacy', 'Privacy', 'People', '/admin/privacy', 'list')
 const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
-const agentPermissions = ['calls.read', 'desk.handle'];
-const supervisorPermissions = ['calls.read', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'cost.read', 'audit.read'];
+const agentPermissions = ['calls.read', 'desk.handle', 'approvals.decide'];
+const supervisorPermissions = ['calls.read', 'approvals.decide', 'calls.coach', 'calls.watch', 'calls.monitor', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read', 'cost.read', 'audit.read'];
 const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'document.read', 'document.approve'];
 
-const supervisorNav = [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav];
+const supervisorNav = [approvalsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav];
 const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav];
 const tail = [statesNav, settingsNav];
 const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
@@ -63,13 +64,13 @@ const person = (id: string, name: string, roles: readonly Role[], permissions: r
 });
 
 export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
-  agent: person('u-agent-1', 'Ava Agent', ['agent'], agentPermissions, [deskNav, myCallsNav]),
+  agent: person('u-agent-1', 'Ava Agent', ['agent'], agentPermissions, [deskNav, myCallsNav, approvalsNav]),
   supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav]),
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
-    [wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav, peopleNav]),
+    [approvalsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav, peopleNav]),
   'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle'],
-    [deskNav, myCallsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav]),
+    [deskNav, myCallsNav, approvalsNav, wallNav, queueNav, alertsNav, auditNav, costNav, qualityNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav]),
   superuser: person('u-su-1', 'Sam Superuser', ['superuser'], ['flows.read', 'lines.read', 'users.read', 'users.manage', 'audit.read', 'erasure.run'],
     [auditNav, overviewNav, agentsNav, flowsNav, linesNav, simulatorNav, privacyNav, peopleNav]),
 };

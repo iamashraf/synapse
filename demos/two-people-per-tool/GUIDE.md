@@ -41,7 +41,7 @@ The Tools page has no draft form. Use the console API from the signed-in browser
 7. In window two, sign in as `demo-admin-2` and open http://127.0.0.1:8900/tools. Expect the same row in Draft, with **Approve** on.
 8. Press **Approve**. Expect the dialog "Approve My tool 1?" with "My tool 1 will move from draft to approved. It can then go to canary. Callers still cannot use it. This is recorded in the audit log." Press **Approve My tool 1**.
 9. Expect "My tool 1 is now approved. The change is recorded in the audit log." and the row's state **Approved**.
-10. Press **Details**. Expect `tools.approve` `success` `ok` with an actor id different from the refused row's (in the take: 7, and 6 for the refused row).
+10. Press **Details**. Expect `tools.approve` `success` `ok` with an actor id different from the refused row's.
 
 ## Reset
 

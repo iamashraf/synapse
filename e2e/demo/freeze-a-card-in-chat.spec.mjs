@@ -1,8 +1,9 @@
 // Demo freeze-a-card-in-chat: narrated, two seats. The customer verifies in chat (ID, date of birth, one-time code), hears the freeze read back,
 // says yes and the card is frozen; the supervisor then reads the call page: tier, Account actions and Refused attempts.
 // Built from j1 (git show 85d2e387:e2e/demo/j1-lost-card-chat.spec.mjs), whose selectors ran in one live take. Storyboard: demos/freeze-a-card-in-chat/README.md.
-// FREEZES the persona's card (the bank has no unfreeze). Refuses without DEMO_CONFIRM=1. Before each take: erase, then reseed (demos/reseed-demo-callers.md),
-// and make the clips (scripts/demo_narration.sh freeze-a-card-in-chat).
+// FREEZES the persona's card (the bank has no unfreeze). Refuses without DEMO_CONFIRM=1. Persona: Dee Demo (C2004), a fresh caller added once by
+// `scripts/demo_reseed.sh add-callers`, so no erase or reseed comes first; the take uses her card up (back only by `demo_reseed.sh all`, demos/reseed-demo-callers.md).
+// Retake spare: DEMO_PERSONA='Cy Demo' (C2003) after an erase and reseed. Make the clips first (scripts/demo_narration.sh freeze-a-card-in-chat).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/freeze-a-card-in-chat.spec.mjs
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 runs the supervisor chapter only, on a fixture call (the customer page is never opened).
 // Persona values are read at run time from the seeded callers file; nothing is hard-coded or logged.
@@ -15,7 +16,7 @@ import { pause, demoTag, clearPointer, caption } from './ui.mjs';
 const ID = 'freeze-a-card-in-chat';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Cy Demo'; // not Ana Demo (C2001): her voiceprint is kept for the call demos
+const PERSONA = process.env.DEMO_PERSONA ?? 'Dee Demo'; // C2004, one debit card (plan CX01); not Ana Demo (C2001): her voiceprint is kept for the call demos
 const TOPIC_TEXT = 'I lost my debit card.', YES = 'Yes, freeze it.';
 
 // seed-callers.env rows are `key<TAB>name<TAB>value`; returns the persona's id and date of birth (never printed)
@@ -202,7 +203,7 @@ test(`${ID} verify in chat, read-back, yes, card frozen; the supervisor reads ac
         const asked = await bots.count();
         await typed('yes', composer, '#msg', YES, { hold: 400 }); // sent only after the line, so the reply lands on its own line
         const done = await lastMatching(/\b(is|been|now) frozen|already|sorry|can't tell|haven't|not frozen/i, 'the freeze outcome', 120000, asked);
-        expect(done, 'reseed needed: the card was frozen by an earlier take').not.toMatch(/already/i);
+        expect(done, `${PERSONA}'s card was frozen by an earlier take: use the retake spare or reset (demos/reseed-demo-callers.md)`).not.toMatch(/already/i);
         expect(done, 'the freeze is confirmed').toMatch(/\b(is|been|now) frozen/i);
         expect(done, 'the confirmation did not time out').not.toMatch(/haven't/i);
         await kase.shot(page, '02-frozen');

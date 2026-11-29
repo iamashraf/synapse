@@ -1,0 +1,24 @@
+[
+  {"id": "cold", "text": "A customer wants to dispute a charge. The assistant can't open one, so a person takes it.", "caption": "A person handles disputes"},
+  {"id": "title", "text": "This is Dispute goes to a person. The bank, its customers and its staff are made up.", "caption": "Demo data"},
+  {"id": "seat-customer", "text": "First, the customer's screen.", "caption": "The customer's screen"},
+
+  {"id": "cust-line", "text": "The customer picks the line Dispute a charge.", "caption": "Dispute a charge"},
+  {"id": "cust-ask", "text": "They type that they want to dispute a charge on their card.", "caption": "The question"},
+  {"id": "cust-wait-ai", "text": "The assistant reads it and passes the chat on.", "caption": "The assistant passes it on"},
+  {"id": "cust-queued-line", "text": "It says it will get a member of the team.", "caption": "A member of the team"},
+  {"id": "cust-queued", "text": "The page says Waiting for a person.", "caption": "Waiting for a person"},
+
+  {"id": "seat-desk", "text": "Now the staff member's desk, with the same chat.", "caption": "The agent desk"},
+  {"id": "away", "text": "The desk is Away, so the chat waited.", "caption": "Away: Break"},
+  {"id": "ready", "text": "The staff member presses Ready.", "caption": "Ready"},
+  {"id": "offer-why", "text": "The offer shows why, as a short code.", "caption": "Why"},
+  {"id": "offer-summary", "text": "The summary is a fixed sentence, not the customer's words.", "caption": "Summary"},
+  {"id": "accept", "text": "The staff member presses Accept.", "caption": "Accept"},
+  {"id": "transcript", "text": "The transcript shows the customer's question. Sensitive values are hidden.", "caption": "The chat so far"},
+  {"id": "reply", "text": "The staff member types a reply, then presses Send.", "caption": "A reply"},
+  {"id": "hand-back", "text": "When done, they press Hand back to AI.", "caption": "Hand back to AI"},
+  {"id": "wrapup", "text": "The wrap-up asks How did it end. Resolved, then Save wrap-up.", "caption": "How did it end: Resolved"},
+
+  {"id": "next", "text": "To try it, pick Dispute a charge on the help page. Then sign in to the console as an agent.", "caption": "Try it: Desk in the console"}
+]

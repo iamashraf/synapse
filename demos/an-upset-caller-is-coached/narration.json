@@ -1,0 +1,13 @@
+[
+  {"id": "cold-1", "text": "When a caller gets upset, an observer scores the mood and records a coach intervention.", "caption": "Upset caller, scored"},
+  {"id": "title", "text": "This is An upset caller is coached. The voices are synthetic and the bank is made up.", "caption": "Demo data"},
+  {"id": "sup-seat", "text": "A supervisor opens the call page of a test call.", "caption": "The call page"},
+  {"id": "caller-fee", "text": "The caller says they were charged a fee again.", "caption": "Charged again"},
+  {"id": "caller-fed-up", "text": "Then they say they are fed up.", "caption": "Fed up"},
+  {"id": "ai-reply", "text": "Here is the assistant's reply on the transcript.", "caption": "The reply"},
+  {"id": "lf-seat", "text": "Now the same call in Langfuse, where the observer's scores are kept.", "caption": "Langfuse: this call"},
+  {"id": "lf-sentiment", "text": "This score is the observer's reading of the caller's mood.", "caption": "observer.sentiment"},
+  {"id": "lf-value", "text": "It reads upset, not calm.", "caption": "Not calm"},
+  {"id": "lf-coach", "text": "This one records a coach intervention for the assistant.", "caption": "A coach intervention"},
+  {"id": "limits", "text": "An upset caller is scored, and a coach intervention is recorded. The note's words are not shown.", "caption": "Scored and coached"}
+]

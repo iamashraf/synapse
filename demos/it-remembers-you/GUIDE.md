@@ -4,9 +4,9 @@ You tell the bank a preference in one verified chat, then a later verified chat 
 
 ## Before you start
 
-- Login: the supervisor role from `secrets/demo-roster.md`. The customer is Ana Demo; her Customer ID and date of birth are in `.secrets/demo/seed-callers.env`.
+- Login: the supervisor role from `secrets/demo-roster.md`. The customer is Fay Demo (C2006); her Customer ID and date of birth are in `.secrets/demo/seed-callers.env`.
 - Addresses: customer page http://help.localhost:8901/, console http://127.0.0.1:8900/ ([demo.md, Addresses](../demo.md#addresses)).
-- Ana Demo must not have been erased in the last hour, and must hold no memory yet (see the README, take order).
+- Fay Demo must not have been erased in the last hour, and must hold no memory yet (see the README, owner steps).
 
 ## Steps
 
@@ -27,4 +27,4 @@ You tell the bank a preference in one verified chat, then a later verified chat 
 
 ## Reset
 
-A superuser (the owner) erases Ana Demo on `/admin/privacy`, then runs `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` ([reseed](../reseed-demo-callers.md)). Until then every verified chat as Ana Demo can recall large print. After the erase, wait an hour before trying again.
+A superuser (the owner) erases Fay Demo on `/admin/privacy`, then runs `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all` ([reseed](../reseed-demo-callers.md)). Until then every verified chat as Fay Demo can recall large print. After the erase, wait an hour before trying again.

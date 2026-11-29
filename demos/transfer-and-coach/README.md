@@ -1,8 +1,8 @@
 # Transfer and coach
 
-> Status: recorded 2026-11-28 (rec-b4): take 2, 2:56, 1.8 MB, after rehearsal 3. See Takes.
+> Status: not recorded. The spec and narration are written; earlier takes were deleted and the demo is re-recorded with a new narrator voice and audio encoding. Times are filled in after the first accepted take.
 
-One phone call moves between people. An agent takes it and transfers it to the Specialists queue. A Specialists agent picks it up, the supervisor whispers to that agent, then takes the call over on their own desk and hands it back to the assistant. 2:56 (30 lines), narrated, three screens in turn: the first agent's desk, the Specialists agent's desk, then the supervisor's console.
+One phone call moves between people. An agent takes it and transfers it to the Specialists queue. A Specialists agent picks it up, the supervisor whispers to that agent, then takes the call over on their own desk and hands it back to the assistant. 30 lines, narrated, three screens in turn: the first agent's desk, the Specialists agent's desk, then the supervisor's console.
 
 ## Seats
 
@@ -19,11 +19,11 @@ One phone call moves between people. An agent takes it and transfers it to the S
 
 | Time | Chapter | Proof on screen | Function ids |
 |---|---|---|---|
-| 0:00 | Title | Title card | |
-| 0:08 | 1 Move the call | "Away: Break", Ready, a "Voice call offer" with Summary "The caller asked for a person.", Accept, Join audio, "You are on the call.", Transfer, the dialog "Transfer to another queue" with "The customer waits in the new queue. You move to wrap-up.", Specialists, "Transferred to Specialists." | DK1, DK2, AG6, DK4, DK5 |
-| 1:06 | 2 Take the transfer | A "Voice call offer" with "Transferred from General", Accept, Join audio, "You are on the call." | DK2, DK5 |
-| 1:23 | 3 Coach, then take over | The call's page: Whisper to agent, "Whisper is open. Your microphone is off until you press Talk.", Talk, "You are talking to the agent only." and the whisper heard, Stop monitoring, "Take over this call", the dialog "The agent on this call goes to wrap-up and you take the call on your desk.", the call on the supervisor's desk, Join audio, "You are on the call.", Hand back to AI, Resolved and Save wrap-up, "You are offline" | SV2, SV4, SV5, DK4, DK6 |
-| 2:47 | Close | End card "Try it" | |
+| tbd | Title | Title card | |
+| tbd | 1 Move the call | "Away: Break", Ready, a "Voice call offer" with Summary "The caller asked for a person.", Accept, Join audio, "You are on the call.", Transfer, the dialog "Transfer to another queue" with "The customer waits in the new queue. You move to wrap-up.", Specialists, "Transferred to Specialists." | DK1, DK2, AG6, DK4, DK5 |
+| tbd | 2 Take the transfer | A "Voice call offer" with "Transferred from General", Accept, Join audio, "You are on the call." | DK2, DK5 |
+| tbd | 3 Coach, then take over | The call's page: Whisper to agent, "Whisper is open. Your microphone is off until you press Talk.", Talk, "You are talking to the agent only." and the whisper heard, Stop monitoring, "Take over this call", the dialog "The agent on this call goes to wrap-up and you take the call on your desk.", the call on the supervisor's desk, Join audio, "You are on the call.", Hand back to AI, Resolved and Save wrap-up, "You are offline" | SV2, SV4, SV5, DK4, DK6 |
+| tbd | Close | End card "Try it" | |
 
 Asserted off camera, never narrated: the Specialists offer's Trigger "Transferred"; the Specialists desk shows "A supervisor is whispering to you. The caller cannot hear it." and hears the whisper (DK8); the caller does not hear it; the jump to the desk is a router navigation (no reload); no call id is on the supervisor's screen.
 
@@ -82,13 +82,7 @@ There is no fixture dry run: the spec opens the live caller page. To do it by ha
 
 | Run | Result |
 |---|---|
-| Rehearsal 1 | Failed in seat 2: "You are on the call." also matched the caption. The locator is now scoped to the desk |
-| Rehearsal 2 | Passed, 2:20, 1.6 MB muxed with `--cut specialist=seat-specialist..`. Gaps ok (smallest 1.10 s; 3.3 s before the offer, 5.6 s while the whisper plays). Agent 2 accepted with 8 s of ring left. The cross-fade into seat 2 showed the offer ringing before the card |
-| Take 1 | Failed, not a product defect: the kept card, drawn before agent 2 went Ready, took the Ready click. The card is now drawn after Ready |
-| Rehearsal 3 (rec-b4) | First refused before any call: with new narrator clips the transfer to agent 2's Accept needed 20.9 s of a 20 s ring. Three lines were cut (`transfer-pick`, `transferred`, `seat-specialist`), now 17.5 s. Then passed, 2:56. The cross-fade into seat 2 shows the kept card |
-| Take 2 (rec-b4) | Accepted, 2:56, 1.8 MB. Gaps ok (smallest 1.11 s; 5.6 s while the whisper plays). Speech-to-text of the published audio matches the narration and the whisper |
-
-Proven live in rehearsal 2, and again in take 2 (with the kept seat 2 card drawn after Ready): the voice transfer (dialog, `desk-wrapup-transferred`, "Transferred from General", Trigger "Transferred"), agent 2's seat cut by cue, the whisper heard by agent 2 and not by the caller, the voice take-over with Join audio inside the 20 s grace, seat 1's late marker and the silent microphone.
+| None | Not recorded yet. |
 
 ## Source
 

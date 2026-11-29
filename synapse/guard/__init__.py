@@ -93,6 +93,7 @@ def mask_output(text: str) -> str:
 def mask_speech(text: str) -> str:
     """The form for speech: `*` would be read aloud, so a number becomes "ending" and its last four digits as words,
     a PIN loses its digits, and internal ids are removed."""
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")  # a zero-width space must not split a number
     text = patterns.PIN.sub(lambda m: m.group(1), text)
     text = patterns.NUMBER.sub(lambda m: "ending " + patterns.say_digits(re.sub(r"\D", "", m.group(0))[-4:]), text)
     text = patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
@@ -106,11 +107,16 @@ _TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
 _B, _E = r"(?<![^\W_])", r"(?![^\W_])"  # word edges where "_" also counts as an edge ("four_eight")
 _REPEAT = rf"{_B}(?:double|triple)[\s-]+(?:\d{_E}|{_ONES}{_E})"  # "double four" is two digits, "triple 7" three
 _ITEM = rf"(?:{_REPEAT}|\d+|{_B}(?:{_TEENS}|{_TENS}(?:[\s-]+{_ONES})?|{_ONES}){_E})"
-# Items join on any mix of the plain separators; on one other non-alphanumeric character, spaces around it allowed
-# ("4_8_2_1", "4 | 8 | 2 | 1"); or on a colon between single digits ("4:8:2:1", while "12:30" and "9:05" stay readable).
-# The padded form is atomic and every alternative scans its whitespace at most twice, so matching stays linear.
-_SEP = rf"(?:(?>\s*(?:[^\w\s,./:-]|_)\s*)|[\s,.\-/]+|(?<=(?<!\d)\d):(?=\d(?!\d)))"
+_MARK = r"\[number withheld\]"
+# Items join on any run of non-alphanumeric characters, in any mix and length ("4;;8", "4 - ; 8", "4__8", "(4)(8)", "4 😀 8",
+# newlines included), except a run of only colons and spaces ("12:30", "9:05", "Option 1: 250" stay readable), which joins
+# single digits only ("4:8:2:1", "4 : 8"). The run is atomic and never eats the start of a withheld marker, so matching stays linear.
+_SEP = (rf"(?:(?<=(?<!\d)\d)\s*+:\s*+(?=\d(?!\d))"
+        rf"|(?!\s*+:[\s:]*+[\w\[])(?>(?:(?!{_MARK})[^\w]|_)+))")
 _RUN = re.compile(rf"(?i){_ITEM}(?:{_SEP}{_ITEM})*")
+# The final pass: a marker an earlier pass left (a bare line, a cued line) joins the run, so the short tail of a split PIN
+# on the next line ("my pin is 4 ;\n; 8 2 1", "4 8\n2\n1") is not left readable.
+_MARK_RUN = re.compile(rf"(?i)(?:{_ITEM}|{_MARK})(?:{_SEP}(?:{_ITEM}|{_MARK}))*")
 _ITEM_RE = re.compile(rf"(?i){_ITEM}")
 _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
@@ -143,7 +149,7 @@ _DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-
 _DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
 _BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
-_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
+_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:(?>(?:(?!{_MARK})[^\w]|_)+)(?:and\s+)?{_CUED_ITEM})*")  # any separator run, as _SEP
 
 
 # A date of birth: a month name beside a day and a year, the year in any form ("14 March 88", "the fourteenth of March eighty eight",
@@ -176,9 +182,10 @@ def _weight(item: str) -> int:
 
 def _normalise(text: str) -> str:
     text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
-    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space
-    return "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
-                   for c in text)
+    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space, and a
+    # digit of any script (Arabic-Indic, Devanagari: NFKC keeps them) its ASCII digit
+    return "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs"
+                   else str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
 
 
 # "card" and "code" are weak cues: only a run right after them, past a closed list of linking words, is a secret
@@ -213,12 +220,12 @@ _ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|re
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
-    The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
-    zero-width spaces removed). Then every run of digits and number words (zero to nine, "oh", ten to ninety-nine)
-    joined by whitespace, commas, dots, hyphens or slashes, in any mix, or by one other non-alphanumeric character with
-    optional spaces around it ("4_8_2_1", "4 | 8 | 2 | 1", "four_eight"), or by a colon between single digits ("4:8:2:1";
-    "12:30" stays readable), is replaced by `[number withheld]` when it
-    stands for 4 or more digits ("4, 8, 2, 1", "48 twenty-one", "one one one 1", "1.1.1.1", digits on two lines).
+    The text is normalised first (NFKC, so fullwidth digits become ASCII; a digit of any other script, such as Arabic-Indic,
+    folded to ASCII; format characters such as zero-width spaces removed). Then every run of digits and number words (zero
+    to nine, "oh", ten to ninety-nine) joined by any run of non-alphanumeric characters in any mix ("4;;8", "4 - ; 8",
+    "4_8_2_1", "four_eight", newlines too), or by a colon between single digits ("4:8:2:1"; "12:30" and "Option 1: 250"
+    stay readable), is replaced by `[number withheld]` when it stands for 4 or more digits ("4, 8, 2, 1", "48 twenty-one",
+    "one one one 1", "1.1.1.1", digits on two lines). A marker an earlier rule left joins the run, so no short tail survives.
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
@@ -275,16 +282,26 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     text = _DATE.sub(date, text)
     text = "\n".join(_DAYMONTH.sub("[number withheld]", l) if dates or _BIRTH.search(l) else l for l in text.split("\n"))  # what _DATE left: no year
     index(text)
+
+    def joined(inner):  # a run holding a marker withholds every line of it, the line breaks kept; markers alone stay as they are
+        def final(m):
+            if "[number withheld]" not in m.group():
+                return inner(m)
+            if not _ITEM_RE.search(m.group()):
+                return m.group()
+            return "\n".join("[number withheld]" if "[number withheld]" in seg or _ITEM_RE.search(seg) else ""
+                             for seg in m.group().split("\n"))
+        return final
     if not years:
-        return _RUN.sub(mask, text)
-    near = [bool(_NEAR_CUE.search(line)) for line in text.split("\n")]  # once per line: the pass stays linear
+        return _MARK_RUN.sub(joined(mask), text)
+    near =[bool(_NEAR_CUE.search(line)) for line in text.split("\n")]  # once per line: the pass stays linear
 
     def year_or_mask(m):  # only the final pass: a cued line ("PIN 2025", "code 2025") lost its numbers above
         i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
         alone = not (a and (text[a - 1].isalnum() or text[a - 1] == "_")) and not (b < len(text) and (text[b].isalnum() or text[b] == "_"))
         plain = alone and _PLAIN_YEAR.fullmatch(m.group()) and not facts[i][1] and not near[i] and not _ID_WORD.search(text, max(0, a - 24), a)
         return m.group() if plain else mask(m)
-    return _RUN.sub(year_or_mask, text)
+    return _MARK_RUN.sub(joined(year_or_mask), text)
 
 
 _B64 = r"[A-Za-z0-9_-]"

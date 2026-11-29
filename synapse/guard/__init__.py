@@ -149,7 +149,7 @@ _DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-
 _DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
 _BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
-_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
+_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:(?>(?:(?!{_MARK})[^\w]|_)+)(?:and\s+)?{_CUED_ITEM})*")  # any separator run, as _SEP
 
 
 # A date of birth: a month name beside a day and a year, the year in any form ("14 March 88", "the fourteenth of March eighty eight",

@@ -98,9 +98,37 @@ def test_speech_mask_sees_through_invisible_characters():
     assert "4111" not in out and "ending one one one one" in out, out
 
 
+def test_staff_document_years_path_withholds_a_split_run():
+    # mask_display(years=True): console DocMasked and the docstore title/preview
+    out = masking.mask_doc_capped("the 2025 edition; 4;;8;;2;;1\npin 4 ;\n; 8 2 1")
+    assert out.startswith("the 2025 edition; [number withheld]") and sum(c.isdigit() for c in out) == 4, out
+
+
+@pytest.mark.parametrize("text", ["4;;8;;2;;1", "card ending 4;;8;;2;;1", "my pin is 4**8**2**1", "4111;;1111;;1111;;1111",
+                                  "٤;;٨;;٢;;١"])
+def test_chat_refuses_a_split_secret(text):
+    # ADR 0092: chat_secret shares the guard's runs, so a split code, card or cued PIN is refused as the plain one is
+    from synapse.guard import chat_secret
+    assert chat_secret(text)
+
+
+@pytest.mark.parametrize("text", ["£120, £250", "12:30 works", "Option 1: 250", "I paid £12.50 then £3", "4;;8 split"])
+def test_chat_does_not_refuse_ordinary_numbers(text):
+    from synapse.guard import chat_secret
+    assert not chat_secret(text)
+
+
+# The cost of joining on any punctuation (ADR 0042 amendment): short amounts in a list now count together. Pinned.
+@pytest.mark.parametrize("text,expected", [("£120, £250", "£" + W), ("12%, 34%", W + "%"), ("(12) (34)", f"({W})"),
+                                           ('"12", "34"', f'"{W}"'), ("items [12] and [34]", "items [12] and [34]")])
+def test_cost_short_numbers_in_a_list_are_withheld(text, expected):
+    assert mask_display(text) == expected
+
+
 def test_hostile_separators_stay_linear():
     import time
-    for text in ("4" + ";" * 100_000 + "x", "4;;" * 50_000, "4 :" * 50_000 + "x", "[number withheld];" * 20_000 + "4"):
+    for text in ("4" + ";" * 100_000 + "x", "4;;" * 50_000, "4 :" * 50_000 + "x", "[number withheld];" * 20_000 + "4",
+                 "my pin is " + "4;;" * 50_000 + "x", "my pin is 4" + ";" * 100_000 + "x"):
         t = time.perf_counter()
         mask_display(text)
         assert time.perf_counter() - t < 2, text[:20]

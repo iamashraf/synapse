@@ -15,12 +15,29 @@ from synapse.tls.clients import async_transport
 from synapse.usage import UsageLedger
 
 
+log = logging.getLogger("synapse.observer")
+REPEAT_S = 300.0
+
+
+async def idle_without_prompts(error: Exception) -> None:
+    """Degraded mode: no active observer prompt, so no feed is read and no model is called. It says so every few minutes
+    instead of crash-looping, and a person promotes the prompts (docs/observer-prompts.md)."""
+    while True:
+        log.error("observer DEGRADED, no verdicts and no model calls: %s. Promote the observer prompts, then restart: "
+                  "docs/observer-prompts.md", error)
+        await asyncio.sleep(REPEAT_S)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     otel.setup("observer")
     url = os.environ["CALLSTATE_URL"]
     staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()
-    prompts = observer_prompts()
+    try:
+        prompts = observer_prompts()
+    except ValueError as e:  # no active version, or a stale one
+        await idle_without_prompts(e)
+        return
     model = LedgerModel(prompts=prompts, ledger=UsageLedger())
     engine = Engine(model, SignalOnly(CallStateControl(url, "", async_transport(url))), NoTextSink(), trace.get_tracer("synapse.observer"), prompts, guard=False)
     svc, stop = ObserverService(engine), asyncio.Event()

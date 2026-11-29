@@ -53,7 +53,8 @@ def _ended_key(call: dict) -> float:
 
 def memory_counts(rec) -> dict | None:
     """What memory gave this call, as counts only: recalled facts and earlier calls with an item left pending. None: nothing."""
-    return {"facts": rec.recalled_facts, "open_items": rec.recalled_open} if rec.recalled_facts or rec.recalled_open else None
+    facts, open_items = getattr(rec, "recalled_facts", 0), getattr(rec, "recalled_open", 0)  # getattr: a test double has no counts
+    return {"facts": facts, "open_items": open_items} if facts or open_items else None
 
 
 def router(ctx: Ctx) -> APIRouter:

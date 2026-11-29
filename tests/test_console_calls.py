@@ -12,7 +12,7 @@ from synapse.console.callstate_client import CallStateDown, HttpCallState
 
 ITEM = {"id", "channel", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
         "trace_id", "can"}
-DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason", "ended_at"}
+DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason", "ended_at", "memory"}
 
 
 # ---- the client ---------------------------------------------------------------------------------------------------

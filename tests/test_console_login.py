@@ -103,8 +103,8 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "settings", "simulator", "tools", "users"],  # v1.6b: no calls view for an admin
-    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "desk", "flows", "lines", "mycalls", "quality", "queue", "settings", "team", "users"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
+    "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin
+    "supervisor": ["alerts", "answers", "audit", "calls", "cost", "customers", "desk", "flows", "lines", "mycalls", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
     "agent": ["desk", "mycalls"],
 }
 
@@ -476,7 +476,7 @@ def test_reason_is_a_closed_set():
                             "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                             "own_call_unlock", "own_call_score", "own_tool_move",  # separation of duties refusals (ADR 0081, 0098, 0140)
-                     "200", "201", "202", "400", "401", "403", "404", "409", "412", "422", "429", "500", "502", "503"}
+                     "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

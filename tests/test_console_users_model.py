@@ -125,7 +125,7 @@ def test_permissions_are_the_union_and_admins_have_no_calls():
         assert not {"calls.read", "calls.watch"} & set(authz.permissions(r))
     union = set(authz.permissions(["admin", "supervisor"]))
     assert {"calls.read", "calls.watch", "flows.publish"} <= union
-    assert [n["id"] for n in authz.nav(["admin"])] == ["overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "users"]
+    assert [n["id"] for n in authz.nav(["admin"])] == ["overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "workflows", "users"]
     # admin-only pages must not reach a supervisor through the union
     assert not {"policies", "tools", "settings", "builder", "overview"} & {n["id"] for n in authz.nav(["supervisor"])}
     assert "calls" in [n["id"] for n in authz.nav(["admin", "supervisor"])]

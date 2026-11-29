@@ -10,11 +10,12 @@ TABLE = {
     "agent": {"calls.read", "desk.handle", "desk.transfer"},
     "supervisor": {"calls.read", "calls.watch", "calls.monitor", "calls.take_over", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
-                   "customers.unlock"},  # answer.* and customers.unlock: supervisor ONLY (customers.unlock lifts a customer's PIN or date-of-birth lock)
+                   "customers.unlock", "studio.read", "studio.disable", "studio.stepup"},  # answer.* and customers.unlock: supervisor ONLY (customers.unlock lifts a customer's PIN or date-of-birth lock)
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "document.withdraw", "sim.run"},   # admin ONLY: no other role holds any
+              "document.read", "document.approve", "document.withdraw", "sim.run",
+              "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup"},   # admin ONLY: no other role holds any
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
 }

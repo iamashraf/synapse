@@ -17,12 +17,12 @@ Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "a
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]
 NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "connection_lost"]
 Mode = Literal["active", "waiting", "passive"]
-LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit"]
+LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over"]
 
 # The wrap-up disposition: the one closed list, stored in the escalation outcome. Track 5e imports it.
 DISPOSITIONS = ("resolved", "callback_needed", "transferred", "no_answer")
 SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
-LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit")
+LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over")
 OPEN_STATES = frozenset({"queued", "offered", "connecting", "live"})
 FINAL_STATES = frozenset({"unstaffed", "returned", "closed"})
 

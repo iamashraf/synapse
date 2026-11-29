@@ -6,6 +6,8 @@ decision. call-state holds the record (hitl_reviews) and the gate (run_action); 
   GET  /staff/approvals                console identity, X-Staff-User and X-Staff-Role: open reviews this role may decide
   POST /staff/approvals/{id}/claim     the same: first claim wins (compare-and-set), a 30 s lease
   POST /staff/approvals/{id}/decide    the same: approve, reject or edit (a closed card choice), by the claimant, on its version
+  GET  /staff/calls/{id}/correction    the same: what a person may correct on the call now (the pending card, the other eligible cards)
+  POST /staff/calls/{id}/correct       the same: correct it (a closed field, a handle, the handle seen); the caller hears it again
 
 Every answer is ids, codes, card kinds and statuses: no caller text, no card number. Nothing ever defaults to approve.
 """
@@ -21,6 +23,8 @@ from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 
 RID = re.compile(r"[0-9a-f]{16}")
+CALL_ID = re.compile(r"[0-9a-f]{32}")
+STAFF_ID = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape, as staff_escalation keeps it
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 ROLES = ("agent", "supervisor")
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # as the wall: no digit run leaves in a label
@@ -43,6 +47,14 @@ class DecideBody(BaseModel):
     card: str | None = Field(None, pattern=r"card-[0-9]{1,2}")  # edit only: a handle of the caller's own cards
 
 
+class FixBody(BaseModel):
+    """A closed field name and the call's own handles: the value the person picked and the one they saw (compare-and-set)."""
+    model_config = ConfigDict(extra="forbid")
+    field: Literal["card"]
+    value: str = Field(pattern=r"card-[0-9]{1,2}")
+    current: str = Field(pattern=r"card-[0-9]{1,2}")
+
+
 OUTCOME = {"approve": "approved", "reject": "rejected", "edit": "edited"}
 
 
@@ -61,8 +73,9 @@ def _label(call_id: str) -> str:
     return "Call ref " + call_id[-4:].upper().translate(_TAG)
 
 
-def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
-    """cards(call, tool) -> [{card, kind, status, eligible, card_id}]; decided(call, rev, outcome, card_id); release(call, event);
+def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None, fix_field=None) -> APIRouter:
+    """fix_view(call) -> the desk's correction view or None; fix_field(call, field, value, current, actor, staff) corrects it (raises).
+    cards(call, tool) -> [{card, kind, status, eligible, card_id}]; decided(call, rev, outcome, card_id); release(call, event);
     audit_as(call, action, outcome, reason, actor); shown(call, last4) masks the last 4 below the strong tier."""
     r = APIRouter()
     auth = staff_auth(ctx)
@@ -180,5 +193,35 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown) -> APIRouter:
             decided(call, hitl.get(bank, rid), outcome, card_id)
             audit_as(call, "review_decide", "allowed", hitl.REASON[outcome], user)
         return {"id": rid, "state": outcome}
+
+    # --- a person corrects a captured field of the pending action (phase 4): kind field_fix
+
+    def staff_of(x_staff_id: str, user: str, role: str) -> dict:
+        return {"staff_user": user, "staff_role": role, **({"staff_id": x_staff_id} if STAFF_ID.fullmatch(x_staff_id) else {})}
+
+    def live_call(call_id: str) -> dict:
+        try:
+            call = ctx.fresh(call_id) if CALL_ID.fullmatch(call_id) else None
+        except HTTPException:
+            call = None
+        if call is None or call["state"] == "ended":
+            raise HTTPException(404, "not found")  # unknown, malformed and ended look the same
+        return call
+
+    @r.get("/staff/calls/{call_id}/correction", dependencies=[Depends(auth)])
+    @staff_errors
+    def correction(call_id: str, x_staff_user: str = Header(""), x_staff_role: str = Header("")):
+        who(x_staff_user, x_staff_role)
+        call = live_call(call_id)
+        return {"call_id": call_id, "caller_label": _label(call_id), "correction": fix_view(call)}
+
+    @r.post("/staff/calls/{call_id}/correct", dependencies=[Depends(auth)])
+    @staff_errors
+    def correct(call_id: str, body: FixBody, x_staff_user: str = Header(""), x_staff_role: str = Header(""), x_staff_id: str = Header("")):
+        user, role = who(x_staff_user, x_staff_role)
+        live_call(call_id)
+        with ctx.mutate(call_id) as call:
+            out = fix_field(call, body.field, body.value, body.current, user, staff_of(x_staff_id, user, role))
+        return {"call_id": call_id, **out}
 
     return r

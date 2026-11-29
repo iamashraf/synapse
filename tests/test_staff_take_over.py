@@ -66,7 +66,9 @@ def test_a_chat_take_over_carries_the_history_and_no_token(w):
 def test_every_call_it_cannot_take_gets_one_answer(w):
     unknown = take(w, "f" * 32)
     junk = take(w, "not-an-id")
-    ai_only = take(w, new_call(w))  # a call with no escalation
+    gone = w.c.post("/calls").json()
+    assert w.c.post(f"/calls/{gone['call_id']}/end", headers={"X-Keypad-Token": gone["keypad_token"]}).status_code == 200
+    ai_only = take(w, gone["call_id"])  # an ended call with no escalation (a live AI-only call can be taken: R21)
     live = new_call(w, human=True)  # before the queued one: the router must not offer ann the queued call instead
     queued = new_call(w)
     w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")  # ann is on a call: it waits

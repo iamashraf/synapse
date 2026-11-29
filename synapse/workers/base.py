@@ -23,7 +23,7 @@ from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
-from synapse.interventions import COACH_NOTES
+from synapse.interventions import COACH_NOTES, handback_note
 from synapse.workers import lines, pace
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
@@ -370,6 +370,20 @@ class SynapseAgent(Agent):
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
+    def _handback_note(self, turn_ctx, handback) -> bool:
+        """A person handed the call back with a closed summary: its fixed note goes into this turn's request and stays in the
+        agent's context (marked by the hand-back's id in `extra`), so later turns do not re-ask either. Once per hand-back;
+        anything off the closed lists is ignored. A resumed agent's empty context gets it again from the record."""
+        if not isinstance(handback, dict) or not isinstance(hid := handback.get("id"), str) or (note := handback_note(handback)) is None:
+            return False
+        if any(i.type == "message" and i.extra.get("handback") == hid for i in self._chat_ctx.items):
+            return False
+        msg = llm.ChatMessage(role="system", content=[note], extra={"handback": hid})
+        turn_ctx.items.append(msg)
+        self._chat_ctx.items.append(msg)
+        log.info("handback note added")  # the codes are in the call record; nothing else is logged
+        return True
+
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
         carries it in `extra`), add one system note saying what is true now, to this turn's request and to the agent's
@@ -384,6 +398,7 @@ class SynapseAgent(Agent):
             return
         start_recall(deps, record)
         coach_note(deps, turn_ctx, record.get("coach"))
+        self._handback_note(turn_ctx, record.get("handback"))
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
         if tier != told:  # the note in the conversation says what changed, right before the caller's question

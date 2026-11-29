@@ -527,7 +527,13 @@ async def entrypoint(ctx: JobContext):
         return
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
         def on_mode(mode: str) -> None:
+            was = deps.mode
             set_mode(deps, mode)
+            if was == "active" and deps.mode == "passive":  # a person took the call from the assistant: it stops talking now
+                try:
+                    session.interrupt(force=True)
+                except Exception as e:  # nothing was speaking, or the session is closing: the turn gate still drops its turns
+                    log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
         staff = StaffOnCall()
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
                                   person=lambda seq, text: client.person_line(seq, text), catch_up=directive_after > 0)

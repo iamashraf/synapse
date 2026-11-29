@@ -978,7 +978,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
@@ -990,6 +990,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
+        if staff:  # the staff member the console vouched for (id, sign-in name, role): checked shapes only
+            row.update(staff)
         if customer_class:  # a staff-typed id no customer has: the class, never the text
             row["customer_class"] = customer_class
         if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's agent identity, never the X-Synapse-Agent header
@@ -1257,6 +1259,116 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         for rid in hitl.unused_for(bank, call["id"]):  # a decided approval whose action is gone can never be used
             if rid != p.get("review"):
                 hitl.void_unused(bank, rid, now)
+        # a field correction lasts while the pending action still names the corrected card (the caller's yes then uses it)
+        if (fix := hitl.open_fix(bank, call["id"])) is not None and p.get("card_id") != fix["card_id"]:
+            hitl.void_unused(bank, fix["id"], now)
+        # a take-over claim lasts while its taker holds the call: a caller hang-up, a lost room, a transfer or a hand-back with
+        # no summary closes it (the escalation's own grace bounds how long a taker who never joins can hold it)
+        if (tk := hitl.open_for(bank, call["id"], "takeover")) is not None:
+            eng = getattr(app.state, "escalation", None)
+            e = eng.store.open_escalation_of(call["id"]) if eng is not None else None
+            why = "abandoned" if call["state"] == "ended" else None if e is not None and e.state == "live" else "superseded"
+            if why and hitl.close(bank, tk["id"], why, now):
+                audit(call, "take_over", "allowed", "take-over closed")
+
+    # --- a person holds the call (HITL phase 3) and a person corrects a captured field (phase 4)
+
+    def person_holds(call_id) -> bool:
+        """A person is live on the call (accepted, or taken over): the assistant's tools are refused here, on the server."""
+        eng = getattr(app.state, "escalation", None)
+        return eng is not None and eng.mode(call_id) == "passive"
+
+    def refuse_while_held(call, action, card=None):
+        if person_holds(call["id"]):
+            audit(call, action, "refused", "person on call", card)
+            raise HTTPException(403, "person on call")
+
+    def taken_from_ai(call):
+        """A take-over: a confirmation the assistant was waiting on ends (its `failed` edge) and the pending action is dropped,
+        so a yes given now can never run it. An open review is then superseded by the invariant. Caller holds the lock."""
+        flow_abandon(call, "failed")
+        call["pending"], call["record"].pending = None, []
+
+    FIXABLE = {"freeze_card": ("card",), "order_card": ("card",)}  # pending action -> the fields a person may correct
+
+    def fix_check(call, field=None):
+        """None when a person may correct the pending action's `field` now, else (status, reason). The same holds the AI path
+        keeps: no correction while a person holds the call, under a review (its own edit), after the caller's yes, or off the
+        confirm step for that action."""
+        p = call.get("pending") or {}
+        tool = REVIEW_TOOL.get(p.get("action"))
+        if call["state"] == "ended" or not p or tool is None:
+            return 409, "fix not allowed"
+        if person_holds(call["id"]):
+            return 409, "person on call"
+        if field is not None and field not in FIXABLE[p["action"]]:
+            return 422, "fix not allowed"
+        if p.get("review"):
+            return 409, "review open"
+        if p.get("confirmed_at") is not None:
+            return 409, "already confirmed"
+        part = call.get("flow")
+        if part is not None and not ((s := flowstate.step_of(part)).type == "confirm" and s.action == tool):
+            return 409, "not at confirm"
+        if hitl.fixes(bank, call["id"]) >= hitl.FIX_LIMIT:
+            return 409, "fix limit"
+        return None
+
+    def fix_view(call) -> dict | None:
+        """What the desk may correct on this call: the pending action, its card and the caller's other eligible cards (handles,
+        kinds and statuses; never the last 4). None when nothing can be corrected now."""
+        if fix_check(call) is not None:
+            return None
+        p = call["pending"]
+        own = review_cards(call, REVIEW_TOOL[p["action"]])
+        cur = next((c for c in own if c["card_id"] == p["card_id"]), None)
+        if cur is None:
+            return None
+        return {"action": REVIEW_TOOL[p["action"]], "field": "card", "current": {k: cur[k] for k in ("card", "kind", "status")},
+                "options": [{k: c[k] for k in ("card", "kind", "status")} for c in own if c["eligible"] and c["card_id"] != p["card_id"]]}
+
+    def fix_field(call, field, value, current, actor, staff):
+        """Correct the pending action's field: validated as the AI path's request is (the caller's own card, eligible for this
+        action), compared with what the person saw, then the yes window starts again so the caller hears a fresh read-back
+        before anything runs. Raises HTTPException with a registered reason. Caller holds the lock."""
+        def no(status, reason):
+            audit(call, "field_fix", "refused", reason, actor=actor, staff=staff)
+            raise HTTPException(status, reason)
+        if (why := fix_check(call, field)) is not None:
+            no(*why)
+        p = call["pending"]
+        own = review_cards(call, REVIEW_TOOL[p["action"]])
+        cur = next((c for c in own if c["card_id"] == p["card_id"]), None)
+        if cur is None or cur["card"] != current:
+            no(409, "fix stale")
+        pick = next((c for c in own if c["card"] == value), None)
+        if pick is None or not pick["eligible"] or pick["card_id"] == p["card_id"]:
+            no(422, "fix not allowed")
+        p["card_id"], p["confirmed_at"] = pick["card_id"], None
+        verb = "replace" if p["action"] == "order_card" else "freeze"
+        call["record"].set_pending(f"{verb} {pick['kind']} card")
+        if p["action"] == "freeze_card":
+            call["record"].set_fact("card", f"{pick['kind']} card")
+        if call.get("flow") is not None:
+            flowstate.rearm(call["flow"], clock())  # the same confirm step, a fresh window: no graph event, both engines agree
+        hitl.add_fix(bank, call["id"], REVIEW_TOOL[p["action"]], pick["card_id"],
+                     {"field": field, "old": cur["card"], "new": pick["card"]}, actor, time.time())
+        audit(call, "field_fix", "allowed", "field corrected", card_id=pick["card_id"], actor=actor, staff=staff)
+        return {"field": field, "old": {k: cur[k] for k in ("card", "kind")}, "new": {k: pick[k] for k in ("card", "kind")}}
+
+    def consume_fix(call):
+        """The caller said yes to the corrected card: the correction is used, once."""
+        if (fix := hitl.open_fix(bank, call["id"])) is not None and fix["card_id"] == call["pending"]["card_id"]:
+            hitl.consume(bank, fix["id"], time.time())
+
+    def corrected_refusal(call, name, body_card):
+        """The caller's yes (or the run) for the card a person has just corrected away: refused, so worker code reads the new
+        card back first. Never a default: the corrected card still needs its own yes."""
+        if name in ("confirm_freeze", "confirm_order_card", "freeze_card", "order_card") \
+                and (fix := hitl.open_fix(bank, call["id"])) is not None and fix["args"].get("old") == body_card \
+                and (call.get("pending") or {}).get("card_id") == fix["card_id"]:
+            audit(call, name, "refused", "detail corrected")
+            raise HTTPException(403, "detail corrected")
 
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
@@ -2318,6 +2430,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # a fresh coach code, only while no review holds the call: the worker adds its fixed note once (the key is absent otherwise)
             if not hitl.open_for(bank, call_id) and (coach := hitl.latest_coach(bank, call_id, time.time())):
                 extra["coach"] = coach
+            if (hb := hitl.latest_hand_back(bank, call_id)) is not None:  # the newest hand-back: the worker adds its fixed note once
+                extra["handback"] = {"id": hb["id"], **{k: hb["args"][k] for k in ("done", "todo", "mood", "identity_checked")}}
+            if (fix := hitl.open_fix(bank, call_id)) is not None:  # a person corrected the pending card: the worker reads it back
+                extra["correction"] = {"id": fix["id"]}
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "directive_after": eng.directive_cursor(call_id) if (eng := getattr(app.state, "escalation", None)) is not None else 0,
@@ -2344,6 +2460,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     fire.append((call["record"].active, "hop_limit", "hop_limit"))
                 raise HTTPException(409 if d.reason == "handoff pending" else 403, d.reason)
             armed.on = True
+            refuse_while_held(call, "handoff")
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
                 set_outcome("allowed")
                 return {"allowed": True}
@@ -2405,6 +2522,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
             card = None if name in CARDLESS else (real or "unknown")  # the audit names a known bank card id, never model input
+            if name not in READS:
+                refuse_while_held(call, name, card)  # a person holds the call: the assistant changes nothing, before any decision
+            if name not in CARDLESS:
+                corrected_refusal(call, name, body.card)
 
             undo = None
 
@@ -2478,6 +2599,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 elif name == "confirm_order_card":
                     flow_move(call, "yes", refuse)
                     call["pending"]["confirmed_at"] = time.monotonic()
+                    consume_fix(call)
                     result = {"confirmed": True}
                 elif name == "order_card":  # on a confirmation worker code recorded for this card, once (P7a checked it)
                     call["pending"] = None
@@ -2497,6 +2619,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 elif name == "confirm_freeze":
                     flow_move(call, "yes", refuse)  # before the yes is recorded
                     call["pending"]["confirmed_at"] = time.monotonic()
+                    consume_fix(call)
                     result = {"confirmed": True}
                 else:  # freeze_card runs only on a confirmation that worker code recorded, once (P7a checked it)
                     call["pending"] = None
@@ -2528,6 +2651,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, action, "refused", d.reason)
                 raise HTTPException(403, d.reason)
             armed.on = True
+            refuse_while_held(call, action)
             if ref == "tool:*":  # unregistered: refused without the name
                 audit(call, action, "refused", "unknown tool")
                 raise HTTPException(403, "unknown tool")
@@ -3065,7 +3189,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.router.routes.extend(review_routes.router(
         ctx, cards=review_cards, decided=decided, release=release,
         audit_as=lambda call, action, outcome, reason, actor: audit(call, action, outcome, reason, actor=actor),
-        shown=lambda call, last4: last4 if tier_ok(call["record"].tier, "card.last4") else "****").routes)
+        shown=lambda call, last4: last4 if tier_ok(call["record"].tier, "card.last4") else "****",
+        fix_view=fix_view, fix_field=fix_field).routes)
 
     if simulator:
         def phone_peek(call_id):
@@ -3096,7 +3221,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
-                                                                    lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher)
+                                                                    lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher,
+                                                                    taken=taken_from_ai)
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
             with app.state.escalation.store.tx():

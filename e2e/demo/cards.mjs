@@ -1,16 +1,16 @@
-// Full-viewport title and chapter cards, and a small chapter chip, drawn in the page in the console's light look (tokens.css).
+// Full-viewport title, cold-open and end cards, and a small chip, drawn in the page in the console's light look (tokens.css).
 // Styled through element.style only, so a strict CSP is fine. A card is narratable: pass { say: '<line id>' } and the card stays up while n.say plays.
-// Each chapter card records a chapter in cues.json (chapters: [{ title, start, seat? }]) through n.chapter(); the muxer prints the times.
+// A chapter shows no card: chapterCard() only records it in cues.json (chapters: [{ title, start, seat? }]) through n.chapter(); the muxer prints the times.
 import { pause, caption } from './ui.mjs';
 
-export const CARD_MS = 2000; // a silent card (chapter title card in the strategy: 2 s, no narration)
+export const CARD_MS = 2000; // a silent card
 // light-theme values of synapse/console/web/src/styles/tokens.css
 export const LOOK = { bg: '#F2F4F1', surface: '#FFFFFF', text: '#151A19', muted: '#4B5552', accent: '#1F5BC4', accentBg: '#E4ECFA', border: '#D5DAD4', font: '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' };
 
-// what a card shows: { title, subtitle?, num? (kicker "Chapter N"), kicker?, tag? }; e.g. the seat goes in subtitle
-export function cardModel({ num, title, subtitle, kicker, tag }) {
+// what a card shows: { title, subtitle?, kicker?, tag? }; `num` is ignored (no "Chapter N" kicker anywhere)
+export function cardModel({ title, subtitle, kicker, tag }) {
   if (!title) throw new Error('a card needs a title');
-  return { kicker: kicker ?? (num ? `Chapter ${num}` : ''), title, subtitle: subtitle ?? '', tag: tag ?? '' };
+  return { kicker: kicker ?? '', title, subtitle: subtitle ?? '', tag: tag ?? '' };
 }
 
 async function draw(page, m) {
@@ -45,13 +45,15 @@ export async function card(page, spec, { n, say, ms = CARD_MS, keep = false } = 
   if (!keep) await erase(page);
 }
 
-// A chapter card: records the chapter start (cues.json) as the card appears, then shows it
-export async function chapterCard(page, n, spec, opts = {}) {
+// A chapter: records its start (cues.json) and shows NO card. With { say } (a line id or a list) the lines play over the live screen, as a card's did.
+// It still removes #demo-card: a seat's COVER init script hides the page behind one until the first card or chapter.
+export async function chapterCard(page, n, spec, { say } = {}) {
   n.chapter(cardModel(spec).title);
-  return card(page, spec, { n, ...opts });
+  await erase(page);
+  if (say) for (const id of [].concat(say)) await n.say(id);
 }
 
-// Small chip, top-left, naming the chapter while it runs; empty text removes it
+// Small chip, top-left; empty text removes it (no spec uses it now)
 export async function chip(page, text) {
   await page.evaluate(([t, L]) => {
     let el = document.getElementById('demo-chip');

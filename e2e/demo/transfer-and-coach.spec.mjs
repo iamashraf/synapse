@@ -173,8 +173,6 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await kase.shot(d1, '01-on-call');
       await n1.point('on-call', onCall, { hold: 1200, pad: 4 });
       await ready2;
-      // agent 2's chapter card, drawn now and kept: the cross-fade into seat 2 shows it, not the offer ringing under it. After Ready: the card takes the clicks
-      await card(d2, chapter2, { ms: 0, keep: true });
       const transfer = d1.getByTestId('desk-transfer');
       await n1.show('transfer', transfer, async () => { await clearPointer(d1); await transfer.click(); }, { actAt: 2600, hold: 600 });
       const dialog = d1.getByRole('dialog', { name: 'Transfer to another queue' });

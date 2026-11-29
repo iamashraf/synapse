@@ -187,6 +187,18 @@ def test_each_write_path_stores_the_redacted_text(tmp_path, kind, text):
 
 
 @pytest.mark.parametrize("kind", ["transcript", "summary"])
+@pytest.mark.parametrize("text", ["caller typed 4;;8;;2;;1", "card ends 4 - ; 8,,2 . 1", "pin ٤;;٨;;٢;;١", "it is 4 ;\n; 8 2 1"])
+def test_each_write_path_withholds_a_split_run(tmp_path, kind, text):
+    # ADR 0042 amendment 2026-11-28: doubled and mixed separators, other-script digits, a run across lines
+    import sqlite3
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert save(c, "a", text, kind).status_code == 200
+    raw = sqlite3.connect(tmp_path / "m.db").execute("SELECT text FROM mem WHERE kind=?", (kind,)).fetchone()[0]
+    assert "[number withheld]" in raw and not any(ch.isdigit() for ch in raw), raw
+    assert not any(ch.isdigit() for ch in stored_text(c))
+
+
+@pytest.mark.parametrize("kind", ["transcript", "summary"])
 def test_each_write_path_withholds_a_token_whole(tmp_path, kind):
     import sqlite3
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))

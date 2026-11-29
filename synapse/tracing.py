@@ -133,7 +133,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.tool.outcome": re.compile(r"success|refused|error")}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s"})
-_DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\s.\-/]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
+_DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
 
 
 def _span_value_ok(key: str, v) -> bool:

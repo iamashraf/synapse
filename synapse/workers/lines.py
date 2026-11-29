@@ -120,6 +120,11 @@ def voice_ok() -> str:
     return VOICE_OK_AS_STRONG if specialists.voice_as_strong() else VOICE_OK
 
 
+KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
+_UNVERIFIED_NOTE_CHAT = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
+                         "verification first. This chat has no keypad: the caller types or speaks the answers in the chat, or asks for a person.")
+
+
 def verification_note(tier: str) -> str:
     """What is true now about the caller's verification, from call-state's tier only."""
     return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier, how=_HOW[tier])
@@ -286,8 +291,9 @@ def _chat_card(kind: str, last4: str) -> str:
 
 
 CHAT = SimpleNamespace(**{k: v for k, v in vars(sys.modules[__name__]).items() if not k.startswith("_")})
-CHAT.KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
-                     "then tell me when you're done.")
+CHAT.KEYPAD_ENTRY = "First I need to check who you are. Please type or speak your answers here in the chat, or ask for a person."
+CHAT.verification_note = lambda tier: _UNVERIFIED_NOTE_CHAT if tier == "unverified" else verification_note(tier)
+CHAT.KEYPAD_HINT = "Tell the caller to type or speak their answers here in the chat, or to ask for a person. This chat has no keypad."
 CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or send that again."
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
@@ -297,7 +303,8 @@ CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is
 
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "
-                    "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking.")
+                    "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "
+                     "chat: wherever your instructions mention the keypad, tell the caller to type the answer here in the chat, or to ask for a person.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
 # the only text the chat verification gate says or posts (workers/chat_verify.py); HELD is what the transcript shows for a secret
 CHAT.VERIFY = SimpleNamespace(

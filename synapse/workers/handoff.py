@@ -41,7 +41,7 @@ def recall_note(record: dict) -> str:
 
 
 def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: str | None = None,
-                    turns: int = HANDOFF_TURNS) -> llm.ChatContext:
+                    turns: int = HANDOFF_TURNS, notes=lines) -> llm.ChatContext:
     """dst: the agent the context is for; assistant lines said by any other agent are tagged \"[<agent> team]\"."""
     speaker, who = None, {}  # message id -> the agent that was active when it was said
     for i in history.items:
@@ -66,7 +66,7 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
         f"Pending: {_quoted(record['pending'])}",
         f"Summary so far: {summary}",
         recall_note(record),
-        lines.verification_note(record["tier"]),
+        notes.verification_note(record["tier"]),
         lines.SYSTEM_LINES_NOTE,
     ]))
     note.extra["tier"] = record["tier"]  # what this context was last told: the next caller turn compares with it

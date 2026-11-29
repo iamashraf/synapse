@@ -2,7 +2,7 @@
 
 > Status: not recorded. The spec and narration are written; no live take or fixture dry run has run. Times are filled in after the first accepted take.
 
-A customer proves who they are in the help page chat, hears the freeze read back, says yes, and the card is frozen. A supervisor then opens the call page and reads what call-state recorded: the tier, the account actions and the refused attempts. Two seats, about 2.5 minutes, 25 narrated lines (241 words).
+A verified customer freezes a lost card in chat. Code checks the yes before anything changes, and the supervisor sees every action and refusal on the call page. Two seats, about 2.5 minutes, 25 narrated lines (241 words).
 
 ## What it shows
 
@@ -15,20 +15,28 @@ A customer proves who they are in the help page chat, hears the freeze read back
 
 The spec asserts every narrated claim before its line: status texts, checklist items, the password field, the withheld chat messages, the blurred code, the read-back's question mark and withheld card number, "frozen", the wall row, the tier, the three Done action rows, the refusal rows, and a masked transcript without the persona's ID or date of birth. Checks after the freeze are soft, so a late miss still finishes the take.
 
+## What it does not show
+
+- An unfreeze. The bank has none.
+- The card number or its last four. Both stay withheld on every screen.
+- A voice call, the PIN keypad or a wrong date of birth.
+- A person taking the chat.
+- Live card status. The Account actions footer says "Not a live card status."
+
 ## Seats and logins
 
 | Seat | Login (from `secrets/demo-roster.md`) | Window |
 |---|---|---|
-| Customer | None. Persona Cy Demo from `.secrets/demo/seed-callers.env` (`DEMO_PERSONA` overrides) | Customer page |
+| Customer | None. Persona Dee Demo (C2004) from `.secrets/demo/seed-callers.env` (`DEMO_PERSONA` overrides) | Customer page |
 | Supervisor | The supervisor login | Console `/wall` |
 
-Cy Demo is used, not Ana Demo (C2001), so C2001's voiceprint stays clean for the call demos.
+Dee Demo is a fresh caller with one debit card. She is used, not Ana Demo (C2001), so C2001's voiceprint stays clean for the call demos, and no erase or reseed is needed before the take.
 
 ## Prerequisites
 
 - The live demo stack with the demo customer page (`STACK_DEMO=1`, for the Demo phone panel) and `SYNAPSE_CHAT_VERIFY=1`.
 - The Main line on a `main_line` version with a `freeze_confirm` step.
-- Callers erased and reseeded since the last freeze (below).
+- Dee Demo exists in the bank with an active debit card (below).
 - Clips made: `scripts/demo_narration.sh freeze-a-card-in-chat`.
 - Nobody else ends a chat or call while the take runs. The spec opens the newest ended wall row and fails unless its transcript holds "I lost my debit card."
 
@@ -36,18 +44,18 @@ Cy Demo is used, not Ana Demo (C2001), so C2001's voiceprint stays clean for the
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| Cy Demo's debit card frozen | Until reseed (the bank has no unfreeze) | Owner steps 1 and 2 |
+| Dee Demo's debit card frozen (one-way) | For good (the bank has no unfreeze) | Only an erase of C2004 to C2006 and `demo_reseed.sh all` (new credentials for all six) |
 | One verified chat, with its call record and model calls | For good | None |
-| A memory record of the verified chat | Until erased | Owner step 1 |
+| A memory record of the verified chat | 90 days | Erase C2004 on `/admin/privacy` |
 
 ## Owner steps
 
-Before each take:
+Before the take:
 
-1. Sign in as the superuser and erase C2001 to C2003 on `/admin/privacy`. Each erasure must end `done`. Erasure blocks new memory for that caller for one hour.
-2. From the main checkout: `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` ([details](../reseed-demo-callers.md)).
+1. Check that the fresh callers exist: `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh add-callers` from the main checkout ([details](../reseed-demo-callers.md#fresh-callers-c2004-to-c2006)). A second run is a no-op.
+2. Check that no earlier take or rehearsal has called as Dee Demo. One take uses her card up.
 
-After the take, repeat both steps before any other demo that needs an unfrozen card.
+Retake: the one spare in a cycle is Cy Demo (C2003). Erase C2001 to C2003 on `/admin/privacy`, run `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh`, then run the spec with `DEMO_PERSONA='Cy Demo'`. CX02 shares this spare.
 
 ## Reproduce
 
@@ -77,8 +85,17 @@ Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen.
 | tbd | Freeze the card |
 | tbd | Supervisor view |
 
-## Unverified until a live take
+## Takes
 
+| Run | Result |
+|---|---|
+| - | Not recorded yet |
+
+## Before recording
+
+- UNVERIFIED: Dee Demo (C2004) exists in the live bank. `add-callers` has not been confirmed to have run (it needs podman).
+- UNVERIFIED: the Main line's live version. The repo's `flows/entrypoints.json` says `main_line` v004; the guides say v005. The spec needs a version with a `freeze_confirm` step.
 - The selectors come from j1's one live take (`git show 85d2e387:demos/j1-lost-card-chat/README.md`). This spec reorders and cuts that script, so its pacing and the gap check are untested.
 - The refused hand-off appeared on every lost-card chat in j1. The spec handles both cases with two lines (`sup-refused`, `sup-refusals`).
-- The read-back's wording comes from the model. The spec matches a question about the freeze and "[number withheld]".
+- The read-back's wording comes from code (`CHAT.readback`, "I'll freeze your debit card ending ... Shall I go ahead?"). The spec matches a question about the freeze and "[number withheld]".
+- There is no stop-before-yes switch. Rehearse the pacing on the fixture console, or on the spare caller.

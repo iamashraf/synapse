@@ -75,6 +75,8 @@ export const writeCueLog = (dir, log, name = 'cues.json') => writeFileSync(`${di
 
 export const MARKER_MS = 600;
 export const FIRST_CUE_MS = 700; // the mux refuses a seat's first line earlier than this after its marker (scripts/demo_narrated_mux.mjs FIRST_CUE_S)
+// a later seat's first line must also clear the 0.5 s cross-fade into it plus 0.1 s (FADE_PAD_S): 600 + 500 + 100, and 100 ms of margin
+export const LATER_SEAT_MS = 1300;
 // Flashes the 600 ms black sync marker and returns its epoch ms. A page with the audio mixer already shows one at its recorder start: that time is
 // reused. Either way it returns only 700 ms after the marker began, so a first line said right after it never starts under the black (the mux
 // trims the marker off, and would take the first words with it).
@@ -111,8 +113,11 @@ export function narrator(target, lines, opts = {}) {
   return {
     log, seat,
     async marker() {
+      const later = seat && Object.keys(log.markers ?? {}).some((k) => k !== seat); // this seat fades in after another one in the joined video
       const t = await marker(page);
       if (seat) { (log.markers ??= {})[seat] = t; log.marker ||= t; } else log.marker = t;
+      const left = t + LATER_SEAT_MS - Date.now();
+      if (later && left > 0) await page.waitForTimeout(left);
       return t;
     },
     // a chapter starts now (cards.mjs calls this); the muxer prints its time on the final video

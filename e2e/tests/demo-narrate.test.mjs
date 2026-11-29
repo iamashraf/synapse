@@ -189,3 +189,12 @@ test('marker() reusing the mixer t0 still waits out the 600 ms black (and 100 ms
   await marker({ evaluate: async () => Date.now() - 5000, waitForTimeout: async (ms) => old.push(ms) });
   assert.deepEqual(old, [], 'a marker long over needs no wait');
 });
+
+test('a later seat marker waits 1.3 s, past the cross-fade into it; the first seat only 0.7 s', async () => {
+  const log = { marker: 0, cues: [] }, page = (waits) => ({ evaluate: async () => Date.now() - 100, waitForTimeout: async (ms) => waits.push(ms) });
+  const w1 = [], w2 = [];
+  await narrator(page(w1), [{ id: 'a', text: 'x' }], { dir: '/nowhere', durations: { a: 1 }, seat: 'customer', log }).marker();
+  await narrator(page(w2), [{ id: 'b', text: 'x' }], { dir: '/nowhere', durations: { b: 1 }, seat: 'supervisor', log }).marker();
+  assert.ok(w1.length === 1 && w1[0] > 500 && w1[0] <= 600, `first seat waited ${w1}`);
+  assert.ok(w2.length === 2 && w2[1] > 1100 && w2[1] <= 1200, `later seat waited ${w2}`);
+});

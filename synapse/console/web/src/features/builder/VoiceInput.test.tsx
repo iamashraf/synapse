@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
@@ -111,6 +111,56 @@ describe('builder voice input', () => {
     expect(await screen.findByText(/Voice input is not set up on this server/)).toBeTruthy();
     expect(mic.stop).toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: /Message to the assistant/ })).toBeTruthy();
+  });
+
+  it('saves each valid proposal into the draft while voice is on, and says nothing is published', async () => {
+    await start();
+    expect(await screen.findByText(/Voice is on: each valid proposal is saved as a draft/)).toBeTruthy();
+    await speak('add a step to check the balance');
+    const card = await screen.findByRole('article');
+    expect(await within(card).findByText('Saved as draft')).toBeTruthy();
+    expect(within(card).getByText('steps.greet.prompt')).toBeTruthy(); // what changed this turn
+    expect(within(card).queryByRole('button', { name: 'Save as draft' })).toBeNull();
+  });
+
+  // two proposal polls (3 s each) pass before both cards show
+  it('does not save an invalid proposal, and leaves typed-chat proposals for a click', { timeout: 15000 }, async () => {
+    renderApp('/builder');
+    await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Message to the assistant/ }), { target: { value: 'freeze first' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    const typed = await screen.findByRole('article');
+    await within(typed).findByText('Waiting for you');
+    await userEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
+    await speak('make it invalid');
+    await waitFor(() => { expect(screen.getAllByRole('article')).toHaveLength(2); });
+    expect(within(typed).getByText('Waiting for you')).toBeTruthy(); // seen before voice started: still the admin's click
+    const [, invalid] = screen.getAllByRole('article');
+    expect(invalid && within(invalid).getByText('Not valid')).toBeTruthy();
+  });
+
+  it('offers undo on a saved change, as a normal chat turn, and a link to review the flow', async () => {
+    await start();
+    await speak('add a step to check the balance');
+    const card = await screen.findByRole('article');
+    await within(card).findByText('Saved as draft');
+    expect(within(card).getByRole('link', { name: /Review card-lost in Flows/ }).getAttribute('href')).toBe('/flows/card-lost');
+    await userEvent.click(within(card).getByRole('button', { name: 'Undo this change' }));
+    const thread = await log();
+    expect(await within(thread).findByText(/^Undo the change you saved to card-lost/)).toBeTruthy();
+    expect(within(thread).getAllByText(/steps\.greet\.prompt back to "Say hello\."; remove steps\.block\.tool; restore steps\.old_check/).length).toBeGreaterThan(0);
+  });
+
+  it('never calls a publish, approve, reject or confirm route', async () => {
+    const seen: string[] = [];
+    setTransport((req) => { seen.push(`${req.method} ${req.url}`); return fixtureTransport(req); });
+    await start();
+    await speak('add a step to check the balance');
+    await within(await screen.findByRole('article')).findByText('Saved as draft');
+    await speak('undo that');
+    await within(await log()).findByText('undo that');
+    expect(seen.filter((s) => /publish|approve|reject|confirm|gate/.test(s))).toEqual([]);
+    expect(seen.some((s) => s.startsWith('POST /api/studio/chat/sessions/s1/proposals/p1/accept'))).toBe(true);
   });
 
   it('is not offered once the chat has ended', async () => {

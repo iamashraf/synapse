@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
 import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, SkeletonRows } from '@/ui';
-import { ChatPanel } from './components/ChatPanel';
+import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
-import { isDown, isUnconfigured, useMessages, useProposals, useStartChat } from './queries';
+import { isDown, isUnconfigured, useAutoSave, useMessages, useProposals, useSend, useStartChat } from './queries';
 import './builder.css';
 
 /** Admin chat with the builder assistant. Accept only ever stages a draft; activation stays in Tools and Flows. */
@@ -52,19 +52,40 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
   const thread = useMessages(sid);
   const proposals = useProposals(sid);
   const down = (e: unknown) => { if (isDown(e)) onDown(isUnconfigured(e) ? 'unconfigured' : 'down'); };
+  const [voice, setVoice] = useState(false);
+  const [saveFailed, setSaveFailed] = useState<string | null>(null);
+  const seen = useRef(new Set<string>());
+  const autoSave = useAutoSave(sid);
+  const undo = useSend(sid);
+  const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
+
+  // Voice mode: a valid proposal that first shows up while voice is on is saved into the draft. Earlier ones wait for a click.
+  useEffect(() => {
+    for (const p of proposals.data?.items ?? []) {
+      if (seen.current.has(p.id)) continue;
+      seen.current.add(p.id);
+      if (!voice || p.status !== 'staged' || p.issues.length > 0) continue;
+      autoSave.mutate({ id: p.id, changeIds: p.diff.changes.map((c) => c.id), baseRev: p.baseRev }, {
+        onError: (e) => { if (isDown(e)) down(e); else setSaveFailed(p.name); },
+      });
+    }
+  });
+
   return (
     <div className="builder-grid">
       <div className="builder-col">
-        <ChatPanel sid={sid} thread={thread} onDown={down} />
+        <ChatPanel sid={sid} thread={thread} onDown={down} onVoice={setVoice} />
         <Button onClick={onNew}>{m.newChat}</Button>
       </div>
       <Panel title={m.proposalsTitle}>
+        {voice && <Banner tone="ai" title={m.voice.on} />}
+        {saveFailed !== null && <Banner tone="warning" title={m.voice.saveFailed(saveFailed)} />}
         {proposals.data ? (
           proposals.data.items.length === 0 ? (
             <EmptyState title={m.noProposalsTitle}>{m.noProposalsBody}</EmptyState>
           ) : (
             <div className="builder-col">
-              {proposals.data.items.map((p) => <ProposalCard key={p.id} sid={sid} proposal={p} onDown={down} />)}
+              {proposals.data.items.map((p) => <ProposalCard key={p.id} sid={sid} proposal={p} onDown={down} undoBusy={working || undo.isPending} onUndo={(text) => { undo.mutate(text, { onError: down }); }} />)}
             </div>
           )
         ) : proposals.isError ? (

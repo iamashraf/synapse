@@ -97,5 +97,11 @@ export const messages = {
     busy: 'Too many recordings in a minute. Wait a moment, then speak again.',
     missed: 'Missed that. Say it again.',
     unsent: 'A spoken message could not be sent. Its text is in the message box.',
+    on: 'Voice is on: each valid proposal is saved as a draft as it arrives. Nothing is published; review and publish in Flows.',
+    saveFailed: (name: string) => `Could not save the proposal for ${name} automatically. Use Save as draft on its card.`,
   },
+  undo: 'Undo this change',
+  review: (name: string) => `Review ${name} in Flows`,
+  undoMessage: (name: string, steps: readonly string[]) => `Undo the change you saved to ${name}. Put back: ${steps.join('; ')}.`,
+  undoStep: { back: (path: string, was: string) => `${path} back to ${was}`, remove: (path: string) => `remove ${path}`, restore: (path: string) => `restore ${path}` },
 } as const;

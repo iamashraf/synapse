@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
-import { Banner, Button, Pill, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Link, Pill, UntrustedText, useToast } from '@/ui';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
 
@@ -26,7 +26,19 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
   );
 }
 
-export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void }) {
+/** The chat turn that puts a saved proposal back: the assistant proposes the reverse, through the same gates. */
+export function undoText(p: Proposal): string {
+  const steps = p.diff.changes.map((c) => {
+    const path = c.path ?? c.id;
+    return c.removed === true ? m.undoStep.restore(path) : c.before === undefined || c.before === null ? m.undoStep.remove(path) : m.undoStep.back(path, show(JSON.stringify(c.before)));
+  });
+  return m.undoMessage(p.name, steps).slice(0, 2000);
+}
+
+export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }: {
+  readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void;
+  readonly onUndo?: (text: string) => void; readonly undoBusy?: boolean;
+}) {
   const toast = useToast();
   const accept = useAccept(sid, proposal.id);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(proposal.diff.changes.map((c) => c.id)));
@@ -79,6 +91,14 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
       )}
       {failure !== null && (
         <Banner tone="danger" title={failure.text}>{failure.ref !== undefined && m.ref(failure.ref)}</Banner>
+      )}
+      {proposal.status === 'accepted' && (
+        <div className="row">
+          {proposal.kind === 'flow' && <Link to={`/flows/${encodeURIComponent(proposal.name)}`}>{m.review(proposal.name)}</Link>}
+          {onUndo !== undefined && (
+            <Button size="sm" icon="undo" {...(undoBusy ? { disabledReason: m.busyError } : {})} onClick={() => { onUndo(undoText(proposal)); }}>{m.undo}</Button>
+          )}
+        </div>
       )}
       {open && (
         <>

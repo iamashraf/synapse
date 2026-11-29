@@ -91,7 +91,7 @@ export const assistantFixture = {
       : /hold the answer/i.test(text) ? [] : null;
     messages = [...messages, { id, role: 'admin', text }, ...(refused ?? say(`I drafted a change for: ${text}`))];
     if (/over the cap/i.test(text)) session = { ...session, status: 'limit' };
-    if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal }];
+    if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];
     if (/validator/i.test(text) && !proposals.some((p) => p.id === 'p3')) proposals = [...proposals, { ...fixtureNoValidatorProposal }];
     session = { ...session, turns: session.turns + 1 };

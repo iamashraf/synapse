@@ -36,7 +36,9 @@ function Job({ items }: { readonly items: ChatMessages['items'] }) {
   );
 }
 
-export function ChatPanel({ sid, thread, onDown }: { readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly onDown: (error: unknown) => void }) {
+export function ChatPanel({ sid, thread, onDown, onVoice }: {
+  readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly onDown: (error: unknown) => void; readonly onVoice?: (on: boolean) => void;
+}) {
   const send = useSend(sid);
   const [text, setText] = useState('');
   const empty = text.trim() === '';
@@ -105,6 +107,7 @@ export function ChatPanel({ sid, thread, onDown }: { readonly sid: string; reado
           disabledReason={closed ? m.closedReason : undefined}
           waiting={waiting}
           onText={(t) => { spoken.current.push(t); setWaiting(spoken.current.length); }}
+          onActive={onVoice}
         />
         <Field label={m.composerLabel} hint={m.composerHint} {...(send.isError ? { error: sendError(send.error) } : {})}>
           {(control) => (

@@ -11,10 +11,11 @@ type Notice = 'denied' | 'unsupported' | 'failed' | 'unconfigured' | 'down' | 'b
 
 /** The mic toggle in the builder composer. Each utterance becomes text for `onText`; nothing else leaves here.
  * The parent remounts it (key) when the chat closes, and unmounting releases the microphone. */
-export function VoiceControl({ disabledReason, waiting, onText }: {
+export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
   readonly disabledReason?: string | undefined;
   readonly waiting: number;
   readonly onText: (text: string) => void;
+  readonly onActive?: ((on: boolean) => void) | undefined;
 }) {
   const [state, setState] = useState<State>('off');
   const [speaking, setSpeaking] = useState(false);
@@ -23,12 +24,13 @@ export function VoiceControl({ disabledReason, waiting, onText }: {
   const mic = useRef<Mic | null>(null);
   const live = useRef(true);
   const said = useRef(onText);
-  useEffect(() => { said.current = onText; });
+  const active = useRef(onActive);
+  useEffect(() => { said.current = onText; active.current = onActive; });
 
   const stop = () => {
     mic.current?.stop();
     mic.current = null;
-    setState('off'); setSpeaking(false);
+    setState('off'); setSpeaking(false); active.current?.(false);
   };
 
   const heard = async (wav: Uint8Array) => {
@@ -51,7 +53,7 @@ export function VoiceControl({ disabledReason, waiting, onText }: {
       const opened = await openMic({ onSpeaking: setSpeaking, onUtterance: (wav) => { void heard(wav); } });
       if (!live.current) { opened.stop(); return; }
       mic.current = opened;
-      setState('listening');
+      setState('listening'); active.current?.(true);
     } catch (e) {
       if (!live.current) return;
       setState('off');
@@ -59,7 +61,7 @@ export function VoiceControl({ disabledReason, waiting, onText }: {
     }
   };
 
-  useEffect(() => () => { live.current = false; mic.current?.stop(); mic.current = null; }, []);
+  useEffect(() => () => { live.current = false; mic.current?.stop(); mic.current = null; active.current?.(false); }, []);
   useEffect(() => {
     if (state !== 'listening') return undefined;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(); };

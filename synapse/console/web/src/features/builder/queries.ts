@@ -26,6 +26,16 @@ export function useSend(sid: string) {
   });
 }
 
+/** Voice mode saves each valid proposal, whole, through the same accept route as the button. It never publishes. */
+export function useAutoSave(sid: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { readonly id: string; readonly changeIds: readonly string[]; readonly baseRev: number | null }) =>
+      request(endpoints.assistantAccept, { params: { s: sid, p: p.id }, body: { change_ids: p.changeIds, if_match_rev: p.baseRev ?? 0 } }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['assistantProposals'] }),
+  });
+}
+
 /** Accept stages a draft only. It never publishes. */
 export function useAccept(sid: string, pid: string) {
   const client = useQueryClient();

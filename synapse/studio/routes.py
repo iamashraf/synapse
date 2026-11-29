@@ -21,6 +21,7 @@ from synapse.studio.api import jobs as jobs_api
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
+from synapse.studio.api import review as review_api
 from synapse.studio.api.staff import StaffContext
 
 BASE = "/internal/studio/v1"
@@ -65,6 +66,8 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine"),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
+    # piece 36 Task 5, cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
+    Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
 )
 HANDLERS: dict[str, Callable[["Call"], Any]] = {}
 
@@ -290,3 +293,4 @@ from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers
 
 HANDLERS.update(_assistant.HANDLERS)
 HANDLERS.update(jobs_api.HANDLERS)
+HANDLERS.update(review_api.HANDLERS)

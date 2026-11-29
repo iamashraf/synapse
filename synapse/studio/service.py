@@ -113,8 +113,8 @@ class TokenPeer:
 
 def tls_policy() -> dict[str, frozenset[str]]:
     """Which peer may call which route, from the route table: staff routes only from the gateway, the queue and the worker's
-    routes only from studio-assistant, health from any CA-issued identity."""
-    who = {"studio.job_work": {WORKER}, "health.read": {"*"}}
+    routes only from studio-assistant, the shell co-sign only from owner-cli, health from any CA-issued identity."""
+    who = {"studio.job_work": {WORKER}, "studio.cosign": {"owner-cli"}, "health.read": {"*"}}
     return {f"{r.method} {r.path}": frozenset(who.get(r.action, {WORKER} if r.handler == "assistant_tool" else {"staff-gateway"}))
             for r in routes.ROUTES}
 

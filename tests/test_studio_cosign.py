@@ -34,6 +34,12 @@ def test_cosign_reports_a_refusal_without_dumping_the_reply(capsys):
     assert "approval" in out.err and "secret" not in out.out + out.err
 
 
+def test_cosign_reads_the_studio_error_shape(capsys):
+    reply = {"error": {"code": "stale_hash", "message": "version hash is stale", "issues": [], "request_id": "0" * 32}}
+    assert cosign.main(["agent", "a", "v001", SHA], transport=Fake(reply)) == 1
+    assert capsys.readouterr().err.strip() == "cosign refused: stale_hash"
+
+
 def test_cosign_never_prints_key_material(capsys, tmp_path, monkeypatch):
     key = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"
 

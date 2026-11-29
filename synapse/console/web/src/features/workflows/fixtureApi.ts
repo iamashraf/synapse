@@ -1,6 +1,7 @@
 /**
  * Fixture mode for the Workflows screens: a small studio that follows the lifecycle rules of synapse/studio/ops.py
- * (gate, test before live, step-up on live changes, hash and rev checks) and answers in the console's shapes
+ * (gate, test before live, a second admin for a high-risk change, a one-request step-up on live changes, hash and rev checks)
+ * and answers in the console's shapes
  * (synapse/console/studio_api.py). Fake by construction: invented names, no real person.
  */
 import type { FixtureLayer, TransportRequest } from '@/api';
@@ -12,6 +13,8 @@ export type WorkflowsScenario = 'ok' | 'empty' | 'error' | 'forbidden' | 'slow' 
 interface FVersion {
   version: string; sha256: string; state: string; parent: string | null; retired_reason: string | null;
   disabled: boolean; regate: boolean; created_by: string; created_at: string;
+  /** A high-risk candidate: what the release rule still needs (synapse/studio/ops.py Studio.approval). */
+  approval?: { needed: boolean; ok: boolean; missing: string[]; mine: boolean };
 }
 interface FIssue { code: string; path: string; message: string }
 interface FObject {
@@ -71,6 +74,15 @@ const seed = (): FObject[] => [
     kind: 'policy', name: 'refunds', versions: [ver('refunds', 1, 'active', { disabled: true })], gates: { v001: passed(['validate', 'locks', 'supersede']) },
     history: [row(1, 'v001', 'activate', 'candidate', 'active'), row(2, 'v001', 'disable', 'active', 'active', 'incident')],
   }),
+  obj({
+    kind: 'flow', name: 'card_freeze', test: 'v001',
+    versions: [
+      ver('card_freeze', 1, 'candidate', { created_by: 'kit', approval: { needed: true, ok: false, missing: ['second_approver'], mine: false } }),
+      ver('card_freeze', 2, 'candidate', { approval: { needed: true, ok: false, missing: ['second_approver'], mine: true } }),
+    ],
+    gates: { v001: passed(['validate', 'walk', 'locks']), v002: passed(['validate', 'walk', 'locks']) },
+    history: [row(1, 'v001', 'submit', null, 'candidate'), row(2, 'v001', 'promote_test', 'candidate', 'candidate'), row(3, 'v002', 'submit', null, 'candidate')],
+  }),
   obj({ kind: 'template', name: 'greeting', versions: [ver('greeting', 1, 'active', { regate: true })], gates: { v001: passed(['validate', 'locks']) } }),
 ];
 
@@ -80,7 +92,11 @@ const initialScenario = (): WorkflowsScenario => {
 };
 const fresh = (scenario: WorkflowsScenario) => ({
   scenario, objects: seed(), kill: { on: scenario === 'kill_on', reason_code: scenario === 'kill_on' ? 'incident' : null as string | null },
-  stepUpFresh: false, calls: [] as FixtureCall[],
+  /** Tests only: true lets every step-up guarded request through, as if the password had just been entered for it. */
+  stepUpFresh: false,
+  /** The one-request grant of the session: the challenge it pays for (synapse/console/stepup.py), used once. */
+  grant: null as string | null,
+  calls: [] as FixtureCall[],
 });
 
 /**
@@ -98,7 +114,24 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const failure = (status: number, code: string, details?: Record<string, unknown>) =>
   reply(status, { error: { code, message: 'Fixture refusal.', ref: 'e-fixture', ...(details === undefined ? {} : { details }) } });
 const refused = (refusal: string, issues?: FIssue[]) => failure(409, 'conflict', { studio_code: 'state_conflict', refusal, ...(issues ? { issues } : {}) });
-const stepUpNeeded = () => failure(403, 'step_up_required', { studio_code: 'forbidden', reason: 'step-up required' });
+/** The challenge of a request: stands in for the console's digest (who, method, path, If-Match, body). */
+const challengeOf = (r: TransportRequest) => {
+  const text = `${r.method} ${r.url} ${r.headers['If-Match'] ?? ''} ${r.body ?? ''}`;
+  // eight FNV-1a passes with different seeds: 64 hex characters that change with every byte (shaOf keeps only a prefix)
+  return Array.from({ length: 8 }, (_, seed) => {
+    let h = (0x811c9dc5 ^ seed) >>> 0;
+    for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    return h.toString(16).padStart(8, '0');
+  }).join('');
+};
+const stepUpNeeded = (r: TransportRequest) => failure(403, 'step_up_required', { studio_code: 'forbidden', reason: 'step-up required', challenge: challengeOf(r) });
+/** A guarded request passes once per password check made for exactly it. */
+const steppedUp = (r: TransportRequest) => {
+  if (fixtureControl.stepUpFresh) return true;
+  if (fixtureControl.grant === null || fixtureControl.grant !== challengeOf(r)) return false;
+  fixtureControl.grant = null;
+  return true;
+};
 const stale = (currentRev?: number) => failure(412, 'stale', { studio_code: currentRev === undefined ? 'stale_hash' : 'stale_revision', ...(currentRev === undefined ? {} : { current_rev: currentRev }) });
 const notFound = () => failure(404, 'not_found');
 
@@ -186,8 +219,16 @@ const routes: readonly Route[] = [
     note(o, v.version, 'promote_test', 'candidate', 'candidate');
     return reply(200, { ...versionView(o, v), test: { version: v.version, sha256: v.sha256 } });
   }) },
+  { method: 'POST', tail: /^\/versions\/(v\d{3})\/approve$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
+    const why = gateRefusal(o, v) ?? (v.approval?.mine === true && v.approval.needed ? 'self_approval' : null);
+    if (why !== null) return refused(why);
+    if (v.approval) v.approval = { ...v.approval, ok: true, missing: [] };
+    note(o, v.version, 'approve', 'candidate', 'candidate');
+    return reply(200, versionView(o, v));
+  }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/promote\/live$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
-    const why = gateRefusal(o, v) ?? (o.test !== v.version ? 'not_in_test' : o.kind === 'agent' && !o.impactSeen.includes(v.version) ? 'shared_impact_unseen' : null);
+    const why = gateRefusal(o, v) ?? (o.test !== v.version ? 'not_in_test' : o.kind === 'agent' && !o.impactSeen.includes(v.version) ? 'shared_impact_unseen'
+      : v.approval?.ok === false ? (v.approval.missing[0] ?? 'second_approver') : null);
     if (why !== null) return refused(why);
     const current = o.versions.find((x) => x.state === 'active');
     if (current) {
@@ -234,16 +275,16 @@ async function studio(r: TransportRequest): Promise<Response | undefined> {
   if (scenario === 'forbidden') return failure(403, 'forbidden');
 
   if (path === '/api/studio/stepup') {
-    if (r.method === 'GET') return reply(200, { fresh_for_seconds: fixtureControl.stepUpFresh ? 300 : 0 });
+    if (typeof body['challenge'] !== 'string') return failure(422, 'invalid_request');
     if (body['password'] === 'wrong') return failure(401, 'invalid_credentials');
     if (body['password'] === 'many') return failure(429, 'rate_limited');
-    fixtureControl.stepUpFresh = true;
-    return reply(200, { fresh_for_seconds: 300 });
+    fixtureControl.grant = body['challenge'];
+    return reply(200, { expires_in_seconds: 120 });
   }
   if (path === '/api/studio/kill-switch') {
     if (r.method === 'GET') return can(NEEDS.read) ? reply(200, fixtureControl.kill) : failure(403, 'forbidden');
     if (!can(NEEDS.promote)) return failure(403, 'forbidden');
-    if (!fixtureControl.stepUpFresh) return stepUpNeeded();
+    if (!steppedUp(r)) return stepUpNeeded(r);
     if (!REASONS.some((x) => x === body['reason_code'])) return failure(403, 'forbidden', { reason: 'reason code not allowed' });
     fixtureControl.kill = { on: body['on'] === true, reason_code: String(body['reason_code']) };
     return reply(200, fixtureControl.kill);
@@ -269,7 +310,7 @@ async function studio(r: TransportRequest): Promise<Response | undefined> {
   if (!can(NEEDS[found.route.needs])) return failure(403, 'forbidden');
   const o = fixtureControl.objects.find((x) => x.kind === block[1] && x.name === block[2]);
   if (!o) return notFound();
-  if (found.route.stepUp === true && !fixtureControl.stepUpFresh) return stepUpNeeded();
+  if (found.route.stepUp === true && !steppedUp(r)) return stepUpNeeded(r);
   const v = found.match[1] === undefined ? undefined : o.versions.find((x) => x.version === found.match?.[1]);
   return found.route.handle(o, r, body, v);
 }

@@ -64,9 +64,19 @@ class Env:
     def live(self, kind="guardrail", name="g_one", body=GUARD):
         assert self.draft(kind, name, body).status_code == 201
         v = self.publish(kind, name).json()["version"]
-        for r in (self.gate(v, kind, name), self.promote(v, "test", kind, name), self.promote(v, "live", kind, name)):
+        for r in (self.gate(v, kind, name), self.promote(v, "test", kind, name)):
             assert r.status_code == 200, r.text
+        self.second_approval(v, kind, name)
+        r = self.promote(v, "live", kind, name)
+        assert r.status_code == 200, r.text
         return v
+
+    def second_approval(self, v, kind="guardrail", name="g_one"):
+        """A high-risk version gets the approval of a second admin (bea), as the release rule needs (ADR 0156)."""
+        found = self.store.get_version(kind, name, v)
+        if self.s.approval(found, "bea")["needed"]:
+            r = self.call("POST", self.vpath(v, kind, name) + "/approve", user="bea", headers={"if-match": f'"{found.sha256}"'})
+            assert r.status_code == 200, r.text
 
 
 @pytest.fixture
@@ -93,7 +103,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 20
+    assert len(LIFECYCLE) == 21
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 
@@ -117,7 +127,7 @@ def test_machine_identities_are_refused_on_every_staff_route(env, route, peer):
 
 READ = {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"}
 ALLOWED = {"studio.read": READ, "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-           "studio.activate": {"admin"}, "studio.rollback": {"admin"}, "studio.retire": {"admin"},
+           "studio.activate": {"admin"}, "studio.approve": {"admin"}, "studio.rollback": {"admin"}, "studio.retire": {"admin"},
            "studio.disable": {"admin", "supervisor"}, "studio.kill_switch": {"admin"}}
 ROLES = ("admin", "studio_designer", "supervisor", "auditor", "operator", "engineer", "knowledge_reviewer", "agent")
 DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[r.action]]
@@ -503,3 +513,30 @@ def test_gateway_staff_header_with_a_step_up_time_promotes_live(tmp_path):
     r = e.http.get(B, headers={"x-peer": "staff-gateway", "x-test-staff": f"ann;admin;{NOW}"})  # the test header is not read
     assert r.status_code == 401
     e.store.close()
+
+
+# -- the release rule over HTTP (ADR 0156): a high-risk change needs a second admin's approval
+
+def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(env):
+    env.live()  # v001 by ann
+    loose = GUARD | {"screen": "standard"}  # a loosened screen: R1
+    rev = env.store.get_draft("guardrail", "g_one").rev
+    assert env.call("PUT", f"{B}/guardrail/g_one/draft", json={"body": loose}, headers={"if-match": f'"{rev}"'}).status_code == 200
+    v = env.publish().json()["version"]
+    for r in (env.gate(v), env.promote(v, "test")):
+        assert r.status_code == 200, r.text
+    assert shaped(env.promote(v, "live"), 409)["refusal"] == "second_approver"
+    cand = next(x for x in env.call("GET", f"{B}/guardrail/g_one").json()["versions"]["items"] if x["version"] == v)
+    assert cand["approval"] == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
+
+    def approve(user="bea", sha=None, **kw):
+        return env.call("POST", env.vpath(v) + "/approve", user=user, headers={"if-match": f'"{sha or env.sha(v)}"'}, **kw)
+    assert shaped(approve("ann"), 409)["refusal"] == "self_approval"
+    assert shaped(approve(stepup=None), 403)["reason"] == "step-up required"
+    shaped(approve(sha="0" * 64), 412, "stale_hash")
+    shaped(approve(role="studio_designer"), 403)
+    assert env.store.approvals("guardrail", "g_one", v) == []
+    r = approve()
+    assert r.status_code == 200 and r.json()["approval"] == {"needed": True, "ok": True, "missing": [], "mine": False}
+    assert env.promote(v, "live").status_code == 200  # ann, the author, takes it live once bea approved
+    assert env.store.active_version("guardrail", "g_one").version == v

@@ -46,10 +46,10 @@ describe('workflows list', () => {
     const user = userEvent.setup();
     await open();
     await table();
-    await pickOption(user, screen.getByRole('combobox', { name: 'Kind' }), 'flow');
+    await pickOption(user, screen.getByRole('combobox', { name: 'Kind' }), 'guardrail');
     const rows = within(await table()).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(1);
-    expect(within(rows[0] ?? document.body).getByText('lost_card')).toBeTruthy();
+    expect(within(rows[0] ?? document.body).getByText('strict_bank')).toBeTruthy();
   });
 
   it('points an empty studio at the Builder chat', async () => {
@@ -107,7 +107,11 @@ describe('kill switch', () => {
     const puts = posts().filter((c) => c.url === '/api/studio/kill-switch');
     expect(puts).toHaveLength(2); // the refused one and the one retry
     expect(puts.map((c) => c.body)).toEqual([{ on: true, reason_code: 'incident' }, { on: true, reason_code: 'incident' }]);
-    expect(posts().filter((c) => c.url === '/api/studio/stepup').map((c) => c.body)).toEqual([{ password: 'wrong' }, { password: 'fixture-pass' }]);
+    const sent = posts().filter((c) => c.url === '/api/studio/stepup').map((c) => c.body as { password: string; challenge: string });
+    expect(sent.map((x) => x.password)).toEqual(['wrong', 'fixture-pass']);
+    expect(sent[0]?.challenge).toMatch(/^[0-9a-f]{64}$/);
+    expect(sent[1]?.challenge).toBe(sent[0]?.challenge); // the digest of the refused request, sent back as it came
+    expect(fixtureControl.grant).toBeNull(); // and the grant was used once
     await waitFor(() => { expect(within(kill).getByText('On')).toBeTruthy(); });
   });
 

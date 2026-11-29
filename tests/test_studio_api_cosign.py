@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from synapse.studio import cosign, routes as R
 from synapse.studio.api import staff
 from test_studio_api_foundation import Chain, Peer
-from test_studio_ops import ALICE, NOW, Env
+from test_studio_ops import BOB, NOW, Env
 
 PATH = R.BASE + "/cosign"
 
@@ -27,7 +27,7 @@ def env(tmp_path, monkeypatch):
 def approved_agent(env):
     v = env.candidate("agent", "a_one")
     env.gate(v)
-    env.s.approve(v.kind, v.name, v.version, subject=ALICE)
+    env.s.approve(v.kind, v.name, v.version, subject=BOB)  # a second person: an author may not
     return v
 
 
@@ -49,7 +49,7 @@ def test_owner_cli_cosign_records_a_shell_approval_and_clears_shell_cosign(env):
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True and "shell_cosign" not in r.json()["requirement"]["missing"]
     assert [(a.approver, a.channel) for a in env.store.approvals(v.kind, v.name, v.version)] == \
-        [("alice", "browser"), ("user", "shell")]
+        [("bob", "browser"), ("user", "shell")]
     assert [(e.action, e.reason) for e in env.decisions.rows if e.action == "studio.cosign"][-1] == ("studio.cosign", "allowed")
 
 

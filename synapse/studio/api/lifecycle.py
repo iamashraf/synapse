@@ -1,6 +1,7 @@
 """Lifecycle routes (plan 2026-11-28): create, test, publish, gate, promote to test and to live, roll back, retire, disable,
-kill switch, history. No four-eyes: one admin may do every step; the controls are the gate, the test step, step-up on
-every live change, hash binding and the audit rows ops writes. Each handler asks the policy once, with the facts it
+kill switch, history, approve. One admin may do every step of a low-risk change; a high-risk one also needs a second
+admin's approval (ADR 0156). The controls are the gate, the test step, step-up on every live change, hash binding and the
+audit rows ops writes. Each handler asks the policy once, with the facts it
 read, before any change and before any 404: a caller who may not read gets 403, never a hint that a name exists.
 Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
 import json
@@ -92,7 +93,8 @@ def _studio(fn):
             raise ApiError(403, "forbidden") from None
         if e.code == "invalid":
             raise ApiError(400, "validation_failed", e.issues) from None
-        raise ApiError(409, "state_conflict", e.issues, refusal=e.code) from None
+        refusal = e.missing[0] if e.code == "approval" and e.missing else e.code  # the first thing the release rule lacks
+        raise ApiError(409, "state_conflict", e.issues, refusal=refusal) from None
     except RevConflict as e:
         raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
     except StoreError as e:
@@ -170,9 +172,12 @@ def lc_block(call):
     if d is None and (not ok or store.latest_version(kind, name) is None):
         raise _none()
     vs = _all_versions(store, kind, name)
+
+    def view(v):  # a candidate also says what the release rule needs from this viewer
+        return _version_view(v) | ({"approval": call.studio.approval(v, call.subject.user)} if v.state == "candidate" else {})
     return _reply(_summary(store, kind, name) | {
         "draft": _draft_view(d) if d else None,
-        "versions": page_of(vs, call.page(), key=lambda v: v.version, render=_version_view)})
+        "versions": page_of(vs, call.page(), key=lambda v: v.version, render=view)})
 
 
 def lc_draft_get(call):
@@ -384,6 +389,15 @@ def lc_promote_live(call):
         lambda: call.studio.activate(v.kind, v.name, v.version, sha=sha, subject=_actor(call))))))
 
 
+def lc_approve(call):
+    """A second person's approval of one candidate, bound to its sha (If-Match) and its gate report; P54 needs a step-up."""
+    v = _version_call(call)
+    if require_if_match(call.request, kind="sha") != v.sha256:
+        raise ApiError(412, "stale_hash")
+    _studio(lambda: call.studio.approve(v.kind, v.name, v.version, subject=_actor(call)))
+    return _reply(_version_view(v) | {"approval": call.studio.approval(v, call.subject.user)})
+
+
 def lc_retire(call):
     v = _version_call(call, {"reason_code": call.body.reason_code})
     sha = require_if_match(call.request, kind="sha")
@@ -417,5 +431,5 @@ def lc_kill_put(call):
 
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
-    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_rollback, lc_retire, lc_disable, lc_impact,
+    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_rollback, lc_retire, lc_disable, lc_impact,
     lc_history, lc_kill_get, lc_kill_put)}

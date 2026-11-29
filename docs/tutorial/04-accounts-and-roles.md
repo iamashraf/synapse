@@ -9,7 +9,7 @@ Read credentials from these files. They never appear in docs, logs or chat.
 | Secret | File |
 |---|---|
 | Staff demo accounts | `secrets/demo-roster.md` (mode 600, written by `scripts/stack.sh seed`) |
-| Demo caller accounts C2001 to C2003 | the demo accounts file written by `python -m synapse.callstate seed-callers` |
+| Demo caller accounts C2001 to C2006 | the demo accounts file written by `python -m synapse.callstate seed-callers` |
 | Langfuse admin password | `.secrets/langfuse/admin_password` (decision 0110) |
 
 Write the caller file with `--out` (it is required); keep it under `.secrets/`, which git ignores (see `synapse/callstate/demo_seed.py`).

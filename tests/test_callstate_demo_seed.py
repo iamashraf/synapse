@@ -421,7 +421,7 @@ def test_reset_clears_stale_c200x_state_only(world):
 def test_seeded_callers_carry_their_demo_contact(world):
     _, db, out = world
     demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
-    assert dict(rows(db, "SELECT id, contact FROM customers WHERE id LIKE 'C2%'")) == {k: v for k, v in demo_seed.DEMO_CONTACTS.items() if k.startswith("C2")}
+    assert dict(rows(db, "SELECT id, contact FROM customers WHERE id LIKE 'C2%'")) == {k: demo_seed.DEMO_CONTACTS[k] for k in demo_seed.BASE_IDS}
 
 
 def test_reset_clears_card_orders_for_demo_customers_only(world):
@@ -431,3 +431,77 @@ def test_reset_clears_card_orders_for_demo_customers_only(world):
         c.executemany("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", [("CARD-2001-A", "C2001"), ("CARD-2003-B", "C2003"), ("CARD-1001-A", "C1001")])
     demo_seed.seed_demo(db, out, reset=True, env=ENV, write_section=Writer())
     assert rows(db, "SELECT customer_id FROM card_orders") == [("C1001",)]
+
+
+def entries_of(out):
+    return seedfile.read_section(__import__("pathlib").Path(out), "callers")
+
+
+def bank_rows(db, ids):
+    q = ",".join("?" * len(ids))
+    with sqlite3.connect(db) as c:
+        return (c.execute(f"SELECT * FROM customers WHERE id IN ({q}) ORDER BY id", ids).fetchall(),
+                c.execute(f"SELECT * FROM cards WHERE customer_id IN ({q}) ORDER BY card_id", ids).fetchall())
+
+
+FRESH = ("C2004", "C2005", "C2006")
+
+
+def test_add_seeds_only_missing_callers_and_keeps_existing_rows_and_entries(world):
+    app, db, out = world
+    real_run(db, out)
+    with sqlite3.connect(db) as c:  # a used base caller: frozen card and an order, which --add must leave alone
+        c.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-2001-A'")
+        c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES('CARD-2001-A','C2001')")
+    before_rows, before_entries = bank_rows(db, demo_seed.BASE_IDS), entries_of(out)
+    assert demo_seed.seed_demo(db, out, add=True, env=ENV) is False
+    assert bank_rows(db, demo_seed.BASE_IDS) == before_rows and rows(db, "SELECT customer_id FROM card_orders") == [("C2001",)]
+    after = entries_of(out)
+    assert after[:len(before_entries)] == before_entries
+    cr = creds(after[len(before_entries):])
+    assert set(cr) == {"Dee Demo", "Eli Demo", "Fay Demo"} and [len(v["card-last4"]) for v in cr.values()] == [1, 1, 2]
+    assert dict(rows(db, "SELECT customer_id, COUNT(*) FROM cards WHERE customer_id IN ('C2004','C2005','C2006') GROUP BY 1")) == {"C2004": 1, "C2005": 1, "C2006": 2}
+    assert dict(rows(db, "SELECT id, contact FROM customers WHERE id IN ('C2004','C2005','C2006')")) == {
+        "C2004": "+44 7700 900204", "C2005": "+44 7700 900205", "C2006": "+44 7700 900206"}
+    for v in cr.values():
+        for l4 in v["card-last4"]:
+            assert verify(app, v["customer-id"][0], v["pin"][0], l4) == 200
+
+
+def test_second_add_is_a_noop_and_add_never_replaces(world):
+    _, db, out = world
+    real_run(db, out, add=True)  # an empty bank: --add seeds all six
+    assert len(bank_rows(db, demo_seed.IDS)[0]) == 6
+    before, mtime = open(out, "rb").read(), os.stat(out).st_mtime_ns
+    real_run(db, out, add=True)
+    assert open(out, "rb").read() == before and os.stat(out).st_mtime_ns == mtime
+
+
+def test_reset_keeps_fresh_callers_rows_and_entries_and_all_resets_them(world):
+    _, db, out = world
+    real_run(db, out)
+    real_run(db, out, add=True)
+    fresh_rows = bank_rows(db, FRESH)
+    fresh_entries = [e for e in entries_of(out) if e[1] in ("Dee Demo", "Eli Demo", "Fay Demo")]
+    real_run(db, out, reset=True)
+    assert bank_rows(db, FRESH) == fresh_rows
+    assert [e for e in entries_of(out) if e[1] in ("Dee Demo", "Eli Demo", "Fay Demo")] == fresh_entries
+    assert len(entries_of(out)) == 3 * 3 + 4 + 3 * 3 + 4  # each caller once: no duplicated or lost labels
+    real_run(db, out, reset=True, all_ids=True)
+    assert bank_rows(db, FRESH)[0] != fresh_rows[0] and len(entries_of(out)) == 26
+
+
+@pytest.mark.parametrize("flags", [["--add", "--reset"], ["--add", "--all"], ["--all"]])
+def test_add_refuses_reset_or_all_and_all_needs_reset(flags, tmp_path):
+    with pytest.raises(SystemExit) as e:
+        demo_seed.main(["--out", str(tmp_path / "o")] + flags)
+    assert e.value.code == 2
+
+
+def test_all_without_reset_refuses_and_keeps_base_rows(world):
+    _, db, out = world
+    real_run(db, out)
+    before = bank_rows(db, demo_seed.BASE_IDS)
+    with pytest.raises(ValueError, match="--all needs --reset"):
+        real_run(db, out, all_ids=True)
+    assert bank_rows(db, demo_seed.BASE_IDS) == before

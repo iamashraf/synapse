@@ -131,12 +131,12 @@ def stub_scripts(root, tmp_path, enrol_out="re-enrolled", enrol_rc=0, recreate_r
     fake(root / "scripts", "stack.sh", f'echo "stack $* STACK_DEMO=${{STACK_DEMO:-}} STACK_MTLS=${{STACK_MTLS:-}}" >> "{log}"; exit {recreate_rc}\n')
 
 
-def reseed(root, env, **extra):
+def reseed(root, env, *args, **extra):
     e = {**env, "DEMO_RESEED_CONFIRM": "1", "BACKUP_DIR": str(root / "results" / "demo-out"), **extra}
     e.pop("SECRETS_DIR", None)
     e.pop("STACK_MTLS", None)
     e.update(extra)
-    return subprocess.run(["sh", str(root / "scripts" / "demo_reseed.sh")], capture_output=True, text=True, timeout=30, env=e)
+    return subprocess.run(["sh", str(root / "scripts" / "demo_reseed.sh"), *args], capture_output=True, text=True, timeout=30, env=e)
 
 
 def order(tmp_path) -> list[str]:
@@ -183,6 +183,30 @@ def test_reseed_with_no_store_skips_re_enrol_and_recreate(tmp_path):
     r = reseed(root, env_with_fakes(tmp_path))
     assert r.returncode == 0 and order(tmp_path) == ["backup", "oneshot", "verify"]
     assert "no voiceprint store" in r.stdout.strip().splitlines()[-1]
+
+
+def test_add_callers_seeds_with_add_and_skips_every_voice_step(tmp_path):
+    root = demo_root(tmp_path, wavs=False)  # a store but no WAVs: a reset would refuse, --add never needs them
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path), "add-callers")
+    assert r.returncode == 0, r.stderr
+    assert order(tmp_path) == ["backup", "oneshot", "verify"]
+    [one] = [c for c in calls(tmp_path) if "synapse-reseed-oneshot" in c]
+    assert one.endswith("seed-callers --db /state/state.db --out /out/seed.env --add")
+    assert "voice untouched" in r.stdout.strip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("mode,flags", [("all", "--reset --all"), ("bogus", None)])
+def test_reseed_modes(tmp_path, mode, flags):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path), mode)
+    if flags is None:
+        assert r.returncode == 2 and "usage" in r.stderr and calls(tmp_path) == []
+        return
+    assert r.returncode == 0, r.stderr
+    [one] = [c for c in calls(tmp_path) if "synapse-reseed-oneshot" in c]
+    assert one.endswith(f"--out /out/seed.env {flags}") and "reenrol" in order(tmp_path)
 
 
 @pytest.mark.parametrize("missing", ["wav folder", "one wav", "key", "key not moved yet"])

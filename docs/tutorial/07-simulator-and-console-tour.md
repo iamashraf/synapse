@@ -4,7 +4,7 @@ The console is the staff app at http://localhost:8900/. This section covers the 
 
 ## Caller simulator
 
-Open http://localhost:8900/simulator after signing in. It places a chat or voice call as a demo customer, so a staff member can test a line without the caller page. It accepts only C2001, C2002 and C2003 (`CONSOLE_SIM_CUSTOMERS`). The backend refuses anonymous requests with `401`.
+Open http://localhost:8900/simulator after signing in. It places a chat or voice call as a demo customer, so a staff member can test a line without the caller page. It accepts only C2001 to C2006 (`CONSOLE_SIM_CUSTOMERS`). The backend refuses anonymous requests with `401`.
 
 ## What each role sees
 

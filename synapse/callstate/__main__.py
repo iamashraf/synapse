@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int | None:
         from .demo_seed import main as seed_main
         return seed_main(argv[1:])
     if argv:  # a typo or --help must not start the server (and seed an empty bank)
-        print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset]]", file=sys.stderr)
+        print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset [--all] | --add]]", file=sys.stderr)
         return 2
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     own_audit_dir()

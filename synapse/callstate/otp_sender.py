@@ -4,7 +4,8 @@ A production provider is a new class here and a new OTP_SENDER value in sender_f
 from typing import Protocol
 
 DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102", "C2001": "+44 7700 900201",
-                 "C2002": "+44 7700 900202", "C2003": "+44 7700 900203"}  # the registered contact the code is "sent" to
+                 "C2002": "+44 7700 900202", "C2003": "+44 7700 900203", "C2004": "+44 7700 900204",
+                 "C2005": "+44 7700 900205", "C2006": "+44 7700 900206"}  # the registered contact the code is "sent" to
 SENDERS = ("demo_phone",)  # the OTP_SENDER values
 
 

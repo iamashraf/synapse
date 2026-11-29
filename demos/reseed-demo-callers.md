@@ -4,7 +4,7 @@ The demo callers C2001 to C2003 start each take with an unfrozen card and no rep
 
 ## What it changes
 
-- Only C2001 to C2003: their customers, cards and card orders are reset.
+- Only C2001 to C2003: their customers, cards and card orders are reset. The fresh callers C2004 to C2006 and their credentials are kept.
 - New credentials go to `<repo>/.secrets/demo/seed-callers.env`. Read them from there; never paste them into docs or chat.
 - It does not touch other customers, calls or audit rows.
 - Memory summaries, voice templates and voice consent from old calls stay until a superuser erases the callers on the console erasure page (step 0).
@@ -46,6 +46,33 @@ By hand, each step is a throwaway container: `podman run --rm --network none --r
 5. Verify, read-only, counts only. Each of C2001 to C2003 has active cards and no `frozen` card, and `card_orders` has 0 rows for them. Run `podman ps` and check call-state is healthy.
 
 If the reseed fails, stop. It is one transaction, so the bank is unchanged. Restore from the backups only if a check shows damage.
+
+## Fresh callers C2004 to C2006
+
+Use these when a demo needs a caller nobody has used yet, such as an unfrozen card or no memory facts, without an erase or a reseed. Each is added once and then stays as the demo left it.
+
+| Id | Name | Cards |
+|---|---|---|
+| C2004 | Dee Demo | one debit |
+| C2005 | Eli Demo | one debit |
+| C2006 | Fay Demo | one debit, one credit |
+
+Add the ones that do not exist yet. No erase is needed first:
+
+```sh
+DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh add-callers
+```
+
+- It backs up like a reseed, then runs `seed-callers --add`. It never deletes or rewrites an existing customer or card. It appends only the new callers to the seed file's callers section.
+- It skips every voice step. The new ids are not voice-enrolled.
+- A second run is a no-op.
+- The app image must hold this change, and console must be recreated so `CONSOLE_SIM_CUSTOMERS` lists the new ids.
+
+When is a fresh caller used up, and how to get it back:
+
+- **Consumed:** once any demo has called as it. The verify step shows the bank side: a `frozen` card status or a `card_orders` row for that id. It cannot show memory facts, so treat every called id as used.
+- **Erase:** the erasure page clears memory, the voice template and voice consent for these ids too. It does not touch cards or card orders.
+- **Reset them:** erase them, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`. That resets all six (`seed-callers --reset --all`) with new credentials. A plain reset never touches C2004 to C2006.
 
 ## Safety rules
 

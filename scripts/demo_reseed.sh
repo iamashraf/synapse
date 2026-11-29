@@ -1,11 +1,19 @@
 #!/bin/sh
-# Reseed demo callers C2001..C2003 on the live bank, in throwaway containers only. Prints names and counts, never secrets.
-# Usage: DEMO_RESEED_CONFIRM=1 [SECRETS_DIR=...] [APP_IMAGE=...] [BACKUP_DIR=...] [VOICE_WAV_DIR=...] [DEMO_RESEED_NO_RECREATE=1] scripts/demo_reseed.sh
+# Reseed demo callers on the live bank, in throwaway containers only. Prints names and counts, never secrets.
+# Usage: DEMO_RESEED_CONFIRM=1 [SECRETS_DIR=...] [APP_IMAGE=...] [BACKUP_DIR=...] [VOICE_WAV_DIR=...] [DEMO_RESEED_NO_RECREATE=1] scripts/demo_reseed.sh [add-callers|all]
+#   no mode: reset C2001..C2003; all: reset all six; add-callers: seed only the missing fresh callers (C2004..C2006), change
+#   nothing else, and skip every voice step (no erase first, no WAVs, no recreate).
 # The app image must hold the card_orders fix (see demos/reseed-demo-callers.md). Erase C2001..C2003 on the console first.
 # With a voiceprint store, step 4 re-enrols C2001 (scripts/demo_voice_enrol.sh reenrol) and, only if it did, the last step recreates
 # call-state (STACK_DEMO=1 scripts/stack.sh recreate callstate, which keeps its stale-image guard) so it loads the store.
 set -eu
-[ "${DEMO_RESEED_CONFIRM:-}" = 1 ] || { echo "set DEMO_RESEED_CONFIRM=1 to reseed C2001..C2003" >&2; exit 2; }
+case "${1:-}" in
+  "") FLAGS=--reset ;;
+  add-callers) FLAGS=--add ;;
+  all) FLAGS="--reset --all" ;;
+  *) echo "usage: scripts/demo_reseed.sh [add-callers|all]" >&2; exit 2 ;;
+esac
+[ "${DEMO_RESEED_CONFIRM:-}" = 1 ] || { echo "set DEMO_RESEED_CONFIRM=1 to run seed-callers $FLAGS" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
 VOL="${STATE_VOLUME:-synapse_callstate_state}"
@@ -19,10 +27,11 @@ WAVS="${VOICE_WAV_DIR:-$ROOT/results/demo-out/wav-voice}"
 TS="$(date +%Y%m%d-%H%M%S)"
 umask 077
 mkdir -p "$BK"
+voice_store() { [ "$FLAGS" != --add ] && [ -f "$VP/voiceprints.sealed" ]; }  # --add leaves C2001..C2003 as they are, voice included
 run() { n="$1"; shift; command podman run --rm --name "synapse-reseed-$n-$TS" --network none --read-only --tmpfs /tmp --user app "$@"; }
 
 # before any change: after an erasure C2001 must be re-enrolled, and a reseed that cannot do it would leave C2001 unenrolled unnoticed
-if [ -f "$VP/voiceprints.sealed" ]; then
+if voice_store; then
   if [ ! -f "$KD/key" ]; then
     if [ -f "$VP/key" ]; then
       echo "the voiceprint key is still in $VP: C2001 cannot be re-enrolled, so nothing was changed. Do the one-time key move first (demos/reseed-demo-callers.md)" >&2
@@ -39,7 +48,7 @@ fi
 # recreate of an mTLS stack would drop the mTLS overlay, and the stack mounts this checkout's .secrets/demo. Checked here, before any change,
 # so a refusal never leaves a reseeded bank with a store call-state has not loaded. A podman that does not answer refuses (fails closed).
 mtls="${STACK_MTLS:-0}"; want="$mtls"
-if [ -f "$VP/voiceprints.sealed" ] && [ "${DEMO_RESEED_NO_RECREATE:-}" != 1 ]; then
+if voice_store && [ "${DEMO_RESEED_NO_RECREATE:-}" != 1 ]; then
   names="$(command podman ps --format '{{.Names}}')" \
     || { echo "podman ps failed: cannot tell which overlays the stack runs, so nothing was changed (DEMO_RESEED_NO_RECREATE=1 reseeds without the recreate)" >&2; exit 1; }
   if printf '%s\n' "$names" | grep -q '^synapse-'; then
@@ -57,20 +66,20 @@ run backup -v "$VOL":/state:ro -v "$BK":/backup "$IMG" python -c \
   "import sqlite3;s=sqlite3.connect('file:/state/state.db?mode=ro',uri=True);d=sqlite3.connect('/backup/state-backup-$TS.db');s.backup(d);d.close()"
 chmod 600 "$BK/state-backup-$TS.db" "$BK/seed-callers-backup-$TS.env"
 
-echo "2/6 reseed"
+echo "2/6 seed-callers $FLAGS"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 chmod 700 "$T"; cp "$SEED" "$T/seed.env"
 # mount the directory: the seed file is replaced by rename, which fails on a single mounted file
 run oneshot -e SYNAPSE_DEMO_SEED=1 -e DOB_PEPPER_FILE=/run/demo/dob_pepper -v "$VOL":/state \
   -v "$PEPPER":/run/demo/dob_pepper:ro -v "$T":/out "$IMG" \
-  python -m synapse.callstate seed-callers --db /state/state.db --out /out/seed.env --reset >/dev/null
+  python -m synapse.callstate seed-callers --db /state/state.db --out /out/seed.env $FLAGS >/dev/null
 
 echo "3/6 write seed file"
 cp "$T/seed.env" "$SEED.tmp"; chmod 600 "$SEED.tmp"; mv "$SEED.tmp" "$SEED"
 
 echo "4/6 voice re-enrol"
-reenrolled=0; voice="no voiceprint store"
-if [ -f "$VP/voiceprints.sealed" ]; then
+reenrolled=0; voice="no voiceprint store"; [ "$FLAGS" != --add ] || voice="add-callers, voice untouched"
+if voice_store; then
   out="$(SECRETS_DIR="$SECRETS" APP_IMAGE="$IMG" "$ROOT/scripts/demo_voice_enrol.sh" reenrol "$WAVS")" \
     || { echo "voice re-enrol failed: C2001 is NOT enrolled (the reseed and seed file are done). Fix the cause and rerun the reseed" >&2; exit 1; }
   printf '%s\n' "$out"
@@ -82,7 +91,7 @@ fi
 echo "5/6 voice consent"
 # the reseed cleared voice_consent; call-state grants it (call_id "seed") only at start, so mirror that here for the enrolled
 # demo callers (scripts/demo_voice_enrol.sh). call-state reads consent per request, so no restart is needed. No store: nothing to do.
-if [ -f "$VP/voiceprints.sealed" ]; then
+if voice_store; then
   run consent -v "$VOL":/state -v "$VP":/run/demo/voiceprint:ro -v "$KD":/run/demo/voiceprint-key:ro "$IMG" python -c "
 import sqlite3,time;from pathlib import Path;from synapse.callstate.voiceprints import VoicePrints
 vp=VoicePrints.load(Path('/run/demo/voiceprint/voiceprints.sealed'),'/run/demo/voiceprint-key/key');c=sqlite3.connect('/state/state.db',timeout=30);n=0
@@ -97,9 +106,10 @@ fi
 
 echo "6/6 verify (counts only)"
 run verify -v "$VOL":/state:ro "$IMG" python -c "
-import sqlite3;c=sqlite3.connect('file:/state/state.db?mode=ro',uri=True);i=('C2001','C2002','C2003')
-print('cards',c.execute('select customer_id,status,count(*) from cards where customer_id in (?,?,?) group by 1,2',i).fetchall())
-print('card_orders',c.execute('select count(*) from card_orders where customer_id in (?,?,?)',i).fetchone()[0])"
+import sqlite3;from synapse.callstate.demo_seed import IDS as i;q=','.join('?'*len(i))
+c=sqlite3.connect('file:/state/state.db?mode=ro',uri=True)
+print('cards',c.execute(f'select customer_id,status,count(*) from cards where customer_id in ({q}) group by 1,2',i).fetchall())
+print('card_orders',c.execute(f'select customer_id,count(*) from card_orders where customer_id in ({q}) group by 1',i).fetchall())"
 command podman ps --format '{{.Names}} {{.Status}}' | grep callstate || true
 
 [ "$reenrolled" = 1 ] || { echo "done; $voice, call-state not recreated"; exit 0; }

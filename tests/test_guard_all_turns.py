@@ -2,6 +2,7 @@
 scheduling paused in a handoff), a verification step's diverted words, a typed chat secret. Only the class enum is posted;
 no caller text, digit or PIN reaches a flag or a log. A taken + flagged turn leaves the flow consistent."""
 import asyncio
+import json
 import logging
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ import pytest
 from livekit.agents import AgentSession, StopResponse, llm
 from livekit.agents.voice.events import UserInputTranscribedEvent
 
+from synapse.guard import RULE_IDS, screen
 from synapse.workers import verify as verify_mod
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import CallStateClient, watch_finals
@@ -24,7 +26,7 @@ class Recorder:
     def __init__(self):
         self.flags = []
 
-    async def guard_flag(self, kind):
+    async def guard_flag(self, kind, rules=()):
         self.flags.append(kind)
         return True
 
@@ -202,7 +204,7 @@ def test_taken_flagged_turn_queues_one_escalation_and_the_flow_stays_consistent(
         await settle(30)
         flags = []
 
-        async def guard_flag(kind):  # call-state's route: lock, escalate once, the flow moves to its escalate step
+        async def guard_flag(kind, rules=()):  # call-state's route: lock, escalate once, the flow moves to its escalate step
             flags.append(kind)
             c.step, c.seq = "bye", c.seq + 1
             return True
@@ -253,3 +255,23 @@ def test_the_unmasked_history_paths_stay_unreachable():
     bad = re.compile(r"skip_reply|commit_user_turn|discard_audio_if_uninterruptible|answering_machine|AMD\(", re.I)
     hits = [str(p.relative_to(root)) for p in root.rglob("*.py") if bad.search(p.read_text())]
     assert hits == [], hits
+
+
+def test_a_flag_names_its_rule_ids_and_a_locked_refusal_is_reported():
+    posts = []
+
+    def handler(req):
+        posts.append(json.loads(req.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = CallStateClient("c1", "tok", agent="front_door")
+        c._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://x")
+        await c.guard_flag("injection", screen(INJECTION).reasons)
+        assert posts == [{"kind": "injection", "rules": sorted(screen(INJECTION).reasons)}] and set(posts[0]["rules"]) <= RULE_IDS
+        c.guard_unsent = True
+        c._post_flag = lambda *a, **k: asyncio.sleep(0, result=False)  # the flag stays unrecorded: the tool is refused
+        assert await c._action("list_cards") == {"refused": "call locked"}
+        assert await c._action("list_cards") == {"refused": "call locked"}
+        assert posts[1:] == [{"refused": "call_locked", "turn": 1}, {"refused": "call_locked", "turn": 2}]
+    asyncio.run(go())

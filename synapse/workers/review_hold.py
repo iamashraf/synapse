@@ -10,7 +10,7 @@ import logging
 from livekit.agents import AgentTask, StopResponse
 
 from synapse.workers import lines
-from synapse.workers.common import guard_kind, guard_turn
+from synapse.workers.common import guard_kind, guard_rules, guard_turn
 from synapse.workers.waiting import is_cancel
 
 log = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class ReviewHold(AgentTask[dict]):
         self._chat_ctx.items.append(new_message)
         self.session._conversation_item_added(new_message)
         if flagged:  # screened as any turn: an injection still locks the call
-            await self.session.userdata.client.guard_flag(guard_kind(raw))
+            await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
         elif is_cancel(raw) and not self.done():
             try:
                 await self._client.review_cancel(self._rid)

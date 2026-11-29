@@ -107,7 +107,7 @@ def test_audit_start_and_stop_rows_hold_no_token_and_the_token_is_not_logged(s, 
 def test_aside_is_the_desks_only(s):
     s.answer = lambda req: httpx.Response(200, json={"aside": None})
     assert s.env.agent.get("/api/agent/aside", headers=s.env.agent.h).json() == {"aside": None}
-    assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and "x-staff-role" not in s.seen[0][2]
+    assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and s.seen[0][2]["x-staff-role"] == "agent"  # the desk's own role, for call-state's audit rows; only "supervisor" unlocks a supervisor route
     assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403  # a supervisor holds desk.handle (ADR 0098)
     assert len(s.seen) == 1
 

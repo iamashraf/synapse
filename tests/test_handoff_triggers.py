@@ -250,7 +250,7 @@ def test_the_agent_turn_posts_the_class_of_the_flag(monkeypatch, text, kind):
     agent = resolve("front_door")()
     sent = []
 
-    async def gf(k="other"):
+    async def gf(k="other", rules=()):
         sent.append(k)
         return True
     deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda: None), engine=None,

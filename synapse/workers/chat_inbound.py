@@ -68,7 +68,7 @@ class ChatReader:
             return await self._advance(eid)
         if self._gate is not None and self._gate.kind_of(ev):  # a typed ID, date of birth or code: no model message, no history, no turn
             if (r := screen(str(ev.get("raw") or ev["text"]))).flagged:  # screened like any turn; only the class enum is posted, never the text
-                await self._gate._client.guard_flag(r.kind)
+                await self._gate._client.guard_flag(r.kind, r.reasons)
             await self._gate.take(ev)
             return await self._advance(eid)
         sess = self._session

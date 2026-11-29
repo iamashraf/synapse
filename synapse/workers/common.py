@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -235,6 +235,7 @@ class CallStateClient:
         self.on_fenced: Callable[[], None] | None = None  # set by the entrypoint: the token was replaced, leave
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
+        self.refusals = 0  # tools refused here because the call is locked: the count goes up as the report's turn
         self._posting: dict[str, asyncio.Future] = {}
         self.flagged: set[str] = set()  # the kinds call-state has recorded for this call (guard_flag posts each once)
         self._rereport: asyncio.Future | None = None
@@ -290,6 +291,7 @@ class CallStateClient:
 
     async def _action(self, name, *, flow=False, **body):
         if self.guard_unsent and not await self.guard_flag():  # a flag not yet recorded: refuse here, retry the post
+            await self.refused_locked()
             return {"refused": "call locked"}
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
         if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
@@ -299,7 +301,15 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def guard_flag(self, kind: str = "other") -> bool:
+    async def refused_locked(self) -> None:
+        """Report the call-locked refusal this worker made on its own (no call-state action ran) so it gets an audit row; best effort."""
+        self.refusals += 1
+        try:
+            await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": "call_locked", "turn": self.refusals})
+        except Exception:
+            log.error("call_id=%s event=refusal_report_failed", self.call_id)
+
+    async def guard_flag(self, kind: str = "other", rules: Sequence[str] = ()) -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
         `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed. One post per
         kind per call: a turn reaches the guard by several paths (the session's final transcript, the agent's hook), so
@@ -309,13 +319,14 @@ class CallStateClient:
             return True
         self.guard_unsent = True
         if (t := self._posting.get(kind)) is None:
-            t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind))
+            t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind, rules))
             t.add_done_callback(lambda _: self._posting.pop(kind, None))
         return await asyncio.shield(t)
 
-    async def _post_flag(self, kind: str) -> bool:
-        try:
-            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"kind": kind})
+    async def _post_flag(self, kind: str, rules: Sequence[str] = ()) -> bool:
+        try:  # the rule ids are a closed list (synapse.guard.RULE_IDS), never text
+            r = await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(),
+                                      json={"kind": kind, **({"rules": sorted(rules)} if rules else {})})
             ended = r.status_code == 409 and r.json().get("detail") == "call ended"  # nothing left to lock
             self.guard_unsent = not (r.status_code in (202, 204) or ended)  # any other 409 (reverify, not joined) is not recorded
             if r.status_code == 204 or ended:  # 202: locked, but the escalation did not queue: a later flag of this kind retries it
@@ -726,9 +737,14 @@ def watch_finals(session, client, background: set) -> None:
         r = screen(f"{prev} {ev.transcript}")
         prev = ev.transcript
         if r.flagged:
-            t = asyncio.create_task(client.guard_flag(r.kind))
+            t = asyncio.create_task(client.guard_flag(r.kind, r.reasons))
             background.add(t)
             t.add_done_callback(background.discard)
+
+
+def guard_rules(text: str) -> list[str]:
+    """The closed guard rule ids a flagged turn tripped, for call-state's audit row; never the text."""
+    return screen(text).reasons
 
 
 def guard_kind(text: str) -> str:

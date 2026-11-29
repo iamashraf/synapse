@@ -25,7 +25,7 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import screen
 from synapse.interventions import COACH_NOTES
 from synapse.workers import lines, pace
-from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_turn,
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
 from synapse.workers.human import make_request_human_tool
@@ -350,7 +350,7 @@ class SynapseAgent(Agent):
         if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call
             raw = new_message.text_content or ""
             if screen(raw).flagged:
-                await self.session.userdata.client.guard_flag(guard_kind(raw))
+                await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
             raise StopResponse()
         raw = new_message.text_content or ""
         try:
@@ -364,7 +364,7 @@ class SynapseAgent(Agent):
             await self._tell_verification(turn_ctx)
             return
         if flagged:  # the lock lands in call-state before the model can call a tool
-            await deps.client.guard_flag(guard_kind(raw))
+            await deps.client.guard_flag(guard_kind(raw), guard_rules(raw))
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)

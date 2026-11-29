@@ -119,7 +119,7 @@ class _Step(AgentTask[StepResult]):
         # the words never reach the agent's hook or the session's transcript event, so the guard reads them here. The screen
         # has no digit rules and only the class enum is posted: no ID, date or PIN is logged or flagged
         if (r := screen(" ".join(self._parts[-2:]) if not self._closing else text)).flagged:
-            t = asyncio.create_task(self._deps.client.guard_flag(r.kind))
+            t = asyncio.create_task(self._deps.client.guard_flag(r.kind, r.reasons))
             self._posts.add(t)
             t.add_done_callback(self._posts.discard)
 

@@ -207,7 +207,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         if client is None:
             raise _down(request, who, call_id, "missing", audited or action)
         try:
-            out = await client.desk(method, path, who.user.name, body, role or who.user.role, who.user.staff_id)
+            out = await client.desk(method, path, who.user.name, body, who.user.role if role is None else role, who.user.staff_id)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:

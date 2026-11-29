@@ -20,7 +20,7 @@ def anyio_backend():
 def wire(agent_cls, text, monkeypatch, taken=True):
     flags = []
 
-    async def guard_flag(kind):
+    async def guard_flag(kind, rules=()):
         flags.append(kind)
     deps = SimpleNamespace(mode="active", digit_pace=None, call_id="c1", client=SimpleNamespace(guard_flag=guard_flag),
                            evidence=SimpleNamespace(turn_ended=lambda: None),

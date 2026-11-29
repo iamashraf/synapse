@@ -1,0 +1,23 @@
+[
+  {"id": "cold", "text": "Outside its hours, the team is closed. The customer is told, and nobody is left waiting.", "caption": "Outside queue hours"},
+  {"id": "title", "text": "This is After hours. The bank, its customers and its staff are made up.", "caption": "Demo data"},
+  {"id": "seat-customer", "text": "First, the customer's screen. The team's queue is closed right now.", "caption": "The customer's screen"},
+
+  {"id": "cust-topic", "text": "The customer presses the topic Talk to a person.", "caption": "Talk to a person"},
+  {"id": "cust-wait-ai", "text": "One moment while the assistant replies.", "caption": "The assistant replies"},
+  {"id": "cust-closed", "text": "It says the team isn't available at the moment, and it will keep helping.", "caption": "The team isn't available"},
+  {"id": "cust-no-wait", "text": "There is no Waiting for a person alert. Nobody is coming, so nobody waits.", "caption": "No wait"},
+
+  {"id": "seat-desk", "text": "Later, the team's queue has opened. Here is a staff member's desk.", "caption": "The agent desk"},
+  {"id": "ready", "text": "The staff member presses Ready.", "caption": "Ready"},
+  {"id": "offer", "text": "A chat offer comes in.", "caption": "A chat offer"},
+  {"id": "accept", "text": "The staff member presses Accept.", "caption": "Accept"},
+  {"id": "transfer", "text": "They try to move the chat. They press Transfer.", "caption": "Transfer"},
+  {"id": "closed-now", "text": "The Specialists queue says Closed now. It can't be picked.", "caption": "Closed now"},
+  {"id": "blocked", "text": "So the Transfer button stays blocked.", "caption": "Transfer is blocked"},
+  {"id": "keep", "text": "They press Keep the call.", "caption": "Keep the call"},
+  {"id": "hand-back", "text": "When done, they press Hand back to AI.", "caption": "Hand back to AI"},
+  {"id": "wrapup", "text": "The wrap-up asks How did it end. Resolved, then Save wrap-up.", "caption": "How did it end: Resolved"},
+
+  {"id": "next", "text": "Queue hours are set by the owner today. The README says how.", "caption": "Try it: an owner step"}
+]

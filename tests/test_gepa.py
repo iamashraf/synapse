@@ -111,3 +111,25 @@ def test_optimizer_code_cannot_activate_or_touch_frozen_path():
 
 def test_cli_refuses_without_live_flag(capsys):
     assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x"]) == 2
+
+
+def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
+    """Was `unknown role eval.gepa` at start-up: every client the CLI builds must name a role the registry knows."""
+    import types
+
+    import anthropic
+
+    from synapse.evals.client import ClaudeClient
+    from synapse.providers.roles import ROLES
+    built = []
+
+    def make(budget, **kw):
+        c = ClaudeClient(budget, **kw)  # the real factory resolves the role: an unknown one raises here
+        built.append(c.role)
+        return c
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(messages=object()))
+    monkeypatch.setattr(gepa, "ClaudeClient", make)
+    monkeypatch.setattr(gepa, "harness_scorer", lambda client, agent: None)
+    monkeypatch.setattr(gepa, "optimise", lambda *a, **k: gepa.Result("lost_card", "v001", 0.0, 0.0, "no failures", 0.0, 0, None))
+    assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x", "--live"]) == 0
+    assert set(built) == {"eval.judge", "optimiser"} and set(built) <= set(ROLES) and "no proposal" in capsys.readouterr().out

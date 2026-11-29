@@ -32,7 +32,7 @@ export function useAutoSave(sid: string) {
   return useMutation({
     mutationFn: (p: { readonly id: string; readonly changeIds: readonly string[]; readonly baseRev: number | null }) =>
       request(endpoints.assistantAccept, { params: { s: sid, p: p.id }, body: { change_ids: p.changeIds, if_match_rev: p.baseRev ?? 0 } }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['assistantProposals'] }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['assistantProposals'] }), client.invalidateQueries({ queryKey: ['assistantDraft'] })]),
   });
 }
 
@@ -54,6 +54,6 @@ export function useAccept(sid: string, pid: string) {
   return useMutation({
     mutationFn: (body: { readonly changeIds: readonly string[]; readonly baseRev: number | null }) =>
       request(endpoints.assistantAccept, { params: { s: sid, p: pid }, body: { change_ids: body.changeIds, if_match_rev: body.baseRev ?? 0 } }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['assistantProposals'] }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['assistantProposals'] }), client.invalidateQueries({ queryKey: ['assistantDraft'] })]),
   });
 }

@@ -11,6 +11,7 @@ export const parseDraft = object({
   kind: str, name: str, rev: num, body: jsonValue, updatedBy: field('updated_by', str), updatedAt: field('updated_at', str),
   validation: nullable(object({ ok: bool, issues: arrayOf(object({ code: str, path: str, message: str })) })),
   activeVersion: field('active_version', nullable(str)),
+  waitingVersion: field('waiting_version', nullable(str)),
 });
 
 export const parseSubmitResult = object({ kind: str, name: str, version: str, state: str });

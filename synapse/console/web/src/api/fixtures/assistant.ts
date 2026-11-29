@@ -58,7 +58,7 @@ const mine = (sid: string): boolean => session !== null && session.id === sid;
 const HEARD = 'Add a step to check the balance.';
 let heard: string | null = HEARD;
 let failAccept: string | null = null;
-interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null }
+interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null }
 const drafts = new Map<string, Draft>();
 /** The next accept of this proposal id answers 412, as a stale save does. */
 export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
@@ -127,7 +127,7 @@ export const assistantFixture = {
     const saved = (found.base_rev ?? 0) + 1;
     const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
     drafts.set(`${found.kind}/${found.name}`, {
-      kind: found.kind, name: found.name, rev: saved, updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null,
+      kind: found.kind, name: found.name, rev: saved, updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null,
       body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path ?? '?', c.after ?? null])),
     });
     return ok({ kind: found.kind, name: found.name, rev: saved });
@@ -145,7 +145,9 @@ export const assistantFixture = {
     if (d === undefined) return fail(404, 'not_found', 'Nothing was found here.');
     const rev = (body as { expected_rev?: unknown } | undefined)?.expected_rev;
     if (rev !== d.rev) return fail(412, 'stale_revision', 'The draft changed.');
+    if (d.waiting_version !== null) return fail(409, 'state_conflict', 'This draft already waits for approval.');
     d.validation = { ok: true, issues: [] };
+    d.waiting_version = 'v001';
     return ok({ kind, name, version: 'v001', state: 'candidate' });
   },
 };

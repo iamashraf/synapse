@@ -209,6 +209,29 @@ def test_submit_makes_a_candidate_and_never_activates(stack):
     assert [x["action"] for x in stack.audit.rows].count("studio.draft.submit") == 2  # attempt + outcome
 
 
+def test_a_second_submit_and_a_submit_after_a_new_change_are_what_the_lifecycle_says(stack):
+    """With no approve route served: the same body is not submitted twice, and a changed draft makes a new candidate."""
+    _saved_draft(stack)
+    url = f"{DRAFTS}/guardrail/strict_bank/submit"
+    first = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 1})
+    assert stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()["waiting_version"] == "v001"
+    again = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 1})
+    sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
+    assert _save(stack, sid, _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)).status_code == 200
+    assert stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()["waiting_version"] is None
+    after = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 2})
+    assert (first.status_code, first.json()["version"]) == (200, "v001")
+    assert again.status_code == 409
+    assert (after.status_code, after.json()["version"]) == (200, "v002")  # v001 still waits for an approver beside it
+
+
+def test_a_studio_audit_outage_on_submit_is_a_503(stack):
+    _saved_draft(stack)
+    stack.chain.fail = True
+    r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 1})
+    assert r.status_code in (502, 503)
+
+
 def test_submit_on_an_old_revision_is_refused(stack):
     _saved_draft(stack)
     r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 0})

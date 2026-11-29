@@ -31,7 +31,7 @@ describe('draft review', () => {
     expect(await within(review).findByText('Revision 4')).toBeTruthy();
     expect(within(review).getByText('Not checked yet')).toBeTruthy();
     expect(within(review).getByText(/freeze_card/)).toBeTruthy();
-    expect(within(review).getByText(/An approver approves and activates it/)).toBeTruthy();
+    expect(within(review).getByText(/Approving and activating it is not in the console yet/)).toBeTruthy();
   });
 
   it('submits the draft as a candidate with a click and says it is not live', { timeout: 15000 }, async () => {
@@ -43,5 +43,6 @@ describe('draft review', () => {
     expect(await within(review).findByText(/Submitted as candidate v001/)).toBeTruthy();
     expect(seen).toContain('POST /api/studio/drafts/flow/card-lost/submit');
     expect(seen.filter((s) => /approve|activate|publish/.test(s))).toEqual([]);
+    expect(within(review).queryByRole('button', { name: 'Submit for approval' })).toBeNull();
   });
 });

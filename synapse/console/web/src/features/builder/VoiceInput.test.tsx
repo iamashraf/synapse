@@ -75,9 +75,10 @@ describe('builder voice input', () => {
     expect(within(thread).queryByText('then rename it')).toBeNull();
   });
 
-  it('drops an empty transcript', async () => {
+  it('drops an empty transcript and says it missed that', async () => {
     await start();
     await speak('   ');
+    expect(await screen.findByText('Missed that. Say it again.')).toBeTruthy();
     expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull();
     expect(screen.getByText('No messages yet')).toBeTruthy();
   });

@@ -35,6 +35,8 @@ export function DraftReview({ kind, name }: { readonly kind: string; readonly na
         <p className="sm muted">{m.gate}</p>
         {submit.data ? (
           <Banner tone="verified" title={m.submitted(submit.data.version)}>{m.notLive}</Banner>
+        ) : d.waitingVersion !== null ? (
+          <Banner tone="unverified" title={m.waiting(d.waitingVersion)}>{m.notLive}</Banner>
         ) : (
           <div className="row">
             <Button variant="primary" loading={submit.isPending} onClick={() => { submit.mutate(d.rev); }}>{submit.isPending ? m.submitting : m.submit}</Button>

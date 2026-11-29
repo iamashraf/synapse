@@ -39,7 +39,9 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
   const transcribe = async (wav: Uint8Array) => {
     try {
       const { text } = await request(endpoints.assistantTranscribe, { body: { audio: base64(wav) } });
-      if (live.current && text.trim() !== '') { setNotice(null); said.current(text.trim()); }
+      if (!live.current) return;
+      if (text.trim() === '') setNotice('missed'); // silence or noise: the server dropped it
+      else { setNotice(null); said.current(text.trim()); }
     } catch (e) {
       if (!live.current) return;
       if (isApiError(e) && e.code === 'not_configured') { stop(); setNotice('unconfigured'); }

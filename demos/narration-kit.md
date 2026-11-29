@@ -1,6 +1,6 @@
 # Narration kit
 
-A small kit for demos with a spoken narrator. The spec logs when each line begins and waits the clip's length. Afterwards one script lays the clips on those times and muxes one small MP4 (at most 4 MB).
+A small kit for demos with a spoken narrator. The spec logs when each line begins and waits the clip's length. Afterwards one script lays the clips on those times and muxes one small MP4 (each demo's size cap is in `scripts/check_demo_assets.py`).
 
 The narrator is not played in the page. The mixer's `say` also feeds the microphone, so a call would hear it.
 
@@ -27,9 +27,9 @@ The narrator is not played in the page. The mixer's `say` also feeds the microph
 |---|---|
 | `loadLines(id)` | Reads and checks `demos/<id>/narration.json`. |
 | `narrator(kase, lines, { page })` | Returns `n`. `page` defaults to the first argument, so a page works too. Options: `dir`, `durations`, `wavDir` (default `<case dir>/narration`), `captions: false`. |
-| `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started. |
+| `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started. Either way it returns 0.7 s after the marker began (1.3 s for a seat after the first, past the cross-fade into it), so a first line said right after it is never trimmed. |
 | `n.say(id)` | Waits for the previous line to finish, logs the cue, shows the caption (a line without one clears the previous caption), waits the clip length plus 0.4 s. |
-| `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. |
+| `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. Await its `.done()` before the next `say`. |
 | `n.write()` | Writes `$DEMO_OUT/<case>/cues.json`. Call it in `finally`. |
 
 ### Pacing: one narration line per on-screen action
@@ -46,6 +46,8 @@ The spotlight slides and fades over 0.4 s, and the helper waits for that before 
 Rules:
 
 - One narration line per on-screen action. Never act before the sentence that introduces it.
+- After `n.say(id, { wait: false })`, await `.done()` before the next `say`, so the spec's pacing matches the clip and the mux never has to hold the picture for an overrun.
+- The first line of each seat starts at least 0.7 s after its marker (and, for a seat after the first, at least the cross-fade plus 0.1 s into its part). The mux fails otherwise.
 - A line is at most about 8 s (about 20 words). Split longer ones.
 - The thing named is highlighted when the words name it.
 - At least 1 s of quiet between lines. Default: the 0.4 s tail plus the 0.7 s gap. A demo that sets `tailMs: 1100, gap: 0` gets about 1.5 s after a beat and 1.1 s after a bare line, also in the cold open.
@@ -53,7 +55,7 @@ Rules:
 - `demoTag(page)` (`ui.mjs`) puts a small "Demo data" tag in the bottom-left corner for the whole video; call it once per page.
 - Captions keep working: `show` and `point` call `say`.
 
-Clip length comes from `<case dir>/narration/durations.json`. If it is missing, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
+Clip length comes from `<case dir>/narration/durations.json`. If it is missing, or was made under another `demos/narration.lock.json`, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
 
 Cue log:
 
@@ -65,23 +67,30 @@ Times are epoch ms. A cue's time on the video is its start minus `marker`.
 
 ## Clips: `scripts/demo_narration.sh`
 
-- `scripts/demo_narration.sh <id>` writes `$DEMO_OUT/<id>/narration/<line id>.wav` and `durations.json` (`{ "<line id>": seconds }`). `DEMO_OUT` defaults to `results/demo-out`.
-- Engine: Orpheus (voice `tara`, one voice for all demos) by default, Kokoro with `NARRATOR_ENGINE=kokoro`; see `demos/narration-voice.md`. Kokoro: the narrator voice alternates between demos by the demo's leading number: 04 `af_nicole`, 05 `bf_emma`, 06 `am_eric`, 07 `af_nicole`, and so on. `NARRATOR_VOICE` overrides it. Ids without a leading number use `af_nicole`.
-- `scripts/demo_narration.sh --sample` writes one clip each for `af_nicole`, `bf_emma` and `am_eric` into `$DEMO_OUT/narrator-sample/`, to choose from.
-- The demo id and every line id must match `^[a-z0-9][a-z0-9-]*$`. It exits non-zero if a clip fails or none were made.
-- It runs one throwaway `podman run --rm` per line, like `demo_caller_wavs.sh`. `PKI_DIR`, `TTS_URL`, `TTS_NET` and `APP_IMAGE` work the same.
+- `scripts/demo_narration.sh <id>` writes `$DEMO_OUT/<id>/narration/<line id>.wav` and `durations.json` (`{ "<line id>": seconds, "_lock": "<lock sha256>" }`). `DEMO_OUT` defaults to `results/demo-out`.
+- Voice, speed, polish and loudness come from `demos/narration.lock.json` only; see `demos/narration-voice.md`. Any `NARRATOR_*` variable is refused.
+- `scripts/demo_narration.sh --sample` writes one clip of the locked voice into `$DEMO_OUT/narrator-sample/`.
+- The demo id and every line id must match `^[a-z0-9][a-z0-9-]*$`. It exits non-zero if a clip fails, misses the lock's loudness or fails the ASR gate.
+- It runs one throwaway `podman run --rm` per sentence, like `demo_caller_wavs.sh`. `PKI_DIR`, `TTS_URL`, `TTS_NET` and `APP_IMAGE` work the same.
 
 ## Mux: `scripts/demo_narrated_mux.mjs`
 
 ```
-node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--dry-run]
+node scripts/demo_narrated_mux.mjs DIR video.webm out.mp4 [--call call-audio.webm] [--cues cues.json] [--wavs DIR] [--aac] [--dry-run]
 ```
 
-- It delays each clip to its cue (`adelay`) and sums them (`amix`) into `DIR/narration-mix.wav`.
-- With `--call`, the call audio is turned down to half volume (-6 dB) under each clip. The call recording and the cue log must share the marker, which they do when the spec uses the mixer and calls `n.marker()` after its recorder started. With `--call`, the mux reads `call-audio.json` next to the call file and fails if its `t0` differs from the cue log's `marker` by more than 150 ms.
-- It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30 --abr 16k`, Opus. `mux.mjs` also takes these flags itself. Its defaults are unchanged.
+- It refuses `durations.json` made under another lock.
+- Schedule: a line starts at the later of its cue, 250 ms after the previous line ends, and 250 ms after the call speech it would cover. Call speech is found on the muted call track (`silencedetect`, a turn ends after 1 s of quiet).
+- A late line holds the seat's video on the frame at its cue for the delay. The call audio gets the same delay right after the covered turn, so that turn plays whole and is not pushed under the line. Later frames, call audio and chapters all move by the delay. A wait over 15 s fails.
+- The call track is set to -16 LUFS (boost capped at 20 dB) and ducked 12 dB under each line.
+- The final mix gets one linear gain to -16 LUFS, then a 4x oversampled limiter at -1.5 dBTP.
+- It then calls `e2e/demo/mux.mjs`: sync by the black marker, `--fps 10 --crf 30`, the holds as `--hold H:D`, audio as the lock's `encode` (Opus 64k, `application audio`, 48 kHz mono). `--aac` picks the lock's AAC 128k fallback, for sharing only: the asset guard wants Opus. The MP4's `comment` tag names the encode profile, since an Opus file's average bitrate (14 to 60 kb/s at 64k, by how much is quiet) cannot show its target.
+- It writes `DIR/schedule.json`: per seat the holds, and each line's start and end on the final video plus the call turns' times. Check a take against it.
+- With `--call`, the mux reads `call-audio.json` next to the call file and fails if its `t0` differs from the cue log's `marker` by more than 150 ms.
 - Hiding a secret on screen (blur) stays in the spec.
-- Check the size. Over 4 MB means the demo is too long: split it.
+- Check the size against the demo's cap. Over it means the demo is too long: split it.
+
+Measured on a synthetic two-seat take (real chat-becomes-a-call clips, caller WAVs as the call): -16.1 LUFS, -1.0 dBTP after Opus, Opus at 59.7 kb/s, every line at least 0.28 s from the next, no line over a call turn, whisper heard every line's first word.
 
 ## Two seats and cards (stories like j1)
 
@@ -102,9 +111,9 @@ writeCueLog(dir, log);
 node scripts/demo_narrated_mux.mjs DIR out.mp4 --seat customer=customer.webm[,call.webm] --seat supervisor=supervisor.webm [--fade 0.5] [--cut seat=FROM..TO]
 ```
 
-- Each seat is muxed with its own cues and marker, then the seats play in the order of their markers with a 0.5 s cross-fade (full 1280x720, not side by side). Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
+- Each seat is muxed with its own cues, marker and holds, then the seats play in the order of their markers with a 0.5 s cross-fade (full 1280x720, not side by side). The join's audio gets the same final gain and limiter. Start the supervisor part with a card ("Supervisor view") so the change of seat is named.
 - A non-final seat ends 0.4 s plus the fade after its last line, so it needs no still end card.
-- `--cut seat=FROM..TO` shows only part of a seat: from the cue FROM (less the fade) to the cue TO. Cue ids may be any seat's; either side may be empty. Use it for a page that must stay open after its part, such as a second desk that keeps a call live.
+- `--cut seat=FROM..TO` shows only part of a seat: from the cue FROM (less the fade and 0.1 s) to the cue TO. Cue ids may be any seat's; either side may be empty. Use it for a page that must stay open after its part, such as a second desk that keeps a call live.
 - It writes `DIR/chapters.txt` (`m:ss title`) and prints it: paste it into the demo README.
 - The single-video form (`DIR video.webm out.mp4`) is unchanged.
 
@@ -152,15 +161,16 @@ PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh <id>
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
   perl -e 'alarm 600; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/<id>.spec.mjs
 cd ..
-# 3. mix and mux (writes the MP4 next to the README; at most 4 MB)
+# 3. mix and mux (writes the MP4 next to the README; within its cap)
 node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/admin.webm demos/<id>/<id>-demo.mp4
 python3 scripts/check_demo_assets.py
 ```
 
 Checks before committing:
 
+- `python3 scripts/check_demo_assets.py`: size cap, Opus 64k, -16 +/- 0.5 LUFS.
 - `ffprobe`: h264 video and opus audio, container length equal to the last clip's end.
 - Frames: `ffmpeg -ss T -i x.mp4 -frames:v 1 f.png` at four times. Use fresh file names. Look for legible captions, no red banner, nothing cut off, nothing secret.
-- Timing: a cue shows on the video at `(start - marker)/1000 - 0.6` s (the mux trims the 0.6 s marker). With `volumedetect` on a slice just before and after that time, the voice starts at the cue (about -21 dB) and is silent (-91 dB) just before.
+- Timing: each line's start is in `schedule.json` (`final`; without holds it is `(start - marker)/1000 - 0.6` s, the mux trims the 0.6 s marker). With `volumedetect` on a slice just before and after that time, the voice starts there and is quiet just before.
 - The video is variable frame rate (`mpdecimate`): a static page gives few frames, and the last frame is held while the audio plays.
 - Commit the MP4 only (`git add demos/<id>/<id>-demo.mp4`). Never `git add -A`: `flows/` may hold live edits.

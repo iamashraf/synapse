@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow } from '../../scripts/demo_narrated_mux.mjs';
+import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow, shiftBy, checkFirstCue, gainTo, parseEbur128, finalFilter, parseSpeech, readDurations, joinAudioArgs, GAP_S } from '../../scripts/demo_narrated_mux.mjs';
+import { lockSha, LOCK_KEY, loadLock } from '../demo/narration-lock.mjs';
 import { cueSeconds, seatsOf, parseCueLog } from '../demo/narrate.mjs';
 import { muxArgs } from '../demo/mux.mjs';
+
+const stamp = (o) => JSON.stringify({ ...o, [LOCK_KEY]: lockSha() }); // durations.json as demo_narration.sh writes it
 
 const cues = [{ id: 'a', at: 1.5 }, { id: 'b', at: 4 }];
 const dur = { a: 2, b: 1 };
@@ -21,7 +24,7 @@ test('layout delays each clip to its cue and merges the duck ranges (padded 0.2 
 test('mixFilter: adelay per clip, call audio ducked in the ranges, one amix', () => {
   const { clips, duck } = layout(cues, dur, '/w');
   const f = mixFilter(clips, duck, true);
-  assert.match(f, /\[0:a\].*volume=0\.5:enable='between\(t,1\.3,3\.7\)'.*\[call\]/);
+  assert.match(f, /\[0:a\].*volume=-12dB:enable='between\(t,1\.3,3\.7\)'.*\[call\]/);
   assert.match(f, /\[1:a\].*adelay=1500:all=1\[c1\]/);
   assert.match(f, /\[2:a\].*adelay=4000:all=1\[c2\]/);
   assert.match(f, /\[call\]\[c1\]\[c2\]amix=inputs=3:normalize=0/);
@@ -33,7 +36,7 @@ test('mixFilter: adelay per clip, call audio ducked in the ranges, one amix', ()
 test('mixFilter mutes the call audio (not the narrator) before ducking it', () => {
   const { clips, duck } = layout(cues, dur, '/w');
   const f = mixFilter(clips, duck, true, [[10, 12.5]]);
-  assert.match(f, /\[0:a\][^;]*volume=0:enable='between\(t,10,12\.5\)'[^;]*volume=0\.5[^;]*\[call\]/);
+  assert.match(f, /\[0:a\][^;]*volume=0:enable='between\(t,10,12\.5\)'[^;]*volume=-12dB[^;]*\[call\]/);
   assert.doesNotMatch(f.split(';').slice(1).join(';'), /volume=0:/);
   assert.match(mixArgs({ clips, duck, call: 'c.webm', out: 'o.wav', mutes: [[1, 2]] }).join(' '), /volume=0:enable='between\(t,1,2\)'/);
 });
@@ -44,11 +47,12 @@ test('mixArgs inputs: call first, then the clips', () => {
   assert.deepEqual(a.filter((x, i) => a[i - 1] === '-i'), ['c.webm', '/w/a.wav', '/w/b.wav']);
 });
 
-test('muxArgs keeps its defaults and takes crf, abr and fps', () => {
+test('muxArgs keeps its defaults, takes crf and fps, and encodes the audio as the lock says', () => {
   const base = muxArgs({ video: 'v', audio: 'a', out: 'o', offset: 1 });
-  assert.ok(base.includes('26') && base.includes('32k') && base.includes('mpdecimate'));
-  const n = muxArgs({ video: 'v', audio: 'a', out: 'o', offset: 1, crf: 30, abr: '16k', fps: 10 });
-  assert.ok(n.includes('30') && n.includes('16k') && n.includes('fps=10,mpdecimate'));
+  assert.ok(base.includes('26') && base.includes('mpdecimate'));
+  assert.match(base.join(' '), /-c:a libopus -b:a 64k -application audio -ar 48000 -ac 1/);
+  const n = muxArgs({ video: 'v', audio: 'a', out: 'o', offset: 1, crf: 30, fps: 10 });
+  assert.ok(n.includes('30') && n.includes('fps=10,mpdecimate'));
 });
 
 test('checkMarker passes within 150 ms and fails loudly beyond it', () => {
@@ -65,10 +69,10 @@ test('narrated mux end to end with real ffmpeg', { skip: hasFfmpeg ? false : 'ff
     '-filter_complex', '[0][1][2]concat=n=3:v=1[v]', '-map', '[v]', '-c:v', 'libvpx', `${d}/v.webm`);
   ff('-f', 'lavfi', '-i', 'sine=f=440:d=1.5:sample_rate=24000', `${d}/a.wav`);
   ff('-f', 'lavfi', '-i', 'sine=f=880:d=1:sample_rate=24000', `${d}/b.wav`);
-  ff('-f', 'lavfi', '-i', 'anoisesrc=d=7:a=0.01', '-c:a', 'libopus', `${d}/call.webm`);
+  ff('-f', 'lavfi', '-i', 'anoisesrc=d=7:a=0.001', '-c:a', 'libopus', `${d}/call.webm`); // a quiet line: the speech finder must not take it for speech
   mkdirSync(`${d}/narration`);
   for (const c of ['a', 'b']) copyFileSync(`${d}/${c}.wav`, `${d}/narration/${c}.wav`);
-  writeFileSync(`${d}/narration/durations.json`, JSON.stringify({ a: 1.5, b: 1 }));
+  writeFileSync(`${d}/narration/durations.json`, stamp({ a: 1.5, b: 1 }));
   writeFileSync(`${d}/cues.json`, JSON.stringify({ marker: 10000, cues: [{ id: 'a', start: 11000 }, { id: 'b', start: 14000 }] }));
   writeFileSync(`${d}/call.json`, JSON.stringify({ t0: 10050, says: [] }));
   // quiet ffmpeg, but keep blackdetect's stderr
@@ -116,7 +120,8 @@ test('three seats (j5): seats in marker order, two cross-fades, chapter times on
   const a = joinArgs({ parts: ['a.mp4', 'c.mp4', 's.mp4'], durs: [30, 20, 10], fade: 0.5, out: 'o.mp4' }).join(' ');
   assert.match(a, /\[v0\]\[v1\]xfade=transition=fade:duration=0.5:offset=29.5\[x1\]/);
   assert.match(a, /\[x1\]\[v2\]xfade=transition=fade:duration=0.5:offset=49\[x2\]/);
-  assert.match(a, /-map \[x2\] -map \[y2\]/);
+  assert.match(a, /-map \[x2\] -map \[aout\]/);
+  assert.match(a, /\[y2\]volume=0dB,aresample=192000,alimiter=limit=0\.8414:level=disabled/); // the final gain and the -1.5 dBTP limiter
   assert.deepEqual(chapterTimes(three, [30, 20, 10], 0.5).map((c) => +c.at.toFixed(2)), [0.4, 30.9, 50.4]);
 });
 
@@ -127,7 +132,7 @@ test('seatWindow: a non-final seat ends at its last line (+ tail + fade), the fi
   assert.deepEqual(seatWindow(two, 'supervisor', durs, { last: true, fade: 0.5 }), { start: 0, end: undefined });
   // cut by cue id, any seat's cue: from b (supervisor's cue, 52 - 10 - 0.6 = 41.4 s on the customer clock) minus the fade; to a
   assert.deepEqual(seatWindow(two, 'customer', durs, { to: 'a', fade: 0.5 }), { start: 0, end: 0.4 });
-  assert.deepEqual(seatWindow(two, 'supervisor', durs, { from: 'b', last: true, fade: 0.5 }), { start: 0.9, end: undefined });
+  assert.deepEqual(seatWindow(two, 'supervisor', durs, { from: 'b', last: true, fade: 0.5 }), { start: 0.8, end: undefined }); // fade + 0.1 before the cue
   assert.throws(() => seatWindow(two, 'customer', durs, { from: 'nope' }), /no cue "nope"/);
   assert.throws(() => seatWindow(two, 'customer', durs, { from: 'b', to: 'a' }), /ends before it starts/);
 });
@@ -146,14 +151,14 @@ test('joinArgs trims a cut part (video and audio) and the offsets follow the cut
 test('--cut parses FROM..TO cue ids per seat; the dry-run join trims the cut seat', () => {
   const d = mkdtempSync(`${tmpdir()}/nmux4-`);
   mkdirSync(`${d}/narration`);
-  writeFileSync(`${d}/narration/durations.json`, JSON.stringify({ a: 1, b: 1 }));
+  writeFileSync(`${d}/narration/durations.json`, stamp({ a: 1, b: 1 }));
   writeFileSync(`${d}/cues.json`, JSON.stringify(two));
   const logged = [], orig = console.log;
   console.log = (x) => logged.push(x);
   try { run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'supervisor=b..', '--dry-run']); } finally { console.log = orig; }
   const join = logged.filter((l) => l.startsWith('ffmpeg')).at(-1);
   assert.match(join, /\[0:v\][^;]*trim=start=0:end=2.3,/); // the non-final seat ends after its last line
-  assert.match(join, /\[1:v\][^;]*trim=start=0.9:/);
+  assert.match(join, /\[1:v\][^;]*trim=start=0.8:/);
   assert.throws(() => run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'nobody=a..', '--dry-run']), /--cut names seat "nobody"/);
   assert.throws(() => run([d, `${d}/o.mp4`, '--seat', 'customer=c.webm', '--seat', 'supervisor=s.webm', '--cut', 'customer=a', '--dry-run']), /--cut wants/);
 });
@@ -161,7 +166,7 @@ test('--cut parses FROM..TO cue ids per seat; the dry-run join trims the cut sea
 test('two-seat dry run muxes each seat with its own cues, then joins', () => {
   const d = mkdtempSync(`${tmpdir()}/nmux2-`);
   mkdirSync(`${d}/narration`);
-  writeFileSync(`${d}/narration/durations.json`, JSON.stringify({ a: 1, b: 1 }));
+  writeFileSync(`${d}/narration/durations.json`, stamp({ a: 1, b: 1 }));
   writeFileSync(`${d}/cues.json`, JSON.stringify(two));
   const logged = [], orig = console.log;
   console.log = (x) => logged.push(x);
@@ -181,12 +186,130 @@ test('two-seat mux end to end with real ffmpeg', { skip: hasFfmpeg ? false : 'ff
   ff('-f', 'lavfi', '-i', 'sine=f=440:d=1:sample_rate=24000', `${d}/a.wav`);
   mkdirSync(`${d}/narration`);
   for (const c of ['a', 'b']) writeFileSync(`${d}/narration/${c}.wav`, readFileSync(`${d}/a.wav`));
-  writeFileSync(`${d}/narration/durations.json`, JSON.stringify({ a: 1, b: 1 }));
+  writeFileSync(`${d}/narration/durations.json`, stamp({ a: 1, b: 1 }));
   writeFileSync(`${d}/cues.json`, JSON.stringify({ marker: 1000, markers: { customer: 1000, supervisor: 90000 },
-    cues: [{ id: 'a', start: 2000, seat: 'customer' }, { id: 'b', start: 91000, seat: 'supervisor' }], chapters: [{ title: 'Check', start: 90500, seat: 'supervisor' }] }));
+    cues: [{ id: 'a', start: 2000, seat: 'customer' }, { id: 'b', start: 91300, seat: 'supervisor' }], chapters: [{ title: 'Check', start: 90500, seat: 'supervisor' }] }));
   run([d, `${d}/out.mp4`, '--seat', `customer=${d}/c.webm`, '--seat', `supervisor=${d}/s.webm`, '--fade', '0.5'], { exec: (c, a, o) => spawnSync(c, a, o?.stdio === 'inherit' ? { ...o, stdio: 'ignore' } : o) });
   const dur = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', `${d}/out.mp4`], { encoding: 'utf8' }).stdout);
   // the customer seat ends after its last line: 0.4 + 1 + 0.4 tail + 0.5 fade = 2.3 s of its 4.4 s
   assert.ok(Math.abs(dur - (2.3 + 4.4 - 0.5)) <= 0.6, `duration ${dur}`);
   assert.match(readFileSync(`${d}/chapters.txt`, 'utf8'), /^0:01 Check$/m); // 1.8 + 0.5 - 0.6 = 1.7 s
+});
+
+// the scheduler's promises on the output clock: lines GAP_S apart, none over call speech (moved by the inserts), none before its cue's picture
+function assertSchedule(cues, durations, speech) {
+  const p = layout(cues, durations, '/w', { speech });
+  const callOut = ([a, b]) => { const sh = p.inserts.reduce((s, [t, d]) => s + (t <= a ? d : 0), 0); return [a + sh, b + sh]; };
+  p.clips.forEach((c, i) => {
+    const cue = cues.find((x) => x.id === c.id);
+    assert.ok(c.at >= shiftBy(p.holds, cue.at) - 1e-9, `${c.id} starts before its cue's frame`);
+    if (i) assert.ok(c.at - p.clips[i - 1].end >= GAP_S - 1e-9, `${c.id} starts ${c.at - p.clips[i - 1].end} s after the previous line`);
+    for (const s of speech.map(callOut)) assert.ok(s[1] + GAP_S <= c.at + 1e-9 || s[0] >= c.end - 1e-9, `${c.id} [${c.at}, ${c.end}] is over call speech [${s}]`);
+  });
+  for (const [, d] of p.holds) assert.ok(Math.abs(d * 10 - Math.round(d * 10)) < 1e-9, `hold ${d} is not whole frames`);
+  return p;
+}
+
+test('scheduler: narrator over narrator (a line cued before the previous one ends) waits 250 ms, the picture holds at its cue', () => {
+  const p = assertSchedule([{ id: 'a', at: 1 }, { id: 'b', at: 2 }, { id: 'c', at: 6 }], { a: 2, b: 1, c: 1 }, []);
+  assert.deepEqual(p.clips.map((c) => [c.id, c.at]), [['a', 1], ['b', 3.3], ['c', 7.3]]); // 3 + 0.25 rounded up to a frame; c keeps its place after the hold
+  assert.deepEqual(p.holds, [[2, 1.3]]);
+  assert.deepEqual(p.inserts, [[2, 1.3]]);
+  assert.equal(shiftBy(p.holds, 5), 6.3); // a chapter or frame after the hold moves with it
+  assert.equal(shiftBy(p.holds, 1.5), 1.5);
+});
+
+test('scheduler: narrator over call speech that covers the cue starts 250 ms after it; the call audio is delayed after the speech, not cut', () => {
+  const p = assertSchedule([{ id: 'a', at: 1 }], { a: 1 }, [[0.5, 2.5]]);
+  assert.deepEqual(p.clips.map((c) => c.at), [2.8]);
+  assert.deepEqual(p.holds, [[1, 1.8]]); // frame held at the cue
+  assert.deepEqual(p.inserts, [[2.5, 1.8]]); // silence goes in after the speech ends
+});
+
+test('scheduler: call speech that starts inside a line, and a chain of turns, push only as far as needed', () => {
+  const p = assertSchedule([{ id: 'a', at: 1 }], { a: 2 }, [[1.5, 3]]);
+  assert.deepEqual([p.clips[0].at, p.inserts[0][0]], [3.3, 3]);
+  const q = assertSchedule([{ id: 'a', at: 1 }, { id: 'b', at: 4 }], { a: 2, b: 1 }, [[1.5, 3], [3.5, 5], [9, 10]]);
+  assert.equal(q.clips[0].at, 3.3); // the turn at 3.5 moves with the delay and plays after line a
+  assertSchedule([{ id: 'x', at: 0.8 }, { id: 'y', at: 3 }, { id: 'z', at: 5.5 }], { x: 2, y: 2.4, z: 1 }, [[0, 1.2], [2, 2.9], [3.1, 4], [6, 6.2]]);
+});
+
+test('scheduler: no call speech and spaced cues change nothing', () => {
+  const p = assertSchedule(cues, dur, []);
+  assert.deepEqual(p.holds, []);
+  assert.deepEqual(p.clips.map((c) => c.ms), [1500, 4000]);
+});
+
+test('scheduler: a wait over 15 s fails loudly (noise taken for speech)', () => {
+  assert.throws(() => layout([{ id: 'a', at: 1 }], { a: 1 }, '/w', { speech: [[0, 30]] }), /would wait 29\.3 s/);
+});
+
+test('first-cue guard: a line under the marker or inside the incoming cross-fade fails loudly', () => {
+  assert.throws(() => checkFirstCue([{ id: 'a', at: 0.5, end: 1.5 }]), /first line "a" starts 0\.50 s after the marker \(min 0\.7\)/);
+  assert.doesNotThrow(() => checkFirstCue([{ id: 'a', at: 0.7, end: 1.5 }]));
+  assert.throws(() => checkFirstCue([{ id: 'b', at: 1.4, end: 2 }], { seat: 'sup', win: { start: 0.5 }, fade: 0.5 }), /seat "sup": line "b" starts 0\.30 s into its part \(min 0\.6\)/);
+  assert.doesNotThrow(() => checkFirstCue([{ id: 'b', at: 1.7, end: 2.5 }], { seat: 'sup', win: { start: 0.5 }, fade: 0.5 }));
+  assert.doesNotThrow(() => checkFirstCue([{ id: 'a', at: 0.8, end: 1 }, { id: 'b', at: 3, end: 4 }], { win: { start: 1.7 }, fade: 0.5 }), 'a line cut away before the part is not its first');
+});
+
+test('the clipped-first-cue case end to end: the dry run refuses it', () => {
+  const d = mkdtempSync(`${tmpdir()}/nmux5-`);
+  mkdirSync(`${d}/narration`);
+  writeFileSync(`${d}/narration/durations.json`, stamp({ a: 1 }));
+  writeFileSync(`${d}/cues.json`, JSON.stringify({ marker: 10000, cues: [{ id: 'a', start: 10300 }] }));
+  const orig = console.log; console.log = () => {};
+  try { assert.throws(() => run([d, 'v.webm', 'o.mp4', '--dry-run']), /first line "a" starts 0\.30 s/); } finally { console.log = orig; }
+});
+
+test('loudness maths: the gain to the target, capped, nothing for silence; ebur128 parse; the -1.5 dBTP limiter', () => {
+  assert.equal(gainTo(-16, -24.3), 8.3);
+  assert.equal(gainTo(-16, -10), -6);
+  assert.equal(gainTo(-16, -50, 20), 20);
+  assert.equal(gainTo(-16, -70), 0);
+  assert.equal(gainTo(-16, NaN), 0);
+  const err = '[Parsed_ebur128_0] t: 1 TARGET:-23 LUFS M: -20 S: -20 I: -30.0 LUFS\n[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -17.2 LUFS\n    Threshold: -27.5 LUFS\n\n  True peak:\n    Peak:       -2.1 dBFS\n';
+  assert.deepEqual(parseEbur128(err), { I: -17.2, TP: -2.1 });
+  assert.equal(finalFilter(1.5, -1.5), 'volume=1.5dB,aresample=192000,alimiter=limit=0.8414:level=disabled:attack=5:release=50,aresample=48000');
+  assert.equal(loadLock().loudness.I, -16);
+});
+
+test('parseSpeech: the gaps between silences are speech, short bursts are dropped', () => {
+  const err = 'silence_start: 0\nsilence_end: 1.2 | silence_duration: 1.2\nsilence_start: 3.4\nsilence_end: 3.9\nsilence_start: 4.0\nsilence_end: 6\n';
+  assert.deepEqual(parseSpeech(err, 8), [[1.2, 3.4], [6, 8]]); // 3.9..4.0 is a click
+  assert.deepEqual(parseSpeech('', 5), [[0, 5]]);
+  assert.deepEqual(parseSpeech('silence_start: 0\n', 5), []);
+});
+
+test('mixFilter gives the call audio each insert as silence at its point, at the lock level, ducked 12 dB', () => {
+  const p = layout([{ id: 'a', at: 1 }, { id: 'b', at: 6 }], { a: 1, b: 1 }, '/w', { speech: [[0.5, 2.5]] });
+  const f = mixFilter(p.clips, p.duck, true, [[4, 5]], { inserts: p.inserts, callGainDb: 6.5, duckDb: -12 });
+  assert.match(f, /^\[0:a\]aresample=48000,aformat=channel_layouts=mono,volume=0:enable='between\(t,4,5\)',volume=6\.5dB,asplit=2\[q0\]\[q1\];/);
+  assert.match(f, /\[q0\]atrim=end=2\.5,asetpts=PTS-STARTPTS,apad=whole_dur=4\.3\[r0\];\[q1\]atrim=start=2\.5,asetpts=PTS-STARTPTS\[r1\]/);
+  assert.match(f, /\[r0\]\[r1\]concat=n=2:v=0:a=1,volume=-12dB:enable='between\(t,2\.6,4\)',volume=-12dB:enable='between\(t,7\.6,9\)'\[call\]/);
+  assert.match(f, /adelay=2800:all=1/);
+});
+
+test('durations.json under another lock, or none, is refused by the mux', () => {
+  const d = mkdtempSync(`${tmpdir()}/nmux6-`);
+  writeFileSync(`${d}/durations.json`, stamp({ a: 1 }));
+  assert.equal(readDurations(d).a, 1);
+  writeFileSync(`${d}/durations.json`, JSON.stringify({ a: 1, [LOCK_KEY]: '0'.repeat(64) }));
+  assert.throws(() => readDurations(d), /made under lock 000000000000, the current lock is/);
+  writeFileSync(`${d}/durations.json`, JSON.stringify({ a: 1 }));
+  assert.throws(() => readDurations(d), /made under no lock/);
+  writeFileSync(`${d}/cues.json`, JSON.stringify({ marker: 1, cues: [] }));
+  assert.throws(() => run([d, 'v', 'o', '--wavs', d, '--dry-run']), /made under no lock/);
+});
+
+test('joinAudioArgs: the join audio alone, for the loudness measurement', () => {
+  const a = joinAudioArgs({ parts: ['c.mp4', 's.mp4'], durs: [30, 20], fade: 0.5, out: 'j.wav' }).join(' ');
+  assert.match(a, /\[a0\]\[a1\]acrossfade=d=0.5\[y1\] -map \[y1\] -c:a pcm_s16le j\.wav$/);
+  assert.doesNotMatch(a, /xfade=transition/);
+});
+
+test('seatWindow and chapterTimes follow a seat\'s holds', () => {
+  const holds = [[1.2, 2]]; // a 2 s hold at 1.2 s on the customer clock
+  assert.deepEqual(seatWindow(two, 'customer', { a: 1 }, { fade: 0.5, holds, clips: [{ id: 'a', at: 1, end: 2 }] }), { start: 0, end: 2.3 });
+  const late = { ...two, chapters: [{ title: 'Late', start: 12000, seat: 'customer' }] }; // 2 s on the clock, after the hold
+  assert.equal(+chapterTimes(late, [30, 20], 0.5, [], [holds, []])[0].at.toFixed(2), 3.4); // 2 + 2 - 0.6
 });

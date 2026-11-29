@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { captionTop } from '../demo/ui.mjs';
-import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk } from '../demo/narrate.mjs';
+import { parseLines, lineSeconds, remainingMs, parseCueLog, cueSeconds, narrator, fixtureRunOk, marker, loadDurations } from '../demo/narrate.mjs';
+import { lockSha, LOCK_KEY } from '../demo/narration-lock.mjs';
 
 test('parseLines accepts { id, text } and rejects bad or duplicate ids', () => {
   assert.equal(parseLines('[{"id":"a-1","text":"Hi."}]').length, 1);
@@ -50,7 +51,7 @@ test('say logs the cue, shows the caption and waits the clip', async () => {
 // the real layout: scripts/demo_narration.sh writes <case dir>/narration/durations.json
 const caseDir = (durations) => {
   const dir = mkdtempSync(`${tmpdir()}/narr-`);
-  if (durations) { mkdirSync(`${dir}/narration`); writeFileSync(`${dir}/narration/durations.json`, JSON.stringify(durations)); }
+  if (durations) { mkdirSync(`${dir}/narration`); writeFileSync(`${dir}/narration/durations.json`, JSON.stringify({ [LOCK_KEY]: lockSha(), ...durations })); }
   return dir;
 };
 const fakePage = (waits = [], caps = []) => ({ evaluate: async (_f, a) => { if (a) caps.push(a[0]); return 1000; }, waitForTimeout: async (ms) => waits.push(ms) });
@@ -168,4 +169,32 @@ test('fitPad keeps the cut-out inside the viewport', async () => {
   assert.equal(fitPad({ x: 100, y: 100, width: 300, height: 100 }, vp, 8), 8);
   assert.equal(fitPad({ x: 1130, y: 100, width: 144, height: 30 }, vp, 16), 4);
   assert.equal(fitPad({ x: 1000, y: 100, width: 280, height: 30 }, vp, 8), 0);
+});
+
+test('durations.json made under another lock, or none, is refused on a live run', () => withEnv(false, () => {
+  const dir = caseDir({ a: 1 });
+  assert.equal(loadDurations(`${dir}/narration`).a, 1);
+  writeFileSync(`${dir}/narration/durations.json`, JSON.stringify({ a: 1, [LOCK_KEY]: 'f'.repeat(64) }));
+  assert.throws(() => loadDurations(`${dir}/narration`), /made under lock ffffffffffff, the current lock is/);
+  writeFileSync(`${dir}/narration/durations.json`, JSON.stringify({ a: 1 }));
+  assert.throws(() => loadDurations(`${dir}/narration`), /made under no lock/);
+}));
+
+test('marker() reusing the mixer t0 still waits out the 600 ms black (and 100 ms more, the mux first-line minimum)', async () => {
+  const waits = [], t0 = Date.now() - 100;
+  assert.equal(await marker({ evaluate: async () => t0, waitForTimeout: async (ms) => waits.push(ms) }), t0);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > 500 && waits[0] <= 600, `waited ${waits[0]} ms, 600 left to 0.7 s after the marker`);
+  const old = [];
+  await marker({ evaluate: async () => Date.now() - 5000, waitForTimeout: async (ms) => old.push(ms) });
+  assert.deepEqual(old, [], 'a marker long over needs no wait');
+});
+
+test('a later seat marker waits 1.3 s, past the cross-fade into it; the first seat only 0.7 s', async () => {
+  const log = { marker: 0, cues: [] }, page = (waits) => ({ evaluate: async () => Date.now() - 100, waitForTimeout: async (ms) => waits.push(ms) });
+  const w1 = [], w2 = [];
+  await narrator(page(w1), [{ id: 'a', text: 'x' }], { dir: '/nowhere', durations: { a: 1 }, seat: 'customer', log }).marker();
+  await narrator(page(w2), [{ id: 'b', text: 'x' }], { dir: '/nowhere', durations: { b: 1 }, seat: 'supervisor', log }).marker();
+  assert.ok(w1.length === 1 && w1[0] > 500 && w1[0] <= 600, `first seat waited ${w1}`);
+  assert.ok(w2.length === 2 && w2[1] > 1100 && w2[1] <= 1200, `later seat waited ${w2}`);
 });

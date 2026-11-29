@@ -218,7 +218,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 
 ## Recordings
 
-Short multi-seat functional demos replace the old j1 to j9 and h0 packages, which were removed. Each will be `<folder>/<folder>-demo.mp4` (at most 4 MB) plus a README, a GUIDE.md, `narration.json` and up to six shots.
+Short multi-seat functional demos replace the old j1 to j9 and h0 packages, which were removed. Each will be `<folder>/<folder>-demo.mp4` (within its cap in `scripts/check_demo_assets.py`) plus a README, a GUIDE.md, `narration.json` and up to six shots.
 
 Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md), [narration-voice.md](narration-voice.md), `scripts/demo_caller_wavs.sh`, `scripts/demo_mux.sh`. `python3 scripts/check_demo_assets.py` keeps other video and audio out of git.
 

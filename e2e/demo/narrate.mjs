@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { caption, pointAt, clearPointer, clickRipple } from './ui.mjs';
+import { checkLock } from './narration-lock.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
 export const MS_PER_CHAR = 65; // used when no clip length is known (offline dry run)
@@ -24,11 +25,12 @@ export function parseLines(text) {
 }
 export const loadLines = (demoId, repo = REPO) => parseLines(readFileSync(`${repo}/demos/${demoId}/narration.json`, 'utf8'));
 
-// durations.json: { "<line id>": seconds }, written by scripts/demo_narration.sh next to the clips, in <case dir>/narration.
+// durations.json: { "<line id>": seconds, "_lock": sha256 }, written by scripts/demo_narration.sh next to the clips, in <case dir>/narration.
 // Missing is an error on a live run (no guessed pacing); an offline fixture dry run (DEMO_FIXTURES=1) gets {} and the 65 ms/char estimate.
+// Clips made under another demos/narration.lock.json are refused: the take would be paced to clips the mux will not accept.
 export function loadDurations(wavDir, fixtures = process.env.DEMO_FIXTURES === '1') {
   const f = `${wavDir}/durations.json`;
-  if (existsSync(f)) return JSON.parse(readFileSync(f, 'utf8'));
+  if (existsSync(f)) return checkLock(JSON.parse(readFileSync(f, 'utf8')), undefined, f);
   if (fixtures) return {};
   throw new Error(`no ${f}: run scripts/demo_narration.sh <demo id> first`);
 }
@@ -71,16 +73,23 @@ export const cueSeconds = (log, seat) => { const m = seatMarker(log, seat); retu
 
 export const writeCueLog = (dir, log, name = 'cues.json') => writeFileSync(`${dir}/${name}`, JSON.stringify(log, null, 2));
 
-// Flashes the 600 ms black sync marker and returns its epoch ms. A page with the audio mixer already shows one at its recorder start: that time is reused.
+export const MARKER_MS = 600;
+export const FIRST_CUE_MS = 700; // the mux refuses a seat's first line earlier than this after its marker (scripts/demo_narrated_mux.mjs FIRST_CUE_S)
+// a later seat's first line must also clear the 0.5 s cross-fade into it plus 0.1 s (FADE_PAD_S): 600 + 500 + 100, and 100 ms of margin
+export const LATER_SEAT_MS = 1300;
+// Flashes the 600 ms black sync marker and returns its epoch ms. A page with the audio mixer already shows one at its recorder start: that time is
+// reused. Either way it returns only 700 ms after the marker began, so a first line said right after it never starts under the black (the mux
+// trims the marker off, and would take the first words with it).
 export async function marker(page) {
-  const t = await page.evaluate(() => window.__mix?.t0 || 0);
-  if (t) return t;
-  return page.evaluate(() => new Promise((res) => {
+  const t = (await page.evaluate(() => window.__mix?.t0 || 0)) || await page.evaluate(() => new Promise((res) => {
     const o = document.createElement('div');
     o.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483647';
     document.documentElement.append(o);
     requestAnimationFrame(() => { const t0 = Date.now(); setTimeout(() => { o.remove(); res(t0); }, 600); });
   }));
+  const left = t + FIRST_CUE_MS - Date.now();
+  if (left > 0) await page.waitForTimeout(left);
+  return t;
 }
 
 // narrator(pageOrKase, lines, { page, dir, durations, wavDir, captions, seat, log })
@@ -104,8 +113,11 @@ export function narrator(target, lines, opts = {}) {
   return {
     log, seat,
     async marker() {
+      const later = seat && Object.keys(log.markers ?? {}).some((k) => k !== seat); // this seat fades in after another one in the joined video
       const t = await marker(page);
       if (seat) { (log.markers ??= {})[seat] = t; log.marker ||= t; } else log.marker = t;
+      const left = t + LATER_SEAT_MS - Date.now();
+      if (later && left > 0) await page.waitForTimeout(left);
       return t;
     },
     // a chapter starts now (cards.mjs calls this); the muxer prints its time on the final video

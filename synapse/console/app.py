@@ -25,8 +25,9 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from .errors import ApiError
+from synapse.prompts.registry import PROMPTS_ROOT
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
 from .adopt import make_adopter
@@ -211,6 +212,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(build_calls_router(calls, hub))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))
+        app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))  # the clock the step-up grants are minted with
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
         app.include_router(monitor_api.build_router(calls))

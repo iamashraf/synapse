@@ -3031,7 +3031,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
-              prompt_usage=lambda: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda cid: bool(ctx.call_handlers(cid))),
+              prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
               call_handlers=lambda cid: e.store.handlers_of(cid) if (e := getattr(app.state, "escalation", None)) is not None else [],
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,

@@ -35,3 +35,10 @@ def test_missing_file_and_bad_registry_are_empty(tmp_path):
     assert read_prompt_usage(tmp_path / "none", tmp_path, lambda c: None, lambda c: False) == {"running": {}, "items": []}
     (tmp_path / "registry.json").write_text("[]")
     assert running(tmp_path) == {}
+
+
+def test_call_id_filter_keeps_that_call_only(tmp_path):
+    log = tmp_path / "audit.jsonl"
+    rows(log, pin(A), pin(B, v="v002"))
+    got = read_prompt_usage(log, tmp_path, lambda c: None, lambda c: False, B)
+    assert [(i["agent"], i["version"], i["calls"]) for i in got["items"]] == [("lost_card", "v002", 1)]

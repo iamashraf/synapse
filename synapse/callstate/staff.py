@@ -92,10 +92,10 @@ def router(ctx: Ctx) -> APIRouter:
         return ctx.refusals(limit)
 
     @r.get("/staff/prompts/usage")
-    def prompt_usage():
+    def prompt_usage(call_id: str | None = Query(None, pattern=r"^[0-9a-f]{32}$")):
         if ctx.prompt_usage is None:
             raise HTTPException(503, "not available")
-        return ctx.prompt_usage()
+        return ctx.prompt_usage(call_id)
 
     @r.get("/staff/calls/{call_id}")
     def detail(call_id: str):

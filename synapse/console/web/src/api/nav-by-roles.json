@@ -80,6 +80,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -98,6 +105,8 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -114,7 +123,8 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run"
+      "sim.run",
+      "prompts.release"
     ]
   },
   "admin+agent": {
@@ -219,6 +229,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -241,6 +258,8 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -257,7 +276,8 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run"
+      "sim.run",
+      "prompts.release"
     ]
   },
   "admin+supervisor": {
@@ -418,6 +438,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -457,6 +484,8 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -473,7 +502,8 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run"
+      "sim.run",
+      "prompts.release"
     ]
   },
   "agent": {
@@ -617,6 +647,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -656,7 +693,9 @@
       "customers.unlock",
       "studio.read",
       "studio.disable",
-      "studio.stepup"
+      "studio.stepup",
+      "prompts.read",
+      "prompts.feedback"
     ]
   },
   "superuser": {
@@ -850,6 +889,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -888,7 +934,9 @@
       "customers.unlock",
       "studio.read",
       "studio.disable",
-      "studio.stepup"
+      "studio.stepup",
+      "prompts.read",
+      "prompts.feedback"
     ]
   }
 }

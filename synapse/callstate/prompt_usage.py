@@ -43,7 +43,8 @@ def running(prompts_root: Path) -> dict[str, str]:
 
 
 def read_prompt_usage(path: Path, prompts_root: Path, ended_reason: Callable[[str], str | None],
-                      handled: Callable[[str], bool]) -> dict:
+                      handled: Callable[[str], bool], call_id: str | None = None) -> dict:
+    """call_id: only that call's rows (the call page's "Prompts used")."""
     per: dict[tuple[str, str], dict] = {}
     for line in _tail(path).splitlines():
         try:
@@ -54,7 +55,7 @@ def read_prompt_usage(path: Path, prompts_root: Path, ended_reason: Callable[[st
             continue
         agent, version, cid = row.get("prompt_id"), row.get("prompt_version"), row.get("call_id")
         if not (isinstance(agent, str) and _NAME.fullmatch(agent) and isinstance(version, str) and _VERSION.fullmatch(version)
-                and isinstance(cid, str) and _CALL_ID.fullmatch(cid)):
+                and isinstance(cid, str) and _CALL_ID.fullmatch(cid)) or call_id not in (None, cid):
             continue
         v = per.setdefault((agent, version), {"calls": {}, "refused": 0, "handoffs": 0, "guard_flags": 0})
         marks = v["calls"].setdefault(cid, set())

@@ -37,6 +37,7 @@ const manifest = await page.evaluate(() => window.DEMO_MANIFEST);
 check(Boolean(manifest), 'manifest embedded as window.DEMO_MANIFEST');
 check(await page.locator('.card').count() === manifest.demos.length, `library shows ${manifest.demos.length} demos`);
 await shot('library-light');
+check(await page.getByRole('button', { name: /Approve|Reject|Commit|Push/ }).count() === 0 && !(await page.evaluate(() => window.DEMO_REVIEW)), 'public page has no review controls');
 
 const codec = await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E, opus"'));
 check(codec !== '', `browser can play H.264 + Opus MP4 (canPlayType: "${codec}")`);

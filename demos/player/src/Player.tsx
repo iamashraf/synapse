@@ -13,7 +13,8 @@ let autoplayNext = false; // set just before "Next demo" autoplay changes the ro
 
 type Problem = null | 'missing' | 'codec';
 
-export function Player({ manifest, demo, startAt, tab: tabFromRoute }: { manifest: Manifest; demo: Demo; startAt: number | null; tab: Tab | null }) {
+/** `embedded`: inside the review page, without the page header, the next-demo link and autoplay. */
+export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = false }: { manifest: Manifest; demo: Demo; startAt: number | null; tab: Tab | null; embedded?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -104,20 +105,25 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute }: { manifes
 
   const onEnded = () => {
     setPlaying(false);
-    if (prefs.autoNext && nextDemo) { autoplayNext = true; window.location.hash = demoHash(nextDemo.slug); }
+    if (!embedded && prefs.autoNext && nextDemo) { autoplayNext = true; window.location.hash = demoHash(nextDemo.slug); }
   };
 
   const cue = activeCue(demo.captions, time);
   const chapterIdx = activeChapter(demo.chapters, time);
   const guideHref = demoHash(demo.slug, { tab: 'guide' });
 
+  const Wrap = embedded ? 'div' : 'main';
   return (
-    <main className="page player-page">
-      <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">All demos</a><span aria-hidden="true"> / </span><span>{demo.area}</span></nav>
-      <header className="page-head">
-        <h1>{demo.title}</h1>
-        <p className="lede">{demo.promise}</p>
-      </header>
+    <Wrap className={embedded ? 'player-embedded' : 'page player-page'}>
+      {!embedded && (
+        <>
+          <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">All demos</a><span aria-hidden="true"> / </span><span>{demo.area}</span></nav>
+          <header className="page-head">
+            <h1>{demo.title}</h1>
+            <p className="lede">{demo.promise}</p>
+          </header>
+        </>
+      )}
 
       {!demo.video && (
         <div className="notice" role="status">
@@ -195,10 +201,12 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute }: { manifes
               </button>
             </div>
             <div className="bar bar-sub">
-              <label className="check">
-                <input type="checkbox" checked={prefs.autoNext} onChange={(e) => { update({ autoNext: e.currentTarget.checked }); }} />
-                <span>Play the next demo when this one ends{nextDemo ? `: ${nextDemo.title}` : ''}</span>
-              </label>
+              {!embedded && (
+                <label className="check">
+                  <input type="checkbox" checked={prefs.autoNext} onChange={(e) => { update({ autoNext: e.currentTarget.checked }); }} />
+                  <span>Play the next demo when this one ends{nextDemo ? `: ${nextDemo.title}` : ''}</span>
+                </label>
+              )}
               <span className="keys">Keys: Space or k play, j and l 10 s, arrows 5 s and volume, f full screen, c captions, m mute</span>
             </div>
             {demo.captionTiming === 'estimated' && prefs.captions && (
@@ -245,8 +253,8 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute }: { manifes
         </div>
       </section>
 
-      {nextDemo && <p className="next"><a href={demoHash(nextDemo.slug)}>Next demo: {nextDemo.title}</a></p>}
-    </main>
+      {nextDemo && !embedded && <p className="next"><a href={demoHash(nextDemo.slug)}>Next demo: {nextDemo.title}</a></p>}
+    </Wrap>
   );
 }
 

@@ -24,5 +24,6 @@ export interface Manifest {
 }
 
 declare global {
-  interface Window { DEMO_MANIFEST?: Manifest }
+  /** DEMO_REVIEW is set only by the local review server (review/server.ts), never by demos/index.html. */
+  interface Window { DEMO_MANIFEST?: Manifest; DEMO_REVIEW?: boolean }
 }

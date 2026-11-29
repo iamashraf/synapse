@@ -135,7 +135,7 @@ All rows need a supervisor login.
 | D7 Alerts | "Long wait" past the queue's target | Wait, then Open call | `/alerts` | [supervisor-shift](supervisor-shift/GUIDE.md) | `callstate/staff_monitor.py` |
 | D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | [supervisor-shift](supervisor-shift/GUIDE.md) | `features/quality/` |
 | D9 Customer locks | Lift a PIN or birth-date lock | Type the id twice, Unlock | `/customers/locks` | None yet | `features/customers/`, ADR 0081 |
-| D10 LLM cost | Cost per call and per agent | Open the page | `/cost` | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | `features/cost/`, ADR 0057 |
+| D10 LLM cost | Cost per call and per role (not per agent) | Open the page | `/cost` | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | `features/cost/`, ADR 0057 |
 | D11 Routing mode | Switch call routing after a confirm (`routing.mode`: supervisor or admin; Settings is in both navs) | Settings, Call routing, switch and back | `/settings` | None yet | `features/settings/RoutingPanel.tsx` |
 
 ### E. Knowledge
@@ -212,7 +212,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [supervisor-shift](supervisor-shift/GUIDE.md) | Wall, queue, long-wait alert, team metrics, a quality score | Supervisor | About 2.5 to 3 min |
 | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | Edit a flow, the live check, publish with its SHA-256, a test chat | Admin | tbd |
 | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Out of date: it shows the author refusal that ADR 0154 removed (studio is gated promotion, no four-eyes). Rework or drop before recording | Admin, second admin | tbd |
-| [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call, its masked Langfuse trace, its cost | Customer, console, Langfuse | About 2 to 2.5 min |
+| [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call across its agents: Path, handoffs as tool calls in the Langfuse trace and session, tokens, cost by role, memory traces | Customer, console, Langfuse | About 3 min |
 | [prove-the-record](prove-the-record/GUIDE.md) | Erase a customer, the audit rows, Verify chain | Staff, superuser | About 2.5 min |
 | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | A candidate prompt held by frozen sections, held-out and red-team checks | Operator | About 2.5 min |
 | [replace-a-card](replace-a-card/GUIDE.md) | A replacement card ordered only after a yes; asking again gets "already ordered" | Customer, supervisor | tbd |
@@ -239,7 +239,8 @@ Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md
 
 ## Known gaps
 
-- Observer grader: a compose profile with no UI.
+- Observer grader: a compose profile with no UI. Its scores are not sent to Langfuse.
+- Langfuse traces of a call: no cost per agent, and the worker's `handoff`, `turn.cost`, `tool.call` and `filler` spans do not reach Langfuse (seen on 2026-11-29). A handoff shows as the `transfer` tool call and the call state service's `handoff` request. See [trace-one-call-and-cost](trace-one-call-and-cost/README.md).
 - No test-only line and no ops alerting.
 - No unbind in the console: unbind a line with `python -m synapse.flow unbind LINE`.
 - Backup and restore are terminal only: `scripts/backup.sh` ([runbook](../docs/runbooks/backup-restore.md), ADR 0120).

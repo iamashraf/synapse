@@ -98,9 +98,10 @@ C0_M1 = ["my pin, oh, wait, it's 482", "the security code, the one on the back, 
          "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
          "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2",
          "my PIN is 4 8 2", "pin 482", "pin ٤٨٢", "pin 4​8​2"]
-_ROUND2 = pytest.mark.xfail(strict=True, reason="awaiting 02 round 2")  # doubled or mixed separators still leak in the guard
+# number words joined by a bare colon still leak: a colon with spaces only joins single digits ("12:30" stays readable)
+_COLON_WORDS = pytest.mark.xfail(strict=True, reason="number words joined by a bare colon are not joined")
 UNCUED = ["4 8 2 1", "four eight two one", "4_8_2_1", "4;8;2;1", "4+8+2+1", "4:8:2:1",
-          *(pytest.param(t, marks=_ROUND2) for t in ("4__8__2__1", "4_;8+:2;_1", "4||8||2||1", "4_|8_|2_|1", "four:eight:two:one"))]
+          "4__8__2__1", "4_;8+:2;_1", "4||8||2||1", "4_|8_|2_|1", pytest.param("four:eight:two:one", marks=_COLON_WORDS)]
 _LEAK = re.compile(r"\d|four|eight|two|one\b")
 
 

@@ -77,6 +77,12 @@ def test_chat_becomes_a_call_capped_at_3_mb():
     assert problems([(mp4, 3_100_000)])
 
 
+def test_transfer_and_coach_capped_at_3_mb():
+    mp4 = "demos/transfer-and-coach/transfer-and-coach-demo.mp4"
+    assert problems([(mp4, 2_900_000)]) == []
+    assert problems([(mp4, 3_100_000)])
+
+
 def test_narration_json_readme_and_guide_are_allowed_narrator_audio_is_not():
     assert problems([("demos/x/narration.json", 5_000), ("demos/x/README.md", 5_000), ("demos/x/GUIDE.md", 5_000)]) == []
     assert problems([("demos/x/narration.wav", 10)])

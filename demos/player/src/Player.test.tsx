@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { Markdown } from './Markdown.tsx';
 import { Player } from './Player.tsx';
@@ -74,6 +75,41 @@ describe('Player', () => {
     fireEvent.keyDown(document.body, { key: 'k' });
     expect(play).toHaveBeenCalledTimes(2);
     paused.mockRestore();
+  });
+
+  it('moves 5 s on arrows with the seek slider focused, and leaves the volume slider its own arrows', () => {
+    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+    at(30);
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    seek.focus();
+    fireEvent.keyDown(seek, { key: 'ArrowRight' });
+    expect(time).toBe(35);
+    const volume = screen.getByRole('slider', { name: 'Volume' });
+    fireEvent.keyDown(volume, { key: 'ArrowRight' });
+    expect(time).toBe(35);
+  });
+
+  it('reaches every tab with the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<Player manifest={manifest} demo={demo} startAt={null} tab={null} />);
+    const guide = screen.getByRole('tab', { name: 'Redo it yourself' });
+    expect(guide.tabIndex).toBe(0);
+    guide.focus();
+    await user.keyboard('{Enter}');
+    expect(guide.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'One: by hand' })).toBeTruthy();
+  });
+
+  it('opens the next recorded demo when this one ends, if autoplay is on', () => {
+    const next = { ...demo, slug: 'three', title: 'Three' };
+    const m: Manifest = { ...manifest, demos: [...manifest.demos, next] };
+    render(<Player manifest={m} demo={demo} startAt={null} tab={null} />);
+    fireEvent.ended(video());
+    expect(window.location.hash).toBe('');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Play the next demo.*Three/ }));
+    fireEvent.ended(video());
+    expect(window.location.hash).toBe('#/demo/three');
+    window.location.hash = '';
   });
 
   it('leaves Space to a focused button', () => {

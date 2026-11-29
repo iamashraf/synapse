@@ -51,7 +51,7 @@ def tracked() -> list[tuple[str, int]]:
 
 
 PLAYER_SKIP = {"player", "xx-template"}
-STALE = "demos/index.html is stale: run npm run player:build in demos/player"
+STALE = "demos/index.html is stale"
 
 
 def _hash_files(files: list[Path], root: Path) -> str:
@@ -91,14 +91,14 @@ def player_stale(root: Path = ROOT) -> list[str]:
         manifest = (player / "assets/manifest.js").read_text()
         app = (player / "assets/app.js").read_text()
     except FileNotFoundError as e:
-        return [f"{STALE} ({e.filename} is missing)"]
+        return [f"{STALE}: {e.filename} is missing. Run npm ci && npm run player:build in demos/player"]
     out = []
     m = re.search(r'"inputs": "([0-9a-f]{64})"', manifest)
     if not m or m.group(1) != _hash_files(_player_inputs(demos), root):
-        out.append(f"{STALE} (demos/*/ README, GUIDE, narration or video changed)")
+        out.append(f"{STALE}: demos/*/ README, GUIDE, narration or video changed. Run node demos/player/scripts/build-manifest.ts (no npm needed)")
     s = re.match(r"/\* demo-player source sha256:([0-9a-f]{64}) \*/", app)
     if not s or s.group(1) != _hash_files(_player_source(player), root):
-        out.append(f"{STALE} (the player's source changed)")
+        out.append(f"{STALE}: the player's source changed. Run npm ci && npm run player:build in demos/player")
     return out
 
 

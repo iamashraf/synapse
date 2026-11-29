@@ -36,7 +36,7 @@ describe('buildManifest on a small demos folder', () => {
 });
 
 // Guard: the committed demos/index.html and its assets must match demos/*/ and the player's source.
-describe('committed demos/index.html is up to date (run npm run player:build in demos/player if this fails)', () => {
+describe('committed demos/index.html is up to date (if this fails: node demos/player/scripts/build-manifest.ts for demo changes, npm run player:build for player source changes)', () => {
   const playerDir = resolve(import.meta.dirname, '..');
   const demosDir = resolve(playerDir, '..');
   const js = readFileSync(join(playerDir, 'assets/manifest.js'), 'utf8');

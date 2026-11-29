@@ -39,7 +39,7 @@ if (import.meta.main) {
   }
 
   const files = walk(dist).map((p) => ({ path: relative(playerDir, p), size: statSync(p).size }));
-  const secrets = loadSecrets(repoRoots(demosDir));
+  const secrets = loadSecrets(repoRoots(resolve(demosDir, '..')));
   const findings = files.filter((f) => ['.html', '.js', '.css'].includes(extname(f.path)))
     .flatMap((f) => scanText(f.path, readFileSync(join(playerDir, f.path), 'utf8'), secrets));
   const problems = sizeProblems(files);

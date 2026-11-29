@@ -219,7 +219,7 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
       <section className="tabs-wrap">
         <div role="tablist" aria-label="About this demo" className="tabs">
           {tabs.map((t) => (
-            <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={tab === t} tabIndex={tab === t ? 0 : -1}
+            <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={tab === t}
               className="tab" onClick={() => { setTab(t); }}>
               {t === 'chapters' ? 'Chapters' : t === 'transcript' ? 'Transcript' : 'Redo it yourself'}
             </button>

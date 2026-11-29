@@ -103,7 +103,8 @@ if (import.meta.main) {
   const playerDir = join(demosDir, 'player');
   const { manifest, sources } = buildManifest(demosDir);
   const js = manifestScript(manifest);
-  const findings = scanAll(sources, js, loadSecrets(repoRoots(demosDir)));
+  const secrets = loadSecrets(repoRoots(resolve(demosDir, '..')));
+  const findings = scanAll(sources, js, secrets);
   if (findings.length > 0) {
     console.error(`Pre-publish scan failed, ${findings.length} finding(s). Matches are not printed:\n${report(findings)}`);
     process.exit(1);
@@ -112,5 +113,5 @@ if (import.meta.main) {
   writeFileSync(join(playerDir, 'assets/manifest.js'), js);
   writeFileSync(join(demosDir, 'index.html'), indexHtml('player/assets'));
   const withVideo = manifest.demos.filter((d) => d.video).length;
-  console.log(`demos/index.html and player/assets/manifest.js: ${manifest.demos.length} demos, ${withVideo} with video, scan clean`);
+  console.log(`demos/index.html and player/assets/manifest.js: ${manifest.demos.length} demos, ${withVideo} with video, scan clean (${String(secrets.length)} local secret values checked)`);
 }

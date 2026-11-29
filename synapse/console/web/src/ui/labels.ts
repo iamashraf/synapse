@@ -15,7 +15,9 @@ const stepTypes: Readonly<Record<string, string>> = {
   end: 'End',
   escalate: 'Hand to a person',
 };
-const tiers: Readonly<Record<string, string>> = { unverified: 'Not verified', verified: 'Verified' };
+const tiers: Readonly<Record<string, string>> = { unverified: 'Not verified', voice_verified: 'Verified by voice', strong_verified: 'Verified', verified: 'Verified' };
+/** The server's tiers are unverified, voice_verified and strong_verified; plain 'verified' is the older name. */
+export const isVerifiedTier = (tier: string | null): boolean => tier === 'verified' || tier === 'voice_verified' || tier === 'strong_verified';
 
 export const flowStateLabel = (state: string): string => flowStates[state] ?? sentence(state);
 export const stepTypeLabel = (type: string): string => stepTypes[type] ?? sentence(type);

@@ -1,4 +1,4 @@
-"""POST /api/studio/chat/transcribe: builder-chat dictation. Admin only (studio.chat), CSRF, 10 a minute per session.
+"""POST /api/studio/chat/transcribe: builder-chat voice input. Admin only (studio.chat), CSRF, 20 a minute per session.
 
 The browser sends 16 kHz mono 16-bit PCM WAV (0.3 to 30 s) as base64 JSON. The console sends it to the local Whisper
 (ADR 0009: no cloud speech) and answers the masked text. The text only fills the admin's message box: sending it is the normal
@@ -57,7 +57,7 @@ def seconds(wav: bytes) -> float:
 
 def build_router(cfg: TranscribeConfig) -> APIRouter:
     r = APIRouter()
-    limiter = RateLimit(time.time, limit=10)
+    limiter = RateLimit(time.time, limit=20)  # hands-free speech: one request per utterance; Whisper is shared with live calls
 
     @r.post(PATH)
     async def transcribe(body: AudioIn, request: Request, who: Subject = Depends(require("studio.chat"))):

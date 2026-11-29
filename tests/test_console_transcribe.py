@@ -141,8 +141,8 @@ def test_extra_fields_are_refused(world):
 
 def test_rate_limited_per_session(world):
     c = world.login()
-    codes = [c.post(URL, headers=c.h, json={"audio": b64(wav(0.5))}).status_code for _ in range(11)]
-    assert codes[:10] == [200] * 10 and codes[10] == 429
+    codes = [c.post(URL, headers=c.h, json={"audio": b64(wav(0.5))}).status_code for _ in range(21)]
+    assert codes[:20] == [200] * 20 and codes[20] == 429
 
 
 @pytest.mark.parametrize("answer", [

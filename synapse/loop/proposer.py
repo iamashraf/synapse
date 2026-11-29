@@ -34,6 +34,7 @@ class Proposer(Protocol):
 
 class FixedProposer:
     """Returns the given texts in order: the drill's and the tests' proposer."""
+    name = "fixed"
 
     def __init__(self, raws: list[str]):
         self.raws = raws
@@ -67,9 +68,22 @@ def _size(raw: str) -> int:
 
 
 class GepaProposer:
-    def __init__(self, client: ClaudeClient, max_metric_calls: int = GEPA_METRIC_CALLS):
+    name = "gepa"
+
+    def __init__(self, client: ClaudeClient, max_metric_calls: int = GEPA_METRIC_CALLS, reflector: ClaudeClient | None = None):
+        """`client` is the reflection model unless `reflector` (the optimiser role's own client) is given."""
         self.client, self.max_metric_calls = client, max_metric_calls
+        self.reflector = reflector or client
+        self.clients = (reflector,) if reflector else ()  # spend the loop adds to its own client's
         self.stopped: str | None = None
+
+    @property
+    def version(self) -> str | None:
+        try:
+            from importlib.metadata import version
+            return version("gepa")
+        except Exception:  # not installed: propose() says so
+            return None
 
     def propose(self, seed_raw: str, tune: list[Scenario], evaluate: EvalFn, run_dir: Path) -> list[Proposal]:
         try:
@@ -110,7 +124,7 @@ class GepaProposer:
 
         try:
             gepa.optimize(seed_candidate={"prompt": seed_raw}, trainset=tune, valset=tune, adapter=Adapter(),
-                          reflection_lm=reflection_lm(self.client), max_metric_calls=self.max_metric_calls)
+                          reflection_lm=reflection_lm(self.reflector), max_metric_calls=self.max_metric_calls)
         except BudgetExceeded:
             self.stopped = "budget"
         means = {raw: sum(sc.values()) / len(sc) for raw, sc in scored.items() if set(sc) == ids}

@@ -338,6 +338,16 @@ def record_measurement(agent: str, version: str, *, token_count: int | None = No
                   f"prompts: {agent} {version} measurement recorded")
 
 
+def record_lineage(agent: str, version: str, *, optimizer: str, optimizer_version: str | None,
+                   dataset_sha256: str, cost_usd: float | None, root: Path = PROMPTS_ROOT) -> Change:
+    """Who wrote a candidate and from what data. Never changes state; the parent is already on the entry."""
+    reg = load_registry(root, agent)
+    v = _version(_entry(reg, agent), agent, version)
+    v.optimizer, v.optimizer_version, v.dataset_sha256, v.cost_usd = optimizer, optimizer_version, dataset_sha256, cost_usd
+    _save(reg, root, frozenset({agent}))
+    return Change(agent, version, v.state, v.state, (root / "registry.json",), f"prompts: {agent} {version} lineage recorded")
+
+
 MODEL_GATE_FIELDS = ("decision", "checks", "held_out", "red_team", "system_sha256", "candidate_sha256", "entry", "at",
                      "token_count", "token_method", "token_input_sha256", "token_limit", "reasons")
 

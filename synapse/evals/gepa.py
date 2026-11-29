@@ -170,8 +170,10 @@ def main(argv: list[str]) -> int:
     if not a.live:
         print("refused: live model calls need --live and the owner's spend approval")
         return 2
-    client = ClaudeClient(a.max_tokens, role="eval.gepa")
-    res = optimise(a.agent, ClaudeProposer(client), harness_scorer(client, a.agent), client.ledger.cost_usd,
+    client = ClaudeClient(a.max_tokens)  # the harness: subject and judge, the eval.judge role
+    reflector = ClaudeClient(a.max_tokens, role="optimiser")  # the rewrite is the optimiser role's own entry
+    res = optimise(a.agent, ClaudeProposer(reflector), harness_scorer(client, a.agent),
+                   lambda: client.ledger.cost_usd() + reflector.ledger.cost_usd(),
                    budget_usd=a.budget_usd, rounds=a.rounds, run_id=a.run_id)
     print(f"{res.agent}: parent {res.parent} {res.parent_mean:.2f} -> best {res.best_mean:.2f}, spent ${res.spent_usd:.2f}, stopped {res.stopped}")
     print(f"proposed {res.change.version} (candidate; gate and a person decide)" if res.change else "no proposal")

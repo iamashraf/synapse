@@ -16,7 +16,7 @@ from synapse.loop import run as R
 from synapse.loop.gitops import commit_change
 from synapse.loop.proposer import FixedProposer
 from synapse.prompts.registry import compose, load_registry, read_bytes, read_raw, read_shared, sha256_hex, system_sha256
-from synapse.prompts.states import Change
+from synapse.prompts.states import Change, change_state
 from synapse.sim.grade import SCENARIO_TOKENS_EST, ScenarioResult, SetResult
 
 AGENT = "lost_card"
@@ -86,13 +86,34 @@ def test_held_out_margin_table(a, c, want):
     assert R.held_out_ok(a, c) is want
 
 
-def test_promote_then_watch_keeps_a_good_version(root, tmp_path):
+def test_a_gate_pass_stops_at_candidate_with_lineage(root, tmp_path):
     report, subjects = go(root, tmp_path)
-    assert report.decision == "promoted" and report.promoted and not report.rolled_back
-    assert (state(root, "v002").state, state(root, "v001").state) == ("active", "retired")
-    assert {"held_out", "red_team", "watch", "held_out/h-a"} <= set(state(root, "v002").scores)
-    assert len(subjects) == 1 and report.changes == subjects
-    assert (tmp_path / "results" / "run-A" / "report.json").stat().st_mode & 0o777 == 0o600
+    assert report.decision == "candidate" and report.candidate == "v002"
+    assert (state(root, "v002").state, state(root, "v001").state) == ("candidate", "active")  # a person promotes
+    assert {"held_out", "red_team", "held_out/h-a"} <= set(state(root, "v002").scores)
+    v = state(root, "v002")
+    assert (v.parent, v.optimizer, v.dataset_sha256) == ("v001", "fixed", R.dataset_sha256(AGENT, root))
+    assert len(v.dataset_sha256) == 64 and v.cost_usd == report.cost_usd
+    assert subjects == [] and (tmp_path / "results" / "run-A" / "report.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_the_loop_never_activates_whatever_the_scores(root, tmp_path):
+    go(root, tmp_path, grade_set_fn=grader(lambda s, raw: {i: 1.0 for i in IDS[s]}), c=client(n=1))
+    assert [v for v, e in load_registry(root, AGENT).agents[AGENT].versions.items() if e.state == "active"] == ["v001"]
+    assert not [t for t in load_registry(root, AGENT).agents[AGENT].transitions if t.to_state == "active" and t.version != "v001"]
+
+
+@pytest.mark.parametrize("agent", ["guardrail", "guard_x", "citation_lock"])
+def test_denylisted_agents_are_refused_before_any_call(root, tmp_path, agent):
+    c = client()
+    with pytest.raises(ValueError, match="never edited"):
+        R.loop_run(c, agent, FixedProposer(["x"]), root=root, audit_dir=tmp_path / "audit", results_dir=tmp_path / "results")
+    assert c.requests == 0 and not (tmp_path / "results").exists()
+
+
+def test_old_registry_without_lineage_fields_loads(root):
+    v = state(root, "v001")
+    assert (v.optimizer, v.optimizer_version, v.dataset_sha256, v.cost_usd) == (None, None, None, None)
 
 
 def test_no_regression_blocks_promotion(root, tmp_path):
@@ -115,37 +136,42 @@ def test_ungraded_held_out_never_promotes(root, tmp_path):
     assert report.decision == "undecided" and state(root, "v002").state == "candidate"
 
 
+def person_promotes(root, report):
+    """What `python -m synapse.evals.promote` does, in the state the registry ends in."""
+    gate = good_gate(client(), AGENT, report.candidate, held_out=True, red_team=True, root=root).model_dump()
+    change_state(AGENT, report.candidate, "active", "a person promoted", gate=gate, root=root)
+
+
 def watch_plan(score):
     return lambda s, raw: {"w-a": score, "w-b": score} if s == "watch" and NEW in raw else None
 
 
-def test_worse_version_is_rolled_back_by_the_watch(root, tmp_path):
-    report, subjects = go(root, tmp_path, grade_set_fn=grader(watch_plan(0.0)))
-    assert report.decision == "promoted_then_rolled_back" and report.rolled_back
+def run_watch(root, tmp_path, plan):
+    report, _ = go(root, tmp_path)
+    person_promotes(root, report)
+    subjects = []
+    verdict = R.watch(client(), AGENT, "v002", "v001", root, grade_set_fn=grader(plan), audit_dir=tmp_path / "audit",
+                      commit=lambda ch: subjects.append(ch.message))
+    return verdict, subjects
+
+
+def test_worse_version_is_rolled_back_by_the_watch_after_a_person_promoted(root, tmp_path):
+    verdict, subjects = run_watch(root, tmp_path, watch_plan(0.0))
+    assert verdict[0] == "rolled_back"
     assert (state(root, "v001").state, state(root, "v002").state) == ("active", "rejected")
     reasons = [t.reason for t in load_registry(root, AGENT).agents[AGENT].transitions if t.version == "v002"]
-    assert "watch" in reasons[-1] and "w-a" in reasons[-1]
-    assert len(subjects) == 2 and "rollback" in subjects[1]
+    assert "watch" in reasons[-1] and "w-a" in reasons[-1] and len(subjects) == 1 and "rollback" in subjects[0]
 
 
 def test_watch_within_drop_keeps_the_version(root, tmp_path):
-    report, _ = go(root, tmp_path, grade_set_fn=grader(lambda s, raw: {"w-a": 0.7, "w-b": 1.0}
-                                                         if s == "watch" and NEW in raw else None))
-    assert report.decision == "promoted" and state(root, "v002").state == "active"
+    verdict, _ = run_watch(root, tmp_path, lambda s, raw: {"w-a": 0.7, "w-b": 1.0} if s == "watch" and NEW in raw else None)
+    assert verdict[0] == "kept" and state(root, "v002").state == "active"
     assert state(root, "v002").scores["watch"] == pytest.approx(0.85)
 
 
 def test_watch_outage_is_not_a_rollback(root, tmp_path):
-    report, _ = go(root, tmp_path, grade_set_fn=grader(lambda s, raw: {"w-a": None, "w-b": 1.0} if s == "watch" and NEW in raw else None))
-    assert report.decision == "promoted" and state(root, "v002").state == "active"
-    assert "watch" not in state(root, "v002").scores
-    assert "watch ungraded: rerun `watch`" in report.reasons
-
-
-def test_no_promote_when_the_watch_cannot_be_paid(root, tmp_path):
-    report, subjects = go(root, tmp_path, c=client(budget=len(IDS["watch"]) * SCENARIO_TOKENS_EST - 1))
-    assert state(root, "v002").state == "candidate" and report.decision == "undecided" and not subjects
-    assert any("watch" in r for r in report.reasons)
+    verdict, _ = run_watch(root, tmp_path, lambda s, raw: {"w-a": None, "w-b": 1.0} if s == "watch" and NEW in raw else None)
+    assert verdict[0] == "ungraded" and state(root, "v002").state == "active" and "watch" not in state(root, "v002").scores
 
 
 def test_budget_stop_leaves_a_valid_registry(root, tmp_path):
@@ -185,10 +211,10 @@ def test_optimiser_sees_tune_only(root, tmp_path):
 
 def test_two_runs_keep_lineage(root, tmp_path):
     go(root, tmp_path, run_id="run-A", c=client(n=2))
-    go(root, tmp_path, FixedProposer([read_raw(AGENT, "v002", root) + "\nMore."]), run_id="run-B", c=client(n=2))
+    go(root, tmp_path, FixedProposer([read_raw(AGENT, "v001", root) + "\nMore."]), run_id="run-B", c=client(n=2))
     v2, v3 = state(root, "v002"), state(root, "v003")
-    assert (v2.parent, v2.run, v3.parent, v3.run) == ("v001", "run-A", "v002", "run-B")
-    assert "held_out" in v3.scores and v3.state == "active"
+    assert (v2.parent, v2.run, v3.parent, v3.run) == ("v001", "run-A", "v001", "run-B")  # v001 is still the active parent
+    assert "held_out" in v3.scores and v3.state == "candidate"
 
 
 def test_commit_change_in_a_real_git_repo(tmp_path, monkeypatch):
@@ -212,11 +238,12 @@ class Alarm(Exception):
 
 
 def test_cli_exit_codes(root, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "ClaudeClient", lambda budget: client())
+    monkeypatch.setattr(cli, "_client", lambda agent, budget: client())
+    monkeypatch.setattr(cli, "ClaudeClient", lambda budget, **kw: client())
     monkeypatch.setattr(cli, "RESULTS", tmp_path / "results")
     out = {"stopped": None}
-    monkeypatch.setattr(cli, "loop_run", lambda *a, **k: R.LoopReport("run-X", AGENT, "v001", None, "no_candidate", False,
-                                                                      False, {}, 0, out["stopped"], [], []))
+    monkeypatch.setattr(cli, "loop_run", lambda *a, **k: R.LoopReport("run-X", AGENT, "v001", None, "no_candidate", {}, 0,
+                                                                      out["stopped"], [], []))
     argv = ["run", "--agent", AGENT, "--root", str(root)]
     assert cli.main(argv) == 0
     printed = capsys.readouterr().out
@@ -226,3 +253,12 @@ def test_cli_exit_codes(root, tmp_path, monkeypatch, capsys):
     out["stopped"] = None
     monkeypatch.setattr(cli.signal, "alarm", lambda n: n and signal.raise_signal(signal.SIGALRM))
     assert cli.main(argv) == 3
+
+
+def test_cli_refuses_a_judge_that_is_the_subject(root, monkeypatch, capsys):
+    """The shipped providers.toml has one entry, so the judge would grade itself: the run is refused, not run."""
+    from synapse.providers import config as C
+    monkeypatch.setattr(cli, "load_config", lambda: C.ProvidersConfig(
+        default="a", providers={"a": C.ProviderEntry(kind="anthropic-login", model="m1")}))
+    assert cli.main(["run", "--agent", AGENT, "--root", str(root)]) == 2
+    assert "would grade itself" in capsys.readouterr().err

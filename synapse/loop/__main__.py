@@ -1,17 +1,23 @@
 """python -m synapse.loop run --agent A [--budget N] [--root DIR] [--commit] [--rebaseline]
    python -m synapse.loop watch --agent A [--root DIR]
 
-Prints the report path and the decision. Exit 0 finished, 2 stopped on budget or ungraded, 3 timed out."""
+Prints the report path and the decision. `run` stops at candidate: a person promotes with synapse.evals.promote.
+The judge is another providers entry than the agent under test (refused otherwise), and the rewrite runs on the
+optimiser role. Exit 0 finished, 2 stopped on budget, ungraded or refused, 3 timed out."""
 import argparse
 import signal
 import sys
 from pathlib import Path
 
 from synapse.evals.client import BudgetExceeded, ClaudeClient
+from synapse.evals.regate import Refused, build_client
 from synapse.loop.gitops import commit_change
 from synapse.loop.proposer import GepaProposer
 from synapse.loop.run import LOOP_BUDGET_TOKENS, LOOP_TIMEOUT_S, RESULTS, loop_run, new_run_id, watch
 from synapse.prompts.registry import PROMPTS_ROOT, load_registry
+from synapse.providers.config import ConfigError, load_config
+from synapse.providers.registry import Providers
+from synapse.providers.roles import subject_for
 
 
 class LoopTimeout(Exception):
@@ -20,6 +26,12 @@ class LoopTimeout(Exception):
 
 def _on_alarm(signum, frame):
     raise LoopTimeout
+
+
+def _client(agent: str, budget: int):
+    """Subject on the agent's own entry, judge on eval.judge's: a model does not grade itself (regate's rule)."""
+    reg = Providers(load_config())
+    return build_client(reg, subject_for(agent, reg.cfg), budget)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,11 +49,16 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGALRM, _on_alarm)
     try:
         signal.alarm(LOOP_TIMEOUT_S)
-        client = ClaudeClient(getattr(a, "budget", LOOP_BUDGET_TOKENS))
+        budget = getattr(a, "budget", LOOP_BUDGET_TOKENS)
+        try:
+            client = _client(a.agent, budget)
+        except (Refused, ConfigError) as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 2
         commit = commit_change if getattr(a, "commit", False) else (lambda c: None)
         if a.cmd == "run":
             run_id = new_run_id()
-            rep = loop_run(client, a.agent, GepaProposer(client), root=a.root, run_id=run_id, commit=commit,
+            rep = loop_run(client, a.agent, GepaProposer(client, reflector=ClaudeClient(budget, role="optimiser")), root=a.root, run_id=run_id, commit=commit,
                            audit_dir=RESULTS / run_id / "audit", rebaseline=a.rebaseline)
             print(RESULTS / rep.run_id / "report.json")
             print(rep.decision)

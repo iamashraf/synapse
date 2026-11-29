@@ -29,3 +29,25 @@ python -m synapse.flow bind lost_card lost_card_line@v005 \
 The earlier browser runs (D8a, D8b-ui) predate the role change, so they do not count.
 
 Verified: row 23. Rows 24 to 26 are unverified.
+
+## Studio versions reach callers
+
+After you promote a version to live, the studio publishes it within 5 seconds. Call-state loads it on the next call. Only live versions reach callers. The `test` environment never does.
+
+A running call keeps the version it started with. A later promotion changes only new calls. A binding pins a flow version, so a new flow version alone does not move a line. Promote a new binding version to move it.
+
+The kill switch makes every studio line unavailable within about one second. The main line (`flows/`) keeps working. A running call on a studio flow that uses only built-in agents continues.
+
+## Demo: a builder-chat flow on a new line
+
+Not verified on a live stack.
+
+1. Rebuild the app image. Then recreate studio and call-state (you do this, nothing runs it for you). `scripts/stack.sh up` makes the bundle key. Then run `STACK_DEMO=1 scripts/stack.sh studio` (or `recreate studio callstate`).
+2. Run `scripts/stack.sh secrets-check`. It lists `studio/bundle-keys/k0001.key` with mode 600.
+3. In the console open Workflows, then the builder chat. Ask for a flow named `demo_line_flow`. The front door greets and hands to the lost-card team. That team can list cards and freeze a card with a read-back confirm (built-in agents). You may name an active studio agent instead. Accept the draft.
+4. Open the flow `demo_line_flow`. Run Test, Publish, Run gate, Promote to test, then Promote to live (step-up password).
+5. In the builder chat ask for a binding (kind `binding`) named `demo_line`. Give it: line `demo_line`, label "Studio demo", number `+15550100777`, flow `demo_line_flow`, version `v001`, exposure `public`. Accept it. Then run Test, Publish, Run gate, Promote to test and Promote to live.
+6. Wait 5 seconds. In the customer simulator (`STACK_DEMO=1`) dial `+15550100777`. The caller hears the front door greeting of the new flow.
+7. Turn the kill switch on in Workflows (give a reason code). Dial `+15550100777` again. The line is refused as unavailable. The main line still works.
+
+A `test_only` line is not reachable this way. Reach it with `POST /calls {"line": "demo_line", "test": true}` and `CALL_ALLOW_TEST_LINES=1` on call-state. The customer simulator and number dialling reach public lines only.

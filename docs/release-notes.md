@@ -2,6 +2,29 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Studio bundle reaches callers (branch `feat/studio-wiring`)
+
+A live studio flow, binding or agent now reaches new calls within seconds (ADR 0155, amends 0154). Not verified on a live stack.
+
+### Upgrade
+
+| What | Effect | Action |
+|---|---|---|
+| Image | `/published` is created owned by `app` in the image | Rebuild the app image |
+| Volume | New named volume `studio-published`: read-write in studio, read-only in call-state. Derived data, not backed up | None. It is in `SYNAPSE_VOLUMES` |
+| Bundle key ring | `.secrets/studio/bundle-keys/k0001.key` (folder 700, file 600) is made on every `stack.sh up`, `down` and `logs`. Both services refuse to start if it equals the audit key folder | Run `scripts/stack.sh up`, then `scripts/stack.sh secrets-check` |
+| Studio | Publishes the bundle after each committed operation and every 5 s. A publish failure is logged and never undoes the operation | Recreate studio and call-state together |
+| Call-state | Reads the bundle (checks MAC and hashes) and serves studio lines. With no verified bundle it serves `flows/` alone | None |
+| Line ids | A studio binding never shadows a `flows/` line id | Pick a free id for a new studio line |
+| Kill switch | Every studio line becomes unavailable (503) within about 1 s. `flows/` lines stay up | None |
+| Rotation | `scripts/stack.sh rotate-bundle-key` adds `k0002`. No recreate | Delete the old key only after a bundle signed by the new key is current |
+| Worker | Rebuilds studio agents from the pinned record only. Some tools (`search_knowledge`, `check_verification`) are refused | None |
+| Known limit | Grant `max_calls`, guardrail profiles, narrowing policies and quarantine are not enforced at run time. The console shows no bundle status | None |
+
+### Rollback
+
+Redeploy the previous call-state, studio and worker images together. Studio versions stay promoted but no caller hears them. The `studio-published` volume and the key folder are ignored by the previous build, so leave them in place.
+
 ## Studio lifecycle and Workflows (branch `feat/studio-complete`)
 
 Studio objects move by a gated promotion. A second person is not required (ADR 0154, supersedes 0140).
@@ -15,7 +38,7 @@ Studio objects move by a gated promotion. A second person is not required (ADR 0
 | Activation | No approval or shell co-sign is needed. Promote to live needs the version in test, a passed and current gate, and step-up. `scripts/studio.sh cosign` still records a signature | `STUDIO_OWNER_OS_USER` is needed only for the optional co-sign |
 | Console | New `/api/studio/...` proxy, `POST /api/studio/stepup` (password re-check), actions `studio.read`, `studio.build`, `studio.promote`, `studio.disable`, `studio.stepup`, and a Workflows page | None |
 | Console tools | The author check is removed: the same admin may approve, canary and activate their own tool | Scripts that used a second admin keep working |
-| Known limit | Nothing publishes the studio bundle to call-state, so "live" is studio state. The gate runs no model evals | None |
+| Known limit | The studio bundle did not reach call-state (fixed by the entry above this one). The gate runs no model evals | None |
 
 ### Rollback
 

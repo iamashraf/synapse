@@ -1184,6 +1184,27 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v002": {
+          "parent": "v001",
+          "run": "tune-1",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-29T23:28:43Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1193,6 +1214,13 @@
           "to_state": "candidate",
           "at": "2026-11-13T22:29:16Z",
           "reason": "new agent from run observer-import"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-29T23:28:43Z",
+          "reason": "candidate from run tune-1"
         }
       ]
     },
@@ -1218,6 +1246,27 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v002": {
+          "parent": "v001",
+          "run": "tune-1",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-29T23:28:43Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1227,6 +1276,13 @@
           "to_state": "candidate",
           "at": "2026-11-13T22:29:16Z",
           "reason": "new agent from run observer-import"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-29T23:28:43Z",
+          "reason": "candidate from run tune-1"
         }
       ]
     },
@@ -1321,6 +1377,27 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v002": {
+          "parent": "v001",
+          "run": "tune-1",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-29T23:28:43Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1330,6 +1407,13 @@
           "to_state": "candidate",
           "at": "2026-11-13T22:29:16Z",
           "reason": "new agent from run observer-import"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-29T23:28:43Z",
+          "reason": "candidate from run tune-1"
         }
       ]
     }

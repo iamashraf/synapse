@@ -1,0 +1,16 @@
+[
+  {"id": "cold-1", "text": "A customer deletes their voice profile themselves, once the bank is sure it is them.", "caption": "Delete your own voice profile"},
+  {"id": "title", "text": "This is Forget my voice. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "line", "text": "The customer picks the line Balance and recent activity.", "caption": "Choose the line"},
+  {"id": "ask", "text": "They ask a question that needs their account.", "caption": "A question about the account"},
+  {"id": "verify", "text": "First a full check: Customer ID, date of birth, then a one-time code. All go in this private field.", "caption": "A full check, in a private field"},
+  {"id": "phone", "text": "The code arrives on this Demo phone panel. It is blurred in this video.", "caption": "Demo phone. Code blurred in this video"},
+  {"id": "verified", "text": "The status now reads: We have confirmed it is you.", "caption": "Status: confirmed"},
+  {"id": "section", "text": "Below the chat is a section called Your voice.", "caption": "Your voice"},
+  {"id": "forget", "text": "The customer presses Forget my voice.", "caption": "Forget my voice"},
+  {"id": "dialog", "text": "The page asks first. It says this cannot be undone.", "caption": "Delete your voice?"},
+  {"id": "delete", "text": "The customer presses Delete my voice.", "caption": "Delete my voice"},
+  {"id": "deleted", "text": "The page confirms: your voice has been deleted. Next time, the usual questions.", "caption": "Your voice has been deleted"},
+  {"id": "end-chat", "text": "The customer ends the chat.", "caption": "End chat"},
+  {"id": "close", "text": "The voice profile is gone, at the customer's request, after a full check.", "caption": "Forget my voice"}
+]

@@ -34,7 +34,8 @@ _NO_REPLY = {"preemptive_generation": {"enabled": False}}  # as ConfirmedAction:
 
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
 _OH = {"oh", "o"}
-_NOT_VERIFIED = "not verified: use the keypad"
+_NOT_VERIFIED = ("not verified. A chat has no keypad: tell the caller they can try again here in the chat (call verify_caller "
+                 "again when they ask) or ask for a person. Never ask for the details in a message.")  # the chat gate's result only
 _NOT_VERIFIED_VOICE = ("not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
                        "digits of the card and the PIN, press Send PIN, then say done. Never ask for them aloud.")
 

@@ -77,6 +77,7 @@ CALLSTATE = _table({
     "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/caller/chat/verify/start": {"browser"},  # the caller page's chat verify; only with SYNAPSE_CHAT_VERIFY=1, policy_for drops it otherwise
     "POST /calls/{call_id}/caller/chat/verify/code": {"browser"},
+    "POST /calls/{call_id}/chat/voice": {"browser"},  # a spoken answer to the chat gate's ask; only with SYNAPSE_CHAT_VERIFY=1, policy_for drops it otherwise
     "GET /calls/{call_id}/caller/demo-phone": {"browser"},  # demo only (SYNAPSE_SIMULATOR=1); policy_for drops it while the route is absent
     "POST /calls/{call_id}/chat/expect": AGENTS,  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},  # console: the superuser-only erasure page (erasure.run); dob_unlock stays retention only

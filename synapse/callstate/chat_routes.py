@@ -2,6 +2,7 @@
 
 A chat call has no participant sid (the caller never joins the room), so these routes check the worker token only."""
 import asyncio
+import base64
 import contextlib
 import json
 import time
@@ -82,7 +83,11 @@ def router(ctx: Ctx) -> APIRouter:
         now = ctx.clock()
         for row in rows:
             if (slot := raw.get((call_id, row["id"]))) and slot[2] > now:
-                row["secret"], row["raw"] = slot[0], slot[1]
+                row["secret"] = slot[0]
+                if isinstance(slot[1], bytes):  # a spoken answer: the gate transcribes it
+                    row["audio"] = base64.b64encode(slot[1]).decode()
+                else:
+                    row["raw"] = slot[1]
         return rows
 
     @r.get("/calls/{call_id}/chat/inbound")

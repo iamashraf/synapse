@@ -1124,7 +1124,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     pending = PENDING_ROWS - _app_keys(app)  # rows ahead of their route: see test_callstate_startup_check
     table = {k: v for k, v in CALLSTATE_ROUTES.items() if k not in pending}
     check_routes(app, table)  # raises naming any route with no entry and any entry with no route
-    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone", *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
+    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "POST /calls/{call_id}/chat/voice", "GET /calls/{call_id}/caller/demo-phone", *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

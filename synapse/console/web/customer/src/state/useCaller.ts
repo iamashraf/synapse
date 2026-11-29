@@ -9,6 +9,7 @@ export interface Actions {
   /** Starts a chat session on the first message. Resolves true when the message was sent. */
   sendMessage: (text: string) => Promise<boolean>;
   submitSecret: (kind: SecretKind, value: string) => Promise<void>;
+  speakSecret: (kind: SecretKind, clip: ArrayBuffer) => Promise<void>;
   keypad: (input: KeypadInput) => Promise<void>;
   switchTo: (to: Channel) => Promise<void>;
   mute: (on: boolean) => Promise<void>;
@@ -82,6 +83,9 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
       },
       async submitSecret(kind, value) {
         await guard(transport.submitSecret(kind, value));
+      },
+      async speakSecret(kind, clip) {
+        await guard(transport.speakSecret(kind, clip));
       },
       async keypad(input) {
         await guard(transport.keypad(input));

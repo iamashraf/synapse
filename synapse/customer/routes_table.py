@@ -4,6 +4,7 @@ PROXIED = (  # (method, customer path, upstream path, kind)
     ("POST", "/customer/chat/messages", "/calls/{id}/messages", "json"),
     ("POST", "/customer/chat/verify/start", "/calls/{id}/caller/chat/verify/start", "json"),  # B1
     ("POST", "/customer/chat/verify/code", "/calls/{id}/caller/chat/verify/code", "json"),   # B1
+    ("POST", "/customer/chat/voice", "/calls/{id}/chat/voice", "json"),                       # a spoken answer to the gate's ask
     ("POST", "/customer/keypad", "/calls/{id}/verify", "json"),
     ("POST", "/customer/chat/switch", "/calls/{id}/chat-leg", "json"),                    # B5
     ("GET", "/customer/transcript", "/calls/{id}/transcript/export", "text"),             # B2 (also after End, on the kept token)

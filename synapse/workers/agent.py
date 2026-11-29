@@ -525,7 +525,7 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
-        deps.chat_gate = chat_verify_gate(channel, client, post)
+        deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate).run()))
 
 

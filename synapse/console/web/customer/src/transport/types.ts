@@ -64,6 +64,8 @@ export interface CallerTransport {
   send(text: string): Promise<void>;
   /** The one path for ID, date of birth and code. The value is posted once and not kept. */
   submitSecret(kind: SecretKind, value: string): Promise<void>;
+  /** The same answer spoken: one 16 kHz mono PCM16 clip, posted once and not kept. The assistant's own speech-to-text reads it. */
+  speakSecret(kind: SecretKind, clip: ArrayBuffer): Promise<void>;
   keypad(input: KeypadInput): Promise<void>;
   switchChannel(to: Channel): Promise<void>;
   mute(on: boolean): Promise<void>;

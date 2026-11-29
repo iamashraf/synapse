@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 import copy
 import hashlib
 import hmac
@@ -92,6 +94,9 @@ VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
+CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s to 8 s
+CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
+CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip plus the JSON around it
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -384,6 +389,11 @@ class ChatExpectBody(BaseModel):
     kind: Literal["id", "dob", "code", "none"]
 
 
+class VoiceClipBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    audio: str = Field(min_length=1)  # base64 PCM16; the body limit caps it
+
+
 class MessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)  # the body limit caps it; past CHAT_MAX_CHARS the caller gets the fixed line, not a 422
@@ -623,7 +633,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 
 
 ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
-FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect",
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/chat/voice",
              "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
@@ -714,7 +724,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
     chat_verify = os.environ.get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker may ask for a secret in chat; off: a number is always refused
-    chat_raw: dict[tuple[str, int], tuple[str, str, float]] = {}  # (call, row id) -> (kind, raw text, expiry); memory only, never stored
+    chat_raw: dict[tuple[str, int], tuple[str, str | bytes, float]] = {}  # (call, row id) -> (kind, raw text or spoken PCM, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
@@ -777,14 +787,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {}),
               **({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"})),
                   "POST /calls/{call_id}/caller/chat/verify/start": RouteSpec("call.caller_verify_start", frozenset({"public"})),
-                  "POST /calls/{call_id}/caller/chat/verify/code": RouteSpec("call.caller_verify_code", frozenset({"public"}))} if chat_verify else {}),
+                  "POST /calls/{call_id}/caller/chat/verify/code": RouteSpec("call.caller_verify_code", frozenset({"public"})),
+                  "POST /calls/{call_id}/chat/voice": RouteSpec("call.chat_send", frozenset({"public"}))} if chat_verify else {}),
               **({"GET /calls/{call_id}/caller/demo-phone": RouteSpec("call.demo_phone", frozenset({"public"}))} if simulator else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
                        overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY,
                                   ("PATCH", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript/\d+"): TRANSCRIPT_MAX_BODY,
-                                  ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY},
+                                  ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY,
+                                  ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/chat/voice"): CHAT_VOICE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
@@ -2480,6 +2492,33 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         raise HTTPException(404) from None
                     raise (ChatRefused(429, "session_cap") if str(e) == "too many messages" else ChatRefused(409, "ended")) from None
         return {"state": "sent"}
+
+    if chat_verify:
+        voice_w = Window(10, 60.0)
+
+        @app.post("/calls/{call_id}/chat/voice")
+        def chat_voice(call_id: str, body: VoiceClipBody, _gate=caller_gate("call.chat_send")):
+            """The caller spoke the answer to the open ask: the clip is held in memory for the worker's gate, which transcribes it
+            with its own speech-to-text. Only while an ask is open, so a clip never becomes an ordinary message."""
+            budget(voice_w, call_id)
+            try:
+                pcm = base64.b64decode(body.audio, validate=True)
+            except (binascii.Error, ValueError):
+                raise HTTPException(422, "not a clip") from None
+            if len(pcm) % 2 or not CHAT_VOICE_MIN <= len(pcm) <= CHAT_VOICE_MAX:
+                raise HTTPException(422, "not a clip")
+            now = clock()
+            with mutate(call_id) as call:
+                ask = call.get("chat_expect")
+                if call["state"] == "ended" or call.get("channel") != "chat" or not ask or now >= ask["until"]:
+                    raise HTTPException(409, "nothing asked")
+                with raw_lock:  # as the message route: the worker must not read the row before its slot exists
+                    row = store.add_inbound_chat(call_id, CHAT_HELD[ask["kind"]])
+                    for k in [k for k, v in chat_raw.items() if v[2] <= now]:
+                        del chat_raw[k]
+                    call.pop("chat_expect", None)
+                    chat_raw[(call_id, row["id"])] = (ask["kind"], pcm, now + CHAT_EXPECT_TTL)
+            return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, _gate=worker_gate("call.closed")):

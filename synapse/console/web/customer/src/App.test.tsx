@@ -7,6 +7,9 @@ import { dump, first, stored } from './test/dom';
 import { fakeTransport } from './test/fakeTransport';
 import { TransportError } from './transport/types';
 import { createFixtureTransport } from './transport/fixtureTransport';
+import { recordClip } from './transport/micClip';
+
+vi.mock('./transport/micClip', () => ({ recordClip: vi.fn() }));
 
 const setup = () => {
   const fake = fakeTransport();
@@ -235,6 +238,31 @@ describe('private fields', () => {
     }
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     expect(transport.send).not.toHaveBeenCalled();
+  });
+  it('an asked secret can be spoken: Say it records one clip, Stop and send posts it once, nothing is shown', async () => {
+    const clip = new Int16Array([1, 2, 3]).buffer;
+    const stop = vi.fn(() => Promise.resolve(clip));
+    vi.mocked(recordClip).mockResolvedValue({ stop });
+    const { transport, emit, open, user } = setup();
+    open('chat');
+    expect(screen.queryByRole('button', { name: 'Say it' })).not.toBeInTheDocument(); // only while the assistant asks
+    emit({ type: 'expect', kind: 'id' });
+    expect(screen.getByText(/only where no one can hear you/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Say it' }));
+    expect(screen.getByText(/Listening/)).toHaveAttribute('role', 'status');
+    await user.click(screen.getByRole('button', { name: 'Stop and send' }));
+    expect(transport.speakSecret).toHaveBeenCalledExactlyOnceWith('id', clip);
+    expect(transport.submitSecret).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Say it' })).toBeInTheDocument();
+  });
+  it('a blocked microphone says to type instead and sends nothing', async () => {
+    vi.mocked(recordClip).mockRejectedValue(new Error('NotAllowedError'));
+    const { transport, emit, open, user } = setup();
+    open('chat');
+    emit({ type: 'expect', kind: 'dob' });
+    await user.click(screen.getByRole('button', { name: 'Say it' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Type your answer instead');
+    expect(transport.speakSecret).not.toHaveBeenCalled();
   });
   it('unmounting the field clears the typed value', async () => {
     const { emit, open, user } = setup();

@@ -83,7 +83,7 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, *
         monkeypatch.delenv("TOOLS_AUDIT_JSONL")
         monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
         monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
-    env.app.state.ctx.users.add_user("bea", PW, "admin")  # the author: env.admin moves the tool, never its own (ADR 0140)
+    env.app.state.ctx.users.add_user("bea", PW, "admin")  # a different author from env.admin (any admin may move any tool, ADR 0154)
     author = env.session("bea")
     author.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=author.h)
     return w, env

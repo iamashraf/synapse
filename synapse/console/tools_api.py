@@ -124,15 +124,14 @@ class ToolItem(BaseModel):
     connector: str | None
     state: str
     builtin: bool
-    yours: bool
 
 
 class ToolList(BaseModel):
     items: list[ToolItem]
 
 
-def _row(r, uid) -> dict:  # `yours`: the reader drafted it, so another admin must move it (ADR 0140); the author's id never leaves
-    return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False, "yours": r[4] == uid}
+def _row(r) -> dict:  # the author's id (created_by) is audit data and never leaves
+    return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False}
 
 
 def _chain_iter(root: Path, keys: Path):
@@ -208,8 +207,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
     @r.get("/tools", response_model=ToolList)
     def list_tools(who: Subject = Depends(require("tools.read"))):
         with store.tx(db) as c:
-            rows = [_row(x, who.user.id) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
-        built = [{"name": i.id, "title": i.title, "connector": None, "state": "active", "builtin": True, "yours": False} for i in catalogue.IMPLS]
+            rows = [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
+        built = [{"name": i.id, "title": i.title, "connector": None, "state": "active", "builtin": True} for i in catalogue.IMPLS]
         return {"items": built + rows}
 
     @r.post("/tools", status_code=201)
@@ -239,10 +238,6 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
             with store.tx(db) as c:
                 row = tool_row(c, name) if NAME.fullmatch(name) else None
                 state = row and row[3]
-                if row and row[4] == who.user.id:
-                    # separation of duties (ADR 0140): the author never takes a lifecycle step on their own tool, whatever their roles
-                    audit(ctx, who.user.id, action, res, "refused", "own_tool_move")
-                    raise ApiError(403, "separation_of_duties", "You created this tool, so another administrator must move it forward.")
                 if state is None or ORDER.index(state) + 1 != ORDER.index(to):  # exactly one step forward, never a jump
                     audit(ctx, who.user.id, action, res, "refused", "transition_refused")
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
@@ -269,9 +264,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         ctx, res = request.app.state.ctx, f"tool:{name}"
         audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
-            if tool_row(c, name)[4] == who.user.id:  # the share decides how far a canary reaches: the author's own tool, as a step (ADR 0140)
-                audit(ctx, who.user.id, "tools.canary_set", res, "refused", "own_tool_move")
-                raise ApiError(403, "separation_of_duties", "You created this tool, so another administrator must set its canary.")
+            tool_row(c, name)  # 404 for an unknown tool; the author may set the share (ADR 0154), the canary stage is the control
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")

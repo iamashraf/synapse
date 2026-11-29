@@ -4,7 +4,7 @@ import { addFixtureLayer, apiQuery, arrayOf, bool, literal, nullable, num, objec
 export const STATES = ['draft', 'approved', 'canary', 'active'] as const;
 export type ToolState = (typeof STATES)[number];
 
-const tool = object({ name: str, title: str, connector: nullable(str), state: literal(...STATES), builtin: bool, yours: bool });
+const tool = object({ name: str, title: str, connector: nullable(str), state: literal(...STATES), builtin: bool });
 const connector = object({ id: str, host: str, port: num });
 const reason = object({ code: str, subject: str, line: str });
 export type Tool = ReturnType<typeof tool>;

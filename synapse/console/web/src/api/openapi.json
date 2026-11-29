@@ -2846,10 +2846,6 @@
           "title": {
             "title": "Title",
             "type": "string"
-          },
-          "yours": {
-            "title": "Yours",
-            "type": "boolean"
           }
         },
         "required": [
@@ -2857,8 +2853,7 @@
           "title",
           "connector",
           "state",
-          "builtin",
-          "yours"
+          "builtin"
         ],
         "title": "ToolItem",
         "type": "object"

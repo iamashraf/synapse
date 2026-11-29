@@ -66,12 +66,12 @@ function CanaryForm({ tool, stored }: { readonly tool: Tool; readonly stored: Ca
     },
     onError: (error) => {
       const status = isApiError(error) ? error.status : undefined;
-      const p = isApiError(error) && error.code === 'separation_of_duties' ? m.problem.own : status === 403 ? m.problem.forbidden : status === 409 ? m.problem.conflict : status === 422 ? m.problem.invalid : status === 404 ? m.problem.notFound : m.problem.other;
+      const p = status === 403 ? m.problem.forbidden : status === 409 ? m.problem.conflict : status === 422 ? m.problem.invalid : status === 404 ? m.problem.notFound : m.problem.other;
       setProblem({ ...p, ...(isApiError(error) && error.ref !== undefined ? { ref: error.ref } : {}) });
       if (status === 409 || status === 404) void client.invalidateQueries({ queryKey: canaryKey(tool.name) });
     },
   });
-  const reason = tool.yours ? m.own : !shareOk ? m.badShare : !callsOk ? m.badCalls : undefined;
+  const reason = !shareOk ? m.badShare : !callsOk ? m.badCalls : undefined;
   return (
     <form className="tools-form" onSubmit={(e) => { e.preventDefault(); setProblem(null); setDialog((d) => ({ open: true, n: (d?.n ?? 0) + 1 })); }}>
       <Field label={m.share} hint={m.shareHint}>{(c) => <Input {...c} inputMode="numeric" value={share} maxLength={3} onChange={(e) => { setShare(e.target.value); }} />}</Field>

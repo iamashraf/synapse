@@ -148,9 +148,19 @@ class Publisher:
         with self._mutex:  # the hook and the loop never publish at once in this process (bundle.py locks across processes)
             try:
                 self.keys.reload()  # a key added by `stack.sh rotate-bundle-key` signs from the next publish
+                if self._signed_by() not in (None, self.keys.current_kid):  # rotation: publish again now, under the new key
+                    self.store.transaction(lambda: self.store.meta_incr("desired_seq"))
                 bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout)
             except Exception as e:  # the next run retries; the type name only, never a path or key material
                 log.warning("studio bundle publish failed: %s", type(e).__name__)
+
+    def _signed_by(self) -> str | None:
+        """The key id of the CURRENT bundle's manifest (not verified here: the reader verifies); None when there is none."""
+        try:
+            name = (self.root / "CURRENT").read_text().split()[0]
+            return json.loads((self.root / name / "manifest.json").read_bytes()).get("kid")
+        except (OSError, ValueError, IndexError, AttributeError):
+            return None
 
     def loop(self, stop: threading.Event) -> None:
         while not stop.is_set():

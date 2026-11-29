@@ -209,6 +209,9 @@ def test_handoff_to_the_studio_agent_then_only_its_grants_then_kill(w):
     w.tick()
     r = c.post(f"/calls/{cid}/action/list_cards?flow=true", json={"card": "card-1"}, headers=h)
     assert r.status_code == 403  # the next request after the kill
+    import json
+    rows = [json.loads(x) for x in (w.tmp / "audit.jsonl").read_text().splitlines()]
+    assert any(x.get("reason") == "agent disabled" for x in rows)
 
 
 def test_studio_agent_instance_holds_only_its_grants(record):

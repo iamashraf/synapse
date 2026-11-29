@@ -343,3 +343,43 @@ def test_compose_mounts_the_bundle_read_only_in_callstate_with_its_own_ring():
     others = [n for n, s in c.items() if n not in ("callstate", "studio")
               and any("studio-published" in str(v) or "bundle-keys" in str(v) for v in s.get("volumes", []))]
     assert others == []
+
+
+
+def test_rotation_signs_with_the_new_key_without_any_operation(w):
+    w.live_flow()
+    w.live_binding()
+    c = w.callstate()
+    keygen(w.keys)
+    w.publisher.run()  # what the 5 s loop does: no lifecycle operation happened
+    cur = w.pub / (w.pub / "CURRENT").read_text().split()[0]
+    assert json.loads((cur / "manifest.json").read_text())["kid"] == "k0002"
+    w.tick()
+    assert start(c, line=LINE, test=True).status_code == 200
+
+
+def test_build_service_wires_the_publisher_and_the_store_activeset(tmp_path, monkeypatch):
+    monkeypatch.setattr(staff, "TEST_ENABLED", True)
+    from test_studio_api_foundation import Chain
+    keygen(tmp_path / "bk")
+    env = {"STUDIO_DB": str(tmp_path / "s.db"), "STUDIO_PUBLISHED": str(tmp_path / "pub"),
+           "STUDIO_BUNDLE_KEY_DIR": str(tmp_path / "bk"), "AUDIT_KEY_DIR": str(tmp_path / "ak")}
+    from synapse.studio import service
+    app = service.build_service(env, chain=Chain(), staff=staff.TestStaff(), port=80)
+    assert isinstance(app.state.publisher, Publisher)
+    app.state.publisher.run()
+    assert (tmp_path / "pub" / "CURRENT").is_file()  # an empty studio publishes an empty, signed bundle
+
+
+def test_callstate_builds_the_snapshot_from_its_environment(w, monkeypatch):
+    w.live_flow()
+    w.live_binding()
+    monkeypatch.setenv("STUDIO_PUBLISHED", str(w.pub))
+    monkeypatch.setenv("STUDIO_BUNDLE_KEY_DIR", str(w.keys))
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(w.tmp / "audit.jsonl"), flows_root=w.flows,
+                     prompts_root=PROMPTS_ROOT, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    r = c.post("/calls", json={"line": LINE, "test": True})
+    assert r.status_code == 200, r.text
+    rows = [json.loads(x) for x in (w.tmp / "audit.jsonl").read_text().splitlines()]
+    assert any(x["action"] == "studio_store" and x["outcome"] == "loaded" for x in rows)

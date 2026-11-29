@@ -64,9 +64,19 @@ class Env:
     def live(self, kind="guardrail", name="g_one", body=GUARD):
         assert self.draft(kind, name, body).status_code == 201
         v = self.publish(kind, name).json()["version"]
-        for r in (self.gate(v, kind, name), self.promote(v, "test", kind, name), self.promote(v, "live", kind, name)):
+        for r in (self.gate(v, kind, name), self.promote(v, "test", kind, name)):
             assert r.status_code == 200, r.text
+        self.second_approval(v, kind, name)
+        r = self.promote(v, "live", kind, name)
+        assert r.status_code == 200, r.text
         return v
+
+    def second_approval(self, v, kind="guardrail", name="g_one"):
+        """A high-risk version gets the approval of a second admin (bea), as the release rule needs (ADR 0156)."""
+        found = self.store.get_version(kind, name, v)
+        if self.s.approval(found, "bea")["needed"]:
+            r = self.call("POST", self.vpath(v, kind, name) + "/approve", user="bea", headers={"if-match": f'"{found.sha256}"'})
+            assert r.status_code == 200, r.text
 
 
 @pytest.fixture

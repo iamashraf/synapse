@@ -71,8 +71,11 @@ class Wired:
                           headers={"if-match": f'"{d.rev}"'})
         assert r.status_code == 200, r.text
         v = self.env.publish(kind, name).json()["version"]
-        for r in (self.env.gate(v, kind, name), self.env.promote(v, "test", kind, name), self.env.promote(v, "live", kind, name)):
+        for r in (self.env.gate(v, kind, name), self.env.promote(v, "test", kind, name)):
             assert r.status_code == 200, r.text
+        self.env.second_approval(v, kind, name)
+        r = self.env.promote(v, "live", kind, name)
+        assert r.status_code == 200, r.text
         return v
 
     def live_flow(self, data=None, name="demo_flow"):

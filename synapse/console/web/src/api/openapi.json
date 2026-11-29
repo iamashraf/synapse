@@ -221,6 +221,21 @@
         "title": "AssignBody",
         "type": "object"
       },
+      "AudioIn": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "maxLength": 1280060,
+            "title": "Audio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audio"
+        ],
+        "title": "AudioIn",
+        "type": "object"
+      },
       "BaseRef": {
         "additionalProperties": false,
         "properties": {
@@ -5541,6 +5556,42 @@
           }
         },
         "summary": "Accept"
+      }
+    },
+    "/api/studio/chat/transcribe": {
+      "post": {
+        "operationId": "transcribe_api_studio_chat_transcribe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transcribe"
       }
     },
     "/api/team/presence": {

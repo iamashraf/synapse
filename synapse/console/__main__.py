@@ -19,6 +19,7 @@ from .flows_api import FlowsConfig
 from . import sim_api
 from .retrieval_api import RetrievalConfig
 from .tools_api import ToolsConfig, load_connectors
+from .transcribe_api import TranscribeConfig
 from .store import init
 from .throttle import Throttle
 from .users import ROLES, LastSuperuser, Users
@@ -129,6 +130,18 @@ def documents_config(env=os.environ) -> DocumentsConfig:
                                              timeout=httpx.Timeout(45.0, connect=2.0)))   # a parse may take up to 30 s
 
 
+def transcribe_config(env=os.environ) -> TranscribeConfig:
+    """CONSOLE_STT_URL names the local Whisper's /v1 (https gets mutual TLS as the console identity, TLS_CLIENT_DIR); STT_MODEL as
+    the agent worker reads it. Unset URL: builder-chat dictation answers 503."""
+    url = env.get("CONSOLE_STT_URL")
+    if not url:
+        return TranscribeConfig()
+    import httpx
+    from synapse.tls.clients import async_transport
+    return TranscribeConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(20.0, connect=2.0)),
+                            model=env.get("STT_MODEL") or TranscribeConfig.model)
+
+
 def studio_client(env=os.environ):
     """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
     peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
@@ -182,7 +195,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), sim=sim_config(), port=port, studio=studio_client(),
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(),
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(), transcribe=transcribe_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
                                        audit_chain=(Path(os.environ["TOOLS_AUDIT_DIR"]), Path(os.environ["TOOLS_AUDIT_KEY_DIR"])) if os.environ.get("TOOLS_AUDIT_DIR") and os.environ.get("TOOLS_AUDIT_KEY_DIR") else None,

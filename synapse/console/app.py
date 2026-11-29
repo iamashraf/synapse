@@ -25,7 +25,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, audit_api, bootstrap, cost_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, users_api
+from . import agent_api, answers_api, audit_api, bootstrap, cost_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
@@ -152,7 +152,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                bootstrap_file: str | Path | None = None, studio=None,
                tools: tools_api.ToolsConfig | None = None, retrieval: retrieval_api.RetrievalConfig | None = None,
                answers: answers_api.AnswersConfig | None = None, documents: documents_api.DocumentsConfig | None = None,
-               sim: sim_api.SimConfig | None = None) -> FastAPI:
+               sim: sim_api.SimConfig | None = None, transcribe: transcribe_api.TranscribeConfig | None = None) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
@@ -173,7 +173,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)
     hosts = allowed_hosts(port, insecure_loopback_cookies)
-    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY)})   # only the upload may be larger
+    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),   # only the uploads may be larger
+                                                     ("POST", transcribe_api.PATH): max(max_body, transcribe_api.MAX_BODY)})
     app.add_middleware(HostCheck, hosts=hosts)
     app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
 
@@ -219,6 +220,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))  # no public call-state client: the sim routes answer 503
         app.include_router(studio_api.build_router(studio))  # an httpx.AsyncClient to the studio, or None: 503
+        app.include_router(transcribe_api.build_router(transcribe or transcribe_api.TranscribeConfig()))  # no Whisper client: 503
     for r in routers:
         app.include_router(r)
 

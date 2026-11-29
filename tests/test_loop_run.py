@@ -256,7 +256,7 @@ def test_cli_exit_codes(root, tmp_path, monkeypatch, capsys):
 
 
 def test_cli_refuses_a_judge_that_is_the_subject(root, monkeypatch, capsys):
-    """The shipped providers.toml has one entry, so the judge would grade itself: the run is refused, not run."""
+    """A file with one entry: the judge would grade itself, so the run is refused, not run (the shipped file has claude-judge)."""
     from synapse.providers import config as C
     monkeypatch.setattr(cli, "load_config", lambda: C.ProvidersConfig(
         default="a", providers={"a": C.ProviderEntry(kind="anthropic-login", model="m1")}))

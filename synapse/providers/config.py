@@ -1,5 +1,6 @@
 """The provider config: a strict schema over deploy/providers.toml. Error messages name the file, the entry and the
 field, never a value, so a key pasted into the file cannot reach a log."""
+import ipaddress
 import os
 import re
 import tomllib
@@ -17,6 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 64 * 1024
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}")  # fullmatch: a trailing newline does not slip through
 ENTRY_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
+LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
+PROFILES = {"cloud": "providers.toml", "local": "providers.local.toml"}  # SYNAPSE_MODEL_PROFILE -> the file in deploy/
 SECRET_FIELDS = frozenset({"api_key", "apikey", "key", "token", "password", "secret", "authorization",
                            "access_token", "auth_token", "bearer"})
 
@@ -55,6 +58,12 @@ class ProviderEntry(_Strict):
     prices: Literal["builtin", "free"] | Prices = "builtin"
     data_leaves_machine: bool | None = None
     check_on_start: bool | None = None
+    # Per-model request options, data not code. reasoning_effort is sent as-is ("none" turns qwen3 thinking off over /v1).
+    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    # How a forced tool (tool_choice type "tool") reaches the model: natively; "auto", the one tool offered with choice auto
+    # (Claude models that refuse a forced choice); or "response_format", the tool's schema as a JSON-schema reply (Ollama /v1
+    # has no tool_choice). The caller's own schema check is the guard in the last two.
+    forced_tool_via: Literal["tool_choice", "auto", "response_format"] = "tool_choice"
 
     @field_validator("model")
     @classmethod
@@ -88,12 +97,17 @@ class ProviderEntry(_Strict):
             raise ValueError(f"{k} needs secret_file")
         if k == "openai-compatible" and not self.base_url:
             raise ValueError("openai-compatible needs base_url")
+        if self.reasoning_effort and k.startswith("anthropic"):
+            raise ValueError("reasoning_effort is for the openai kinds; Anthropic entries use the role's thinking and effort")
+        if self.forced_tool_via == "response_format" and k != "openai-compatible":
+            raise ValueError("forced_tool_via response_format is for openai-compatible entries")
         return self
 
 
 class RoleBinding(_Strict):
     provider: str | None = None
     fallback: list[str] = Field([], max_length=3)
+    escalate: str | None = None  # one retry on this entry after a failed validation; never for voice (ADR 0071)
     timeout_s: float | None = Field(None, gt=0)
     retries: int | None = Field(None, ge=0, le=3)
     thinking: Literal["default", "disabled"] = "default"  # Anthropic kinds only; "disabled" needs a model that accepts it
@@ -103,6 +117,22 @@ class RoleBinding(_Strict):
 
 class Policy(_Strict):
     remote_for_caller_content: Literal["allow", "forbid"] = "allow"
+    profile: Literal["cloud", "local"] = "cloud"  # local: no entry may be Anthropic or leave this machine
+
+
+def is_local_host(host: str) -> bool:
+    if host.lower() in LOCAL_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def entry_is_local(e: ProviderEntry) -> bool:
+    """Neither Anthropic nor OpenAI, a local host, and not declared as leaving the machine."""
+    host = urlsplit(e.base_url).hostname if e.base_url else None
+    return e.kind == "openai-compatible" and bool(host) and is_local_host(host) and e.data_leaves_machine is not True
 
 
 class ProvidersConfig(_Strict):
@@ -129,11 +159,39 @@ class ProvidersConfig(_Strict):
                     raise ValueError(f"roles.{role} names an entry that is not in providers")
             if (b.provider or self.default) in b.fallback or len(set(b.fallback)) != len(b.fallback):
                 raise ValueError(f"roles.{role} fallback repeats the primary or an entry")
+            if b.escalate is not None:
+                if role == "voice" or role.startswith("voice."):
+                    raise ValueError(f"roles.{role} cannot escalate: a voice turn never switches model mid-turn (ADR 0071)")
+                if b.escalate not in self.providers or b.escalate == (b.provider or self.default):
+                    raise ValueError(f"roles.{role} escalate names no other entry in providers")
+        if self.policy.profile == "local":
+            # every declared entry, bound or not: make_sdk(entry=...) and the host-run evals can pick any of them
+            for name, e in self.providers.items():
+                if not entry_is_local(e):
+                    raise ValueError(f"policy profile local: entry {name} is Anthropic or leaves this machine; "
+                                     f"the local profile allows only openai-compatible entries on this machine")
         return self
 
 
+def model_profile(env: Mapping[str, str] = os.environ) -> str | None:
+    """SYNAPSE_MODEL_PROFILE: unset or empty is None (no claim), else cloud or local; anything else stops the start."""
+    v = env.get("SYNAPSE_MODEL_PROFILE") or None
+    if v is not None and v not in PROFILES:
+        raise ConfigError("SYNAPSE_MODEL_PROFILE must be unset, cloud or local")
+    return v
+
+
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> ProvidersConfig:
-    path = Path(path or env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / "providers.toml")
+    profile = model_profile(env)
+    path = Path(path or env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[profile or "cloud"])
+    cfg = _load(path)
+    if profile is not None and cfg.policy.profile != profile:
+        # e.g. the profile says local but the file in effect is the image's cloud one: never run on it
+        raise ConfigError(f"{path.name}: SYNAPSE_MODEL_PROFILE is {profile} but the file's policy profile is {cfg.policy.profile}")
+    return cfg
+
+
+def _load(path: Path) -> ProvidersConfig:
     name = path.name
     try:
         size = path.stat().st_size

@@ -1,9 +1,12 @@
 """Observers: one forced-tool Haiku call each, strict output, usage counted. Nothing here raises to its caller."""
 import asyncio
+import json
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.guard import mask_display, quote_untrusted
@@ -13,6 +16,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, load_active
 MODEL = LEGACY_MODEL  # the fallback name for an injected SDK; a bound SDK names its own model
 MAX_TOKENS = 200
 OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor")
+ESCALATE_ON = frozenset({"NoToolCall", "ValidationError"})  # a failed validation; a timeout or an outage never escalates
+log = logging.getLogger(__name__)
 
 
 class _Strict(BaseModel):
@@ -65,21 +70,42 @@ def _forced(tool: str) -> dict:
 
 
 class ObserverModel:
-    def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None):
+    def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None, escalate_sdk: Any = None):
         from synapse.providers.factory import make_async_sdk  # lazy: building the SDK reads the provider config
         # no SDK retry (roles.observer retries = 0): the caller owns the policy, and a guard verdict must not wait on a backoff
         self._sdk = sdk if sdk is not None else make_async_sdk("observer")
         self.model = getattr(getattr(self._sdk, "resolved", None), "model", MODEL)
         self._prompts = prompts  # the control service passes observer_prompts(); None reads the registry per call
+        # roles.observer escalate: one retry on the next tier after a failed validation (deploy/providers.local.toml)
+        esc = getattr(getattr(self._sdk, "resolved", None), "escalate", None) if sdk is None else None
+        self._escalate = escalate_sdk if escalate_sdk is not None else (make_async_sdk("observer", entry=esc) if esc else None)
 
     def system(self, observer: str) -> str:
         return self._prompts[observer] if self._prompts is not None else load_active(observer).text
 
     async def ask(self, observer: str, system: str, user: str, schema: type[BaseModel], timeout: float) -> Observation:
+        obs = await self._attempt(self._sdk, self.model, observer, system, user, schema, timeout)
+        if obs.error not in ESCALATE_ON or self._escalate is None:
+            return obs
+        to = self._escalate.resolved
+        line = {"event": "llm_escalate", "role": "observer", "observer": observer, "from": self._sdk.resolved.entry_name,
+                "to": to.entry_name, "reason": obs.error}
+        log.info(json.dumps(line))
+        trace.get_current_span().set_attribute("synapse.llm_escalate", f"{line['from']}->{line['to']}")
+        again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout)
+        u, v = obs.usage, again.usage
+        # shortcut: the engine's per-call ledger books the sum under the primary model; both tiers are local and free today
+        again.usage = Usage(u.input_tokens + v.input_tokens, u.output_tokens + v.output_tokens,
+                            u.cache_read_tokens + v.cache_read_tokens, u.cache_creation_tokens + v.cache_creation_tokens)
+        again.seconds += obs.seconds
+        return again
+
+    async def _attempt(self, sdk: Any, model: str, observer: str, system: str, user: str, schema: type[BaseModel],
+                       timeout: float) -> Observation:
         t0, usage, tool = time.monotonic(), Usage(), schema.__name__
         try:
-            r = await asyncio.wait_for(self._sdk.messages.create(
-                model=self.model, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
+            r = await asyncio.wait_for(sdk.messages.create(
+                model=model, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
                 tools=[{"name": tool, "description": "Record your answer.", "input_schema": schema.model_json_schema()}],
                 tool_choice=_forced(tool), messages=[{"role": "user", "content": user}]), timeout)
             u = r.usage

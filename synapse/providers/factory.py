@@ -13,7 +13,7 @@ from livekit.agents.llm import LLM
 
 from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
-from synapse.providers.registry import ANTHROPIC_URL, Providers, Resolved
+from synapse.providers.registry import ANTHROPIC_URL, Providers, Resolved, price_for
 from synapse.providers.secrets import read_secret_file
 from synapse.tls.files import public_context
 
@@ -29,7 +29,7 @@ class BoundSDK:
         self.count_method = "api" if resolved.kind.startswith("anthropic") else "probe"
 
     def create(self, **kw):
-        return self._inner.messages.create(**{**kw, "model": self.resolved.model})
+        return self._inner.messages.create(**{**_one_tool_auto(kw, self.resolved), "model": self.resolved.model})
 
     def count_tokens(self, **kw):
         return self._inner.messages.count_tokens(**{**kw, "model": self.resolved.model})
@@ -42,6 +42,27 @@ class BoundSDK:
         if self.resolved.kind.startswith("anthropic"):
             return await self._inner.models.list(limit=1)
         return await self._inner.list_models()
+
+
+def _one_tool_auto(kw: dict, r: Resolved) -> dict:
+    """forced_tool_via "auto": a forced tool goes as that one tool with tool_choice auto (a model that refuses a forced
+    choice). The caller still checks for exactly one call of it, so a reply without one is refused, never taken."""
+    tc = kw.get("tool_choice")
+    if r.forced_tool_via != "auto" or not tc or tc.get("type") not in ("tool", "any"):
+        return kw
+    tools = kw.get("tools") or []
+    if tc["type"] == "any" and len(tools) != 1:
+        raise ValueError("tool_choice any with several tools cannot be sent as one tool with choice auto")
+    name = tc.get("name") or tools[0]["name"]
+    return {**kw, "tools": [t for t in tools if t["name"] == name], "tool_choice": {"type": "auto"}}
+
+
+def _register_price(r: Resolved) -> None:
+    """A configured price (prices = "free" or a table) reaches the usage ledger, so a local model is priced at zero, not
+    unpriced. "builtin" registers nothing: the ledger's own table holds those rows."""
+    if (p := price_for(r)) is not None:
+        from synapse.usage import register_price  # lazy: usage imports the eval client, which imports this module
+        register_price(r.model, p)
 
 
 def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
@@ -158,6 +179,7 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
 
 
 def _build(r: Resolved, *, is_async: bool) -> BoundSDK:
+    _register_price(r)
     if r.kind.startswith("anthropic"):
         cls = anthropic.AsyncAnthropic if is_async else anthropic.Anthropic
         return BoundSDK(_with_role_settings(cls(**_anthropic_kwargs(r, is_async=is_async)), r), r)
@@ -196,8 +218,9 @@ def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None 
     return _build(_resolve(_registry(registry), role, agent, entry), is_async=False)
 
 
-def make_async_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
-    return _build(_resolve(_registry(registry), role, agent), is_async=True)
+def make_async_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None,
+                   entry: str | None = None) -> BoundSDK:
+    return _build(_resolve(_registry(registry), role, agent, entry), is_async=True)
 
 
 def make_client(role: str, *, budget_tokens: int, agent: str | None = None, registry: Providers | None = None):
@@ -311,6 +334,7 @@ def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
 
 def _livekit_one(r: Resolved, caching: bool | str):
     """One LiveKit LLM for one entry. The SDK's own retries are off unless the role sets them: the framework retries."""
+    _register_price(r)
     from livekit.plugins import anthropic as lk_anthropic
     from livekit.plugins import openai as lk_openai
     if r.kind.startswith("anthropic"):
@@ -326,7 +350,8 @@ def _livekit_one(r: Resolved, caching: bool | str):
     return _safe_errors(lk_openai.LLM(
         model=r.model, api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1",
         timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), max_retries=r.retries or 0,
-        client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {})))
+        client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}),
+        **({"extra_body": {"reasoning_effort": r.reasoning_effort}} if r.reasoning_effort else {})))
 
 
 def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool | str | None = None,

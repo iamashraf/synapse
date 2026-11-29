@@ -1,7 +1,7 @@
 """The registry: which entry serves which role, what it can do, whether it may be used, and a status with no secret."""
-import ipaddress
 import logging
 import os
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,13 +10,15 @@ from urllib.parse import urlsplit
 
 from synapse.providers.capabilities import Capabilities, effective, probe_state, read_probe
 from synapse.prompts.registry import PROMPTS_ROOT
-from synapse.providers.config import REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig
+from synapse.providers.config import (LOCAL_HOSTS, REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig,  # noqa: F401
+                                      is_local_host)
 from synapse.providers.gating import gate_status, ungated_agents
 from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
 log = logging.getLogger(__name__)
-LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
+RELAY_ENV = "SYNAPSE_MODEL_RELAY"  # set by deploy/compose.local-models.yaml: the relay's service name inside the stack
+RELAY_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 ANTHROPIC_URL = "https://api.anthropic.com"
 ANTHROPIC_ENV = "ANTHROPIC_BASE_URL"
@@ -53,6 +55,9 @@ class Resolved:
     thinking: str = "default"
     effort: str | None = None
     caching: bool = False
+    reasoning_effort: str | None = None
+    forced_tool_via: str = "tool_choice"
+    escalate: str | None = None
 
 
 class EgressView(Protocol):
@@ -90,13 +95,21 @@ def _host_port(entry: ProviderEntry) -> tuple[str, int]:
     return DEFAULT_HOSTS[entry.kind], 443
 
 
-def _is_local(host: str) -> bool:
-    if host.lower() in LOCAL_HOSTS:
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+_is_local = is_local_host
+
+
+def relayed_url(base_url: str | None, env: Mapping[str, str]) -> str | None:
+    """Inside the stack a container has no route to the host's loopback: with SYNAPSE_MODEL_RELAY set, a loopback base_url
+    goes to that relay instead (same port and path). The file, its probe record hash and its locality stay the host's."""
+    relay = env.get(RELAY_ENV)
+    if not relay or not base_url:
+        return base_url
+    if not RELAY_NAME.fullmatch(relay):
+        raise ConfigError(f"{RELAY_ENV} must be one service name (lower-case letters, digits and -)")
+    u = urlsplit(base_url)
+    if u.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return base_url
+    return u._replace(netloc=f"{relay}:{u.port or 80}").geturl()
 
 
 def derived_leaves_machine(entry: ProviderEntry) -> bool:
@@ -151,12 +164,14 @@ class Providers:
         retries = first("retries") if first("retries") is not None else (
             e.retries if e.retries is not None else rd.retries)
         return Resolved(
-            role=chain[0], entry_name=name, kind=e.kind, model=e.model, base_url=e.base_url, secret_file=e.secret_file,
+            role=chain[0], entry_name=name, kind=e.kind, model=e.model, base_url=relayed_url(e.base_url, self.env),
+            secret_file=e.secret_file,
             capabilities=effective(e), data_leaves_machine=self.data_leaves_machine(e), timeout_s=timeout,
             connect_timeout_s=e.connect_timeout_s, retries=retries,
             max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
             price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())),
-            thinking=setting("thinking", "default"), effort=setting("effort", None), caching=setting("caching", False))
+            thinking=setting("thinking", "default"), effort=setting("effort", None), caching=setting("caching", False),
+            reasoning_effort=e.reasoning_effort, forced_tool_via=e.forced_tool_via, escalate=first("escalate"))
 
     def _foreign_base_url_in_env(self) -> bool:
         """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key. It is accepted only when unset or empty,
@@ -251,7 +266,10 @@ class Providers:
         return one(url) not in ok
 
     def require_clean_anthropic_env(self, r: Resolved) -> None:
-        """The same rule as startup_check, for every caller that builds a client (the factory calls this)."""
+        """The same rule as startup_check, for every caller that builds a client (the factory calls this). Under the local
+        profile it also refuses any client that is not local, even one a caller rebuilt with replace() (the studio does)."""
+        if self.cfg.policy.profile == "local" and (r.kind != "openai-compatible" or r.data_leaves_machine):
+            raise ConfigError(f"entry {r.entry_name} is Anthropic or leaves this machine, which the local profile refuses")
         if r.kind.startswith("anthropic") and self._foreign_base_url_in_env():
             raise ConfigError(f"entry {r.entry_name} talks to Anthropic but {ANTHROPIC_ENV} is set to an address the "
                               f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
@@ -281,6 +299,8 @@ class Providers:
             for fb in r.fallback:
                 if p := self._entry_problem(role, fb, egress=egress):
                     reasons.append(f"fallback {fb}: {p}")
+            if r.escalate and (p := self._entry_problem(role, r.escalate, egress=egress)):
+                reasons.append(f"escalate {r.escalate}: {p}")
             if role.startswith("voice."):
                 reasons += self._gate_problems(role, role[6:], [("", r.entry_name), *((f"fallback {fb}: ", fb) for fb in r.fallback)])
             results[role] = reasons
@@ -306,7 +326,8 @@ class Providers:
                 "data_leaves_machine": r.data_leaves_machine, "capabilities": dict(vars(r.capabilities)),
                 "probe": probe_state(r.entry_name, e, self.root) if needs_probe else "not needed",
                 "prices": r.price_spec if isinstance(r.price_spec, str) else r.price_spec.model_dump(),
-                "fallback": list(r.fallback), **self._settings_text(r)}})
+                "fallback": list(r.fallback), **({"escalate": r.escalate} if r.escalate else {}),
+                "profile": self.cfg.policy.profile, **self._settings_text(r)}})
         return rows
 
     @staticmethod

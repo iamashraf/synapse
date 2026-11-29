@@ -1,0 +1,82 @@
+# The local model profile: SYNAPSE_MODEL_PROFILE=local selects this file (docs/local-models.md). Every entry is Ollama on this
+# Mac; the start-up check refuses any Anthropic or off-machine entry while [policy] profile is "local", so nothing falls back
+# to the cloud. base_url is the host's loopback: inside the stack SYNAPSE_MODEL_RELAY (set by deploy/compose.local-models.yaml)
+# sends it to model-relay, which forwards only the chat and model-list routes to Ollama. The models come from
+# deploy/local-models.toml; the smallest that does each job, grounded by retrieval and the callers' own schema checks.
+# Ollama /v1 has no tool_choice, so a forced tool goes as a JSON-schema reply (forced_tool_via). qwen3 thinks unless
+# reasoning_effort is "none"; gpt-oss runs at "low". Prices are zero ("free"): the spend caps count tokens at no cost.
+default = "ollama-t2"
+
+[policy]
+profile = "local"
+
+[providers.ollama-t1]  # T1 tiny: summaries and post-call memory facts
+kind = "openai-compatible"
+model = "qwen3:1.7b"
+base_url = "http://127.0.0.1:11434/v1"
+prices = "free"
+reasoning_effort = "none"
+forced_tool_via = "response_format"
+capabilities = { usage = "exact" }
+
+[providers.ollama-t1-plus]  # T1+: the next step for T1 work; not bound yet (no T1 role has its escalation point wired)
+kind = "openai-compatible"
+model = "qwen3:4b"
+base_url = "http://127.0.0.1:11434/v1"
+prices = "free"
+reasoning_effort = "none"
+forced_tool_via = "response_format"
+capabilities = { usage = "exact" }
+
+[providers.ollama-t2]  # T2: the voice agents and the observers (guardrail, quality, sentiment for now)
+kind = "openai-compatible"
+model = "llama3.1:8b"
+base_url = "http://127.0.0.1:11434/v1"
+prices = "free"
+forced_tool_via = "response_format"
+capabilities = { streaming = true, tools = true, usage = "exact" }
+
+[providers.ollama-t3]  # T3: judge and builder, batch only (13 GB: never during live calls unless an observer escalates)
+kind = "openai-compatible"
+model = "gpt-oss:20b"
+base_url = "http://127.0.0.1:11434/v1"
+prices = "free"
+reasoning_effort = "low"
+forced_tool_via = "response_format"
+timeout_s = 120.0
+capabilities = { usage = "exact" }
+
+[roles.summariser]
+provider = "ollama-t1"
+timeout_s = 3.5
+retries = 1
+
+[roles."memory.extract"]
+provider = "ollama-t1"
+timeout_s = 20.0
+retries = 1
+
+[roles.observer]
+provider = "ollama-t2"
+escalate = "ollama-t3"  # one retry on a reply that fails its schema; logged as llm_escalate
+retries = 0
+
+[roles.supervisor]
+provider = "ollama-t2"
+
+[roles."eval.judge"]  # a stronger tier than the agents' T2, batch only
+provider = "ollama-t3"
+timeout_s = 120.0
+retries = 1
+
+[roles.builder]  # bound for status only: the studio assistant still refuses non-Anthropic entries (spec B3)
+provider = "ollama-t3"
+
+[roles.optimiser]
+provider = "ollama-t3"
+timeout_s = 120.0
+retries = 1
+
+[roles.simcaller]
+timeout_s = 30.0
+retries = 2

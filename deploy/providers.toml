@@ -5,6 +5,15 @@ kind = "anthropic-login"
 model = "claude-haiku-5-5"
 prices = "builtin"
 
+# The eval judge grades the agents, so it runs one tier above them (Sonnet over the agents' Haiku) and on its own entry, which
+# regate and the loop require. Sonnet refuses a forced tool choice, so the judge's one tool goes with choice auto and the
+# judge's own schema check refuses a reply without exactly one call (forced_tool_via).
+[providers.claude-judge]
+kind = "anthropic-login"
+model = "claude-sonnet-5-5"
+prices = "builtin"
+forced_tool_via = "auto"
+
 [roles.observer]
 caching = "static"
 retries = 0  # the caller owns the policy; a guard verdict must not wait on a backoff
@@ -18,6 +27,7 @@ timeout_s = 20.0
 retries = 1
 
 [roles."eval.judge"]
+provider = "claude-judge"
 caching = "static"  # the harness repeats one agent prefix across cases; the judge repeats its tool
 timeout_s = 30.0
 retries = 2

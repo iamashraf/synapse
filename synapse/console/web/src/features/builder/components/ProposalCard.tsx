@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
-import { Banner, Button, Pill, UntrustedText, useToast } from '@/ui';
+import { Banner, Button, Link, Pill, UntrustedText, href, useToast } from '@/ui';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
 
@@ -76,6 +76,9 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
             ))}
           </ul>
         </Banner>
+      )}
+      {proposal.status === 'accepted' && (
+        <p className="sm"><Link to={href('/workflows/:kind/:name', { kind: proposal.kind, name: proposal.name })}>{m.openInWorkflows}</Link> {m.openInWorkflowsNote}</p>
       )}
       {failure !== null && (
         <Banner tone="danger" title={failure.text}>{failure.ref !== undefined && m.ref(failure.ref)}</Banner>

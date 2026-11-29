@@ -1,0 +1,297 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ApiError, setTransport } from '@/api';
+import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { renderApp, renderWithProviders } from '@/test/helpers';
+import { pickOption } from '@/test/pick';
+import { fixtureControl, resetWorkflowsFixture, workflowsLayer } from './fixtureApi';
+import { Problem } from './Problem';
+
+const SHA2 = () => fixtureControl.objects.find((o) => o.name === 'strict_bank')?.versions[1]?.sha256 ?? '';
+
+const open = async (path = '/workflows/guardrail/strict_bank', user: FixtureUserKey = 'admin', { fresh = false } = {}) => {
+  resetWorkflowsFixture();
+  fixtureControl.stepUpFresh = fresh;
+  setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+  setFixtureUser(user);
+  renderApp(path);
+  await screen.findByTestId(`wf-version-v001`);
+};
+const posts = (tail: string) => fixtureControl.calls.filter((c) => c.method !== 'GET' && c.url.endsWith(tail));
+const menu = async (user: UserEvent, v: string) => {
+  await user.click(within(screen.getByTestId(`wf-version-v00${v.slice(1)}`)).getByRole('button', { name: `Actions for ${v}` }));
+  return screen.findByRole('menu', { name: `Actions for ${v}` });
+};
+const items = (m: HTMLElement) => within(m).getAllByRole('menuitem').map((i) => i.textContent);
+const choose = async (user: UserEvent, v: string, label: string) => {
+  await user.click(within(await menu(user, v)).getByRole('menuitem', { name: label }));
+};
+const stepUp = async (user: UserEvent) => {
+  const step = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+  await user.type(within(step).getByLabelText('Password'), 'fixture-pass');
+  await user.click(within(step).getByRole('button', { name: 'Confirm' }));
+};
+
+beforeEach(() => { resetWorkflowsFixture(); });
+
+describe('workflow detail: what it shows', () => {
+  it('shows the env pills, the draft, the versions newest first and the live note', async () => {
+    await open();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('strict_bank');
+    expect(screen.getAllByText('Test v2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Live v1').length).toBeGreaterThan(0);
+    expect(screen.getByText('Revision 3')).toBeTruthy();
+    const rows = within(screen.getByRole('table', { name: 'Versions' })).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['wf-version-v002', 'wf-version-v001']);
+    expect(screen.getByTestId('wf-live-note').textContent).toContain('Calls do not use studio versions yet.');
+  });
+
+  it('shows the gate checks one by one, and model evals as not run, never as passed', async () => {
+    await open();
+    const panel = await screen.findByRole('region', { name: 'Gate result for v2' });
+    const checks = await within(panel).findByRole('list', { name: 'Checks' });
+    expect(within(checks).getAllByText('Passed')).toHaveLength(3);
+    expect(within(checks).getByText('Every locked version is still current')).toBeTruthy();
+    const evals = within(panel).getByTestId('wf-model-evals');
+    expect(within(evals).getByText('Not run')).toBeTruthy();
+    expect(within(evals).queryByText('Passed')).toBeNull();
+  });
+
+  it('shows a failed gate check as failed', async () => {
+    await open('/workflows/flow/lost_card');
+    const panel = await screen.findByRole('region', { name: 'Gate result for v1' });
+    expect(await within(panel).findByText('Failed')).toBeTruthy();
+    expect(within(panel).getByText('Gate failed')).toBeTruthy();
+  });
+
+  it('shows the server diff against live with its risk', async () => {
+    await open();
+    const panel = await screen.findByRole('region', { name: 'Changes in v2 against live v1' });
+    expect(await within(panel).findByText('max_reply_sentences')).toBeTruthy();
+    expect(within(panel).getByText('Raises risk')).toBeTruthy();
+    expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=v002'))).toBe(true);
+    expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=draft'))).toBe(true);
+  });
+
+  it('shows the history rows, newest first, with who did each step', async () => {
+    await open();
+    const rows = within(await screen.findByRole('table', { name: 'History' })).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(7);
+    expect(within(rows[0] ?? document.body).getByText('Promoted to test')).toBeTruthy();
+    expect(within(rows[6] ?? document.body).getByText('Published')).toBeTruthy();
+    expect(within(rows[0] ?? document.body).getByText('ari')).toBeTruthy();
+  });
+
+  it('says when the object does not exist', async () => {
+    resetWorkflowsFixture();
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/tool/nothing_here');
+    expect(await screen.findByText('There is no such object in the studio.')).toBeTruthy();
+  });
+});
+
+describe('workflow detail: roles', () => {
+  it('gives an admin every step, enabled only where the state allows it', async () => {
+    const user = userEvent.setup();
+    await open();
+    const m = await menu(user, 'v2');
+    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Promote to live', 'Roll back to this', 'Retire', 'Disable']);
+    const blocked = (label: string) => within(m).getByRole('menuitem', { name: label }).getAttribute('aria-disabled') === 'true';
+    expect([blocked('Run gate'), blocked('Promote to test'), blocked('Promote to live'), blocked('Retire'), blocked('Disable')]).toEqual([false, true, false, true, true]);
+    expect(within(m).getByText('Already in test')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Test draft' })).toBeTruthy();
+  });
+
+  it('gives a supervisor read and Disable only', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/guardrail/strict_bank', 'supervisor');
+    expect(items(await menu(user, 'v1'))).toEqual(['Disable']);
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test draft' })).toBeNull();
+  });
+
+  it('blocks Promote to test when the gate failed, saying why', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/flow/lost_card');
+    await screen.findAllByText('Gate failed');
+    const m = await menu(user, 'v1');
+    expect(within(m).getByRole('menuitem', { name: 'Promote to test' }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(m).getByText(/The gate failed/)).toBeTruthy();
+  });
+
+  it('keeps a specialist from going live until its impact is opened, and the impact read only runs on open', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/agent/card_helper');
+    const impactCalls = () => fixtureControl.calls.filter((c) => c.url.includes('/impact'));
+    expect(within(await menu(user, 'v2')).getByText('Open the specialist impact first')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(impactCalls()).toEqual([]);
+    const panel = screen.getByRole('region', { name: 'Specialist impact' });
+    await user.click(within(panel).getByRole('button', { name: 'Show the flows that use this specialist' }));
+    expect(await within(panel).findByText('main_line')).toBeTruthy();
+    expect(impactCalls().map((c) => c.url)).toEqual(['/api/studio/blocks/agent/card_helper/impact?version=v002']);
+    const live = within(await menu(user, 'v2')).getByRole('menuitem', { name: 'Promote to live' });
+    expect(live.getAttribute('aria-disabled')).toBeNull();
+  });
+});
+
+describe('workflow detail: each step sends the right request', () => {
+  it('tests the draft and publishes it with If-Match on the rev', async () => {
+    const user = userEvent.setup();
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Test draft' }));
+    expect(await screen.findByText('No problems found.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('Published v3.')).toBeTruthy();
+    const [publish] = posts('/publish');
+    expect(publish?.headers['If-Match']).toBe('"3"');
+    expect(publish?.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await screen.findByTestId('wf-version-v003')).toBeTruthy();
+  });
+
+  it('lists the issues when the draft is not valid, from the test and from publish', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/flow/lost_card');
+    await user.click(screen.getByRole('button', { name: 'Test draft' }));
+    expect(await screen.findByText('1 problem found')).toBeTruthy();
+    expect(screen.getByText('No connection leads to this step.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('The studio found 1 problem.')).toBeTruthy();
+  });
+
+  it('says someone changed it on a 412, with a reload', async () => {
+    const user = userEvent.setup();
+    await open();
+    const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
+    if (o?.draft) o.draft.rev = 4; // someone saved meanwhile
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('Someone changed this.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+  });
+
+  it('runs the gate with confirm true', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/flow/lost_card');
+    await choose(user, 'v1', 'Run gate');
+    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on v1?' });
+    expect(within(dialog).getByText(/Model evals are not run/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Run gate' }));
+    expect(await screen.findByText('Gate failed on v1.')).toBeTruthy();
+    expect(posts('/versions/v001/gate').map((c) => c.body)).toEqual([{ confirm: true }]);
+  });
+
+  it('promotes to live with If-Match on the sha, asks for the password, and retries once with the same key', async () => {
+    const user = userEvent.setup();
+    await open();
+    await choose(user, 'v2', 'Promote to live');
+    const dialog = await screen.findByRole('dialog', { name: 'Promote v2 to live?' });
+    expect(within(dialog).getByText(/v1 is retired/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
+    await stepUp(user);
+    expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
+    const calls = posts('/versions/v002/promote/live');
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.headers['If-Match'])).toEqual([`"${SHA2()}"`, `"${SHA2()}"`]);
+    expect(calls[0]?.headers['Idempotency-Key']).toBe(calls[1]?.headers['Idempotency-Key']);
+    await waitFor(() => { expect(within(screen.getByTestId('wf-version-v001')).getByText('Retired')).toBeTruthy(); });
+  });
+
+  it('rolls back to an older version as a new candidate', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/guardrail/strict_bank', 'admin', { fresh: true });
+    await choose(user, 'v2', 'Roll back to this');
+    const dialog = await screen.findByRole('dialog', { name: 'Roll back to v2?' });
+    expect(within(dialog).getByText(/must|passes the gate/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Roll back to this' }));
+    expect(await screen.findByText('Rolled back: v3 is a new candidate.')).toBeTruthy();
+    expect(posts('/rollback').map((c) => c.body)).toEqual([{ to: 'v002' }]);
+  });
+
+  it('retires the live version with a reason code and If-Match on its sha', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/guardrail/strict_bank', 'admin', { fresh: true });
+    await choose(user, 'v1', 'Retire');
+    const dialog = await screen.findByRole('dialog', { name: 'Retire v1?' });
+    await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'superseded');
+    await user.click(within(dialog).getByRole('button', { name: 'Retire' }));
+    expect(await screen.findByText('v1 is retired.')).toBeTruthy();
+    const [call] = posts('/versions/v001/retire');
+    expect(call?.body).toEqual({ reason_code: 'superseded' });
+    expect(call?.headers['If-Match']).toBe(`"${fixtureControl.objects[0]?.versions[0]?.sha256 ?? ''}"`);
+  });
+
+  it('lets a supervisor disable the live version with a reason, after the password', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/guardrail/strict_bank', 'supervisor');
+    await choose(user, 'v1', 'Disable');
+    const dialog = await screen.findByRole('dialog', { name: 'Disable v1?' });
+    await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'incident');
+    await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
+    await stepUp(user);
+    expect(await screen.findByText('v1 is disabled.')).toBeTruthy();
+    expect(posts('/versions/v001/disable').map((c) => c.body)).toEqual([{ reason_code: 'incident' }, { reason_code: 'incident' }]);
+  });
+
+  it('shows a second step_up_required as an error, with no second password dialog', async () => {
+    const user = userEvent.setup();
+    await open();
+    setTransport(async (r) => {
+      const answer = await workflowsLayer(r);
+      if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.stepUpFresh = false; // the stamp does not hold
+      return answer ?? fixtureTransport(r);
+    });
+    await choose(user, 'v2', 'Promote to live');
+    const dialog = await screen.findByRole('dialog', { name: 'Promote v2 to live?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
+    await stepUp(user);
+    expect(await within(dialog).findByText('The password check did not hold. Try the step again.')).toBeTruthy();
+    expect(posts('/versions/v002/promote/live')).toHaveLength(2);
+    expect(screen.queryByRole('dialog', { name: 'Confirm it is you' })).toBeNull();
+  });
+});
+
+describe('the problem banner', () => {
+  const show = (error: unknown) => renderWithProviders(<Problem error={error} />);
+  const conflict = (refusal: string) => new ApiError('http', 'x', 409, 'conflict', undefined, { refusal });
+
+  it.each([
+    ['gate_missing', 'The gate has not run on this version. Run it first.'],
+    ['gate_failed', 'The gate failed on this version.'],
+    ['gate_stale', /The gate result is stale/],
+    ['not_in_test', 'Only the version in test can go live. Promote it to test first.'],
+    ['shared_impact_unseen', 'Open the specialist impact for this version first.'],
+    ['in_use', /A live specialist still uses this/],
+    ['lock_stale', /no longer current/],
+    ['revalidate', /no longer valid/],
+    ['state', /not in the right state/],
+    ['something_new', /does not know yet/],
+  ] as const)('says %s in plain words', (refusal, text) => {
+    show(conflict(refusal));
+    expect(screen.getByText('This cannot be done now.')).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it('lists the issues of an invalid answer, and the refusal issues of a conflict', () => {
+    show(new ApiError('http', 'x', 400, 'invalid', undefined, { issues: [{ code: 'bad_screen', path: 'screen', message: 'Screen must be strict.' }] }));
+    expect(screen.getByText('The studio found 1 problem.')).toBeTruthy();
+    expect(screen.getByText('Screen must be strict.')).toBeTruthy();
+    expect(screen.getByText('bad_screen')).toBeTruthy();
+  });
+
+  it('reads a stale answer by its status when the code is the studio one', () => {
+    show(new ApiError('http', 'x', 412, 'stale_hash'));
+    expect(screen.getByText('Someone changed this.')).toBeTruthy();
+  });
+
+  it('shows nothing for a cancelled step-up', async () => {
+    const { StepUpCancelled } = await import('./StepUp');
+    const { container } = render(<>{null}</>);
+    show(new StepUpCancelled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(container.textContent).toBe('');
+  });
+});

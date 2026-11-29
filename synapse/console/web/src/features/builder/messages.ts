@@ -78,5 +78,7 @@ export const messages = {
   conflict: 'This proposal is no longer open.',
   invalidSave: 'The changes you picked do not make a valid flow. Pick more, or ask the assistant to fix it.',
   acceptFailed: 'Could not save the draft. Try again.',
+  openInWorkflows: 'Open in Workflows',
+  openInWorkflowsNote: 'to test, publish and promote it.',
   ref: (ref: string) => `Error ref ${ref}`,
 } as const;

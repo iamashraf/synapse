@@ -1,0 +1,148 @@
+import type { JsonValue } from '@/api';
+import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
+import { GateBadge } from '../Badges';
+import { when } from '../format';
+import { messages } from '../messages';
+import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type HistoryRow } from '../queries';
+
+/** The stored gate result: each check, and the model tier, which is never run here and never shown as passed. */
+export function GatePanel({ kind, name, version }: { readonly kind: string; readonly name: string; readonly version: string }) {
+  const g = messages.gate;
+  const gate = useGate(kind, name, version);
+  const label = formatVersion(version);
+  let body;
+  if (gate.isError && notFound(gate.error)) body = <p className="muted">{g.notRun}</p>;
+  else if (gate.isError) body = <ErrorState title={g.loadFailed} onRetry={() => { void gate.refetch(); }} />;
+  else if (!gate.data) body = <SkeletonRows label={g.title(label)} />;
+  else {
+    const { report, stale, at } = gate.data;
+    body = (
+      <div className="wf-card">
+        {stale === true && <Banner tone="warning" title={g.stale} />}
+        <h4 className="wf-h">{g.checks}</h4>
+        <ul className="wf-checks" aria-label={g.checks}>
+          {report.checks.map((c) => (
+            <li key={c.id}>
+              <Pill tone={c.ok ? 'verified' : 'danger'}>{c.ok ? g.ok : g.failed}</Pill>
+              <span>{g.checkNames[c.id] ?? c.id}</span>
+            </li>
+          ))}
+        </ul>
+        <h4 className="wf-h">{g.modelEvals}</h4>
+        <ul className="wf-checks" aria-label={g.modelEvals}>
+          <li data-testid="wf-model-evals">
+            <Pill tone="warning" icon="minus">{report.modelEval === 'not_run' ? g.notRunPill : report.modelEval}</Pill>
+            <span>{g.modelEvalsNote}</span>
+          </li>
+        </ul>
+        <p className="sm muted">{g.ran(when(at))}</p>
+      </div>
+    );
+  }
+  return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
+}
+
+const json = (value: JsonValue | undefined) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
+
+function ChangeList({ diff }: { readonly diff: Diff }) {
+  const c = messages.changes;
+  if (diff.changes.length === 0) return <p className="muted">{c.none}</p>;
+  return (
+    <ul className="wf-changes">
+      {diff.changes.map((change, i) => {
+        const gone = change.op === 'remove' || (change.after === undefined && change.before !== undefined);
+        const fresh = !gone && (change.before === undefined || change.before === null);
+        return (
+          <li key={`${change.path ?? ''}-${String(i)}`} className="wf-change">
+            <span className="wf-change-head"><b>{gone ? c.removed : fresh ? c.added : c.changed}</b> <code className="xs">{change.path ?? ''}</code></span>
+            {!fresh && <span className="sm muted">{c.was}: <UntrustedText text={json(change.before)} /></span>}
+            {!gone && <span className="sm">{c.now}: <UntrustedText text={json(change.after)} /></span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What a version (or the draft) changes against the live version. The risk comes from the server's code, never from this page. */
+export function ChangesPanel({ kind, name, live, to, hasDraft }: {
+  readonly kind: string; readonly name: string; readonly live: string | null; readonly to: string; readonly hasDraft: boolean;
+}) {
+  const c = messages.changes;
+  const diff = useDiff(kind, name, hasDraft ? live : null, to);
+  const title = live === null ? c.heading : to === 'draft' ? c.titleDraft(formatVersion(live)) : c.title(formatVersion(to), formatVersion(live));
+  let body;
+  if (!hasDraft) body = <p className="muted">{messages.draft.none}</p>;
+  else if (live === null) body = <p className="muted">{c.noLive}</p>;
+  else if (live === to) body = <p className="muted">{c.same}</p>;
+  else if (diff.isError) body = <ErrorState title={c.loadFailed} onRetry={() => { void diff.refetch(); }} />;
+  else if (!diff.data) body = <SkeletonRows label={title} />;
+  else body = <ChangeList diff={diff.data} />;
+  const risk = diff.data?.risk;
+  return (
+    <Panel title={title} actions={risk === undefined || live === to ? undefined : <Pill tone={c.riskTone[risk] ?? 'warning'}>{c.risk[risk] ?? c.riskUnknown(risk)}</Pill>}>
+      {body}
+    </Panel>
+  );
+}
+
+/** Which live flows lock this specialist. Opening it is a recorded read: promoting the version to live needs it. */
+export function ImpactPanel({ name, version, opened, onOpen }: { readonly name: string; readonly version: string; readonly opened: boolean; readonly onOpen: () => void }) {
+  const i = messages.impact;
+  const impact = useImpact(name, version, opened);
+  let body;
+  if (!opened) body = <Button onClick={onOpen}>{i.open}</Button>;
+  else if (impact.isError) body = <ErrorState title={i.loadFailed} onRetry={() => { void impact.refetch(); }} />;
+  else if (!impact.data) body = <SkeletonRows label={i.loading} />;
+  else if (impact.data.flows.length === 0) body = <p>{i.none}</p>;
+  else {
+    body = (
+      <>
+        <p>{i.flows(impact.data.flows.length)}</p>
+        <ul className="wf-flows">
+          {impact.data.flows.map((f) => <li key={`${f.name}-${f.version}`}><span className="mono">{f.name}</span> <span className="mono muted">{formatVersion(f.version)}</span></li>)}
+        </ul>
+      </>
+    );
+  }
+  return (
+    <Panel title={i.title}>
+      <div className="wf-card">
+        <p className="sm muted">{i.intro(formatVersion(version))}</p>
+        {body}
+        {opened && impact.data && <p className="sm">{i.seen}</p>}
+      </div>
+    </Panel>
+  );
+}
+
+const reasonText = (reason: string | undefined) => {
+  if (reason === undefined) return '';
+  return (messages.reasons as Readonly<Record<string, string>>)[reason] ?? reason;
+};
+
+/** The audit trail of one object: every step, who did it and when. */
+export function HistoryPanel({ kind, name }: { readonly kind: string; readonly name: string }) {
+  const h = messages.history;
+  const history = useHistory(kind, name);
+  let body;
+  // No transitions yet answers 404: an empty trail, not a failure.
+  if (history.isError && !notFound(history.error)) body = <ErrorState title={h.loadFailed} onRetry={() => { void history.refetch(); }} />;
+  else if (history.isPending) body = <SkeletonRows label={h.title} />;
+  else {
+    const rows = [...(history.data?.items ?? [])].reverse();
+    const columns: readonly Column<HistoryRow>[] = [
+      { id: 'op', header: h.columns.op, cell: (r) => h.ops[r.op] ?? r.op },
+      { id: 'version', header: h.columns.version, cell: (r) => <span className="mono">{formatVersion(r.version)}</span> },
+      { id: 'actor', header: h.columns.actor, cell: (r) => <span className="wf-nowrap"><UntrustedText text={r.actor} /></span> },
+      { id: 'at', header: h.columns.at, cell: (r) => <span className="wf-nowrap">{when(r.at)}</span> },
+      { id: 'reason', header: h.columns.reason, cell: (r) => <UntrustedText text={reasonText(r.reason)} /> },
+    ];
+    body = <Table label={h.tableLabel} columns={columns} rows={rows} getRowId={(r) => String(r.seq)} empty={<p className="wf-pad muted">{h.none}</p>} />;
+  }
+  return (
+    <Panel title={h.title} body="flat" {...(history.data?.next ? { footer: <span className="sm muted">{h.more}</span> } : {})}>
+      {body}
+    </Panel>
+  );
+}

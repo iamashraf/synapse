@@ -54,6 +54,14 @@ describe('request', () => {
     expect(calls[0]?.body).toBe('{"presence":"ready"}');
   });
 
+  it('sends extra headers such as If-Match, but never lets them replace the CSRF header', async () => {
+    setCsrfToken('secret');
+    const calls = fake(() => json(200, { presence: 'ready' }));
+    await request(endpoints.setMyPresence, { body: { presence: 'ready' }, headers: { 'If-Match': '"3"', 'X-CSRF-Token': 'forged' } });
+    expect(calls[0]?.headers['If-Match']).toBe('"3"');
+    expect(calls[0]?.headers['X-CSRF-Token']).toBe('secret');
+  });
+
   it('passes keepalive to the transport only when asked, and fetch gets it', async () => {
     const calls = fake(() => json(200, { presence: 'ready' }));
     await request(endpoints.setMyPresence, { body: { presence: 'ready' } });

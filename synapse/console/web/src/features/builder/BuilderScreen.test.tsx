@@ -72,6 +72,8 @@ describe('builder chat', () => {
     expect(await screen.findByText('Draft saved.')).toBeTruthy();
     await waitFor(() => { expect(within(screen.getByRole('article')).getByText('Saved as draft')).toBeTruthy(); });
     expect(within(screen.getByRole('article')).queryByRole('button', { name: 'Save as draft' })).toBeNull();
+    const link = within(screen.getByRole('article')).getByRole('link', { name: 'Open in Workflows' });
+    expect(link.getAttribute('href')).toBe('/workflows/flow/card-lost');
   });
 
   it('blocks Accept with no change picked', async () => {

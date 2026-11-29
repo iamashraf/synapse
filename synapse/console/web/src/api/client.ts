@@ -64,6 +64,8 @@ interface CommonOptions {
   readonly keepalive?: boolean;
   /** Fixture mode only. The real transport ignores it. */
   readonly scenario?: Scenario;
+  /** Extra request headers, such as If-Match. They cannot replace Accept, Content-Type or the CSRF header. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 type ParamsOption<P extends string> = NeedsParams<P> extends true
   ? { readonly params: PathParams<P> }
@@ -137,7 +139,7 @@ export async function sendRequest<Res>(
   options: LooseOptions = {},
 ): Promise<Res> {
   const body = options.body === undefined ? undefined : JSON.stringify(toWireBody(options.body));
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { ...options.headers, Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (endpoint.method !== 'GET' && csrfToken !== undefined) headers[CSRF_HEADER] = csrfToken;
 

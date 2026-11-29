@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "43205739c57b4e43705eddb6fbd47a17495d8f3fdfffa98955e435304f29e6a6",
+    "deploy/compose.yaml": "f94c47eec41498a217fe9657fe1d67aea6e57bfbb2dea094cf1f6f308c517d56",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 
@@ -68,7 +68,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text  # the only ways an overlay drops base keys or services
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls"}  # a service the overlay adds is named here on purpose
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls", "stt-relay"}  # a service the overlay adds is named here on purpose
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -166,7 +166,8 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls"}
+    # stt-relay: builder voice input reaches host Whisper only where Whisper enforces its route policy
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls", "stt-relay"}
 
 
 def test_no_key_material_in_the_overlay():

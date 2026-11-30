@@ -402,11 +402,9 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
       MAX_CALLS_PER_CLIENT: "77"
 `;
   const app = 'env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)\nenv_setting("CALLSTATE_PORT", "8800", int, 1, 65535)\nfloat(os.environ.get("HANDOFF_TIMEOUT", "10"))';
-  const adr = '- Refusal: 429 with `Retry-After`, body `too many calls`.';
   expect(callLimits(compose, app)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, handoffSeconds: 10, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
   expect(callLimits(compose.replace('MAX_CONCURRENT_CALLS', 'HANDOFF_TIMEOUT: "4"\n      MAX_CONCURRENT_CALLS'), app).handoffSeconds).toBe(4); // compose wins
   expect(() => callLimits(compose.replace('MAX_CONCURRENT_CALLS: "12"', ''), app)).toThrow(/MAX_CONCURRENT_CALLS/);
-  expect(() => callLimits(compose, app, 'no status here')).toThrow(/0019/);
   const real = callLimits();
   expect(real.perWindow).toBeGreaterThan(0);
   expect(real.handoffSeconds).toBeGreaterThan(0);

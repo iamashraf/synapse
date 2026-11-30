@@ -170,7 +170,8 @@ def main(argv: list[str]) -> int:
     if not a.live:
         print("refused: live model calls need --live and the owner's spend approval")
         return 2
-    client = ClaudeClient(a.max_tokens)  # the harness: subject and judge, the eval.judge role
+    from synapse.evals.regate import graded_client  # lazy: regate imports the gate, which imports the harness
+    client = graded_client(a.agent, a.max_tokens)  # the harness: subject on the agent's entry, judge on eval.judge's
     reflector = ClaudeClient(a.max_tokens, role="optimiser")  # the rewrite is the optimiser role's own entry
     res = optimise(a.agent, ClaudeProposer(reflector), harness_scorer(client, a.agent),
                    lambda: client.ledger.cost_usd() + reflector.ledger.cost_usd(),

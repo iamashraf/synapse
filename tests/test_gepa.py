@@ -129,6 +129,9 @@ def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
         return c
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(messages=object()))
     monkeypatch.setattr(gepa, "ClaudeClient", make)
+    from synapse.evals import regate
+    real = regate.graded_client
+    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: (c := real(agent, budget), built.append(c.role))[0])
     monkeypatch.setattr(gepa, "harness_scorer", lambda client, agent: None)
     monkeypatch.setattr(gepa, "optimise", lambda *a, **k: gepa.Result("lost_card", "v001", 0.0, 0.0, "no failures", 0.0, 0, None))
     assert gepa.main(["lost_card", "--budget-usd", "1", "--run-id", "x", "--live"]) == 0

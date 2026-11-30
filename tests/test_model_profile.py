@@ -295,6 +295,17 @@ def test_cloud_judge_is_one_tier_above_the_agents_and_the_loop_can_build_its_cli
     assert client.resolved.entry_name == "claude"
 
 
+def test_the_gates_grade_the_subject_on_its_own_entry_not_the_judges(monkeypatch):
+    """promote, gepa and the answers gate build this: a plain ClaudeClient would send the subject's turns to the judge."""
+    import types
+    from synapse.evals.regate import graded_client
+    monkeypatch.delenv("SYNAPSE_MODEL_PROFILE", raising=False)
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(messages=object()))
+    c = graded_client("lost_card", 1000)
+    assert c.resolved.model == "claude-haiku-5-5" and c._judge.resolved.model == "claude-sonnet-5-5"
+    assert graded_client(None, 1000).resolved.entry_name == "claude"
+
+
 def test_local_judge_is_gpt_oss_on_its_own_entry():
     reg = Providers(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), env={})
     assert reg.resolve("eval.judge").model == "gpt-oss:20b" and reg.resolve("voice").model == "llama3.1:8b"

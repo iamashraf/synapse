@@ -128,7 +128,11 @@ def main(argv: list[str], sdk=None) -> int:
     if missed := stage1(index, qs, out):
         print(f"gate: stage 1 missed {missed}; no model was called")
         return finish(1, missed=missed)
-    client = ClaudeClient(args.budget, sdk) if sdk is not None else ClaudeClient(args.budget)
+    if sdk is not None:
+        client = ClaudeClient(args.budget, sdk)
+    else:  # answers on the voice role's entry, verdicts on eval.judge's (a stronger tier)
+        from synapse.evals.regate import graded_client
+        client = graded_client(None, args.budget)
     search_fn, today = in_process_search(index, _counter(), args.cap), date.today()
     results = []
     for i, q in enumerate(qs, 1):

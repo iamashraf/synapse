@@ -198,7 +198,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
     # --- a person corrects a captured field of the pending action (phase 4): kind field_fix
 
     def staff_of(x_staff_id: str, user: str, role: str) -> dict:
-        return {"staff_user": user, "staff_role": role, **({"staff_id": x_staff_id} if STAFF_ID.fullmatch(x_staff_id) else {})}
+        return {"staff_user": user, "staff_role": role if isinstance(role, str) else ",".join(sorted(role)), **({"staff_id": x_staff_id} if STAFF_ID.fullmatch(x_staff_id) else {})}
 
     def live_call(call_id: str) -> dict:
         try:

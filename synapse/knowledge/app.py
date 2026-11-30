@@ -26,7 +26,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
-from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
+from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord
 from synapse.knowledge.index import INDEX_TYPES, Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
@@ -425,6 +425,16 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         except Exception:
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         return {"answers": [answer_view(a, False) for a in rows]}
+
+    @app.get("/answers/misses")
+    def answer_misses(agent: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{0,39}$")] = None,
+                      reason: Literal[MISS_REASONS] | None = None):  # type: ignore[valid-type]
+        """Counts by reason and tag over the last MISS_DAYS days and the newest rows, questions masked. Read-only; the console identity only."""
+        try:
+            out = answer_log.misses(agent=agent, reason=reason)
+        except Exception:
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return out | {"rows": [r | {"question": mask_display(r["question"])} for r in out["rows"]]}
 
     @app.get("/answers/{answer_id}")
     def get_answer(answer_id: str):

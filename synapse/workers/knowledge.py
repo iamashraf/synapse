@@ -539,7 +539,7 @@ class KnowledgeAgent(SynapseAgent):
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
-            "gate_score": self._gate, "tags": line["tags"], "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+            "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         deps.grounding = self._grounding(status, passages, shown)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()

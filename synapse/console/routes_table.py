@@ -17,6 +17,10 @@ ROLE_PERMISSIONS = {
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
+# insights.read (read-only counts for people who build or supervise flows), attached by role name so no role's own list is edited here.
+# A new role that should see insights is added to this tuple.
+INSIGHTS_ROLES = ("supervisor", "admin", "superuser")
+ROLE_PERMISSIONS = {r: (*p, "insights.read") if r in INSIGHTS_ROLES else p for r, p in ROLE_PERMISSIONS.items()}
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
 ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
@@ -150,6 +154,8 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
     ("POST", "/api/customers/locks", "customers.unlock"),
     ("POST", "/api/customers/unlock", "customers.unlock"),
+    ("GET", "/api/insights/agents", "insights.read"),
+    ("GET", "/api/insights/knowledge-misses", "insights.read"),
     ("GET", "/api/prompts", "prompts.read"),
     ("GET", "/api/prompts/{agent}", "prompts.read"),
     ("GET", "/api/prompts/{agent}/diff", "prompts.read"),

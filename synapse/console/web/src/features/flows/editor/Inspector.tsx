@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
-import { Icon, Pill, TabBar, tabId, SkeletonRows, UntrustedText, stepTypeLabel } from '@/ui';
+import { Icon, Pill, TabBar, tabId, SkeletonRows, UntrustedText, stepTypeLabel, useSlots } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import { Connections } from './Connections';
@@ -21,7 +21,7 @@ export interface InspectorEdit {
   readonly removeEdge: (id: string, from: string) => void;
 }
 
-export type InspectorTab = 'parameters' | 'connections';
+export type InspectorTab = 'parameters' | 'connections' | 'insights';
 
 interface Props {
   readonly graph: FlowGraph;
@@ -51,6 +51,7 @@ function Validity({ issues }: { readonly issues: readonly CanvasIssue[] }) {
 export function Inspector({ graph, catalogue, selection, select, issues, edit, reason, tab, onTab, focusEdge, connect, pendingTarget }: Props) {
   const reasonId = useId();
   const panelId = useId();
+  const { agentInsights } = useSlots();
   const readOnly = edit === undefined;
   const why = readOnly ? m.readOnly(reason ?? '') : undefined;
   const note = why === undefined ? null : <p className="flows-inspector-reason" id={reasonId}><Icon name="lock" size="sm" /> {why}</p>;
@@ -69,6 +70,9 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
     const type = cat.stepTypes.find((t) => t.type === n.type);
     const mine = issues?.[n.id];
     const isStart = graph.start === n.id;
+    // "How it is doing" is for an agent step only, and only once it names an agent.
+    const named = agentInsights !== undefined && n.type === 'agent' && typeof n['agent'] === 'string' && n['agent'] !== '' ? n['agent'] : undefined;
+    const showing = shown === 'insights' && named === undefined ? 'parameters' : shown;
     return (
       <>
         <header className="flows-inspector-head">
@@ -78,11 +82,13 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
           <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>
         {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}
-        <TabBar panelId={panelId} label={m.panel} value={shown} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }]} />
-        <div role="tabpanel" id={panelId} aria-labelledby={tabId(panelId, shown)}>
-          {shown === 'parameters'
+        <TabBar panelId={panelId} label={m.panel} value={showing} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }, ...(named === undefined ? [] : [{ value: 'insights' as const, label: m.tabs.insights }])]} />
+        <div role="tabpanel" id={panelId} aria-labelledby={tabId(panelId, showing)}>
+          {showing === 'parameters'
             ? (type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>)
-            : <Connections key={n.id} node={n} graph={graph} catalogue={cat} edit={edit} connect={connect} reason={why} issues={issues} focusEdge={focusEdge} pendingTarget={pendingTarget} />}
+            : showing === 'insights' && named !== undefined
+              ? agentInsights?.(named)
+              : <Connections key={n.id} node={n} graph={graph} catalogue={cat} edit={edit} connect={connect} reason={why} issues={issues} focusEdge={focusEdge} pendingTarget={pendingTarget} />}
         </div>
       </>
     );

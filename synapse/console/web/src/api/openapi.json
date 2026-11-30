@@ -6192,6 +6192,92 @@
         "summary": "Health"
       }
     },
+    "/api/insights/agents": {
+      "get": {
+        "description": "Read only, for Home: one call-state usage read, then each agent's counts for the version the image runs. The counts come\nfrom call-state's newest audit tail (per call, not a date range), so `window` says \"recent\".",
+        "operationId": "insights_agents_api_insights_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Insights Agents"
+      }
+    },
+    "/api/insights/knowledge-misses": {
+      "get": {
+        "description": "The last 14 days of answers that missed: counts by reason and tag, newest rows. The masked question text is\ndropped for a viewer without answer.read (a flow designer sees counts, reasons and tags only). Reads write no audit row.",
+        "operationId": "knowledge_misses_api_insights_knowledge_misses_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "not_in_corpus",
+                    "failed_check",
+                    "partial",
+                    "low_grounding",
+                    "reviewed_incorrect"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Knowledge Misses"
+      }
+    },
     "/api/lines": {
       "get": {
         "operationId": "get_lines_api_lines_get",

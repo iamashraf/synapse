@@ -108,6 +108,7 @@
       "prompts.read",
       "prompts.feedback",
       "prompts.release",
+      "insights.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -261,6 +262,7 @@
       "prompts.read",
       "prompts.feedback",
       "prompts.release",
+      "insights.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -487,6 +489,7 @@
       "prompts.read",
       "prompts.feedback",
       "prompts.release",
+      "insights.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -696,7 +699,8 @@
       "studio.stepup",
       "prompts.read",
       "prompts.feedback",
-      "prompts.release"
+      "prompts.release",
+      "insights.read"
     ]
   },
   "superuser": {
@@ -773,6 +777,7 @@
       "users.create",
       "users.disable",
       "audit.read",
+      "insights.read",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -938,7 +943,8 @@
       "studio.stepup",
       "prompts.read",
       "prompts.feedback",
-      "prompts.release"
+      "prompts.release",
+      "insights.read"
     ]
   }
 }

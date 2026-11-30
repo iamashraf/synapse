@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
+from .authz import permissions
 from .calls_api import Id, Name, Stamp, TraceId, _trace
 from .errors import ApiError
 from .masking import Masked, safe
@@ -96,7 +97,30 @@ class ItemList(BaseModel):
     answers: list[Item] = Field(max_length=LIST_CAP)
 
 
-masking.check_models([ItemList, Detail, Reviewed])
+MissReason = Literal["not_in_corpus", "failed_check", "partial", "low_grounding", "reviewed_incorrect"]
+
+
+class MissRow(BaseModel):
+    answer_id: Id
+    agent: Name = None
+    reason: MissReason
+    sub: Literal["uncited", "figures", "advice", "currency", "other"] | None = None
+    tags: list[Tag] = Field(max_length=10)
+    gate_score: float | None = Field(None, ge=0, le=1)
+    created_at: Stamp = None
+    question: Masked | None = None   # dropped unless the viewer also holds answer.read
+    repeats: int = Field(ge=1)
+
+
+class Misses(BaseModel):
+    days: int = Field(ge=1, le=90)
+    total: int = Field(ge=0)
+    by_reason: dict[MissReason, int]
+    by_tag: dict[Tag, int]
+    rows: list[MissRow] = Field(max_length=LIST_CAP)
+
+
+masking.check_models([ItemList, Detail, Reviewed, Misses])
 
 
 def build_router(cfg: AnswersConfig) -> APIRouter:
@@ -133,6 +157,19 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         if resp.status_code != 200:
             raise ApiError(503, *DOWN)
         return parse(ItemList, resp)
+
+    @r.get("/insights/knowledge-misses")
+    async def knowledge_misses(request: Request, agent: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{0,39}$")] = None,
+                               reason: MissReason | None = None, who: Subject = Depends(require("insights.read"))):
+        """The last 14 days of answers that missed: counts by reason and tag, newest rows. The masked question text is
+        dropped for a viewer without answer.read (a flow designer sees counts, reasons and tags only). Reads write no audit row."""
+        resp = await fetch(request, "/answers/misses", {k: v for k, v in (("agent", agent), ("reason", reason)) if v})
+        if resp.status_code != 200:
+            raise ApiError(503, *DOWN)
+        out = parse(Misses, resp)
+        if "answer.read" not in permissions(who.user.all_roles):
+            out["rows"] = [r | {"question": None} for r in out["rows"]]
+        return out
 
     @r.get("/answers/{answer_id}")
     async def get_answer(answer_id: str, request: Request, who: Subject = Depends(require("answer.read"))):

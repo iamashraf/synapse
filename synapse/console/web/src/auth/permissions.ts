@@ -25,11 +25,13 @@ const SUPERVISE = [...READ, 'calls.watch', 'calls.monitor', 'calls.take_over', '
 const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'studio.read', 'studio.build', 'studio.promote', 'studio.disable', 'studio.stepup', 'prompts.read', 'prompts.feedback', 'prompts.release'] as const;
 // Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.
 const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'audit.read', 'erasure.run'] as const;
+// insights.read: attached by role name so a new role's own list is untouched (routes_table.py INSIGHTS_ROLES).
+const INSIGHTS = 'insights.read';
 const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
   agent: [...READ, 'desk.handle', 'desk.transfer'],
-  supervisor: SUPERVISE,
-  admin: ADMIN,
-  superuser: SUPERUSER,
+  supervisor: [...SUPERVISE, INSIGHTS],
+  admin: [...ADMIN, INSIGHTS],
+  superuser: [...SUPERUSER, INSIGHTS],
 };
 const roleNames: Readonly<Record<Role, string>> = { agent: 'an agent', supervisor: 'a supervisor', admin: 'an administrator', superuser: 'a superuser' };
 

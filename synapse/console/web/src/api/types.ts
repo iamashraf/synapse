@@ -97,6 +97,7 @@ export const PERMISSIONS = [
   'prompts.read',
   'prompts.feedback',
   'prompts.release',
+  'insights.read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

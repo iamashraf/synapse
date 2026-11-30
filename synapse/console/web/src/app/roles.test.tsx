@@ -22,7 +22,7 @@ describe('landing', () => {
     ['admin', '/overview'],
     ['supervisor', '/wall'],
     ['agent', '/desk'],
-    ['admin+supervisor', '/overview'],
+    ['admin+supervisor', '/wall'],
     ['agent+supervisor', '/wall'],
   ] as const)('%s lands on %s', async (user, path) => {
     await openAs(user, '/');

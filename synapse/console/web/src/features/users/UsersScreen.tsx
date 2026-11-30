@@ -35,7 +35,7 @@ export default function UsersScreen({ scenario }: { readonly scenario?: Scenario
   ];
 
   let body;
-  if (forbidden) body = <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('users.read')} yours={roleName(me.role)} />;
+  if (forbidden) body = <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('users.read')} yours={roleName(me.roles)} />;
   else if (query.isError) {
     const limited = isApiError(query.error) && query.error.status === 429;
     body = (

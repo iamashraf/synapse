@@ -29,7 +29,7 @@ function CanaryPanel({ tool }: { readonly tool: Tool }) {
   let body;
   if (query.isError) {
     body = <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }}>{m.error.body}</ErrorState>;
-    if (isApiError(query.error) && query.error.forbidden) body = <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.role)} />;
+    if (isApiError(query.error) && query.error.forbidden) body = <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.roles)} />;
   } else if (!query.data) body = <SkeletonRows label={m.loading} />;
   else body = (
     <>
@@ -113,7 +113,7 @@ function AuditPanel({ tool }: { readonly tool: Tool }) {
   let body;
   if (query.isError) {
     body = <ErrorState title={a.error.title} onRetry={() => { void query.refetch(); }}>{a.error.body}</ErrorState>;
-    if (isApiError(query.error) && query.error.forbidden) body = <ForbiddenNotice what={a.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.role)} />;
+    if (isApiError(query.error) && query.error.forbidden) body = <ForbiddenNotice what={a.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.roles)} />;
   } else if (!query.data) body = <SkeletonRows label={a.loading} />;
   else if (query.data.items.length === 0) body = <p>{a.empty}</p>;
   else body = <Table label={a.label(tool.title)} columns={columns} rows={query.data.items} getRowId={(r) => `${query.data.items.indexOf(r)}-${r.ts}-${r.action}-${r.outcome}-${r.actor}`} stale={stale} />;

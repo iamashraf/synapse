@@ -74,7 +74,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
     if (isApiError(query.error) && query.error.forbidden) {
       return (
         <ForbiddenState>
-          Recent calls need the supervisor role. Your role is {me.role}. Ask a supervisor if you need access.
+          Recent calls need the supervisor role. Your {me.roles.length > 1 ? 'roles are' : 'role is'} {me.roles.join(', ')}. Ask a supervisor if you need access.
         </ForbiddenState>
       );
     }

@@ -36,7 +36,7 @@ export default function AuditScreen() {
   let body;
   if (q.isError) {
     body = isApiError(e) && e.forbidden
-      ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('audit.read')} yours={roleName(me.role)} />
+      ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('audit.read')} yours={roleName(me.roles)} />
       : <ErrorState title={m.errorTitle} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{m.errorBody}</ErrorState>;
   } else if (!q.data) body = <SkeletonRows label={m.loading} />;
   else if (q.data.items.length === 0) body = <EmptyState title={m.emptyTitle}>{filter === NO_FILTER ? m.emptyNone : m.emptyFiltered}</EmptyState>;

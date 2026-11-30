@@ -66,7 +66,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [awayWhy, setAwayWhy] = useState<AwayReason | undefined>();
   const [pickingAway, setPickingAway] = useState(false);
   const [failures, setFailures] = useState(0);
-  const isAgent = useMe().role === 'agent';
+  const roles = useMe().roles;
+  const isAgent = roles.includes('agent') && !roles.includes('supervisor'); // someone who is a supervisor has no one to tell
   const [busy, setBusy] = useState<string | undefined>();
   const now = useNow();
   const route = useRouter().path;

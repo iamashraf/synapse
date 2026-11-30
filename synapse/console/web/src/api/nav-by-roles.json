@@ -261,7 +261,7 @@
     ]
   },
   "admin+supervisor": {
-    "home": "/overview",
+    "home": "/wall",
     "nav": [
       {
         "group": "My work",

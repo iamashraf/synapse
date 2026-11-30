@@ -401,7 +401,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     # narrows it per tool (its approvers), runs the claim's compare-and-set and the decision. Bodies are closed codes and handles.
     def approver(who: Subject) -> str:
         roles = who.user.all_roles
-        return "supervisor" if "supervisor" in roles else "agent" if "agent" in roles else ""  # fail closed: call-state refuses ""
+        return ",".join(r for r in ("agent", "supervisor") if r in roles)  # every approver role held (call-state matches any); "" fails closed
 
     def rid_of(rid: str) -> str:
         if not RID.fullmatch(rid):

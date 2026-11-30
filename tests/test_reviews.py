@@ -285,3 +285,14 @@ def test_the_review_and_its_approval_survive_a_restart_and_the_yes_is_asked_agai
     p = app2.state.calls[call["call_id"]]["pending"]
     assert p["review"] == rid and p["confirmed_at"] is None  # the approval holds; the caller's yes is asked again (ruling 2)
     assert review(c2, call, rid)["state"] == "approved"
+
+
+def test_a_person_vouched_with_both_roles_sees_a_review_either_names(tmp_path, monkeypatch):
+    rules = {**RULES, "rules": [{"tool": "order_replacement_card", "approvers": ["agent"]}]}
+    app, c = make(tmp_path, monkeypatch, rules)
+    _, rid = requested(app, c)
+    both = staff(app, "sue", "agent,supervisor")
+    assert len(listed(both)) == 1
+    assert both.post(f"/staff/approvals/{rid}/claim", json={"version": 1}).status_code == 200
+    assert listed(staff(app, "sam", "supervisor")) == []
+    assert staff(app, "x", "agent,admin").get("/staff/approvals").status_code == 403  # an unknown part fails the whole header

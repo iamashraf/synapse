@@ -27,6 +27,7 @@ import {
   type SortState,
 } from '@/ui';
 import { ChannelPill } from './ChannelPill';
+import { Floor } from './Floor';
 import { endedReasonText, messages } from './messages';
 import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';
@@ -164,6 +165,7 @@ export default function WallScreen() {
           .join(' · ')}
       </PageHeader>
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
+      <Floor>
       <PanelErrorBoundary what="the live calls">
         <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={<span className="xs muted">{messages.hint}</span>}>
         <div className="wall-wrap">
@@ -224,6 +226,7 @@ export default function WallScreen() {
         </div>
         </Panel>
       </PanelErrorBoundary>
+      </Floor>
     </>
   );
 }

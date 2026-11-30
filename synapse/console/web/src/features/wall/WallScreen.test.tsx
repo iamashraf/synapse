@@ -81,7 +81,7 @@ describe('live wall', () => {
 
   it('renders the fixture calls with the contract columns and the page header', async () => {
     await openWall();
-    expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Floor' })).toBeTruthy();
     const tbl = table();
     expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Type', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'In step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));

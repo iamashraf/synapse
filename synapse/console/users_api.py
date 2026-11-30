@@ -133,12 +133,11 @@ def sees(ctx, me: User, t: User) -> bool:
 
 def _visible(ctx, me: User, t: User) -> bool:
     """Strict chain: superuser sees all; admin only supervisors; supervisor only the agents of their own team (by the target's highest role)."""
-    top = authz.highest(me.all_roles)
-    if top == "superuser":
+    if "superuser" in me.all_roles:
         return True
     if not authz.controls(me.all_roles, t.all_roles):
         return False
-    if top != "supervisor":
+    if not authz.team_scoped(me.all_roles):
         return True
     mine = ctx.users.team_of(me.id)
     return mine is not None and ctx.users.team_of(t.id) == mine
@@ -180,7 +179,7 @@ def build_router() -> APIRouter:
             raise ApiError(400, "invalid_role", "That role is not valid.")
         if not authz.can_create(who.user.all_roles, asked):
             raise _denied(ctx, who, "user")
-        if authz.highest(who.user.all_roles) == "supervisor" and ctx.users.team_of(who.user.id) is None:
+        if authz.team_scoped(who.user.all_roles) and ctx.users.team_of(who.user.id) is None:
             raise ApiError(409, "no_team", "You are not in a team yet, so you cannot add an agent.")  # it would be an orphan nobody sees
         if not NAME.fullmatch(body.name):
             raise ApiError(400, "invalid_name", "Use 3 to 32 characters: a-z, 0-9, dot, dash, underscore.")
@@ -255,8 +254,8 @@ def build_teams_router() -> APIRouter:
     @r.get("/teams", response_model=TeamList)
     def list_teams(request: Request, who: Subject = Depends(require("teams.assign"))):
         ctx = _ctx(request)
-        mine = ctx.users.team_of(who.user.id) if authz.highest(who.user.all_roles) == "supervisor" else None
-        return {"items": [{"id": str(i), "name": n} for i, n in ctx.users.teams() if authz.highest(who.user.all_roles) != "supervisor" or (mine and i == mine[0])]}
+        mine = ctx.users.team_of(who.user.id) if authz.team_scoped(who.user.all_roles) else None
+        return {"items": [{"id": str(i), "name": n} for i, n in ctx.users.teams() if not authz.team_scoped(who.user.all_roles) or (mine and i == mine[0])]}
 
     @r.post("/teams", status_code=201, response_model=TeamOne)
     def create_team(body: TeamBody, request: Request, who: Subject = Depends(require("teams.manage"))):
@@ -282,7 +281,7 @@ def build_teams_router() -> APIRouter:
         if body.team_id is not None and (tid is None or tid not in {i for i, _ in ctx.users.teams()}):
             raise ApiError(404, "not_found", "Nothing was found here.")
         mine = ctx.users.team_of(who.user.id)
-        if authz.highest(who.user.all_roles) == "supervisor" and (mine is None or tid != mine[0]):  # null would orphan the agent
+        if authz.team_scoped(who.user.all_roles) and (mine is None or tid != mine[0]):  # null would orphan the agent
             raise ApiError(404, "not_found", "Nothing was found here.")  # a supervisor places agents in their own team only
         audit(ctx, who.user.staff_id, "teams.assign", res, "attempt", "ok")
         ctx.users.assign_team(t.id, tid)

@@ -118,11 +118,11 @@ def test_create_with_several_roles_follows_the_creators_highest_role(w):
     assert w.post("superuser", "/api/users", {"name": "five", "roles": ["superuser", "admin"]}).status_code == 403
 
 
-def test_an_admin_who_is_also_supervisor_creates_supervisors_only(w):
+def test_an_admin_who_is_also_supervisor_creates_supervisors_and_agents_but_not_admins(w):
     w.users.add_user("duo", PW, "admin", roles=("admin", "supervisor"))
     c = w.session("duo")
     assert c.post("/api/users", json={"name": "newsup", "role": "supervisor"}, headers=c.h).status_code == 201
-    assert c.post("/api/users", json={"name": "newagt", "role": "agent"}, headers=c.h).status_code == 403
+    assert c.post("/api/users", json={"name": "newagt", "role": "agent"}, headers=c.h).status_code == 201  # the supervisor half counts
     assert c.post("/api/users", json={"name": "newadm", "role": "admin"}, headers=c.h).status_code == 403
 
 

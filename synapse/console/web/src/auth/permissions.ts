@@ -33,8 +33,8 @@ const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
 };
 const roleNames: Readonly<Record<Role, string>> = { agent: 'an agent', supervisor: 'a supervisor', admin: 'an administrator', superuser: 'a superuser' };
 
-/** "a supervisor" for the role name, for a sentence. */
-export const roleName = (role: Role): string => roleNames[role];
+/** "a supervisor" for the role name, for a sentence; a person who holds several: "an administrator and a supervisor". */
+export const roleName = (roles: Role | readonly Role[]): string => (typeof roles === 'string' ? roleNames[roles] : roles.map((role) => roleNames[role]).join(' and '));
 
 /** The roles that hold a permission, as one phrase: "a supervisor or an administrator". Unlisted permissions are the administrator's. */
 export function rolesFor(permission: Permission): string {

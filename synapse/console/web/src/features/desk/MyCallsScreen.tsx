@@ -41,7 +41,7 @@ export default function MyCallsScreen() {
   if (q.isError) {
     const e = q.error;
     body = isApiError(e) && e.forbidden
-      ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('desk.handle')} yours={roleName(me.role)} />
+      ? <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('desk.handle')} yours={roleName(me.roles)} />
       : <ErrorState title={m.error.title} onRetry={() => { void q.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{m.error.body}</ErrorState>;
   } else if (!q.data) body = <SkeletonRows label={m.loading} />;
   else if (q.data.items.length === 0) body = <EmptyState title={m.empty.title}>{m.empty.body}</EmptyState>;

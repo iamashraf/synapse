@@ -45,7 +45,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
 
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.role)} />;
+    if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.roles)} />;
     return <ErrorState title={messages.error.title} onRetry={refetch} reference={isApiError(error) ? error.ref : undefined}>{messages.error.body}</ErrorState>;
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;

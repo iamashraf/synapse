@@ -31,7 +31,7 @@ function ObjectList() {
   const me = useMe();
   const [kind, setKind] = useState('all');
   if (query.isError) {
-    if (isApiError(query.error) && query.error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.role)} />;
+    if (isApiError(query.error) && query.error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.roles)} />;
     return <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;

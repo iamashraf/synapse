@@ -81,7 +81,7 @@ def test_nav_and_permissions_come_from_the_roles_only(mw):
         groups = [n["group"] for n in me["nav"]]
         assert groups == sorted(groups, key=order.index)
         top = authz.highest(combo)
-        assert me["home"] == {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}[top]
+        assert me["home"] == ("/wall" if "supervisor" in combo else {"superuser": "/overview", "admin": "/overview", "agent": "/desk"}[top])  # calls.watch lands on the Floor
 
 
 @pytest.mark.parametrize("m,p,a", [r for r in ROUTES if r[2] not in PUBLIC | {"session.logout"}])

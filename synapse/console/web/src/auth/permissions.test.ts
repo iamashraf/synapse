@@ -15,5 +15,6 @@ describe('rolesFor', () => {
   it('names a role', () => {
     expect(roleName('superuser')).toBe('a superuser');
     expect(roleName('supervisor')).toBe('a supervisor');
+    expect(roleName(['admin', 'supervisor'])).toBe('an administrator and a supervisor');
   });
 });

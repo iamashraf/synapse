@@ -107,8 +107,8 @@ check_models(MODELS)
 
 
 def scoped(ctx, me, members: list[dict]) -> list[dict]:
-    """A supervisor sees the agents of their own team (none without a team); the wider roles see everyone."""
-    if authz.highest(me.all_roles) != "supervisor":
+    """A supervisor sees the agents of their own team (none without a team) unless they also hold admin or superuser."""
+    if not authz.team_scoped(me.all_roles):
         return members
     mine = ctx.users.team_of(me.id)
     if mine is None:

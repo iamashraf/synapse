@@ -111,8 +111,8 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
 
       const radio = page.getByRole('radio', { name: /^Balance and recent activity/ });
       await expect(radio, 'the Balance line is offered').toBeVisible({ timeout: 30000 });
-      await nc.show('open', page.locator('label', { has: radio }), async () => {}, { hold: 800, pad: 4 });
-      await nc.show('pick', page.locator('label', { has: radio }), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
+      await nc.show('open', radio.locator('xpath=ancestor::label[1]'), async () => {}, { hold: 800, pad: 4 });
+      await nc.show('pick', radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
 
       const before = await liveIds(con.context, CONSOLE);

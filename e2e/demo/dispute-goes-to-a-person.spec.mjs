@@ -65,7 +65,7 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
       if (await tab.count()) await tab.click();
       const radio = c.getByRole('radio', { name: new RegExp(`^${LINE}`) }); // the line is sent with the first message only: picked first
       await expect(radio, `the line "${LINE}" is offered`).toBeVisible({ timeout: 30000 });
-      await nc.show('cust-line', c.locator('label', { has: radio }), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
+      await nc.show('cust-line', radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
       const box = c.locator('#msg');
       await nc.show('cust-ask', box, async () => { await box.click(); await typeSlow(c, ASK); }, { actAt: 1200, hold: 600 });

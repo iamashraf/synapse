@@ -123,7 +123,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const pickLine = async (id, name) => { // the line radio (LineChooser) sets the line the next chat starts on (useCaller: transport.start('chat', s.line))
     const radio = page.getByRole('radio', { name: new RegExp(`^${name}`) });
     await expect(radio, `the line "${name}" is offered`).toBeVisible({ timeout: 30000 });
-    await nc.show(id, page.locator('label', { has: radio }), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
+    await nc.show(id, radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
     await expect(radio).toBeChecked();
   };
   const endChat = async () => {

@@ -56,7 +56,7 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
       const bots = page.locator('.msg.bot .b'), mine = page.locator('.msg.me .b');
       const typing = page.locator('.typing');
       const lineRadio = page.getByRole('radio', { name: /^Branch hours and fees/ }); // label from synapse/customer/routes_table.py LINES
-      const lineLabel = page.locator('label', { has: lineRadio });
+      const lineLabel = lineRadio.locator('xpath=ancestor::label[1]');
       const alert = chat.getByRole('alert').filter({ hasText: 'Message not sent' });
 
       await page.goto(CALLER);

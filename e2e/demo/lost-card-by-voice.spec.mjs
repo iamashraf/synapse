@@ -84,7 +84,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
     await test.step('1 call and prove who you are', async () => {
       await chapterCard(page, nc, { num: ++ch, title: 'Call and prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       await expect(lineRadio, 'the lost card line is offered').toBeVisible();
-      await nc.show('line', page.locator('label', { has: lineRadio }), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
       await expect(lineRadio).toBeChecked();
       const before = await liveIds(apiCtx, CONSOLE);
       const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });

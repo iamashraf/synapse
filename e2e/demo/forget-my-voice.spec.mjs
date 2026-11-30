@@ -81,7 +81,7 @@ test(`${ID} a strong-verified customer deletes their voiceprint and consent from
 
     await test.step('1 prove who you are', async () => {
       await chapterCard(page, nc, { num: 1, title: 'Prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
-      await nc.show('line', page.locator('label', { has: lineRadio }), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 }); // the radio also sets the chat's line
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 }); // the radio also sets the chat's line
       await nc.show('ask', composer, async () => { await page.locator('#msg').click(); await page.locator('#msg').pressSequentially(ASK, { delay: 50 }); }, { hold: 400 });
       await page.keyboard.press('Enter');
       await expect(chat.locator('.msg.me .b').first()).toHaveText(ASK);

@@ -104,7 +104,7 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
   const chat = page.getByRole('region', { name: 'Chat with us' });
   const callPanel = page.getByRole('region', { name: 'Call us' });
   const lineRadio = page.getByRole('radio', { name: /^Balance and recent activity/ });
-  const lineLabel = page.locator('label', { has: lineRadio });
+  const lineLabel = lineRadio.locator('xpath=ancestor::label[1]');
   const composer = page.locator('#msg').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
   const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
 

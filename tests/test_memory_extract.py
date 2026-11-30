@@ -1,13 +1,18 @@
 """The post-call fact extractor (spike spec 2026-11-26): claim, one model call over masked text, validated ops, result.
 It runs against the real memory app in process; the model is a fake that stands in for the memory.extract role."""
 import json
+from dataclasses import replace
 
+from fake_openai_server import FakeOpenAI, Text
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from synapse.memory import extract
+from synapse.providers import factory
+from synapse.providers.config import load_config
+from synapse.providers.registry import Providers
 from tests.test_memory import auth, save
 from tests.test_memory_layers import CANARY, JOB, claim, env, fact_map, texts  # noqa: F401  (env is the fixture)
 
@@ -158,3 +163,17 @@ def test_start_needs_the_token_file_and_the_role(tmp_path, monkeypatch, caplog):
     t = extract.start(model=model_says("{}"))
     t.join(5)
     assert t.daemon and t.name == "memory-extract"
+
+
+def test_the_extractor_runs_on_the_local_profile(monkeypatch):
+    """SYNAPSE_MODEL_PROFILE=local: memory.extract resolves to the shipped local entry, the Anthropic-only thinking option
+    never reaches the wire, and the local model's JSON reply parses into ops."""
+    reg = Providers(load_config(env={"SYNAPSE_MODEL_PROFILE": "local"}), env={})
+    assert reg.resolve(extract.ROLE).kind == "openai-compatible"
+    real_resolve, real_make = reg.resolve, factory.make_sdk
+    with FakeOpenAI([Text('{"ops": [{"op": "add", "text": "Prefers large print letters"}]}')]) as srv:
+        monkeypatch.setattr(reg, "resolve", lambda *a, **k: replace(real_resolve(*a, **k), base_url=srv.base_url, retries=0))
+        monkeypatch.setattr(factory, "make_sdk", lambda role: real_make(role, registry=reg))
+        reply = extract.registry_model()([{"role": "user", "content": "hi"}])
+    assert "thinking" not in srv.requests[0]
+    assert [(o["op"], o["text"]) for o in extract.parse_ops(reply)] == [("add", "Prefers large print letters")]

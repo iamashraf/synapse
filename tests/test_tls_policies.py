@@ -97,6 +97,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/caller/chat/verify/code": B,
     "POST /calls/{call_id}/chat/voice": B,  # a spoken answer to the chat gate's ask: only with SYNAPSE_CHAT_VERIFY=1
     "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
+    "GET /staff/prompts/usage": C,
     "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},  # console: the supervisor's lock page, a deliberate new right

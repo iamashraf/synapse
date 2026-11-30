@@ -68,7 +68,7 @@ def main(argv: list[str], sdk=None) -> int:
         return 2
     if sdk is None:
         from synapse.providers.factory import make_sdk
-        sdk = make_sdk("eval.judge")
+        sdk = make_sdk("observer")  # the subject is the observer model; these cases are scored in code, no judge
     counting = _Counting(sdk, a.max_requests)
     r = observer_sets_report(ClaudeClient(a.budget, sdk=counting), a.agent, a.candidate)
     for name, results in r.items():

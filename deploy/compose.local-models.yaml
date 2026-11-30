@@ -1,0 +1,68 @@
+# The local model profile. scripts/stack.sh layers this file last, and only when SYNAPSE_MODEL_PROFILE=local (default cloud).
+# Every service that calls a model leaves the open `egress` network and gets no `ant` login, so no cloud call has a route or a
+# credential. Their one way off the offline network is model-relay: Ollama's chat and model-list routes (never pull, delete,
+# create or push) and the Whisper port, both on the host. The model config is deploy/providers.local.toml, read-only; its
+# [policy] profile = "local" makes every start refuse an Anthropic or off-machine entry. docs/local-models.md has the steps.
+# Not with STACK_MTLS=1 yet: the agent's speech-to-text names host.containers.internal in its TLS check, which the relay is
+# not (stack.sh refuses the pair). base compose.yaml is unchanged; `!override` replaces a list where compose would merge it.
+x-local: &local-env
+  SYNAPSE_MODEL_PROFILE: local
+  SYNAPSE_MODEL_RELAY: model-relay  # a loopback base_url in the file goes to this service, same port and path
+
+services:
+  # Forward only (decision 0059's synapse.egress): no EGRESS_ALLOW, so every CONNECT is denied. 11434 is read as HTTP and
+  # passes only the listed routes, one request per connection, with Host set to the target (Ollama refuses a foreign Host).
+  model-relay:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 128m
+    networks: [offline, egress]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.egress"]
+    environment:
+      EGRESS_HTTP_FORWARD: 11434=host.containers.internal:11434
+      EGRESS_HTTP_ROUTES: POST /v1/chat/completions,GET /v1/models
+      EGRESS_FORWARD: 8711=host.containers.internal:8711  # Whisper for the agent, plain TCP (as the stt-relay)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  agent:
+    networks: !override [offline]
+    environment:
+      <<: *local-env
+      STT_URL: http://model-relay:8711/v1
+    volumes:
+      # same target as the base file's login mount, so this replaces it: an empty folder, no login
+      - type: tmpfs
+        target: /home/app/.config/anthropic
+      - ./providers.local.toml:/app/deploy/providers.local.toml:ro
+    depends_on:
+      model-relay: {condition: service_healthy}
+
+  observer:
+    networks: !override [offline]
+    environment:
+      <<: *local-env
+    volumes:
+      - ./providers.local.toml:/app/deploy/providers.local.toml:ro
+      - ../results/providers:/app/results/providers:ro
+    depends_on:
+      model-relay: {condition: service_healthy}
+
+  # The builder still refuses a non-Anthropic entry (spec B3), so under this profile the assistant answers every ask with
+  # its outage line; it is here so it has no route out either.
+  studio-assistant:
+    networks: !override [offline]
+    environment:
+      <<: *local-env
+    volumes:
+      - ./providers.local.toml:/app/deploy/providers.local.toml:ro

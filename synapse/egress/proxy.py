@@ -26,6 +26,10 @@ _HOST = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _CONNECT = re.compile(r"CONNECT ([^ ]+) HTTP/1\.[01]")
 _OTHER = re.compile(rb"[A-Z]{3,10} [^ ]+ HTTP/\d(\.\d)?")
+_ROUTE = re.compile(r"([A-Z]{3,7}) (/[A-Za-z0-9/._-]{0,200})")
+_FIELD = re.compile(rb"([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*([^\r\n]*)")
+# hop-by-hop and routing headers the relay sets itself: one request per connection, to the fixed target only
+_DROPPED = frozenset({b"host", b"connection", b"keep-alive", b"proxy-connection", b"upgrade", b"te", b"trailer"})
 
 
 def _split_port(text: str) -> tuple[str, int]:
@@ -59,28 +63,47 @@ def parse_connect(line: bytes) -> tuple[str, int]:
     raise ValueError("ip literal or idn host")
 
 
+def _forwards(env: Mapping[str, str], name: str, taken: dict) -> dict[int, tuple[str, int]]:
+    out: dict[int, tuple[str, int]] = {}
+    for item in (s.strip() for s in env.get(name, "").split(",") if s.strip()):
+        listen, sep, target = item.partition("=")
+        if not sep or not listen.isdigit() or int(listen) > 65535 or int(listen) in out or int(listen) in taken:
+            raise ValueError(f"bad {name} entry: {item!r}")
+        host, port = _split_port(target)
+        if re.search(r"\s", host):
+            raise ValueError(f"bad {name} entry: {item!r}")
+        out[int(listen)] = (host, port)
+    return out
+
+
 @dataclass(frozen=True)
 class Policy:
     connect: frozenset[tuple[str, int]]
     forwards: dict[int, tuple[str, int]] = field(default_factory=dict)
+    # EGRESS_HTTP_FORWARD: plain HTTP forwards that pass only the EGRESS_HTTP_ROUTES (method and exact path), one request
+    # per connection. For a server with no auth of its own (Ollama: its pull, delete and create routes stay unreachable).
+    http_forwards: dict[int, tuple[str, int]] = field(default_factory=dict)
+    routes: frozenset[tuple[str, str]] = frozenset()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Policy":
         items = [s.strip() for s in env.get("EGRESS_ALLOW", "").split(",") if s.strip()]
-        if not items and not env.get("EGRESS_FORWARD", "").strip():  # a forward-only relay (Whisper for the console) is fine
-            raise ValueError("EGRESS_ALLOW and EGRESS_FORWARD are empty: the proxy denies everything, so it refuses to start")
+        if not items and not env.get("EGRESS_FORWARD", "").strip() and not env.get("EGRESS_HTTP_FORWARD", "").strip():
+            # a forward-only relay (Whisper for the console, Ollama for the local profile) is fine
+            raise ValueError("EGRESS_ALLOW, EGRESS_FORWARD and EGRESS_HTTP_FORWARD are empty: the proxy denies everything, "
+                             "so it refuses to start")
         # Allow-list entries meet the same rules as a request, so an IP literal cannot be listed.
         connect = frozenset(parse_connect(f"CONNECT {i} HTTP/1.1".encode()) for i in items)
-        forwards: dict[int, tuple[str, int]] = {}
-        for item in (s.strip() for s in env.get("EGRESS_FORWARD", "").split(",") if s.strip()):
-            listen, sep, target = item.partition("=")
-            if not sep or not listen.isdigit() or int(listen) > 65535 or int(listen) in forwards:
-                raise ValueError(f"bad EGRESS_FORWARD entry: {item!r}")
-            host, port = _split_port(target)
-            if re.search(r"\s", host):
-                raise ValueError(f"bad EGRESS_FORWARD entry: {item!r}")
-            forwards[int(listen)] = (host, port)
-        return cls(connect, forwards)
+        forwards = _forwards(env, "EGRESS_FORWARD", {})
+        http_forwards = _forwards(env, "EGRESS_HTTP_FORWARD", forwards)
+        routes = set()
+        for item in (s.strip() for s in env.get("EGRESS_HTTP_ROUTES", "").split(",") if s.strip()):
+            if not (m := _ROUTE.fullmatch(item)):
+                raise ValueError(f"bad EGRESS_HTTP_ROUTES entry: {item!r}")
+            routes.add((m.group(1), m.group(2)))
+        if http_forwards and not routes:
+            raise ValueError("EGRESS_HTTP_FORWARD needs EGRESS_HTTP_ROUTES: with no route it would pass nothing")
+        return cls(connect, forwards, http_forwards, frozenset(routes))
 
 
 Resolver = Callable[[str, int], Awaitable[str]]
@@ -239,6 +262,56 @@ async def _forward(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, t
         await _close(writer)
 
 
+def _http_head(head: bytes, routes: frozenset[tuple[str, str]], target: tuple[str, int]) -> tuple[bytes, str]:
+    """The request head to send upstream, and the route for the log. Refuses (_Refuse) a route not listed, any other
+    request form, a malformed header, or a body framed two ways. Host is the target's; Connection: close ends the
+    connection after this one request, so a second request on it never reaches the server unchecked."""
+    lines = head.split(b"\r\n")
+    try:
+        method, path, version = lines[0].decode("ascii").split(" ")
+    except (UnicodeDecodeError, ValueError):
+        raise _Refuse(400, "bad request line") from None
+    if version not in ("HTTP/1.1", "HTTP/1.0"):
+        raise _Refuse(400, "bad request line")
+    if (method, path) not in routes:
+        raise _Refuse(403, "route not allowed")  # the path is not logged: it is the client's text
+    kept, names = [], set()
+    for line in lines[1:]:
+        if not (m := _FIELD.fullmatch(line)):
+            raise _Refuse(400, "bad header")
+        name = m.group(1).lower()
+        names.add(name)
+        if name not in _DROPPED:
+            kept.append(line)
+    if b"transfer-encoding" in names and b"content-length" in names:
+        raise _Refuse(400, "ambiguous body length")
+    host = f"{target[0]}:{target[1]}".encode()
+    return b"\r\n".join([lines[0], b"Host: " + host, *kept, b"Connection: close"]) + b"\r\n\r\n", f"{method} {path}"
+
+
+async def _http_forward(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, target: tuple[str, int],
+                        routes: frozenset[tuple[str, str]]) -> None:
+    try:
+        try:
+            head, rest = await asyncio.wait_for(_read_head(reader), HEADER_TIMEOUT)
+            out, route = _http_head(head, routes, target)
+        except TimeoutError:
+            raise _Refuse(408, "header timeout") from None
+        try:
+            ur, uw = await _connect(*target)
+        except (OSError, TimeoutError):
+            raise _Refuse(502, "connect failed") from None
+        up, down = await _tunnel(reader, writer, ur, uw, out + rest)
+        _log("allow", target, route, bytes_up=up, bytes_down=down)
+    except _Refuse as e:
+        _log("deny", target, e.reason)
+        _reply(writer, e.status)
+    except OSError:
+        pass
+    finally:
+        await _close(writer)
+
+
 async def open_servers(policy: Policy, host: str = "0.0.0.0", port: int = 3128, max_connections: int = 64,
                        resolver: Resolver = resolve_public) -> list[asyncio.Server]:
     """Start the proxy listener, then one listener per forward. They share one connection cap."""
@@ -267,6 +340,9 @@ async def open_servers(policy: Policy, host: str = "0.0.0.0", port: int = 3128, 
     servers = [await asyncio.start_server(capped(lambda r, w: handle(r, w, policy, resolver), busy), host, port)]
     for listen, target in policy.forwards.items():
         servers.append(await asyncio.start_server(capped(lambda r, w, t=target: _forward(r, w, t), b""), host, listen))
+    for listen, target in policy.http_forwards.items():
+        servers.append(await asyncio.start_server(
+            capped(lambda r, w, t=target: _http_forward(r, w, t, policy.routes), busy), host, listen))
     return servers
 
 

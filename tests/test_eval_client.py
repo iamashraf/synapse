@@ -106,7 +106,8 @@ def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))  # http_client: the error-body hook, added by the factory
     client = ClaudeClient(10)
     assert seen =={"timeout": 30.0, "max_retries": 2}
-    assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"
+    # the eval client is the judge role: one tier above the agents' default (deploy/providers.toml claude-judge)
+    assert MODEL == "claude-haiku-5-5" and client.model == "claude-sonnet-5-5" and client.count_method == "api"
 
 
 def banned_uses(source: str) -> set[str]:

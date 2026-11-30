@@ -84,9 +84,23 @@ def _convert_tool_choice(tc: dict) -> str | dict:
     raise ValueError(f"unsupported tool_choice {kind}")
 
 
+def forced_tool(kw: dict, entry: Resolved) -> str | None:
+    """The tool name when this request forces one and the entry sends it as a JSON-schema reply (forced_tool_via
+    response_format); None otherwise. tool_choice "any" counts only with exactly one tool: more cannot be emulated."""
+    tc, tools = kw.get("tool_choice"), kw.get("tools") or []
+    if entry.forced_tool_via != "response_format" or not tc or not tools or tc["type"] not in ("tool", "any"):
+        return None
+    if tc["type"] == "any":
+        if len(tools) != 1:
+            raise ValueError("tool_choice any with several tools cannot be sent as a JSON-schema reply")
+        return tools[0]["name"]
+    return tc["name"]
+
+
 def to_openai_request(kw: dict, entry: Resolved) -> dict:
     """Anthropic-shaped keyword arguments to an OpenAI chat request. An option nobody mapped is refused by name,
     never silently dropped."""
+    forced = forced_tool(kw, entry)
     kw = dict(kw)
     system = kw.pop("system", None)
     messages = [{"role": "system", "content": _text_of(system)}] if system else []
@@ -96,13 +110,21 @@ def to_openai_request(kw: dict, entry: Resolved) -> dict:
     if "max_tokens" in kw:
         req[entry.max_tokens_param] = kw.pop("max_tokens")
     tools = kw.pop("tools", None)
-    if tools:
+    tc = kw.pop("tool_choice", None)
+    if forced:
+        # no tools on the wire: the server constrains the reply to the tool's schema, from_openai_reply makes it a tool_use
+        tool = next((t for t in tools if t["name"] == forced), None)
+        if tool is None:
+            raise ValueError(f"tool_choice names {forced}, which is not in tools")
+        req["response_format"] = {"type": "json_schema", "json_schema": {"name": forced, "schema": tool["input_schema"]}}
+    elif tools:
         req["tools"] = [{"type": "function", "function": {
             "name": t["name"], **({"description": t["description"]} if "description" in t else {}),
             "parameters": t["input_schema"]}} for t in tools]
-    tc = kw.pop("tool_choice", None)
-    if tc and tools:
+    if tc and tools and not forced:
         req["tool_choice"] = _convert_tool_choice(tc)
+    if entry.reasoning_effort:
+        req["extra_body"] = {"reasoning_effort": entry.reasoning_effort}  # the entry's data, e.g. "none" for qwen3
     for name in DROPPED & kw.keys():
         del kw[name]
     for name, target in PASSED_THROUGH.items():
@@ -126,20 +148,34 @@ def _tool_block(tc) -> Block | None:
     return Block("tool_use", id=tc.id, name=fn.name, input=args)
 
 
-def from_openai_reply(resp) -> Message:
+def _forced_block(text: str | None, name: str) -> Block:
+    """A JSON-schema reply as the tool_use the caller asked for. Input None when it is not a JSON object: the caller's
+    schema check (observer, judge) refuses it, so a bad reply is never taken as an answer."""
+    try:
+        args = json.loads(text or "")
+    except ValueError:
+        args = None
+    return Block("tool_use", id=f"forced_{name}", name=name, input=args if isinstance(args, dict) else None)
+
+
+def from_openai_reply(resp, forced: str | None = None) -> Message:
     choice = resp.choices[0] if resp.choices else None
     blocks: list[Block] = []
     if choice is not None:
-        if choice.message.content:
+        calls = [b for tc in (choice.message.tool_calls or []) if (b := _tool_block(tc))]
+        if forced and not calls:
+            blocks.append(_forced_block(choice.message.content, forced))
+        elif choice.message.content:
             blocks.append(Block("text", text=choice.message.content))
-        blocks += [b for tc in (choice.message.tool_calls or []) if (b := _tool_block(tc))]
+        blocks += calls
     u = resp.usage
     if u is None:
         usage = SdkUsage(estimated=True)
     else:
         cached = getattr(getattr(u, "prompt_tokens_details", None), "cached_tokens", 0) or 0
         usage = SdkUsage(u.prompt_tokens or 0, u.completion_tokens or 0, cache_read_input_tokens=cached)
-    return Message(blocks, usage, FINISH.get(choice.finish_reason if choice else None, "end_turn"))
+    stop = FINISH.get(choice.finish_reason if choice else None, "end_turn")
+    return Message(blocks, usage, "tool_use" if forced and stop == "end_turn" else stop)
 
 
 def map_error(e: Exception) -> Exception | None:
@@ -184,7 +220,7 @@ class OpenAICompatSDK:
         req = to_openai_request(kw, self.entry)
         err = None
         try:
-            return from_openai_reply(self._client.chat.completions.create(**req, stream=False))
+            return from_openai_reply(self._client.chat.completions.create(**req, stream=False), forced_tool(kw, self.entry))
         except openai.OpenAIError as e:
             err = map_error(e) or e
         raise err  # outside the except block: the openai error (body, URL) is not left as __context__
@@ -234,7 +270,7 @@ class AsyncOpenAICompatSDK:
         req = to_openai_request(kw, self.entry)
         err = None
         try:
-            return from_openai_reply(await self._client.chat.completions.create(**req, stream=False))
+            return from_openai_reply(await self._client.chat.completions.create(**req, stream=False), forced_tool(kw, self.entry))
         except openai.OpenAIError as e:
             err = map_error(e) or e
         raise err  # outside the except block: the openai error (body, URL) is not left as __context__

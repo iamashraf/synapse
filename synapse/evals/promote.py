@@ -44,7 +44,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--budget", type=int, default=60000)
     p.add_argument("--record-only", action="store_true", help="keep a promote gate on the candidate; a person releases it in the console")
     a = p.parse_args(argv)
-    report, change = promote(ClaudeClient(a.budget), a.agent, a.candidate, held_out=a.held_out == "pass",
+    from synapse.evals.regate import graded_client  # lazy: regate imports this module
+    report, change = promote(graded_client(a.agent, a.budget), a.agent, a.candidate, held_out=a.held_out == "pass",
                              red_team=a.red_team == "pass", record_only=a.record_only)
     print(f"decision: {report.decision}")
     for r in report.reasons:

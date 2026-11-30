@@ -1,0 +1,47 @@
+# Ollama models for the local profile. Read by scripts/ollama_models.sh.
+# One [[model]] block per role, one key per line. Sizes are approximate GB
+# on disk (Ollama library pages, 2026-11-29).
+
+[[model]]
+role = "summariser"
+tag = "qwen3:1.7b"
+tier = "T1"
+size_gb = 1.4
+needs_tools = false
+needs_json = true
+required = true
+escalate = "qwen3:4b"
+notes = "summaries, memory.extract, sentiment. Thinking off."
+
+[[model]]
+role = "escalate-t1"
+tag = "qwen3:4b"
+tier = "T1+"
+size_gb = 2.5
+needs_tools = true
+needs_json = true
+required = false
+escalate = "llama3.1:8b"
+notes = "next step when the 1.7b fails schema checks."
+
+[[model]]
+role = "voice"
+tag = "llama3.1:8b"
+tier = "T2"
+size_gb = 4.9
+needs_tools = true
+needs_json = true
+required = true
+escalate = "gpt-oss:20b"
+notes = "voice agents, guardrail, quality. Non-thinking, so first token stays fast."
+
+[[model]]
+role = "builder"
+tag = "gpt-oss:20b"
+tier = "T3"
+size_gb = 13
+needs_tools = true
+needs_json = true
+required = true
+escalate = ""
+notes = "builder and judge, batch only. Thinking model; use reasoning_effort low."

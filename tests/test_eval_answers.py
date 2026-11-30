@@ -441,6 +441,8 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setattr(eval_gate, name, value)
     monkeypatch.setattr(eval_gate.search, "rank", lambda idx, query, tier, n: [(hit, 1.0)])
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
+    from synapse.evals import regate
+    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: Spy(budget))  # the real path: subject and judge split
     Spy.built = 0
     return SimpleNamespaceEnv(tmp_path)
 

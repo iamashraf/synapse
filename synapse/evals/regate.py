@@ -58,6 +58,14 @@ def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_s
                        judge_sdk if judge_sdk is not None else make_sdk("eval.judge", registry=registry))
 
 
+def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
+    """The client the gates grade with: the subject on the entry callers of `agent` hear (None: the voice role's), the judge
+    on eval.judge's, which is a stronger tier. A plain ClaudeClient would send the subject's turns to the judge's model."""
+    from synapse.providers.roles import subject_for
+    reg = Providers(load_config())
+    return build_client(reg, subject_for(agent, reg.cfg) if agent else reg.resolve("voice").entry_name, budget_tokens)
+
+
 def regate(client: ClaudeClient, agent: str, *, held_out: bool, red_team: bool, root: Path = PROMPTS_ROOT,
            results_dir: Path = RESULTS) -> tuple[GateReport, Change | None]:
     check_names(agent)

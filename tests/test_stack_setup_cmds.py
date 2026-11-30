@@ -270,9 +270,13 @@ def test_recreate_warns_about_an_orphan_container_and_removes_nothing(tmp_path):
 
 def test_the_netns_parser_matches_every_compose_file():
     import yaml
+
+    class Loader(yaml.SafeLoader):  # compose's merge tags (compose.local-models.yaml uses !override)
+        pass
+    Loader.add_constructor("!override", lambda ld, n: ld.construct_sequence(n) if isinstance(n, yaml.SequenceNode) else ld.construct_mapping(n))
     want = set()
     for f in sorted((REPO / "deploy").glob("compose*.yaml")):
-        for name, svc in (yaml.safe_load(f.read_text()).get("services") or {}).items():
+        for name, svc in (yaml.load(f.read_text(), Loader=Loader).get("services") or {}).items():
             if str((svc or {}).get("network_mode", "")).startswith("service:"):
                 want.add((svc["network_mode"].removeprefix("service:"), name))
     assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls")}

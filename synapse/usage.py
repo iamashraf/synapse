@@ -32,6 +32,21 @@ PRICES: dict[str, ModelPrice] = {
 }
 
 
+_CONFIGURED: dict[str, ModelPrice] = {}  # prices from the providers file (factory._register_price): "free" local models
+
+
+def register_price(model: str, price) -> None:
+    """A providers-file price for a model the table above does not list. The table wins; the first registration wins.
+    shortcut: one price per model id per process; two entries with one model id and different prices would need a key per entry."""
+    if model not in PRICES:
+        _CONFIGURED.setdefault(model, ModelPrice(price.input, price.cache_read, price.cache_write, price.output))
+
+
+def price_of(model: str) -> ModelPrice:
+    """Raises KeyError for a model with no row and no configured price: unpriced is not free."""
+    return PRICES[model] if model in PRICES else _CONFIGURED[model]
+
+
 # The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
 # each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
 def _budget() -> float:
@@ -138,7 +153,7 @@ class UsageLedger:
         cost = 0.0
         for name in names:
             for model, c in self._models.get(name, {}).items():
-                p = PRICES[model]
+                p = price_of(model)
                 cost += (c["input"] * p.input + c["cache_read"] * p.cache_read
                          + c["cache_creation"] * p.cache_write + c["output"] * p.output) / 1_000_000
         return cost

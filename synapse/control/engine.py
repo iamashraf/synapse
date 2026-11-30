@@ -15,6 +15,7 @@ from synapse.control.observers import (ObserverModel, Observation, QualityOut, r
                                        run_sentiment)
 from synapse.control.supervisor import CallWatch, Conflict, Intervention, ask_supervisor, decide_guard, decide_mood
 from synapse.guard import mask_display
+from synapse.providers.registry import span_tags
 from synapse.tracing import call_attributes
 
 from synapse.usage import UsageLedger, log_usage_summary
@@ -86,7 +87,8 @@ class Engine:
         """One generation span per observer call: tokens and the agent name, never text."""
         span = self.tracer.start_span(f"observer.{name}", context=extract(job.carrier), attributes={
             **call_attributes(job.call_id, name), "langfuse.observation.type": "generation",
-            "gen_ai.operation.name": "chat", "gen_ai.request.model": self.model.model})
+            "gen_ai.operation.name": "chat", "gen_ai.request.model": self.model.model,
+            **span_tags(getattr(getattr(self.model, "_sdk", None), "resolved", None))})
         try:
             obs = await coro
             u = obs.usage

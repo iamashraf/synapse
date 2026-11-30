@@ -24,17 +24,18 @@ class LedgerModel(ObserverModel):
         super().__init__(*a, **kw)
         self.ledger, self.cap_usd = ledger, cap_usd
 
-    async def ask(self, observer, *a, **kw) -> Observation:
+    async def _attempt(self, sdk, model, observer, *a, **kw) -> Observation:
+        """Each model call, an escalated one too, is checked against the cap and booked under its own model."""
         try:
             over = self.ledger.cost_usd("observer") >= self.cap_usd
         except KeyError:
             over = True  # an unpriced model is not free
         if over:
             return Observation(observer, error="SpendCap")
-        obs = await super().ask(observer, *a, **kw)
+        obs = await super()._attempt(sdk, model, observer, *a, **kw)
         u = obs.usage
         self.ledger.record("observer", input=u.input_tokens, cache_read=u.cache_read_tokens,
-                           cache_creation=u.cache_creation_tokens, output=u.output_tokens, model=self.model)
+                           cache_creation=u.cache_creation_tokens, output=u.output_tokens, model=model)
         return obs
 
 

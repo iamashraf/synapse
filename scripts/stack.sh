@@ -6,6 +6,14 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
+# SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
+case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac
+if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
+  # the agent's speech-to-text checks Whisper's certificate for host.containers.internal, which model-relay is not
+  [ "${STACK_MTLS:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local does not run with STACK_MTLS=1 yet (docs/local-models.md); nothing started" >&2; exit 1; }
+  [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local mounts no ant login: unset STUDIO_USE_ANT_LOGIN; nothing started" >&2; exit 1; }
+  export SYNAPSE_MODEL_PROFILE  # the host's own provider check reads the local file too
+fi
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
@@ -40,6 +48,8 @@ compose() {
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
+  # first here, so it is the last file: the local model profile's network and mount changes win over every other overlay
+  [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.local-models.yaml" "$@"
   # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
   [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"
   case " $* " in *" otel-collector "* | *" jaeger "* | *" --profile otel "*) otel_gate ;; esac
@@ -67,6 +77,7 @@ connectors_line() {
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit }"
+[ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && SERVICES="$SERVICES model-relay"
 PKI_PIDFILE="$OUT/pki-watch.pid"
 
 # mTLS (STACK_MTLS=1 only): issue short-lived certificates from the local CA, check them, keep a renewer running.
@@ -861,7 +872,8 @@ recreate() {
     $([ "${STACK_MTLS:-0}" = 1 ] && echo compose.mtls.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
-    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml); do
+    $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml) \
+    $([ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && echo compose.local-models.yaml); do
     layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
   done
   known=" livekit-tls langfuse-tls$layered"

@@ -22,6 +22,7 @@ from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
 from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
+from synapse.providers.registry import span_tags
 from synapse import otel
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
 from synapse.workers.providers_wiring import check_providers, require_ok
@@ -805,8 +806,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
     # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
     with tracer.start_as_current_span("summarise", attributes={
             "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-            "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
-            "synapse.provider": sdk.resolved.entry_name},
+            "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model, **span_tags(sdk.resolved)},
             record_exception=False, set_status_on_exception=False) as span:
         started = time.perf_counter()
         try:

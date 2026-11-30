@@ -48,7 +48,9 @@ def _builtin(entry: ProviderEntry) -> dict:
 
 def effective(entry: ProviderEntry) -> Capabilities:
     declared = entry.capabilities.model_dump(exclude_none=True)
-    return Capabilities(**{**_builtin(entry), **declared})
+    # a forced tool sent another way (see ProviderEntry.forced_tool_via) counts; an openai-compatible entry still needs its probe
+    emulated = {"forced_tool": True} if entry.forced_tool_via != "tool_choice" else {}
+    return Capabilities(**{**_builtin(entry), **declared, **emulated})
 
 
 def config_hash(entry: ProviderEntry) -> str:

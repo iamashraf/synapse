@@ -386,3 +386,13 @@ def test_callstate_builds_the_snapshot_from_its_environment(w, monkeypatch):
     assert r.status_code == 200, r.text
     rows = [json.loads(x) for x in (w.tmp / "audit.jsonl").read_text().splitlines()]
     assert any(x["action"] == "studio_store" and x["outcome"] == "loaded" for x in rows)
+
+
+def test_adoption_and_configuration_are_logged_without_secrets(w, caplog):
+    caplog.set_level("INFO", logger="synapse.callstate.studiosnap")
+    StudioSnapshot.from_env({}, prompts_root=PROMPTS_ROOT, audit=lambda *r: None)
+    assert "STUDIO_PUBLISHED unset, STUDIO_BUNDLE_KEY_DIR unset" in caplog.text
+    w.live_flow()
+    w.live_binding()
+    w.callstate()
+    assert "studio bundle loaded: seq" in caplog.text and str(w.keys) not in caplog.text

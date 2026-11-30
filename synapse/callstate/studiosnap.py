@@ -7,6 +7,7 @@ serving and is audited once per change; a failure whose verified manifest or KIL
 at once. With no studio configured, no bundle yet or no verified bundle, every studio query answers "not a studio line" and
 call-state serves flows/ alone: a studio fault can never take a flows/ line down."""
 import json
+import logging
 import os
 import threading
 import time
@@ -56,6 +57,8 @@ class Index:
     numbers: dict[str, str]
     bundle: bundle.VerifiedBundle
 
+log = logging.getLogger(__name__)
+
 
 def index(vb: bundle.VerifiedBundle) -> Index:
     out, numbers = {}, {}
@@ -102,6 +105,7 @@ class StudioSnapshot:
             raise ValueError("STUDIO_PUBLISHED and STUDIO_BUNDLE_KEY_DIR go together")
         if keys and env.get("AUDIT_KEY_DIR") and Path(keys).resolve() == Path(env["AUDIT_KEY_DIR"]).resolve():
             raise ValueError("the studio bundle key ring must not be the audit key ring")
+        log.info("studio bundle: STUDIO_PUBLISHED %s, STUDIO_BUNDLE_KEY_DIR %s", "set" if root else "unset", "set" if keys else "unset")
         return cls(Path(root) if root else None, Path(keys) if keys else None, **kw)
 
     def _stamp_now(self) -> tuple:
@@ -159,6 +163,7 @@ class StudioSnapshot:
         self.kill = vb.kill
         self.index = None if vb.kill else new
         self._loaded_at = self._clock()
+        log.info("studio bundle loaded: seq %s, %d lines%s", vb.manifest.seq, len(new.lines), " (kill)" if vb.kill else "")
         self._audit("studio_store", "loaded", f"seq {vb.manifest.seq}" + (" kill" if vb.kill else ""))
 
     def _lines(self) -> dict:

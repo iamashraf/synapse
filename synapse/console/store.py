@@ -6,7 +6,7 @@ from pathlib import Path
 
 USERS = """CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),
+  role TEXT NOT NULL CHECK(role IN ('agent','supervisor','flow_designer','admin','superuser')),
   pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
   must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE,
   roles TEXT NOT NULL DEFAULT '', demo INTEGER NOT NULL DEFAULT 0);  -- `role` is the highest of `roles` (comma list, highest first)
@@ -64,7 +64,7 @@ def tx(path: Path):
             raise
 
 
-PREFIX = {"superuser": "su", "admin": "adm", "supervisor": "sup", "agent": "agent"}
+PREFIX = {"superuser": "su", "admin": "adm", "flow_designer": "fd", "supervisor": "sup", "agent": "agent"}
 
 
 def next_staff_id(c, role: str) -> str:
@@ -88,6 +88,23 @@ def _migrate(c) -> None:
     c.execute("COMMIT")
 
 
+def _widen_role_check(c) -> None:
+    """A users table whose role CHECK predates flow_designer is rebuilt once: every row and column kept as it was
+    (ids, staff ids, hashes, sessions untouched). SQLite cannot alter a CHECK in place."""
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        if "'flow_designer'" not in c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()[0]:
+            cols = ", ".join(r[1] for r in c.execute("PRAGMA table_info(users)"))
+            c.execute("ALTER TABLE users RENAME TO users_old")
+            c.execute(USERS.replace("IF NOT EXISTS ", ""))
+            c.execute(f"INSERT INTO users({cols}) SELECT {cols} FROM users_old")
+            c.execute("DROP TABLE users_old")
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+
+
 def init(data_dir: Path) -> Path:
     data_dir = Path(data_dir)
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -104,4 +121,5 @@ def init(data_dir: Path) -> Path:
                                 ("tools", "canary_share", "INTEGER NOT NULL DEFAULT 0"), ("tools", "canary_calls", "TEXT NOT NULL DEFAULT '[]'")):
             if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):  # an older data dir
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        _widen_role_check(c)  # after the ALTERs, so every column the new table has is there to copy
     return path

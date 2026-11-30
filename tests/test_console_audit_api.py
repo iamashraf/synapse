@@ -35,17 +35,17 @@ def test_gating_per_role(tmp_path):  # mutants: audit.read granted to supervisor
     for path in ("/api/audit", "/api/audit/verify"):
         assert e.sup.get(path).status_code == 200
         assert client(e, "superuser").get(path).status_code == 200
-        assert e.admin.get(path).status_code == 403 and e.agent.get(path).status_code == 403
+        assert e.admin.get(path).status_code == 200 and e.agent.get(path).status_code == 403  # admin: ADR 0157
         anon = TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False)
         assert anon.get(path).status_code == 401
     held = {r for r, p in ROLE_PERMISSIONS.items() if "audit.read" in p}
-    assert held == {"supervisor", "superuser"}
+    assert held == {"supervisor", "admin", "superuser"}
 
 
-def test_nav_row_only_for_supervisor_and_superuser():  # mutant: nav row with roles None for a role lacking the permission
-    for role in ("agent", "admin"):
+def test_nav_row_only_for_supervisor_admin_and_superuser():  # mutant: nav row with roles None for a role lacking the permission
+    for role in ("agent", "flow_designer"):
         assert "/audit" not in [n["path"] for n in authz.nav(role)]
-    for role in ("supervisor", "superuser"):
+    for role in ("supervisor", "admin", "superuser"):
         assert "/audit" in [n["path"] for n in authz.nav(role)]
     assert [n for n in NAV if n[5] == "/audit"][0][4] == "audit.read"
 

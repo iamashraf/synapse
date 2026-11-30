@@ -28,7 +28,8 @@ from .users import ROLES, LastSuperuser, Users
 HERE = Path(__file__).parent
 OPENAPI_PATH = HERE / "web" / "src" / "api" / "openapi.json"
 NAV_FIXTURE_PATH = HERE / "web" / "src" / "api" / "nav-by-roles.json"
-NAV_COMBOS = (("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent"))
+NAV_COMBOS = (("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent"),
+              ("flow_designer",), ("flow_designer", "supervisor"))
 LOOPBACK = "127.0.0.1"
 # 0.0.0.0 exists only because a container's published port reaches the container's own address. The host side of
 # the publish stays 127.0.0.1:8900 (compose); the exact-Host and Origin checks still refuse any other name.

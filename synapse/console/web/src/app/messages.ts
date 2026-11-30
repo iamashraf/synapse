@@ -10,10 +10,11 @@ export const messages = {
   signOut: 'Sign out',
   yourRoles: 'Your roles',
   yourRolesNote: 'One sign-in and one combined view. You never switch roles.',
-  roleLabels: { admin: 'Admin', supervisor: 'Supervisor', agent: 'Agent', superuser: 'Superuser' },
+  roleLabels: { admin: 'Admin', flow_designer: 'Flow designer', supervisor: 'Supervisor', agent: 'Agent', superuser: 'Superuser' },
   roleAdds: {
     admin: 'Set up flows, specialist agents, tools, policies and phone numbers. Manage supervisors and agents.',
     supervisor: 'Monitor live calls, the queue and alerts. Listen to any call. Whisper and join calls with a person. Take over a call from the person on it. Manage your team.',
+    flow_designer: 'Build, test and publish workflows, flows, tools and phone number bindings. No people or calls.',
     agent: 'Take calls on your desk and see your own call history.',
     superuser: 'Manage administrators and people. Read the audit log.',
   },

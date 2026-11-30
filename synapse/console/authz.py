@@ -46,8 +46,8 @@ def authorize(subject: User | None, action: str, resource: dict | None = None) -
     return Decision(True, "role_allows")
 
 
-CREATES = {"superuser": "admin", "admin": "supervisor", "supervisor": "agent"}  # who creates which role (one each)
-CONTROLS = {"superuser": ("admin",), "admin": ("supervisor",), "supervisor": ("agent",)}  # disable / enable (no role resets another user's password)
+CREATES = {"superuser": ("admin",), "admin": ("supervisor", "flow_designer"), "supervisor": ("agent",)}  # flow_designer creates nobody
+CONTROLS = CREATES  # disable / enable (no role resets another user's password)
 
 
 def highest(roles) -> str:
@@ -55,8 +55,8 @@ def highest(roles) -> str:
 
 
 def can_create(actor_roles, roles) -> bool:
-    """The creator's highest role decides: the person's highest role must be the one directly below."""
-    return CREATES.get(highest(actor_roles)) == highest(roles)
+    """The creator's highest role decides: the person's highest role must be one directly below."""
+    return highest(roles) in CREATES.get(highest(actor_roles), ())
 
 
 def controls(actor_roles, target_roles) -> bool:

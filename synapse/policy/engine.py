@@ -43,7 +43,7 @@ def _mismatch(rule: Rule, s: Subject) -> int | None:
         return 1
     if rule.audiences and s.audience not in rule.audiences:
         return 2
-    if rule.roles and s.role not in rule.roles:
+    if rule.roles and s.role not in rule.roles and not s.roles & rule.roles:
         return 3
     return None
 

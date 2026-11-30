@@ -83,14 +83,56 @@ def test_migration_from_an_old_schema_file(tmp_path):
     assert users.add_user("a3", PW, "agent").staff_id == "agent-0003"
 
 
+# the users table as it was before flow_designer: roles and demo columns, CHECK without flow_designer (ADR 0157)
+PRE_FD = """CREATE TABLE users(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),
+  pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE,
+  roles TEXT NOT NULL DEFAULT '', demo INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE counters(prefix TEXT PRIMARY KEY, n INTEGER NOT NULL);
+INSERT INTO counters VALUES('su',1),('adm',1),('sup',1),('agent',3);"""
+
+
+@pytest.mark.parametrize("demo", [True, False], ids=["demo-column", "no-demo-column"])
+def test_migration_adds_flow_designer_to_an_existing_db_and_keeps_every_row(tmp_path, demo):
+    d = tmp_path / "d"
+    d.mkdir(mode=0o700)
+    c = sqlite3.connect(d / "console.sqlite3")
+    c.executescript(PRE_FD if demo else PRE_FD.replace(", demo INTEGER NOT NULL DEFAULT 0", ""))
+    rows = [(1, "root", "superuser", "h1", 0, 1.0, 1, "su-0001", "superuser"),
+            (2, "both", "admin", "h2", 0, 2.0, 0, "adm-0001", "admin,supervisor"),
+            (3, "gone", "agent", "", 1, 3.0, 0, "agent-0003", "agent")]
+    c.executemany("INSERT INTO users(id, name, role, pwhash, disabled, created_at, must_change_password, staff_id, roles)"
+                  " VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    c.execute("CREATE TABLE sessions(id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL)")
+    c.execute("INSERT INTO sessions VALUES('s', 2, 'c', 1.0, 1.0)")
+    c.commit(); c.close()
+    for _ in range(2):  # idempotent
+        users = Users(init(d))
+    cols = "id, name, role, pwhash, disabled, created_at, must_change_password, staff_id, roles"
+    assert users.raw(f"SELECT {cols} FROM users ORDER BY id") == rows  # ids, staff ids, hashes, status: unchanged
+    assert users.raw("SELECT * FROM counters ORDER BY prefix") == [("adm", 1), ("agent", 3), ("su", 1), ("sup", 1)]
+    assert users.raw("SELECT user_id FROM sessions") == [(2,)]  # a signed-in user stays signed in
+    assert users.add_user("dee", PW, "flow_designer").staff_id == "fd-0001"  # the CHECK no longer blocks it
+    assert users.add_user("dana", PW, "", roles=("supervisor", "flow_designer")).roles == ("flow_designer", "supervisor")
+    with pytest.raises(sqlite3.IntegrityError):  # the CHECK is still there for anything else
+        users.raw("UPDATE users SET role='root' WHERE name='dee'")
+
+
 def test_hierarchy_table():
-    R = ("superuser", "admin", "supervisor", "agent")
-    creates = {("superuser", "admin"), ("admin", "supervisor"), ("supervisor", "agent")}
+    R = ("superuser", "admin", "flow_designer", "supervisor", "agent")
+    creates = {("superuser", "admin"), ("admin", "supervisor"), ("admin", "flow_designer"), ("supervisor", "agent")}
     controls = creates
     for a in R:
         for t in R:
             assert authz.can_create(a, t) == ((a, t) in creates)
             assert authz.controls(a, t) == ((a, t) in controls)
+    # a stacked supervisor + flow designer is the admin's to create and control, never a supervisor's
+    fd_sup = ("supervisor", "flow_designer")
+    assert authz.can_create("admin", fd_sup) and authz.controls("admin", fd_sup)
+    assert not authz.can_create("supervisor", fd_sup) and not authz.controls("supervisor", fd_sup)
+    assert not any(authz.can_create("flow_designer", t) or authz.controls("flow_designer", t) for t in R)  # creates nobody
 
 
 def test_several_roles_highest_is_the_role_and_the_staff_prefix(users):
@@ -121,11 +163,11 @@ def test_migration_gives_roles_equal_to_role(tmp_path):
 
 
 def test_permissions_are_the_union_and_admins_have_no_calls():
-    for r in ("admin", "superuser"):
+    for r in ("admin", "superuser", "flow_designer"):
         assert not {"calls.read", "calls.watch"} & set(authz.permissions(r))
     union = set(authz.permissions(["admin", "supervisor"]))
     assert {"calls.read", "calls.watch", "flows.publish"} <= union
-    assert [n["id"] for n in authz.nav(["admin"])] == ["overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "workflows", "users"]
+    assert [n["id"] for n in authz.nav(["admin"])] == ["audit", "overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "workflows", "privacy", "users"]
     # admin-only pages must not reach a supervisor through the union
     assert not {"policies", "tools", "settings", "builder", "overview"} & {n["id"] for n in authz.nav(["supervisor"])}
     assert "calls" in [n["id"] for n in authz.nav(["admin", "supervisor"])]

@@ -3574,6 +3574,7 @@
             "enum": [
               "superuser",
               "admin",
+              "flow_designer",
               "supervisor",
               "agent"
             ],
@@ -3585,6 +3586,7 @@
               "enum": [
                 "superuser",
                 "admin",
+                "flow_designer",
                 "supervisor",
                 "agent"
               ],

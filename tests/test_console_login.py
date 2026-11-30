@@ -103,7 +103,7 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["agents", "builder", "documents", "flows", "lines", "overview", "policies", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin
+    "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin; audit and privacy: ADR 0157
     "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
     "agent": ["approvals", "desk", "mycalls"],
 }
@@ -116,7 +116,7 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents", "customers": "/customers/locks"}.get(i["id"], "/" + i["id"])
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls", "answers": "/knowledge/answers", "documents": "/knowledge/documents", "customers": "/customers/locks", "privacy": "/admin/privacy"}.get(i["id"], "/" + i["id"])
     assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 

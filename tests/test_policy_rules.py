@@ -86,7 +86,7 @@ def test_no_credential_is_denied_everywhere_it_matters():
 
 def test_subject_has_only_the_listed_fields():
     assert {f.name for f in dataclasses.fields(Subject)} == {
-        "identity", "listener", "audience", "bound_call", "user", "role", "team", "stepup_at"}
+        "identity", "listener", "audience", "bound_call", "user", "role", "team", "stepup_at", "roles"}
 
 
 def test_a_subject_with_a_valid_credential_for_no_call_is_refused():

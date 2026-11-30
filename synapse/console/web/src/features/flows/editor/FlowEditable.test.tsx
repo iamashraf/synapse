@@ -34,7 +34,7 @@ describe('flow editing', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    expect(screen.getAllByText('View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('View only. Editing flows needs a flow designer, an administrator or a superuser.').length).toBeGreaterThan(0);
   });
 
   it('tells a supervisor on an older version, in a strip on the canvas, that they can look and why not change', async () => {
@@ -376,7 +376,7 @@ describe('flow editing', () => {
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'Text' }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator or a superuser.').length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs a flow designer, an administrator or a superuser.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });

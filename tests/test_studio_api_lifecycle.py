@@ -140,7 +140,7 @@ def test_machine_identities_are_refused_on_every_staff_route(env, route, peer):
 
 READ = {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"}
 ALLOWED = {"studio.read": READ, "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-           "studio.activate": {"admin"}, "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor"}, "studio.rollback": {"admin"}, "studio.retire": {"admin"},
+           "studio.activate": {"admin", "studio_designer"}, "studio.approve": {"admin"}, "studio.reject": {"admin", "studio_designer", "supervisor"}, "studio.rollback": {"admin", "studio_designer"}, "studio.retire": {"admin"},
            "studio.disable": {"admin", "supervisor"}, "studio.kill_switch": {"admin"}}
 ROLES = ("admin", "studio_designer", "supervisor", "auditor", "operator", "engineer", "knowledge_reviewer", "agent")
 DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[r.action]]
@@ -167,7 +167,7 @@ def test_the_designer_works_on_their_own_draft_only(env):
     assert env.gate("v001", user="eve", role="studio_designer").status_code == 403
     assert env.gate("v001", user="dee", role="studio_designer").status_code == 200
     assert env.promote("v001", "test", user="dee", role="studio_designer").status_code == 200
-    assert shaped(env.promote("v001", "live", user="dee", role="studio_designer"), 403)["reason"] == "role not allowed"
+    assert env.promote("v001", "live", user="dee", role="studio_designer").status_code == 200  # the designer publishes (ADR 0157)
 
 
 def test_the_supervisor_may_disable_only(env):
@@ -570,7 +570,7 @@ def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note
     assert shaped(reject(stepup=None), 403)["reason"] == "step-up required"
     shaped(reject(sha="0" * 64), 412, "stale_hash")
     assert shaped(reject(body={"reason_code": "free_text_x"}), 403)["reason"] == "reason code not allowed"
-    shaped(reject(role="studio_designer"), 403)
+    shaped(reject(role="agent"), 403)  # the designer may discard now (ADR 0157); an agent may not
     assert env.store.get_version("guardrail", "g_one", v).state == "candidate"
     r = reject()
     assert r.status_code == 200 and r.json()["state"] == "rejected"

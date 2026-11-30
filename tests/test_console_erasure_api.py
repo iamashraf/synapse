@@ -48,15 +48,15 @@ def post(c, body=None, headers=True):
 def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervisor/agent; route left unguarded
     e = world(tmp_path)
     for path in ("/api/admin/erasure/summary",):
-        assert e.su.get(path).status_code == 200
-        assert all(c.get(path).status_code == 403 for c in (e.admin, e.sup, e.agent))
+        assert e.su.get(path).status_code == 200 and e.admin.get(path).status_code == 200  # admin holds every superuser power (ADR 0157)
+        assert all(c.get(path).status_code == 403 for c in (e.sup, e.agent))
         assert TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False).get(path).status_code == 401
-    assert post(e.su).status_code == 200
-    assert all(post(c).status_code == 403 for c in (e.admin, e.sup, e.agent))
+    assert post(e.su).status_code == 200 and post(e.admin).status_code == 200
+    assert all(post(c).status_code == 403 for c in (e.sup, e.agent))
     anon = TestClient(e.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
     assert anon.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True, "confirm_customer_id": CID}).status_code == 401
-    assert [r for r, p in ROLE_PERMISSIONS.items() if "erasure.run" in p] == ["superuser"]
-    assert e.cs.forgot == [CID]  # only the superuser's call reached call-state
+    assert [r for r, p in ROLE_PERMISSIONS.items() if "erasure.run" in p] == ["admin", "superuser"]
+    assert e.cs.forgot == [CID, CID]  # only the superuser's and the admin's calls reached call-state
 
 
 def test_csrf_required(tmp_path):  # mutant: CSRF check skipped
@@ -133,10 +133,10 @@ def test_summary_counts_only(tmp_path):  # mutant: upstream dict passed through
     assert e.su.get("/api/admin/erasure/summary").status_code == 503
 
 
-def test_nav_only_for_superuser():  # mutant: nav roles widened / permission given to admin
-    for role in ("agent", "supervisor", "admin"):
+def test_nav_only_for_superuser_and_admin():  # mutant: nav roles widened; admin holds every superuser power (ADR 0157)
+    for role in ("agent", "supervisor", "flow_designer"):
         assert "/admin/privacy" not in [n["path"] for n in authz.nav(role)]
-    assert "/admin/privacy" in [n["path"] for n in authz.nav("superuser")]
+    assert all("/admin/privacy" in [n["path"] for n in authz.nav(r)] for r in ("superuser", "admin"))
 
 
 def test_typed_mismatch_error_is_uniform_and_echoes_nothing(tmp_path):

@@ -181,3 +181,61 @@ def test_the_takeover_row_is_never_an_approval_anyone_can_decide(cs):
     ann = con(app, "ann", "agent")
     assert ann.get("/staff/approvals").json()["approvals"] == []
     assert ann.post(f"/staff/approvals/{rid}/claim", json={"version": version}).status_code == 403
+
+
+def test_a_take_over_on_a_review_step_leaves_the_step_on_its_rejected_edge(tmp_path, monkeypatch):
+    import os
+
+    from fastapi.testclient import TestClient
+
+    from review_flow_fixtures import review_flows
+    from synapse.callstate.app import create_app
+    from test_callstate_staff_wiring import ORIGIN, STAFF, Clock
+    from test_review_step import _at_review
+    from test_reviews import Room
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    monkeypatch.delenv("REVIEW_RULES_FILE", raising=False)
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    os.chmod(f, 0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    app = create_app(dispatcher=Room(), audit_path=str(tmp_path / "audit.jsonl"), clock=Clock(), flows_root=review_flows(tmp_path))
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    call, rid = _at_review(app, c)
+    assert step(app, call) == "order_review"
+    assert take(app, call["call_id"]).status_code == 200
+    assert step(app, call) == "replace" and review(c, call, rid)["state"] == "superseded"
+
+
+def test_a_chat_call_with_no_person_is_taken_with_its_history_and_no_token(cs):
+    app, c = cs
+    cid = c.post("/calls", json={"channel": "chat"}).json()["call_id"]
+    r = take(app, cid)
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert (b["kind"], b["token"], b["state"]) == ("chat", None, "live") and "history" in b
+    e = app.state.escalation.store.open_escalation_of(cid)
+    assert e.kind == "chat" and e.media_lost_since is None  # a chat taker keeps the call by beating
+
+
+def test_the_taker_is_a_handler_of_the_call_for_separation_of_duties(cs):
+    app, c = cs
+    call = at_replace(app, c)
+    take(app, call["call_id"])
+    assert app.state.escalation.store.handlers_of(call["call_id"]) == ["sue"]
+
+
+def test_a_claim_whose_taker_lost_the_call_does_not_block_the_next_supervisor(cs):
+    app, c = cs
+    call = at_replace(app, c)
+    cid = call["call_id"]
+    take(app, cid, "sue")
+    eng = app.state.escalation
+    clock = eng.clock
+    eng.clock = lambda: clock() + 21  # sue never joined: R13 hands the call back, with no call-state mutate yet
+    try:
+        eng.tick()
+    finally:
+        eng.clock = clock
+    assert take(app, cid, "tom").status_code == 200  # inside sue's lease, but sue no longer holds the call
+    assert eng.store.open_escalation_of(cid).owner == "tom"

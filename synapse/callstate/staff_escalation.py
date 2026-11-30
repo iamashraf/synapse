@@ -685,7 +685,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                             kind = "chat" if call.get("channel") == "chat" else "voice"
                             m = eng.take_over(call_id, user, display_name=body.display_name, team=body.team,  # R14, or R21 with no person
                                               ai=(call["record"].active, kind, person_note(call, "supervisor")) if pre is None else None)
-                            if hitl.take(ctx.store.conn, call_id, user.lower(), ctx.wall()) is None:
+                            if hitl.take(ctx.store.conn, call_id, user.lower(), ctx.wall(), owner=pre.owner.lower() if pre and pre.owner else None) is None:
                                 raise _Claimed()  # not an HTTP refusal: the whole transaction, the move included, rolls back
                             if taken is not None:
                                 taken(call)  # the assistant's pending action is dropped with the move

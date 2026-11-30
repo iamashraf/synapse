@@ -189,13 +189,14 @@ def _insert(conn, call_id, kind, tool, card_id, args, user, now, lease_s, state)
     return get(conn, rid)
 
 
-def take(conn, call_id: str, user: str, now: float) -> dict | None:
-    """The take-over claim: a new row, or the call's open one re-claimed once its holder's lease has lapsed (or by the holder).
+def take(conn, call_id: str, user: str, now: float, owner: str | None = None) -> dict | None:
+    """The take-over claim: a new row, or the call's open one re-claimed once its holder's lease has lapsed, by the holder, or when
+    the holder no longer owns the call (`owner`: who holds the live escalation now; a lost room hands back without a mutate).
     None: another person took this call less than TAKEOVER_LEASE_S ago. A compare-and-set, so of two at once one wins."""
     rev = open_for(conn, call_id, "takeover")
     if rev is None:
         return _insert(conn, call_id, "takeover", "takeover", None, {}, user, now, TAKEOVER_LEASE_S, "claimed")
-    if rev["claimed_by"] != user and (rev["lease_until"] or 0) > now:
+    if rev["claimed_by"] not in (user, None) and rev["claimed_by"] == owner and (rev["lease_until"] or 0) > now:
         return None
     cur = conn.execute("UPDATE hitl_reviews SET claimed_by=?, lease_until=?, version=version+1 WHERE id=? AND version=?",
                        (user, now + rev["lease_s"], rev["id"], rev["version"]))

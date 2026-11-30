@@ -1286,7 +1286,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def taken_from_ai(call):
         """A take-over: a confirmation the assistant was waiting on ends (its `failed` edge) and the pending action is dropped,
         so a yes given now can never run it. An open review is then superseded by the invariant. Caller holds the lock."""
-        flow_abandon(call, "failed")
+        part = call.get("flow")
+        if part is not None and flowstate.step_of(part).type == "review":
+            release(call, "rejected")  # a review step leaves on its own `rejected` edge, back to the agent step
+        else:
+            flow_abandon(call, "failed")
         call["pending"], call["record"].pending = None, []
 
     FIXABLE = {"freeze_card": ("card",), "order_card": ("card",)}  # pending action -> the fields a person may correct

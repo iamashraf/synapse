@@ -7153,6 +7153,22 @@
         "summary": "Studio Post Blocks Kind Name Versions V Promote Test"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/reject": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_reject_api_studio_blocks__kind___name__versions__v__reject_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Reject"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions/{v}/retire": {
       "post": {
         "operationId": "studio_post_blocks_kind_name_versions_v_retire_api_studio_blocks__kind___name__versions__v__retire_post",

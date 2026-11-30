@@ -173,6 +173,10 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
         run: async () => { await request(studioEndpoints.approve, { params, headers: ifMatch(v.sha256) }); return done.approve(label); },
       });
     }
+    add(a.reject, candidate ? undefined : b.notCandidate, {
+      title: c.reject(label), consequence: c.rejectBody(label), confirmLabel: a.reject, danger: true, withReason: true,
+      run: async (reason) => { await request(studioEndpoints.reject, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.reject(label); },
+    }, true);
     add(a.promoteLive, !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : needsApproval ? b.approvalFirst : undefined), {
       title: c.promoteLive(label), consequence: c.promoteLiveBody(label, liveNow), confirmLabel: a.promoteLive,
       run: async () => { await request(studioEndpoints.promoteLive, { params, headers }); return done.promoteLive(label); },

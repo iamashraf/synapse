@@ -98,7 +98,7 @@ describe('workflow detail: roles', () => {
     const user = userEvent.setup();
     await open();
     const m = await menu(user, 'v2');
-    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Promote to live', 'Roll back to this', 'Retire', 'Disable']);
+    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Reject', 'Promote to live', 'Roll back to this', 'Retire', 'Disable']);
     const blocked = (label: string) => within(m).getByRole('menuitem', { name: label }).getAttribute('aria-disabled') === 'true';
     expect([blocked('Run gate'), blocked('Promote to test'), blocked('Promote to live'), blocked('Retire'), blocked('Disable')]).toEqual([false, true, false, true, true]);
     expect(within(m).getByText('Already in test')).toBeTruthy();
@@ -285,6 +285,21 @@ describe('workflow detail: a high-risk change needs a second admin', () => {
     const m = await menu(user, 'v2');
     expect(within(m).getByRole('menuitem', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
     expect(within(m).getByText(/You wrote part of this change/)).toBeTruthy();
+  });
+
+  it('lets a second admin reject a candidate with a reason code, after the password for that one request', async () => {
+    const user = userEvent.setup();
+    await open(FREEZE);
+    await choose(user, 'v1', 'Reject');
+    const dialog = await screen.findByRole('dialog', { name: 'Reject v1?' });
+    await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'wording');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await stepUp(user);
+    expect(await screen.findByText('v1 is rejected.')).toBeTruthy();
+    const calls = posts('/versions/v001/reject');
+    expect(calls.map((c) => c.body)).toEqual([{ reason_code: 'wording' }, { reason_code: 'wording' }]);
+    expect(calls.map((c) => c.headers['If-Match'])).toEqual([`"${sha(1)}"`, `"${sha(1)}"`]);
+    await waitFor(() => { expect(within(screen.getByTestId('wf-version-v001')).getByText('Rejected')).toBeTruthy(); });
   });
 
   it('shows no Approve step for a low-risk change', async () => {

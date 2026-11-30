@@ -40,6 +40,11 @@ class ReasonBody(Strict):
     reason_code: str = Field(max_length=40)  # the policy holds the list (reason_code_valid)
 
 
+class RejectBody(Strict):
+    reason_code: str = Field(max_length=40)  # the policy holds the list (reason_code_valid)
+    note: str = Field(default="", max_length=200)  # one short line; ops masks it before it is stored
+
+
 class KillBody(Strict):
     on: bool
     reason_code: str = Field(max_length=40)
@@ -398,6 +403,16 @@ def lc_approve(call):
     return _reply(_version_view(v) | {"approval": call.studio.approval(v, call.subject.user)})
 
 
+def lc_reject(call):
+    """A second admin turns a candidate down, bound to its sha (If-Match) like approve; needs a step-up (P54R)."""
+    v = _version_call(call, {"reason_code": call.body.reason_code})
+    if require_if_match(call.request, kind="sha") != v.sha256:
+        raise ApiError(412, "stale_hash")
+    out = _studio(lambda: call.studio.reject(v.kind, v.name, v.version, reason_code=call.body.reason_code,
+                                             note=call.body.note, subject=_actor(call)))
+    return _reply(_version_view(out))
+
+
 def lc_retire(call):
     v = _version_call(call, {"reason_code": call.body.reason_code})
     sha = require_if_match(call.request, kind="sha")
@@ -431,5 +446,5 @@ def lc_kill_put(call):
 
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
-    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_rollback, lc_retire, lc_disable, lc_impact,
+    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
     lc_history, lc_kill_get, lc_kill_put)}

@@ -3,6 +3,7 @@ import itertools
 
 import pytest
 
+from synapse.studio import lifecycle
 from synapse.studio.lifecycle import ALLOWED, OPS, can, risk_of
 from synapse.studio.store import KINDS, STATES
 
@@ -44,8 +45,8 @@ def test_risk_new_agent_is_r1():
     assert risk_of("agent", None, AGENT) == "R1"
 
 
-def test_risk_new_flow_is_r1():
-    assert risk_of("flow", None, FLOW) == "R1"
+def test_risk_new_flow_is_r0():  # owner 2026-11-29: flows are deterministic and tested, one admin
+    assert risk_of("flow", None, FLOW) == "R0"
 
 
 def test_risk_wording_only_is_r0():
@@ -96,10 +97,38 @@ def test_risk_policy_removal_is_r1_addition_is_r0():
     assert risk_of("policy", POL, mod(POL, title="n", constraints=list(reversed(c)))) == "R0"
 
 
-def test_risk_flow_change_is_r1():
-    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R1"
-    assert risk_of("flow", FLOW, mod(FLOW, steps=[{"id": "s1"}, {"id": "s2"}])) == "R1"
-    assert risk_of("flow", FLOW, mod(FLOW, locks={"a": "h2"})) == "R1"
+def test_risk_flow_change_is_r0():
+    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, steps=[{"id": "s1"}, {"id": "s2"}])) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, locks={"a": "h2"})) == "R0"
+
+
+def test_the_table_decides_and_an_edit_applies_without_code_changes(tmp_path, monkeypatch):
+    t = tmp_path / "t.json"
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    t.write_text('{"flow.new": "R1", "flow.edit": "R0", "agent.new": "R0"}')
+    assert risk_of("flow", None, FLOW) == "R1" and risk_of("agent", None, AGENT) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R0"
+    assert risk_of("guardrail", GUARD, mod(GUARD, screen="standard")) == "R1"  # a missing key is R1
+    assert risk_of("guardrail", GUARD, mod(GUARD, title="n")) == "R0"  # no gated change is R0 whatever the table says
+
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"flow.new": "R2", "flow.edit": 0}', ""])
+def test_a_broken_table_never_loosens(tmp_path, monkeypatch, text):
+    t = tmp_path / "t.json"
+    t.write_text(text)
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    assert risk_of("flow", None, FLOW) == "R1" and risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R1"
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", tmp_path / "missing.json")
+    assert risk_of("agent", None, AGENT) == "R1"
+
+
+def test_shipped_table_keeps_caller_facing_classes_two_person():
+    t = lifecycle._table()
+    assert {k for k, v in t.items() if v == "R1"} == {
+        "agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+        "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind"}
+    assert {k for k, v in t.items() if v == "R0"} == {"flow.new", "flow.edit", "flow.after_disable", "rollback"}
 
 
 @pytest.mark.parametrize("kind,body", [("agent", AGENT), ("flow", FLOW), ("tool", TOOL), ("guardrail", GUARD),

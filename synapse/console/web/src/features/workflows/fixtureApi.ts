@@ -226,6 +226,12 @@ const routes: readonly Route[] = [
     note(o, v.version, 'approve', 'candidate', 'candidate');
     return reply(200, versionView(o, v));
   }) },
+  { method: 'POST', tail: /^\/versions\/(v\d{3})\/reject$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v, _r, body) => {
+    if (!REASONS.some((x) => x === body['reason_code'])) return failure(403, 'forbidden', { reason: 'reason code not allowed' });
+    v.state = 'rejected';
+    note(o, v.version, 'reject', 'candidate', 'rejected', String(body['reason_code']));
+    return reply(200, versionView(o, v));
+  }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/promote\/live$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
     const why = gateRefusal(o, v) ?? (o.test !== v.version ? 'not_in_test' : o.kind === 'agent' && !o.impactSeen.includes(v.version) ? 'shared_impact_unseen'
       : v.approval?.ok === false ? (v.approval.missing[0] ?? 'second_approver') : null);

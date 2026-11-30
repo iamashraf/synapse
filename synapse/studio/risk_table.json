@@ -1,0 +1,18 @@
+{
+  "_help": "Who must approve a change before it goes live. R0: one admin with a fresh password step-up. R1: also one approval by a second admin who wrote none of it. Edit a value to R0 or R1; a missing key counts as R1. Flows are deterministic and tested before publish, so they are R0 (owner, 2026-11-29, ADR 0156).",
+  "agent.new": "R1",
+  "agent.edit": "R1",
+  "agent.after_disable": "R1",
+  "flow.new": "R0",
+  "flow.edit": "R0",
+  "flow.after_disable": "R0",
+  "tool.edit": "R1",
+  "tool.after_disable": "R1",
+  "guardrail.edit": "R1",
+  "guardrail.after_disable": "R1",
+  "policy.edit": "R1",
+  "policy.after_disable": "R1",
+  "binding.bind": "R1",
+  "binding.rebind": "R1",
+  "rollback": "R0"
+}

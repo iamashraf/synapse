@@ -46,6 +46,7 @@ ROUTES = [
     ("POST", f"{G}/versions/v001/promote/test", None, "studio.build"),
     ("POST", f"{G}/versions/v001/promote/live", None, "studio.promote"),
     ("POST", f"{G}/versions/v001/approve", None, "studio.promote"),
+    ("POST", f"{G}/versions/v001/reject", {"reason_code": "wording"}, "studio.promote"),
     ("POST", f"{G}/rollback", {"to": "v001"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/retire", {"reason_code": "manual"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/disable", {"reason_code": "manual"}, "studio.disable"),
@@ -117,7 +118,7 @@ def err(r, status, code):
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 21
+    assert console == studio and len(ROUTES) == len(studio) == 22
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():
@@ -590,6 +591,25 @@ def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_re
     assert stepped(env, a, "POST", live, headers=h2).status_code == 200
     assert store.active_version("guardrail", "g_one").version == v2
     assert [(x.approver, x.channel) for x in store.approvals("guardrail", "g_one", v2)] == [("bob", "browser")]
+    store.close()
+
+
+def test_bob_rejects_alices_candidate_with_a_step_up_through_the_real_studio(tmp_path):
+    env, store, _, _ = real_studio(tmp_path)
+    a, b = env.login("alice"), env.login("bob")
+    put = env.send(a, "PUT", f"{G}/draft", {"body": GUARD}, headers={"If-None-Match": "*"})
+    pub = env.send(a, "POST", f"{G}/publish", headers={"If-Match": put.headers["etag"]})
+    v, sha = pub.json()["version"], pub.json()["sha256"]
+    assert env.send(a, "POST", f"{G}/versions/{v}/gate", {"confirm": True}).status_code == 200
+    h, path = {"If-Match": f'"{sha}"'}, f"{G}/versions/{v}/reject"
+    body = {"reason_code": "wording", "note": "unclear"}
+    first = env.send(b, "POST", path, body, headers=h)
+    ch = err(first, 403, "step_up_required")["details"]["challenge"]
+    assert stepup(env, b, ch).status_code == 200
+    r = env.send(b, "POST", path, body, headers=h)
+    assert r.status_code == 200 and r.json()["state"] == "rejected", r.text
+    assert store.get_version("guardrail", "g_one", v).state == "rejected"
+    assert [(x.approver, x.decision) for x in store.approvals("guardrail", "g_one", v)] == [("bob", "reject")]
     store.close()
 
 

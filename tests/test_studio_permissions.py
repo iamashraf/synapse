@@ -35,7 +35,7 @@ def decide(s, action, **kw):
 YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-    "studio.approve": {"admin"}, "studio.reject": {"admin"}, "studio.activate": {"admin"},
+    "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor"}, "studio.activate": {"admin"},
     "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
     "studio.assistant_use": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
@@ -59,9 +59,9 @@ def test_designer_cannot_approve_activate_disable_kill():
         assert not decide(staff("studio_designer"), a).allow
 
 
-def test_supervisor_can_disable_only():
+def test_supervisor_can_disable_and_discard_only():
     allowed = {a for a in pr.STUDIO_ACTIONS if decide(staff("supervisor"), a).allow}
-    assert allowed == {"studio.read", "studio.disable"}
+    assert allowed == {"studio.read", "studio.disable", "studio.reject"}
 
 
 def test_auditor_reads_but_cannot_draft():

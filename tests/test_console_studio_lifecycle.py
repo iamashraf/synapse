@@ -24,6 +24,18 @@ from synapse.studio.store import KINDS, Store
 from test_studio_api_foundation import Chain, Peer
 from test_studio_api_lifecycle import GUARD
 
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
+
 SHA = hashlib.sha256(b"v001").hexdigest()
 ISO = "2026-11-28T10:00:00.123456+00:00"
 CARD = "4111 1111 1111 1111"
@@ -46,7 +58,7 @@ ROUTES = [
     ("POST", f"{G}/versions/v001/promote/test", None, "studio.build"),
     ("POST", f"{G}/versions/v001/promote/live", None, "studio.promote"),
     ("POST", f"{G}/versions/v001/approve", None, "studio.promote"),
-    ("POST", f"{G}/versions/v001/reject", {"reason_code": "wording"}, "studio.promote"),
+    ("POST", f"{G}/versions/v001/reject", {"reason_code": "wording"}, "studio.disable"),
     ("POST", f"{G}/rollback", {"to": "v001"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/retire", {"reason_code": "manual"}, "studio.promote"),
     ("POST", f"{G}/versions/v001/disable", {"reason_code": "manual"}, "studio.disable"),

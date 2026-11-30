@@ -1,6 +1,6 @@
 /**
  * Fixture mode for the Workflows screens: a small studio that follows the lifecycle rules of synapse/studio/ops.py
- * (gate, test before live, a second admin for a high-risk change, a one-request step-up on live changes, hash and rev checks)
+ * (gate, test before live, a one-request step-up on live changes, hash and rev checks)
  * and answers in the console's shapes
  * (synapse/console/studio_api.py). Fake by construction: invented names, no real person.
  */
@@ -77,8 +77,8 @@ const seed = (): FObject[] => [
   obj({
     kind: 'flow', name: 'card_freeze', test: 'v001',
     versions: [
-      ver('card_freeze', 1, 'candidate', { created_by: 'kit', approval: { needed: true, ok: false, missing: ['second_approver'], mine: false } }),
-      ver('card_freeze', 2, 'candidate', { approval: { needed: true, ok: false, missing: ['second_approver'], mine: true } }),
+      ver('card_freeze', 1, 'candidate', { created_by: 'kit' }),
+      ver('card_freeze', 2, 'candidate'),
     ],
     gates: { v001: passed(['validate', 'walk', 'locks']), v002: passed(['validate', 'walk', 'locks']) },
     history: [row(1, 'v001', 'submit', null, 'candidate'), row(2, 'v001', 'promote_test', 'candidate', 'candidate'), row(3, 'v002', 'submit', null, 'candidate')],

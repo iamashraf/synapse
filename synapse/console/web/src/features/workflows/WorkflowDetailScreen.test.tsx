@@ -94,11 +94,11 @@ describe('workflow detail: what it shows', () => {
 });
 
 describe('workflow detail: roles', () => {
-  it('gives an admin every step, enabled only where the state allows it', async () => {
+  it('gives a flow designer every step, enabled only where the state allows it', async () => {
     const user = userEvent.setup();
     await open();
     const m = await menu(user, 'v2');
-    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Reject', 'Promote to live', 'Roll back to this', 'Retire', 'Disable']);
+    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Promote to live', 'Roll back to this', 'Retire', 'Reject', 'Disable']);
     const blocked = (label: string) => within(m).getByRole('menuitem', { name: label }).getAttribute('aria-disabled') === 'true';
     expect([blocked('Run gate'), blocked('Promote to test'), blocked('Promote to live'), blocked('Retire'), blocked('Disable')]).toEqual([false, true, false, true, true]);
     expect(within(m).getByText('Already in test')).toBeTruthy();
@@ -106,10 +106,10 @@ describe('workflow detail: roles', () => {
     expect(screen.getByRole('button', { name: 'Test draft' })).toBeTruthy();
   });
 
-  it('gives a supervisor read and Disable only', async () => {
+  it('gives a supervisor read, Reject and Disable only', async () => {
     const user = userEvent.setup();
     await open('/workflows/guardrail/strict_bank', 'supervisor');
-    expect(items(await menu(user, 'v1'))).toEqual(['Disable']);
+    expect(items(await menu(user, 'v1'))).toEqual(['Reject', 'Disable']);
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Test draft' })).toBeNull();
   });
@@ -254,40 +254,19 @@ describe('workflow detail: each step sends the right request', () => {
   });
 });
 
-describe('workflow detail: a high-risk change needs a second admin', () => {
+describe('workflow detail: one flow designer, no second person', () => {
   const FREEZE = '/workflows/flow/card_freeze';
   const sha = (v: number) => fixtureControl.objects.find((o) => o.name === 'card_freeze')?.versions[v - 1]?.sha256 ?? '';
 
-  it('blocks Promote to live until a second admin approves, then approves with the password for that one request', async () => {
+  it('needs no approval step: Promote to live is open once the gate and test pass', async () => {
     const user = userEvent.setup();
     await open(FREEZE);
-    let m = await menu(user, 'v1');
-    expect(within(m).getByRole('menuitem', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(m).getByText(/A second admin must approve it first/)).toBeTruthy();
-    await user.click(within(m).getByRole('menuitem', { name: 'Approve' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Approve v1?' });
-    expect(within(dialog).getByText(/Your name is recorded/)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
-    await stepUp(user);
-    expect(await screen.findByText('v1 is approved. It can be promoted to live.')).toBeTruthy();
-    const calls = posts('/versions/v001/approve');
-    expect(calls.map((c) => c.headers['If-Match'])).toEqual([`"${sha(1)}"`, `"${sha(1)}"`]);
-    expect(fixtureControl.grant).toBeNull();
-    m = await menu(user, 'v1');
+    const m = await menu(user, 'v1');
+    expect(items(m)).not.toContain('Approve');
     expect(within(m).getByRole('menuitem', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBeNull();
-    expect(within(m).getByRole('menuitem', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(m).getByText('Already approved')).toBeTruthy();
   });
 
-  it('never lets the author approve their own change, saying why', async () => {
-    const user = userEvent.setup();
-    await open(FREEZE);
-    const m = await menu(user, 'v2');
-    expect(within(m).getByRole('menuitem', { name: 'Approve' }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(m).getByText(/You wrote part of this change/)).toBeTruthy();
-  });
-
-  it('lets a second admin reject a candidate with a reason code, after the password for that one request', async () => {
+  it('lets the flow designer reject (discard) a candidate with a reason code, after the password for that one request', async () => {
     const user = userEvent.setup();
     await open(FREEZE);
     await choose(user, 'v1', 'Reject');
@@ -335,7 +314,7 @@ describe('the problem banner', () => {
     ['lock_stale', /no longer current/],
     ['revalidate', /no longer valid/],
     ['state', /not in the right state/],
-    ['second_approver', /A second admin, who did not write it, must approve it/],
+    ['second_approver', /needs an approval from someone who did not write it/],
     ['self_approval', /you cannot approve it/],
     ['something_new', /does not know yet/],
   ] as const)('says %s in plain words', (refusal, text) => {

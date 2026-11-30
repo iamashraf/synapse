@@ -1,3 +1,4 @@
+import json
 import copy
 import itertools
 
@@ -6,6 +7,18 @@ import pytest
 from synapse.studio import lifecycle
 from synapse.studio.lifecycle import ALLOWED, OPS, can, risk_of
 from synapse.studio.store import KINDS, STATES
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
 
 
 def test_allowed_pairs_exactly():
@@ -123,12 +136,17 @@ def test_a_broken_table_never_loosens(tmp_path, monkeypatch, text):
     assert risk_of("agent", None, AGENT) == "R1"
 
 
-def test_shipped_table_keeps_caller_facing_classes_two_person():
-    t = lifecycle._table()
-    assert {k for k, v in t.items() if v == "R1"} == {
-        "agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
-        "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind"}
-    assert {k for k, v in t.items() if v == "R0"} == {"flow.new", "flow.edit", "flow.after_disable", "rollback"}
+def test_shipped_table_is_single_person_for_every_change_type():
+    shipped = json.loads(lifecycle.Path(lifecycle.__file__).with_name("risk_table.json").read_text())
+    shipped.pop("_help")
+    assert set(shipped.values()) == {"R0"} and len(shipped) == 15
+
+
+def test_a_missing_key_still_fails_closed(tmp_path, monkeypatch):  # the interface stays so the table can be tightened later
+    t = tmp_path / "t.json"
+    t.write_text('{"agent.new": "R0"}')
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    assert risk_of("agent", None, AGENT) == "R0" and risk_of("tool", TOOL, mod(TOOL, impl="j")) == "R1"
 
 
 @pytest.mark.parametrize("kind,body", [("agent", AGENT), ("flow", FLOW), ("tool", TOOL), ("guardrail", GUARD),

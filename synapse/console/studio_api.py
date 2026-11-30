@@ -226,7 +226,7 @@ LIFECYCLE = (
     ("POST", V + "/promote/test", "studio.build", "studio.promote_test"),
     ("POST", V + "/promote/live", "studio.promote", "studio.promote_live"),
     ("POST", V + "/approve", "studio.promote", "studio.approve"),
-    ("POST", V + "/reject", "studio.promote", "studio.reject"),
+    ("POST", V + "/reject", "studio.disable", "studio.reject"),
     ("POST", B + "/rollback", "studio.promote", "studio.rollback"),
     ("POST", V + "/retire", "studio.promote", "studio.retire"),
     ("POST", V + "/disable", "studio.disable", "studio.disable"),

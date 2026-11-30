@@ -81,10 +81,11 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
     auth = staff_auth(ctx)
     bank = ctx.store.conn
 
-    def who(x_staff_user: str, x_staff_role: str) -> tuple[str, str]:
-        if not USER.fullmatch(x_staff_user) or x_staff_user.startswith("caller-") or x_staff_role not in ROLES:
+    def who(x_staff_user: str, x_staff_role: str) -> tuple[str, set[str]]:
+        roles = set(x_staff_role.split(","))  # the console sends every approver role the person holds
+        if not USER.fullmatch(x_staff_user) or x_staff_user.startswith("caller-") or not roles <= set(ROLES):
             raise HTTPException(403, "forbidden")  # the console vouches for both; anything else fails closed
-        return x_staff_user.lower(), x_staff_role
+        return x_staff_user.lower(), roles
 
     def view(call, rev, now) -> dict:
         own = cards(call, rev["tool"])
@@ -145,7 +146,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
                     pass
         now, out = ctx.wall(), []
         for rev in hitl.all_open(bank):
-            if role in rev["approvers"]:
+            if role & set(rev["approvers"]):
                 out.append(view(ctx.fresh(rev["call_id"]), rev, now))
         return {"approvals": out, "server_time": now}
 
@@ -156,7 +157,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
         rev = open_one(rid)
         with ctx.mutate(rev["call_id"]) as call:
             rev, now = hitl.get(bank, rid), ctx.wall()  # read again under the call's lock
-            if role not in rev["approvers"]:
+            if not role & set(rev["approvers"]):
                 audit_as(call, "review_claim", "refused", "not an approver", user)
                 raise HTTPException(403, "forbidden")
             if rev["version"] != body.version or not hitl.claimable(rev, user, now) or not hitl.claim(bank, rev, user, now):
@@ -174,7 +175,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
         outcome = OUTCOME[body.outcome]
         with ctx.mutate(rev["call_id"]) as call:
             rev, now = hitl.get(bank, rid), ctx.wall()
-            if role not in rev["approvers"]:
+            if not role & set(rev["approvers"]):
                 audit_as(call, "review_decide", "refused", "not an approver", user)
                 raise HTTPException(403, "forbidden")
             card_id = None

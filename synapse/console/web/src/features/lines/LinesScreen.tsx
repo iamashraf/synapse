@@ -82,11 +82,11 @@ function LinesPanel({ scenario }: { readonly scenario?: Scenario }) {
     );
   }
 
-  if (query.isError) return failure(query.error, me.role, refetch);
+  if (query.isError) return failure(query.error, me.roles, refetch);
   return <SkeletonRows label={messages.loading} />;
 }
 
-function failure(error: unknown, role: Role, retry: () => void): ReactNode {
+function failure(error: unknown, role: readonly Role[], retry: () => void): ReactNode {
   if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('lines.read')} yours={roleName(role)} />;
   return (
     <ErrorState title={messages.error.title} onRetry={retry} reference={isApiError(error) ? error.ref : undefined}>

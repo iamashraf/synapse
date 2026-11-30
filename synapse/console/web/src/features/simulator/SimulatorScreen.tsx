@@ -10,7 +10,7 @@ import './caller.css';
 
 function Forbidden() {
   const me = useMe();
-  return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('sim.run')} yours={roleName(me.role)} />;
+  return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('sim.run')} yours={roleName(me.roles)} />;
 }
 
 export default function SimulatorScreen() {

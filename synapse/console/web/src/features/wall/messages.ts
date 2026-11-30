@@ -1,7 +1,18 @@
 /** Every string the live wall shows. Call data is not here. */
 export const messages = {
-  title: 'Live wall',
+  title: 'Floor',
   tableLabel: 'Live calls',
+  floor: {
+    loading: 'Loading the floor numbers',
+    teamDown: 'The floor numbers and team are not available right now. The calls below still update.',
+    kpi: { title: 'Floor now', window: 'Floor window', hour: 'Hour', today: 'Today', serviceLevel: 'Service level', oldestWait: 'Oldest wait', containment: 'Containment', escalation: 'Escalation rate',
+      nobody: 'Nobody waiting', target: (clock: string) => `target ${clock}`, over: 'over target' },
+    attention: { title: 'Needs attention', loading: 'Loading what needs attention', partial: 'Some sources did not load, so this list may be short.', approval: 'Approval waiting',
+      queue: (name: string) => `${name} queue over target`, openCall: 'Open call', review: 'Review', openQueue: 'Open queue',
+      kinds: { long_wait: 'Long wait', guard_lock: 'Locked by the guard' } as Readonly<Record<string, string>>, unknownKind: 'Needs attention',
+      empty: { title: 'Nothing needs attention', body: 'A guard lock, a waiting approval or a queue over its target shows here.' } },
+    presence: { title: 'Team now', open: 'Open team', labels: { on_call: 'On a call', wrap_up: 'Wrap-up', ready: 'Ready', not_ready: 'Not ready', offline: 'Offline' } },
+  },
   panelTitle: 'Calls',
   hint: 'Arrow keys move between rows. Enter opens detail.',
   liveUpdates: 'Live call updates',

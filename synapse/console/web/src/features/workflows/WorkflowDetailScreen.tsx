@@ -33,7 +33,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   let body;
   if (query.isError) {
     const e = query.error;
-    body = isApiError(e) && e.forbidden ? <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.role)} />
+    body = isApiError(e) && e.forbidden ? <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.roles)} />
       : notFound(e) ? <EmptyState title={messages.detail.notFound} action={<Link to="/workflows" className="btn sm">{messages.detail.back}</Link>} />
       : <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(e) ? e.ref : undefined}>{messages.error.body}</ErrorState>;
   } else if (!query.data) {

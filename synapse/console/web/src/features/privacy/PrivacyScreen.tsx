@@ -24,7 +24,7 @@ export default function PrivacyScreen() {
   const err = erase.error;
   const forbidden = (isApiError(err) && err.forbidden) || (isApiError(counts.error) && counts.error.forbidden);
   const close = () => { setOpen(false); setAgain(''); erase.reset(); };
-  if (forbidden) return <ForbiddenNotice what="the privacy page" needed={rolesFor('erasure.run')} yours={roleName(me.role)} />;
+  if (forbidden) return <ForbiddenNotice what="the privacy page" needed={rolesFor('erasure.run')} yours={roleName(me.roles)} />;
   const c = counts.data;
 
   return (

@@ -42,7 +42,7 @@ describe('endpoints', () => {
     const hitl = Object.entries(endpoints).filter(([, endpoint]) => hitlRoutes.some((route) => label(route) === label(endpoint))).map(([name]) => name);
     expect(hitl).toHaveLength(6);
     const offenders = Object.entries(sources)
-      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/approvals|features\/alerts)\//.test(path))
+      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/approvals|features\/alerts|features\/wall)\//.test(path))
       .filter(([, text]) => hitl.some((name) => new RegExp(`endpoints\\.${name}\\b`).test(text)))
       .map(([path]) => path);
     expect(offenders).toEqual([]);

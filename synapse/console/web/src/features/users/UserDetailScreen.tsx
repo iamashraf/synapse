@@ -19,7 +19,7 @@ export default function UserDetailScreen() {
   let body;
   if (query.isError) {
     body = isApiError(query.error) && query.error.forbidden
-      ? <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('users.read')} yours={roleName(me.role)} />
+      ? <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('users.read')} yours={roleName(me.roles)} />
       : <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
   } else if (!query.data) body = <SkeletonRows label={messages.loading} />;
   else if (!user) body = <EmptyState title={messages.detail.notFound.title}>{messages.detail.notFound.body}</EmptyState>;

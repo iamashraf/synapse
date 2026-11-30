@@ -32,7 +32,8 @@ def nav(roles) -> list[dict]:
 
 
 def home(roles) -> str:
-    return HOME[highest(roles)]
+    """Anyone who can watch the floor lands on it; otherwise the highest role's home."""
+    return "/wall" if "calls.watch" in permissions(roles) else HOME[highest(roles)]
 
 
 def authorize(subject: User | None, action: str, resource: dict | None = None) -> Decision:
@@ -54,11 +55,17 @@ def highest(roles) -> str:
     return max(_roles(roles), key=RANK.index)
 
 
+def team_scoped(roles) -> bool:
+    """A supervisor is limited to their own team unless the person also holds a role that sees every team."""
+    held = set(_roles(roles))
+    return "supervisor" in held and not held & {"admin", "superuser"}
+
+
 def can_create(actor_roles, roles) -> bool:
-    """The creator's highest role decides: the person's highest role must be one directly below."""
-    return highest(roles) in CREATES.get(highest(actor_roles), ())
+    """Any role the creator holds may create the person's highest role when it is directly below it."""
+    return any(highest(roles) in CREATES.get(r, ()) for r in _roles(actor_roles))
 
 
 def controls(actor_roles, target_roles) -> bool:
-    """Whoever may control the target's highest role controls the person."""
-    return highest(target_roles) in CONTROLS.get(highest(actor_roles), ())
+    """Whoever holds a role that controls the target's highest role controls the person."""
+    return any(highest(target_roles) in CONTROLS.get(r, ()) for r in _roles(actor_roles))

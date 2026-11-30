@@ -18,7 +18,7 @@ export default function BuilderScreen() {
 
   let body;
   if (start.isError && isApiError(start.error) && start.error.forbidden) {
-    body = <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('studio.chat')} yours={roleName(me.role)} />;
+    body = <ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('studio.chat')} yours={roleName(me.roles)} />;
   } else if (down !== null) {
     body = (
       <Banner tone="warning" title={down === 'unconfigured' ? m.unconfigured : m.down} action={<Button size="sm" onClick={() => { start.reset(); setDown(null); setSid(null); }}>{m.tryAgain}</Button>}>

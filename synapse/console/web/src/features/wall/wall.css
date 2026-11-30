@@ -32,3 +32,14 @@
 .wall .tbl th, .wall .tbl td { white-space: nowrap; }
 .wall .tbl .wall-long { display: block; max-width: 24ch; }
 .wall .tbl td .wall-agent .pill { max-width: 24ch; }
+
+/* Floor: the numbers, what needs a person, the calls, then the team. */
+.floor { display: grid; gap: var(--s-4); }
+.floor > * { min-width: 0; }
+.floor-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
+.floor-attention { list-style: none; margin: 0; padding: 0; }
+.floor-attention li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
+.floor-attention li:last-child { border-bottom: 0; }
+.floor-attention .floor-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floor-presence { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
+@media (max-width: 600px) { .floor-tiles { grid-template-columns: 1fr; } .floor-presence li { flex: 1 1 calc(50% - var(--s-2)); } }

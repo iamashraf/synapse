@@ -50,7 +50,7 @@ export function VersionData({ flow, version, children }: { readonly flow: string
 /** Its own component so the session is read only when this shows. */
 function FlowForbidden() {
   const me = useMe();
-  return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.role)} />;
+  return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.roles)} />;
 }
 
 function Loaded({ flow, version, currentStep, path, size = 'tall' }: FlowReadOnlyProps) {

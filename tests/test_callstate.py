@@ -105,6 +105,16 @@ def test_lockout_persists_across_calls(env):
     assert verify(c, a).status_code == 401
 
 
+@pytest.mark.real_scrypt
+def test_pins_and_dates_hash_at_the_production_cost():
+    """Every other test hashes at a cheap cost (conftest.py cheap_scrypt): this one holds the real one."""
+    import hashlib
+
+    import synapse.callstate.app as cs
+    salt = bytes(range(16))
+    assert cs._scrypt("4821", salt) == hashlib.scrypt(b"4821", salt=salt, n=2**14, r=8, p=1)
+
+
 def test_locked_and_unknown_ids_do_the_same_scrypt_work_as_a_wrong_pin(env, monkeypatch):
     """No timing oracle: unknown, locked and wrong-PIN answers each cost one scrypt, and the bodies do not change."""
     import synapse.callstate.app as cs

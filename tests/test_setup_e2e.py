@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from cryptography import x509
 
 from synapse.setup import cli, doctor
@@ -74,6 +75,7 @@ def secret_values(root):
     return vals
 
 
+@pytest.mark.slow  # runs the setup CLI end to end with real certificates
 def test_init_doctor_rotate_leaf_doctor_in_a_temp_dir(tmp_path, monkeypatch):
     before = fingerprint()
     ctx, root, pki = e2e_world(tmp_path, monkeypatch)

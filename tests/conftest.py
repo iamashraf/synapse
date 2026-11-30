@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 
@@ -163,6 +164,22 @@ def audit_strict(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def cheap_scrypt(request, monkeypatch):
+    """Staff passwords, PINs and dates of birth hash with scrypt at a test cost (n = 2**10): at the production cost each
+    hash takes about 40 ms, a third of the console and call-state suites. Salt, format and comparison are unchanged; a
+    staff hash still records its cost, so check_hash follows it. Tests marked real_scrypt keep the production cost."""
+    if request.node.get_closest_marker("real_scrypt"):
+        return
+    import hashlib
+    import sys
+    if users := sys.modules.get("synapse.console.users"):
+        monkeypatch.setattr(users, "LOG_N", 10)
+    for name in ("synapse.callstate.app", "synapse.callstate.demo_seed"):  # demo_seed imports _scrypt by name
+        if mod := sys.modules.get(name):
+            monkeypatch.setattr(mod, "_scrypt", lambda pin, salt: hashlib.scrypt(pin.encode(), salt=salt, n=2**10, r=8, p=1))
+
+
+@pytest.fixture(autouse=True)
 def no_outside_network(request, monkeypatch):
     """Fail any test that connects, sends a datagram or resolves a name outside loopback; opt out with
     @pytest.mark.network. Covers TCP and UDP sockets and the name lookups in this process; subprocesses are out of scope."""
@@ -240,3 +257,34 @@ def world(tmp_path, monkeypatch):
     from contract_world import build_world
 
     return build_world(tmp_path, monkeypatch=monkeypatch)
+
+
+_log_fd = None
+_write = os.write  # bound now: tests patch os.write (test_seedfile fails it on purpose)
+
+
+def pytest_configure(config):
+    """scripts/run_tests.py names a file in SYNAPSE_TEST_LOG: one JSON line per event, written as it happens, so a shard
+    stopped by its timeout still shows what passed and which test was running. Opened here, before any test patches
+    open() (the held-out guard, a test that asserts nothing is opened for writing)."""
+    global _log_fd
+    if path := os.environ.pop("SYNAPSE_TEST_LOG", None):  # popped: a pytest a test starts must not write here
+        _log_fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+
+
+def _test_log(**row) -> None:
+    if _log_fd is not None:
+        _write(_log_fd, (json.dumps(row) + "\n").encode())
+
+
+def pytest_runtest_logstart(nodeid, location):
+    _test_log(id=nodeid, when="start")
+
+
+def pytest_runtest_logreport(report):
+    _test_log(id=report.nodeid, when=report.when, outcome=report.outcome, s=round(report.duration, 3))
+
+
+def pytest_collectreport(report):
+    if report.failed:
+        _test_log(id=report.nodeid, when="collect", outcome="failed", s=0)

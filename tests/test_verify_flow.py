@@ -10,6 +10,7 @@ import tempfile
 import httpx
 import numpy as np
 import pytest
+import virtual_clock
 from fake_llm import FakeLLM, call, calls
 from verify_harness import tone, verify_harness
 from voice_session import Speech
@@ -33,10 +34,10 @@ STRICT = dob_patterns(DEMO_DOBS["C1001"], strict=True) + dob_patterns(DEMO_DOBS[
 
 
 def sync(fn):
-    """No async test plugin here: run the coroutine test on its own event loop."""
+    """No async test plugin here: run the coroutine test on its own event loop, on simulated time (tests/virtual_clock.py)."""
     @functools.wraps(fn)
     def wrapper(*a, **kw):
-        asyncio.run(fn(*a, **kw))
+        virtual_clock.run(fn(*a, **kw))
     return wrapper
 
 

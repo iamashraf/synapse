@@ -10,6 +10,8 @@ import pytest
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
 
+pytestmark = pytest.mark.slow  # worker subprocesses racing on one audit chain
+
 N, ROWS = 4, 25
 WRITER = """
 import os, sys, time

@@ -2,13 +2,13 @@
 
 Dates here are the fake demo dates in synapse/demo_secrets.py. Assertions are on booleans and on scan results, never
 on the text, so a failure message cannot print a date."""
-import asyncio
 import contextlib
 import functools
 
 import httpx
 import numpy as np
 import pytest
+import virtual_clock
 from voice_session import Speech, run_voice_session
 
 from livekit.agents import Agent, AgentTask, StopResponse, stt
@@ -22,10 +22,10 @@ LATE = 3.0  # preemptive generation is off: the model is called only once endpoi
 
 
 def sync(fn):
-    """No async test plugin here: run the coroutine test on its own event loop."""
+    """No async test plugin here: run the coroutine test on its own event loop, on simulated time (tests/virtual_clock.py)."""
     @functools.wraps(fn)
     def wrapper():
-        asyncio.run(fn())
+        virtual_clock.run(fn())
     return wrapper
 
 

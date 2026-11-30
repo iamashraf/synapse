@@ -201,6 +201,8 @@ def test_thresholds_are_the_plan_values():
                           "false_answer_near_miss": 0.50}
 
 
+@pytest.mark.needs_models
+@pytest.mark.slow  # loads the embedding model and embeds the answer set
 def test_labels_resolve_with_model_tokens(real_index):
     ps = real_index._passages
     for x in load_questions():
@@ -208,6 +210,7 @@ def test_labels_resolve_with_model_tokens(real_index):
             assert any(is_relevant(p, x) for p in ps), x["id"]
 
 
+@pytest.mark.needs_models
 def test_settings_come_from_the_tuning_split(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
     assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)   # compare(): the 5-variant measurement, also used by the CLI
@@ -215,6 +218,7 @@ def test_settings_come_from_the_tuning_split(real_index):
     assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(search.GATE_THRESHOLD))
 
 
+@pytest.mark.needs_models
 def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
     scores = all_gate_scores(real_index, t)[search.GATE_SIGNAL]
@@ -277,17 +281,20 @@ def test_recorded_heldout_counts_add_up():
     assert round((1 - kinds["out_of_scope"]["refused"]) * 10) == RESULTS["counts"]["heldout"]["false_answer_out_of_scope"][0]
 
 
+@pytest.mark.needs_models
 def test_search_refuses_with_no_passages(real_index):
     r = search.search(real_index, "what film is showing at the cinema tonight", "unverified")
     assert r.status == "not_in_context" and r.passages == []
 
 
+@pytest.mark.needs_models
 def test_nothing_searchable_is_refused(real_index):
     for text in ("?!", "what is the", "💳"):
         r = search.search(real_index, text, "verified")
         assert r.status == "not_in_context" and r.passages == [], text
 
 
+@pytest.mark.needs_models
 def test_search_returns_at_most_top_k(real_index):
     r = search.search(real_index, "how much does a SWIFT payment cost", "unverified")
     assert r.status == "ok" and 1 <= len(r.passages) <= search.TOP_K

@@ -10,6 +10,8 @@ import pytest
 
 from synapse.knowledge.embed import QUERY_INSTRUCTION, BgeEmbedder, model_dir
 
+pytestmark = pytest.mark.needs_models
+
 ROOT = Path(__file__).resolve().parent.parent
 HUB_CALLS = re.compile(r"from_pretrained|hf_hub_download|snapshot_download|huggingface_hub")
 

@@ -399,6 +399,7 @@ def _prod_app(tmp_path, monkeypatch):
     return create_app(callstate=State(), write_token=TOKEN, read_token=READ)
 
 
+@pytest.mark.needs_models
 def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_path, monkeypatch):
     (tmp_path / "data" / "drafts").mkdir(parents=True)
     (tmp_path / "data" / "approved").mkdir(parents=True)
@@ -412,6 +413,7 @@ def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_pa
     assert client.get("/healthz").json()["passages"] == 2   # the bank's and the approved one
 
 
+@pytest.mark.needs_models
 def test_end_to_end_with_the_real_wiring_a_new_upload_stays_out_until_approved(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     client = TestClient(_prod_app(tmp_path, monkeypatch))

@@ -112,6 +112,7 @@ def test_the_two_engines_leave_the_same_record(name, run_on):
         assert a[key] == b[key], f"{name}: {key} differs: direct {a[key]} | langgraph {b[key]}"
 
 
+@pytest.mark.slow  # runs every parity scenario
 def test_the_scenarios_are_not_empty(run_on):
     """Guard against a vacuous pass: each scenario moved something."""
     r = {n: run_on(n, "direct") for n in SCENARIOS}

@@ -8,6 +8,8 @@ from session_harness import lost_card_harness
 
 from synapse.workers import lines
 
+pytestmark = pytest.mark.slow  # fillers and slow bank calls on the real clock
+
 DELAY = "1.0"  # SPEECH_FILLER_DELAY for these tests: wide margins either side of it
 
 

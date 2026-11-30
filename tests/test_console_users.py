@@ -35,6 +35,7 @@ def test_add_verify_and_case_fold(users):
         users.add_user("alice", PW, "agent")  # duplicate after folding
 
 
+@pytest.mark.real_scrypt  # proves the production cost
 def test_per_user_salt_and_cost_inside_the_hash_string(users):
     users.add_user("u01", PW, "agent")
     users.add_user("u02", PW, "agent")
@@ -44,6 +45,7 @@ def test_per_user_salt_and_cost_inside_the_hash_string(users):
     assert len(bytes.fromhex(rows[0][4])) == 16
 
 
+@pytest.mark.real_scrypt  # proves the production cost
 def test_cost_is_read_from_the_stored_string(users):
     users.add_user("u01", PW, "agent")
     (h,) = users.raw("SELECT pwhash FROM users")[0]

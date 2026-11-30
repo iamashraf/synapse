@@ -1,4 +1,6 @@
 import json, re
+
+import pytest
 from console_fixtures import CALL, calls_env
 
 HARD = ["my pin is 4 8 2 1", "pin 4-8-2-1", "pin four eight two one", "card 4929 3847 5566 7788", "card 4929.3847.5566.7788",
@@ -27,6 +29,7 @@ def test_probe(tmp_path):
     assert not out
 
 
+@pytest.mark.slow  # a call-state app and event stream per planted form
 def test_probe_sse(tmp_path):
     """The same forms in a transcript event, in agent/step fields and in `at`, through the real stream."""
     import asyncio

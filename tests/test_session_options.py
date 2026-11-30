@@ -400,11 +400,13 @@ def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
     return h
 
 
+@pytest.mark.slow  # slow bank calls on the real clock
 def test_variants_are_off_by_default_so_the_first_filler_is_todays(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=2)
     assert [t for t in h.assistant_texts() if t in lines.FILLER_FIRST + lines.FILLER] == [lines.FILLER[0]] * 2
 
 
+@pytest.mark.slow  # slow bank calls on the real clock
 def test_variants_rotate_one_two_three_one_per_slow_call(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=4, SPEECH_FILLER_VARIANTS="1")
     got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
@@ -586,6 +588,7 @@ def test_main_validates_stt_model_at_start(monkeypatch):
         agent.main()
 
 
+@pytest.mark.slow  # imports the plugins in a fresh interpreter
 def test_prewarm_imports_the_plugins_a_call_would_import_at_session_start():
     # a call's build_session imported them on the event loop (461 ms measured in the owner's call, before the greeting)
     import subprocess

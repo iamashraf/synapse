@@ -667,6 +667,7 @@ def test_a_hold_changes_nothing(env):
     assert (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call)) == before
 
 
+@pytest.mark.slow  # a flood of requests
 def test_repeated_holds_fold_into_few_rows_whose_suppressed_counts_add_up(env):  # replaces "N holds give N rows"
     _, c, clk, tmp = env
     one, two = new(c), new(c)

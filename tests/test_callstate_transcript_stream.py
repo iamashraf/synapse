@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 import httpx
+import pytest
 
 from synapse.callstate.store import Store
 from synapse.workers.common import CallStateClient
@@ -216,6 +217,7 @@ def test_client_update_and_speaking_never_raise_and_do_not_retry():
     assert seen[2] == ("POST", "/calls/c1/speaking", {"who": "agent", "on": True})
 
 
+@pytest.mark.slow  # 2,500 requests
 def test_unauthenticated_flood_does_not_touch_a_real_calls_limits(tmp_path, monkeypatch):
     app, c, clk, call = live(tmp_path, monkeypatch)
     url = f"/calls/{call['call_id']}/speaking"

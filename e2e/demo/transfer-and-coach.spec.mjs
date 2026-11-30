@@ -62,7 +62,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
   const beat = (id) => lineSeconds(lines.find((l) => l.id === id), dur) + 1.5; // line + 1.1 s tail + 0.4 s fade
   // windows that lose the take: the offer's ring (offer to Accept), and the accept's 15 s media grace (Accept to Join audio)
   // (the clicks land actAt ms into their beats: Ready 1.2 s, Accept 1.2 s, Join 0.6 s, take-over confirm 4.2 s, the supervisor's Join 3 s)
-  // agent 2's offer rings from the transfer click (2 s into transfer-pick) through 'transferred', its narrated card and 'spec-offer' to Accept (1.2 s in)
+  // agent 2's offer rings from the transfer click (2 s into transfer-pick) through 'transferred', its narrated line and 'spec-offer' to Accept (1.2 s in)
   const ring = beat('ready') - 1.2 + beat('offer') + 1.2, grace = beat('accept') - 1.2 + 0.6, taker = beat('takeover-confirm') - 4.2 + 3 + 3; // + 3 s: the jump to the desk
   const ring2 = beat('transfer-pick') - 2 + beat('transferred') + beat('seat-specialist') + 1 + beat('spec-offer') + 1.2, grace2 = beat('spec-accept') - 1.2 + 0.6; // + 1 s: the card draw
   if (ring > RING_S - 2) throw new Error(`Ready to Accept needs ${ring.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
@@ -173,8 +173,6 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await kase.shot(d1, '01-on-call');
       await n1.point('on-call', onCall, { hold: 1200, pad: 4 });
       await ready2;
-      // agent 2's chapter card, drawn now and kept: the cross-fade into seat 2 shows it, not the offer ringing under it. After Ready: the card takes the clicks
-      await card(d2, chapter2, { ms: 0, keep: true });
       const transfer = d1.getByTestId('desk-transfer');
       await n1.show('transfer', transfer, async () => { await clearPointer(d1); await transfer.click(); }, { actAt: 2600, hold: 600 });
       const dialog = d1.getByRole('dialog', { name: 'Transfer to another queue' });

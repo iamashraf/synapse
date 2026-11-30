@@ -4,7 +4,7 @@
 
 A verified customer asks, in one chat, for letters in large print. In a later chat, verified again, they ask whether the bank has a note of how to send their letters, and the reply says large print. A supervisor then reads both chats on the call page.
 
-Three seats in turn, narrated, about 2.5 to 3 minutes: 27 lines (about 130 s with their pauses), three chapter cards, and about 30 s of assistant replies. It reuses the memory chapters of the removed j9 (`git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs`).
+Three seats in turn, narrated, about 2.5 to 3 minutes: 27 lines (about 130 s with their pauses), three chapters, and about 30 s of assistant replies. It reuses the memory chapters of the removed j9 (`git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs`).
 
 ## Seats
 

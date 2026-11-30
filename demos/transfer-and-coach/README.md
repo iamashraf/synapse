@@ -13,7 +13,7 @@ One phone call moves between people. An agent takes it and transfers it to the S
 | Supervisor | supervisor `demo-sup-1` | Chapter 3 |
 | Caller | none (help page, voice) | Never |
 
-`demo-agent-2` must stay on the call until the take-over: closing that page drops its audio, and the call goes back to the AI 20 s later. So its page stays open, and the mux shows only its own lines: `--cut specialist=seat-specialist..` starts the seat at its chapter card, and the per-seat end trim ends it after its last line. Its page loads first, so its sync marker is the earliest; the seats play in the order the spec takes their markers (agent, specialist, supervisor). Its chapter card is drawn and kept once agent 2 is Ready (before the transfer), so the cross-fade into seat 2 shows the card, not the offer ringing under it.
+`demo-agent-2` must stay on the call until the take-over: closing that page drops its audio, and the call goes back to the AI 20 s later. So its page stays open, and the mux shows only its own lines: `--cut specialist=seat-specialist..` starts the seat at its first line, and the per-seat end trim ends it after its last line. Its page loads first, so its sync marker is the earliest; the seats play in the order the spec takes their markers (agent, specialist, supervisor). There is no cover card: the cross-fade into seat 2 shows the transferred offer ringing, as the line seat-specialist describes it.
 
 ## Chapters
 

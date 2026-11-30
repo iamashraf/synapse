@@ -14,8 +14,8 @@ function fakePage() {
   return { nodes, byId, waited: [], evaluate: async (fn, arg) => { globalThis.document = document; globalThis.window = { __mix: { t0: 1000 } }; try { return await fn(arg); } finally { delete globalThis.document; delete globalThis.window; } }, waitForTimeout(ms) { this.waited.push(ms); return Promise.resolve(); } };
 }
 
-test('cardModel: chapter kicker, title required', () => {
-  assert.deepEqual(cardModel({ num: 2, title: 'Prove who you are', subtitle: "The customer's screen" }), { kicker: 'Chapter 2', title: 'Prove who you are', subtitle: "The customer's screen", tag: '' });
+test('cardModel: no Chapter kicker from num, title required', () => {
+  assert.deepEqual(cardModel({ num: 2, title: 'Prove who you are', subtitle: "The customer's screen" }), { kicker: '', title: 'Prove who you are', subtitle: "The customer's screen", tag: '' });
   assert.throws(() => cardModel({}), /needs a title/);
 });
 
@@ -24,23 +24,39 @@ test('a silent card shows full viewport in the console look for CARD_MS, then go
   let seen;
   const orig = p.waitForTimeout.bind(p);
   p.waitForTimeout = (ms) => { seen = p.byId['demo-card']; return orig(ms); };
-  await card(p, { num: 1, title: 'Ask for help', tag: 'Demo data' });
+  await card(p, { title: 'Ask for help', tag: 'Demo data' });
   assert.equal(p.waited[0], 2000);
   assert.match(seen.style.cssText, /position:fixed;inset:0/);
   assert.ok(seen.style.cssText.includes(LOOK.bg));
   const texts = seen.children[0].children.map((c) => c.textContent);
-  assert.deepEqual(texts, ['CHAPTER 1'.replace('CHAPTER', 'Chapter'), 'Ask for help', 'Demo data']);
+  assert.deepEqual(texts, ['Ask for help', 'Demo data']);
   assert.equal(p.byId['demo-card'], undefined, 'removed afterwards');
 });
 
-test('chapterCard logs the chapter with its seat and a narrated card stays while the line plays', async () => {
+test('chapterCard logs the chapter with its seat, draws no card and narrates over the live screen', async () => {
   const p = fakePage(), shared = { marker: 0, cues: [] };
   const n = narrator(p, [{ id: 'c1', text: 'hello' }], { page: p, dir: '.', durations: { c1: 1 }, captions: false, seat: 'customer', log: shared });
   await n.marker();
+  let drawn = false;
+  const ev = p.evaluate;
+  p.evaluate = (fn, arg) => { if (p.byId['demo-card']) drawn = true; return ev(fn, arg); };
   await chapterCard(p, n, { num: 1, title: 'Ask for help' }, { say: 'c1' });
   assert.deepEqual(shared.chapters.map((c) => [c.title, c.seat]), [['Ask for help', 'customer']]);
   assert.equal(shared.cues[0].id, 'c1');
   assert.ok(p.waited.some((ms) => ms >= 1000), 'waited for the clip');
+  assert.equal(drawn, false, 'no card was ever in the page');
+});
+
+test('a silent chapterCard only logs: no wait, no card; it removes a COVER left in the page', async () => {
+  const p = fakePage(), shared = { marker: 0, cues: [] };
+  const n = narrator(p, [], { page: p, dir: '.', durations: {}, seat: 's', log: shared });
+  await n.marker();
+  p.byId['demo-card'] = { remove() { delete p.byId['demo-card']; } };
+  await chapterCard(p, n, { num: 3, title: 'On the record' }, { ms: 2400 });
+  assert.deepEqual(shared.chapters.map((c) => c.title), ['On the record']);
+  assert.deepEqual(p.waited, [], 'no dead air');
+  assert.equal(p.byId['demo-card'], undefined);
+  assert.equal(shared.clears.length, 1, 'the previous caption is cleared and logged');
 });
 
 test('a silent card clears the caption; a narrated card with several lines plays them all and keep leaves it up', async () => {
@@ -60,8 +76,8 @@ test('a silent card clears the caption; a narrated card with several lines plays
 
 test('chip sets and clears', async () => {
   const p = fakePage();
-  await chip(p, 'Chapter 2 of 5');
-  assert.equal(p.byId['demo-chip'].textContent, 'Chapter 2 of 5');
+  await chip(p, 'Step 2 of 5');
+  assert.equal(p.byId['demo-chip'].textContent, 'Step 2 of 5');
   await chip(p, '');
   assert.equal(p.byId['demo-chip'], undefined);
 });

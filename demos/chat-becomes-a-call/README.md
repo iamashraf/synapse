@@ -4,7 +4,7 @@
 
 A customer starts a chat about their balance, then presses Call instead. On the call the assistant checks the spoken Customer ID against the enrolled voiceprint.
 
-An agent takes the call from a desk offer that carries a summary and the voice tier. A supervisor opens the call and listens in. Three seats in turn, narrated: 28 lines, four chapter cards, and the assistant and the two people talking.
+An agent takes the call from a desk offer that carries a summary and the voice tier. A supervisor opens the call and listens in. Three seats in turn, narrated: 28 lines, four chapters, and the assistant and the two people talking.
 
 ## Seats
 

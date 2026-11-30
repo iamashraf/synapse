@@ -443,6 +443,7 @@ def test_calls_table_migration_survives_a_concurrent_starter(tmp_path, monkeypat
             return out
 
     class _Rows(list):
+        lastrowid, rowcount, description = None, -1, None  # the cursor parts LockedConn copies
         def fetchall(self):
             return list(self)
         __iter__ = list.__iter__

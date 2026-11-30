@@ -257,6 +257,7 @@ def legacy_rows(tmp):
     return [r for r in map(json.loads, (tmp / "audit.jsonl").read_text().splitlines()) if r["action"] == "message"]
 
 
+@pytest.mark.slow  # a flood of requests
 def test_a_flood_of_refusals_is_folded_and_carries_no_text(chained):
     c, clk, call, tmp, chain = chained
     text = f"{MARK} {CARD}"

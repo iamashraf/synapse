@@ -92,6 +92,8 @@ def test_label_check_catches_a_wrong_label():
     assert label_problems(scope) == [] and label_problems(scope.model_copy(update={"why": ""}))
 
 
+@pytest.mark.needs_models
+@pytest.mark.slow  # loads the embedding model and embeds the answer set
 def test_labels_resolve_with_model_tokens(real_index):  # noqa: F811
     ps = real_index._passages
     for q in both():
@@ -252,6 +254,7 @@ def test_load_set_refuses_a_non_tuning_answers_file_without_the_flag():
         load_set(other, heldout=True)
 
 
+@pytest.mark.needs_models
 def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811
     # the frozen 8a gate lets these through, so the model and the 8b check must refuse them
     h = [q for q in load_set(HELDOUT, heldout=True) if q.kind in UNANSWERABLE]

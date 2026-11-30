@@ -147,6 +147,7 @@ def test_on_recovers_when_the_cert_appears_and_unknown_agent_is_refused(on, serv
         CallStateClient("c", "t", agent="nobody", base_url="https://h:1")
 
 
+@pytest.mark.slow  # starts a live mTLS server and reloads it
 def test_on_reload_still_works(on, server):
     live, base = on
     url = f"https://127.0.0.1:{server.ports['internal']}"

@@ -166,6 +166,7 @@ def test_remaining():
     assert c.remaining == 840
 
 
+@pytest.mark.slow  # runs pytest in a subprocess
 def test_claude_marker_deselected_by_default(tmp_path):
     f = tmp_path / "test_marked.py"
     f.write_text("import pytest\n\n@pytest.mark.claude\ndef test_live():\n    pass\n")

@@ -784,6 +784,7 @@ def _talk_over(h, first: str, second: str, second_started=None):
     h.runner.run(go())
 
 
+@pytest.mark.slow  # 1.5 s of fake speech a sentence on the real clock
 def test_a_yes_spoken_while_the_offer_is_still_playing_is_not_an_answer(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, audio=1.5)
     _talk_over(h, U, "yes please")

@@ -134,6 +134,7 @@ def test_memory_callstate_holds_one_client_and_keeps_headers_and_mapping(with_cl
         HttpCallState("http://cs:8800")
 
 
+@pytest.mark.slow  # starts a live mTLS server
 def test_memory_callstate_reaches_a_live_mtls_service(pki, server, monkeypatch):
     from synapse.memory.app import HttpCallState
     monkeypatch.setenv("TLS_CLIENT_DIR", str(pki / "memory-client"))
@@ -251,6 +252,7 @@ def test_speech_client_is_built_for_https_only(with_client_dir):
     assert c._client.timeout.read == 10.0
 
 
+@pytest.mark.slow  # starts a live mTLS server
 def test_speech_client_reaches_a_live_mtls_service(with_client_dir, server):
     c = clients.openai_client(f"https://127.0.0.1:{server.ports['internal']}/v1")
     assert asyncio.run(c._client.get(f"https://127.0.0.1:{server.ports['internal']}/calls/x/state")).json() == {"state": "verified"}

@@ -7,8 +7,8 @@ from synapse.console.authz import ACTIONS, authorize, nav, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read", "desk.handle", "desk.transfer", "approvals.decide"},
-    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
+    "agent": {"calls.read", "desk.handle", "desk.transfer", "approvals.decide", "calls.correct"},
+    "supervisor": {"calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "calls.correct", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
                    "customers.unlock", "studio.read", "studio.disable", "studio.stepup"},  # answer.* and customers.unlock: supervisor ONLY (customers.unlock lifts a customer's PIN or date-of-birth lock)
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",

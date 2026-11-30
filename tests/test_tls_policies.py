@@ -67,6 +67,8 @@ CALLSTATE = {
     "GET /staff/approvals": C,
     "POST /staff/approvals/{rid}/claim": C,
     "POST /staff/approvals/{rid}/decide": C,
+    "GET /staff/calls/{call_id}/correction": C,
+    "POST /staff/calls/{call_id}/correct": C,
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,

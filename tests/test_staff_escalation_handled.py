@@ -154,6 +154,7 @@ def test_take_over_is_per_person_a_lapsed_connect_is_not_taken_over_and_the_take
 def test_a_second_take_over_keeps_the_first_person_taken_over(w):
     cid = new_call(w, human=True)
     assert w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, "sue", "supervisor"), json={"display_name": "Sue"}).status_code == 200
+    w.app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")  # past the first taker's claim lease
     assert w.c.post(f"/staff/calls/{cid}/take_over", headers=sup(w, "tom", "supervisor"), json={"display_name": "Tom"}).status_code == 200
     assert [(i["taken_over"], i["not_connected"]) for i in get(w).json()["items"]] == [(True, False)]
     assert [(i["taken_over"], i["not_connected"]) for i in get(w, "sue").json()["items"]] == [(True, False)]

@@ -210,7 +210,7 @@ class LostCard(AccountTools, SynapseAgent):
             if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
                 self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
                 over = "no" if outcome.decided else "unclear"
-                if context.userdata.mode == "passive":  # a person took the call and the read-back was cut: they handle it
+                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
                     raise StopResponse()
                 context.session.say(context.userdata.lines.FREEZE_NOT_CONFIRMED)
                 raise StopResponse()
@@ -350,7 +350,7 @@ class LostCard(AccountTools, SynapseAgent):
                 raise StopResponse()
             if outcome.result is None:
                 over = "no" if outcome.decided else "unclear"
-                if context.userdata.mode == "passive":  # a person took the call and the read-back was cut: they handle it
+                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
                     raise StopResponse()
                 context.session.say(lines.action_not_confirmed())
                 raise StopResponse()

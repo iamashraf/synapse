@@ -223,14 +223,14 @@ def test_every_event_without_a_row_is_refused_and_every_row_event_is_not():
 def test_every_row_of_the_table_has_a_test():
     names = [n for n, f in inspect.getmembers(sys.modules[__name__], inspect.isfunction)]
     tested = {f"R{n}" for name in names for n in re.findall(r"^test_R(\d+)_", name)}
-    assert tested == {f"R{i}" for i in range(1, 21)} == set(m.TABLE.values())
+    assert tested == {f"R{i}" for i in range(1, 22)} == set(m.TABLE.values())
 
 
 def test_table_matches_the_console_spec_rows():
-    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 21)}
+    assert set(m.TABLE.values()) == {f"R{i}" for i in range(1, 22)}
     spec = {"R1": None, "R2": None, "R3": None, "R4": "queued", "R5": "offered", "R6": "offered", "R7": "offered",
             "R8": "connecting", "R9": "connecting", "R10": "queued", "R11": "queued", "R12": "live",
-            "R13": "live", "R14": "live", "R17": "queued", "R19": "live", "R20": None}
+            "R13": "live", "R14": "live", "R17": "queued", "R19": "live", "R20": None, "R21": None}
     for (s, _), row in m.TABLE.items():
         if row in spec:
             assert s == spec[row], row
@@ -255,3 +255,9 @@ def test_step_is_pure():
     mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and not n.level}
     assert not mods & {"time", "datetime", "random", "uuid", "secrets", "os"}
+
+
+def test_R21_take_over_with_no_person_is_live_at_once_with_the_taker_as_owner():
+    mv = do(None, m.TakeOver("sue"))
+    assert (mv.new_state, mv.row) == ("live", "R21")
+    assert mv.effects == (m.SetOwner("sue"), m.SetPresence("sue", "on_call"), m.Say("taken_over"), m.SetMode("passive"))

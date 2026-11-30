@@ -83,7 +83,10 @@ def _scrub(v):
 
 def _static(web_dir: Path, path: str) -> Path | None:
     root = web_dir.resolve()
-    f = (root / path.lstrip("/")).resolve()
+    try:
+        f = (root / path.lstrip("/")).resolve()
+    except (OSError, ValueError):  # a NUL byte in the path: a 404, not a 500
+        return None
     return f if f.is_file() and f.is_relative_to(root) else None
 
 

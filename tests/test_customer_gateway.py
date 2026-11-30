@@ -374,6 +374,7 @@ def test_headers_on_pages_and_errors_and_csp_has_no_staff_origin(env, tmp_path):
     for r in (e.c.get("/"), e.c.get("/some/spa/route"), e.c.get("/assets/a.js"), e.c.get("/customer/zzz"), e.c.post("/customer/end", json={})):
         assert r.headers["content-security-policy"] == CSP and "microphone=(self)" in r.headers["permissions-policy"], r.url
     assert e.c.get("/").headers["cache-control"] == "no-store" and e.c.get("/../../etc/passwd").text.startswith("<html")
+    assert e.c.get("/a%00b").status_code == 200  # a NUL byte falls back to the page, never a 500
     assert "8900" not in CSP and "console" not in CSP and "connect-src 'self' ws://call.localhost:9980;" in CSP
     assert e.c.get("/customer/lines").json()["lines"][0]["key"] in LINES
 

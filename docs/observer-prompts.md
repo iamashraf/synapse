@@ -2,6 +2,8 @@
 
 The observer (`python -m synapse.control`, compose profile `observer`) reads four prompts from the registry: `sentiment`, `guardrail`, `quality` and `supervisor`. Each is `v001` in state `candidate`, so none is active. A person must gate and promote each one. Nobody has done that yet, and no tool does it for you.
 
+Status 2026-11-29: `sentiment` v001, `guardrail` v002 and `supervisor` v004 are active. `quality` v005 is a candidate: its held-out case `03-off-policy` fails every run, so it is not promoted.
+
 ## What the observer does without them
 
 At start-up `observer_prompts()` calls `load_active` for each name. With no active version it raises `agent_prompt_inactive: <name> has no active version`.

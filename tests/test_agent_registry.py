@@ -232,13 +232,43 @@ def test_promotion_rechecks_the_gate_from_disk(reg, edit):
         promote(reg, report, **edit)
 
 
-def test_a_candidate_with_a_parent_cannot_be_first_promoted(reg):
-    add_agent("billing", BODY, "r", root=reg)
-    measure(reg)
-    report = gated(reg)
+def _with_v002(reg, parent):
     data = json.loads((reg / "registry.json").read_text())
-    data["agents"]["billing"]["versions"]["v002"] = dict(data["agents"]["billing"]["versions"]["v001"], parent="v001")
+    data["agents"]["billing"]["versions"]["v002"] = dict(data["agents"]["billing"]["versions"]["v001"], parent=parent,
+                                                         state="candidate")
     (reg / "billing" / "v002.md").write_text(compose_raw(BODY))
     (reg / "registry.json").write_text(json.dumps(data))
+
+
+def _gate_v002(reg):
+    record_measurement("billing", "v002", token_count=900, root=reg,
+                       token_input_sha256=token_input_sha256("billing", system_prompt("billing", "v002", reg).text))
+    return gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "billing", "v002",
+                held_out=True, red_team=True, root=reg)
+
+
+def test_a_candidate_with_a_parent_can_be_first_promoted_when_nothing_is_active(reg):  # owner-authorized exception
+    add_agent("billing", BODY, "r", root=reg)
+    _with_v002(reg, "v001")
+    report = _gate_v002(reg)
+    assert report.decision == "promote"
+    change_state("billing", "v002", "active", "r", gate=report.model_dump(), root=reg)
+    assert load_registry(reg).agents["billing"].versions["v002"].state == "active"
+
+
+def test_a_failed_gate_cannot_first_promote_a_candidate_with_a_parent(reg):
+    add_agent("billing", BODY, "r", root=reg)
+    _with_v002(reg, "v001")
+    report = _gate_v002(reg)
     with pytest.raises(ValueError):
-        change_state("billing", "v002", "active", "r", gate=dict(report.model_dump(), candidate="v002"), root=reg)
+        change_state("billing", "v002", "active", "r", gate=dict(report.model_dump(), held_out=False), root=reg)
+
+
+def test_no_exception_when_an_active_exists_and_the_parent_differs(reg):
+    add_agent("billing", BODY, "r", root=reg)
+    measure(reg)
+    change_state("billing", "v001", "active", "r", gate=gated(reg).model_dump(), root=reg)
+    _with_v002(reg, None)
+    with pytest.raises(ValueError, match="not the active version"):
+        _gate_v002(reg)
+

@@ -102,7 +102,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         raise ValueError(f"{agent}/{candidate}: not in the registry")
     parent = entry.versions[candidate].parent
     active = next((k for k, v in entry.versions.items() if v.state == "active"), None)
-    first = parent is None and active is None  # a new agent's v001: no parent to compare with
+    first = active is None  # nothing active: a first activation (owner-authorized exception), whatever the candidate's parent
     if not first and parent != active:
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 
@@ -124,7 +124,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     else:
         parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
         parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text, client.model)
-        tokens_ok = tokens_within_limit(cand_n, parent_n)
+        tokens_ok = tokens_within_limit(cand_n, parent_n, agent)
 
     reasons = []
     all_passed = False

@@ -34,6 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.sqlsafe import ident
 from synapse.providers.secrets import secret_from_env
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
@@ -100,6 +101,7 @@ VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the cust
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
+FAILURE_KINDS = ("voice", "dob")  # the <kind>_failures columns of customers
 OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
@@ -1892,13 +1894,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return 0 if not count or first_at is None or now < first_at or now - first_at >= lock_window else count
 
     def failures(cid, kind):  # kind is "voice" or "dob", never caller input
-        row = bank.execute(f"SELECT {kind}_failures,{kind}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        k = ident(kind, FAILURE_KINDS)
+        row = bank.execute(f"SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
         return live_failures(*row) if row else 0
 
     def note_failure(cid, kind):
-        row = bank.execute(f"SELECT {kind}_failures,{kind}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        k = ident(kind, FAILURE_KINDS)
+        row = bank.execute(f"SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
         live = live_failures(*row)
-        bank.execute(f"UPDATE customers SET {kind}_failures=?,{kind}_failure_at=? WHERE id=?",
+        bank.execute(f"UPDATE customers SET {k}_failures=?,{k}_failure_at=? WHERE id=?",
                      (live + 1, row[1] if live else clock(), cid))
 
     def has_consent(cid) -> bool:
@@ -1950,7 +1954,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return bool(row and row[0])
 
     def dob_count(col, val, since=0.0) -> int:  # col is "customer_id" or "call_id", never caller input
-        return bank.execute(f"SELECT COUNT(*) FROM dob_failure_log WHERE {col}=? AND at>?", (val, since)).fetchone()[0]
+        return bank.execute(f"SELECT COUNT(*) FROM dob_failure_log WHERE {ident(col, ('customer_id', 'call_id'))}=? AND at>?",
+                            (val, since)).fetchone()[0]
 
     @app.post("/calls/{call_id}/dob")
     def dob(call_id: str, body: DobBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.dob_verify")):

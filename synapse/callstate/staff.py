@@ -8,6 +8,7 @@ from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
 from synapse.callstate.transcript import view
+from synapse.sqlsafe import ident
 
 PATH_LAST = 50
 
@@ -64,7 +65,7 @@ def router(ctx: Ctx) -> APIRouter:
     @r.get("/staff/bank/counts")
     def bank_counts():
         """Row counts only: no ids, names, PINs or card numbers."""
-        q = lambda t: ctx.store.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]  # noqa: E731 (fixed table names)
+        q = lambda t: ctx.store.conn.execute(f"SELECT COUNT(*) FROM {ident(t, ('customers', 'cards'))}").fetchone()[0]  # noqa: E731
         return {"customers": q("customers"), "cards": q("cards")}
 
     @r.get("/staff/calls")

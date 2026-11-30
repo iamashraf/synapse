@@ -187,6 +187,10 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
     }, true);
   }
   if (can('studio.disable')) {
+    add(a.reject, candidate ? undefined : b.notCandidate, {
+      title: c.reject(label), consequence: c.rejectBody(label), confirmLabel: a.reject, danger: true, withReason: true,
+      run: async (reason) => { await request(studioEndpoints.reject, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.reject(label); },
+    }, true);
     add(a.disable, !isLive ? b.notLive : v.disabled ? b.isDisabled : undefined, {
       title: c.disable(label), consequence: c.disableBody(label), confirmLabel: a.disable, danger: true, withReason: true,
       run: async (reason) => { await request(studioEndpoints.disable, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.disable(label); },

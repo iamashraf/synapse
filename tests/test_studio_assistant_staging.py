@@ -1,3 +1,4 @@
+import json
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -17,6 +18,18 @@ from synapse.studio.audit import StudioAudit, StudioUnavailable
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, RevConflict, Store, StoreError
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
 
 NOW = 10_000.0
 ALICE = Subject("staff-gateway", "internal", user="alice", role="admin")

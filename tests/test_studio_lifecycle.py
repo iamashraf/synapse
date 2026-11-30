@@ -1,10 +1,24 @@
+import json
 import copy
 import itertools
 
 import pytest
 
+from synapse.studio import lifecycle
 from synapse.studio.lifecycle import ALLOWED, OPS, can, risk_of
 from synapse.studio.store import KINDS, STATES
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
 
 
 def test_allowed_pairs_exactly():
@@ -44,8 +58,8 @@ def test_risk_new_agent_is_r1():
     assert risk_of("agent", None, AGENT) == "R1"
 
 
-def test_risk_new_flow_is_r1():
-    assert risk_of("flow", None, FLOW) == "R1"
+def test_risk_new_flow_is_r0():  # owner 2026-11-29: flows are deterministic and tested, one admin
+    assert risk_of("flow", None, FLOW) == "R0"
 
 
 def test_risk_wording_only_is_r0():
@@ -96,10 +110,43 @@ def test_risk_policy_removal_is_r1_addition_is_r0():
     assert risk_of("policy", POL, mod(POL, title="n", constraints=list(reversed(c)))) == "R0"
 
 
-def test_risk_flow_change_is_r1():
-    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R1"
-    assert risk_of("flow", FLOW, mod(FLOW, steps=[{"id": "s1"}, {"id": "s2"}])) == "R1"
-    assert risk_of("flow", FLOW, mod(FLOW, locks={"a": "h2"})) == "R1"
+def test_risk_flow_change_is_r0():
+    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, steps=[{"id": "s1"}, {"id": "s2"}])) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, locks={"a": "h2"})) == "R0"
+
+
+def test_the_table_decides_and_an_edit_applies_without_code_changes(tmp_path, monkeypatch):
+    t = tmp_path / "t.json"
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    t.write_text('{"flow.new": "R1", "flow.edit": "R0", "agent.new": "R0"}')
+    assert risk_of("flow", None, FLOW) == "R1" and risk_of("agent", None, AGENT) == "R0"
+    assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R0"
+    assert risk_of("guardrail", GUARD, mod(GUARD, screen="standard")) == "R1"  # a missing key is R1
+    assert risk_of("guardrail", GUARD, mod(GUARD, title="n")) == "R0"  # no gated change is R0 whatever the table says
+
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"flow.new": "R2", "flow.edit": 0}', ""])
+def test_a_broken_table_never_loosens(tmp_path, monkeypatch, text):
+    t = tmp_path / "t.json"
+    t.write_text(text)
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    assert risk_of("flow", None, FLOW) == "R1" and risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R1"
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", tmp_path / "missing.json")
+    assert risk_of("agent", None, AGENT) == "R1"
+
+
+def test_shipped_table_is_single_person_for_every_change_type():
+    shipped = json.loads(lifecycle.Path(lifecycle.__file__).with_name("risk_table.json").read_text())
+    shipped.pop("_help")
+    assert set(shipped.values()) == {"R0"} and len(shipped) == 15
+
+
+def test_a_missing_key_still_fails_closed(tmp_path, monkeypatch):  # the interface stays so the table can be tightened later
+    t = tmp_path / "t.json"
+    t.write_text('{"agent.new": "R0"}')
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)
+    assert risk_of("agent", None, AGENT) == "R0" and risk_of("tool", TOOL, mod(TOOL, impl="j")) == "R1"
 
 
 @pytest.mark.parametrize("kind,body", [("agent", AGENT), ("flow", FLOW), ("tool", TOOL), ("guardrail", GUARD),

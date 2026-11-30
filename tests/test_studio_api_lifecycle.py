@@ -1,3 +1,4 @@
+import json
 """The lifecycle routes over HTTP (plan 2026-11-28): create, test, publish, gate, promote to test and live, roll back,
 retire, disable, kill switch, history. No four-eyes: one admin may do every step; step-up, hashes and audit stay."""
 import re
@@ -15,6 +16,18 @@ from synapse.studio.ops import Studio
 from synapse.studio.service import make_validators, tls_policy
 from synapse.studio.store import Store
 from test_studio_api_foundation import Chain, Peer
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
 
 NOW = 10_000.0
 B = R.BASE + "/blocks"
@@ -103,7 +116,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 21
+    assert len(LIFECYCLE) == 22
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 
@@ -127,14 +140,14 @@ def test_machine_identities_are_refused_on_every_staff_route(env, route, peer):
 
 READ = {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"}
 ALLOWED = {"studio.read": READ, "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-           "studio.activate": {"admin"}, "studio.approve": {"admin"}, "studio.rollback": {"admin"}, "studio.retire": {"admin"},
+           "studio.activate": {"admin"}, "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor"}, "studio.rollback": {"admin"}, "studio.retire": {"admin"},
            "studio.disable": {"admin", "supervisor"}, "studio.kill_switch": {"admin"}}
 ROLES = ("admin", "studio_designer", "supervisor", "auditor", "operator", "engineer", "knowledge_reviewer", "agent")
 DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[r.action]]
 
 
 BODIES = {"lc_draft_put": {"body": GUARD}, "lc_gate_run": {"confirm": True}, "lc_rollback": {"to": "v001"},
-          "lc_retire": {"reason_code": "manual"}, "lc_disable": {"reason_code": "manual"},
+          "lc_reject": {"reason_code": "manual"}, "lc_retire": {"reason_code": "manual"}, "lc_disable": {"reason_code": "manual"},
           "lc_kill_put": {"on": True, "reason_code": "manual"}}  # a valid body: the policy is what refuses
 
 
@@ -540,3 +553,30 @@ def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(en
     assert r.status_code == 200 and r.json()["approval"] == {"needed": True, "ok": True, "missing": [], "mine": False}
     assert env.promote(v, "live").status_code == 200  # ann, the author, takes it live once bea approved
     assert env.store.active_version("guardrail", "g_one").version == v
+
+
+def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note(env):
+    env.live()
+    rev = env.store.get_draft("guardrail", "g_one").rev
+    loose = GUARD | {"screen": "standard"}
+    assert env.call("PUT", f"{B}/guardrail/g_one/draft", json={"body": loose}, headers={"if-match": f'"{rev}"'}).status_code == 200
+    v = env.publish().json()["version"]
+    for r in (env.gate(v), env.promote(v, "test")):
+        assert r.status_code == 200, r.text
+
+    def reject(user="bea", sha=None, body=None, **kw):
+        return env.call("POST", env.vpath(v) + "/reject", user=user, headers={"if-match": f'"{sha or env.sha(v)}"'},
+                        json=body or {"reason_code": "wording", "note": "too loose 4111 1111 1111 1111"}, **kw)
+    assert shaped(reject(stepup=None), 403)["reason"] == "step-up required"
+    shaped(reject(sha="0" * 64), 412, "stale_hash")
+    assert shaped(reject(body={"reason_code": "free_text_x"}), 403)["reason"] == "reason code not allowed"
+    shaped(reject(role="studio_designer"), 403)
+    assert env.store.get_version("guardrail", "g_one", v).state == "candidate"
+    r = reject()
+    assert r.status_code == 200 and r.json()["state"] == "rejected"
+    t = [t for t in env.store.transitions("guardrail", "g_one") if t.op == "reject"][-1]
+    assert t.actor == "bea" and t.reason.startswith("wording: too loose") and "4111" not in t.reason
+    outcome = env.chain.rows[-1]
+    assert (outcome.action, outcome.kind, outcome.decision, outcome.subject.user, outcome.subject.role) == (
+        "studio.reject", "outcome", "ok", "bea", "admin")
+    shaped(reject(), 409)  # not a candidate any more

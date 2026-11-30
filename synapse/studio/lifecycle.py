@@ -1,5 +1,7 @@
 """Allowed state transitions and the risk class of a change. Pure: no store, no clock."""
+import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Literal
 
 from synapse.specialists import TIERS
@@ -15,6 +17,7 @@ R0_OPS = frozenset({"retire", "disable", "unbind"})
 OPS = (*(op for ops in ALLOWED.values() for op in ops), "disable", "bind", "rebind", "unbind",
        "gate", "promote_test", "rollback")  # history rows that move no state (rollback starts a candidate, as submit does)
 Risk = Literal["R0", "R1"]
+RISK_TABLE_PATH = Path(__file__).with_name("risk_table.json")
 _AGENT_FIELDS = ("grants", "knowledge_tags", "entry_tier", "guardrail", "policies")
 _GATES = ("state_changing", "all_actions", "every_turn")  # weakest first
 _SCREENS = ("standard", "strict")
@@ -58,23 +61,40 @@ def _guardrail_loosened(p: dict, b: dict) -> bool:
     return not (isinstance(old, int) and isinstance(new, int)) or new > old
 
 
+def _table() -> dict[str, str]:
+    """The risk class per change type (risk_table.json), read on each call so an edit applies without a restart. Anything
+    unreadable or not R0/R1 counts as R1: a broken table never loosens the rule."""
+    try:
+        t = json.loads(RISK_TABLE_PATH.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in t.items() if v in ("R0", "R1")} if isinstance(t, dict) else {}
+
+
+def risk_of_change(change: str) -> Risk:
+    return _table().get(change, "R1")
+
+
 def risk_of(kind: str, parent: dict | None, body: dict, *, op: str = "activate") -> Risk:
+    """Code decides whether a change is new, an edit of a gated field or none; the table decides how risky that type is."""
     if op in R0_OPS:
         return "R0"
     if op in ("bind", "rebind"):
-        return "R1"
+        return risk_of_change(f"binding.{op}")
     if kind in ("agent", "flow") and parent is None:
-        return "R1"
+        return risk_of_change(f"{kind}.new")
     if parent is None:
         return "R0"
     if kind == "agent":
-        return "R1" if any(parent.get(f) != body.get(f) for f in _AGENT_FIELDS) else "R0"
-    if kind == "tool":
-        return "R1" if _tool_loosened(parent, body) else "R0"
-    if kind == "guardrail":
-        return "R1" if _guardrail_loosened(parent, body) else "R0"
-    if kind == "policy":
-        return "R0" if _set(parent.get("constraints")) <= _set(body.get("constraints")) else "R1"
-    if kind == "flow":
-        return "R1" if any(parent.get(f) != body.get(f) for f in ("steps", "start", "locks")) else "R0"
-    return "R0"  # template (stores nothing a call runs) and binding with a non-bind op
+        changed = any(parent.get(f) != body.get(f) for f in _AGENT_FIELDS)
+    elif kind == "tool":
+        changed = _tool_loosened(parent, body)
+    elif kind == "guardrail":
+        changed = _guardrail_loosened(parent, body)
+    elif kind == "policy":
+        changed = not _set(parent.get("constraints")) <= _set(body.get("constraints"))
+    elif kind == "flow":
+        changed = any(parent.get(f) != body.get(f) for f in ("steps", "start", "locks"))
+    else:
+        return "R0"  # template (stores nothing a call runs) and binding with a non-bind op
+    return risk_of_change(f"{kind}.edit") if changed else "R0"

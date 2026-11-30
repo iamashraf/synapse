@@ -26,7 +26,8 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P51", {"studio.draft"}, {A, D}, "not_builtin", "draft_owner_or_admin"),
     _staff("P52", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
     Rule("P53", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
-    _staff("P54", {"studio.approve", "studio.reject"}, {A}, "stepup_fresh"),  # an optional record since 2026-11-28 (no four-eyes)
+    _staff("P54", {"studio.approve"}, {A}, "stepup_fresh"),
+    _staff("P54R", {"studio.reject"}, {A, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate (owner 2026-11-29)
     Rule("P55", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
     _staff("P56", {"studio.activate"}, {A}, "stepup_fresh"),
     _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),

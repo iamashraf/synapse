@@ -1,6 +1,6 @@
 /**
  * Fixture mode for the Workflows screens: a small studio that follows the lifecycle rules of synapse/studio/ops.py
- * (gate, test before live, a second admin for a high-risk change, a one-request step-up on live changes, hash and rev checks)
+ * (gate, test before live, a one-request step-up on live changes, hash and rev checks)
  * and answers in the console's shapes
  * (synapse/console/studio_api.py). Fake by construction: invented names, no real person.
  */
@@ -78,8 +78,8 @@ const seed = (): FObject[] => [
   obj({
     kind: 'flow', name: 'card_freeze', test: 'v001',
     versions: [
-      ver('card_freeze', 1, 'candidate', { created_by: 'kit', approval: { needed: true, ok: false, missing: ['second_approver'], mine: false } }),
-      ver('card_freeze', 2, 'candidate', { approval: { needed: true, ok: false, missing: ['second_approver'], mine: true } }),
+      ver('card_freeze', 1, 'candidate', { created_by: 'kit' }),
+      ver('card_freeze', 2, 'candidate'),
     ],
     gates: { v001: passed(['validate', 'walk', 'locks']), v002: passed(['validate', 'walk', 'locks']) },
     history: [row(1, 'v001', 'submit', null, 'candidate'), row(2, 'v001', 'promote_test', 'candidate', 'candidate'), row(3, 'v002', 'submit', null, 'candidate')],
@@ -225,6 +225,12 @@ const routes: readonly Route[] = [
     if (why !== null) return refused(why);
     if (v.approval) v.approval = { ...v.approval, ok: true, missing: [] };
     note(o, v.version, 'approve', 'candidate', 'candidate');
+    return reply(200, versionView(o, v));
+  }) },
+  { method: 'POST', tail: /^\/versions\/(v\d{3})\/reject$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v, _r, body) => {
+    if (!REASONS.some((x) => x === body['reason_code'])) return failure(403, 'forbidden', { reason: 'reason code not allowed' });
+    v.state = 'rejected';
+    note(o, v.version, 'reject', 'candidate', 'rejected', String(body['reason_code']));
     return reply(200, versionView(o, v));
   }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/promote\/live$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {

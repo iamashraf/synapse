@@ -84,6 +84,7 @@ export const studioEndpoints = {
   promoteTest: ep<`${typeof V}/promote/test`, never, Version>('studioPromoteTest', 'POST', `${V}/promote/test`, version),
   promoteLive: ep<`${typeof V}/promote/live`, never, Version>('studioPromoteLive', 'POST', `${V}/promote/live`, version),
   approve: ep<`${typeof V}/approve`, never, Version>('studioApprove', 'POST', `${V}/approve`, version),
+  reject: ep<`${typeof V}/reject`, { readonly reason_code: Reason }, Version>('studioReject', 'POST', `${V}/reject`, version),
   rollback: ep<`${typeof B}/rollback`, { readonly to: string }, Version>('studioRollback', 'POST', `${B}/rollback`, version),
   retire: ep<`${typeof V}/retire`, { readonly reason_code: Reason }, Version>('studioRetire', 'POST', `${V}/retire`, version),
   disable: ep<`${typeof V}/disable`, { readonly reason_code: Reason }, Version>('studioDisable', 'POST', `${V}/disable`, version),

@@ -12,6 +12,7 @@ from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.specialists import TIERS
+from synapse.guard import mask_display
 from synapse.studio import lifecycle
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.agent_registry import frozen_complete
@@ -149,12 +150,24 @@ class Studio:
     def _authors(self, v: Version) -> frozenset[str]:
         return frozenset(v.editors) | {v.created_by}
 
+    def _is_rollback(self, v: Version) -> bool:
+        """Made by a rollback, with exactly the body of a version that was live and then replaced (not retired or killed)."""
+        t = next((t for t in self.store.transitions(v.kind, v.name) if t.version == v.version and t.op == "rollback"), None)
+        old = self.store.get_version(v.kind, v.name, t.reason.removeprefix("rollback from ")) if t and t.reason else None
+        return bool(old and old.sha256 == v.sha256 and old.state == "retired" and old.retired_reason == "superseded"
+                    and not old.disabled)
+
     def _rule(self, v: Version):
         parent = self._parent(v)
         # re-activating after a retire or a kill: there is no live body to compare with, so it is high risk (else a
         # disable or retire followed by a loosened version would skip the second person) and the approver is never an author
         had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
-        risk = "R1" if had_history else lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
+        if self._is_rollback(v):  # back to the version this one replaced: it was approved once, so the step-up is the control
+            risk = lifecycle.risk_of_change("rollback")
+        elif had_history:
+            risk = lifecycle.risk_of_change(f"{v.kind}.after_disable")
+        else:
+            risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
         if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
@@ -267,15 +280,17 @@ class Studio:
 
         return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
 
-    def reject(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+    def reject(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor, note: str = "") -> Version:
         _reason_code(reason_code)
+        note = " ".join(mask_display(note).split())[:200]  # one masked line
+        reason = f"{reason_code}: {note}" if note else reason_code
 
         def go(v: Version) -> Version:
             self._expect(v, "candidate")
             g = self.store.get_gate(kind, name, version)
             self.store.add_approval(kind, name, version, ApprovalRow(subject.user, subject.channel, "reject", self.clock(),
                                                                      subject.stepup_at, v.sha256, g.report_sha if g else None))
-            return self._move(v, "rejected", "reject", subject.user, reason_code)
+            return self._move(v, "rejected", "reject", subject.user, reason)
 
         return self._version_run("studio.reject", kind, name, version, subject, go, "rejected")
 

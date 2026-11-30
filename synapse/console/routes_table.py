@@ -121,6 +121,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.build"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/live", "studio.promote"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/approve", "studio.promote"),
+    ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/reject", "studio.disable"),
     ("POST", "/api/studio/blocks/{kind}/{name}/rollback", "studio.promote"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/retire", "studio.promote"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/disable", "studio.disable"),

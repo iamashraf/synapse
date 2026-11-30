@@ -1,3 +1,4 @@
+import json
 import hashlib
 import threading
 from dataclasses import replace
@@ -10,6 +11,18 @@ from synapse.studio.audit import StudioAudit, StudioUnavailable
 from synapse.studio.blocks.common import BlockIssue, canonical_json
 from synapse.studio.ops import Actor, Refused, Studio
 from synapse.studio.store import KINDS, RevConflict, Store
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
 
 NOW = 10_000.0
 ALICE = Actor("alice", "admin", "browser", NOW - 10)
@@ -840,3 +853,97 @@ def test_audit_down_changes_nothing_for_gate_promote_and_rollback(env):
         with pytest.raises(StudioUnavailable):
             fn()
     assert env.store.active_version("template", "t_one") == live
+
+
+# -- owner rulings 2026-11-29 (ADR 0156 amended): flows need one admin, a rollback needs a step-up only, reject by a second admin
+
+FLOW_BODY = {"title": "one", "start": "s1", "steps": []}
+
+
+def test_a_new_flow_goes_live_with_one_admin_and_no_approval(env):
+    v = env.ready(env.candidate("flow", "f_one", FLOW_BODY, locks={}))
+    assert env.s.approval(v, "alice") == {"needed": False, "ok": True, "missing": [], "mine": True}
+    assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
+
+
+def test_a_flow_edit_and_a_flow_after_a_disable_need_one_admin_but_an_agent_after_a_disable_still_needs_two(env):
+    env.store.create_draft("flow", "f_one", FLOW_BODY, actor="alice")
+    first = env.ready(env.s.submit("flow", "f_one", expected_rev=1, locks={}, subject=ALICE))
+    act(env, first)()
+    env.store.put_draft("flow", "f_one", FLOW_BODY | {"start": "s2"}, expected_rev=1, actor="alice")
+    edit = env.ready(env.s.submit("flow", "f_one", expected_rev=2, locks={}, subject=ALICE))
+    assert act(env, edit)().state == "active"  # a step edit
+    env.s.disable("flow", "f_one", edit.version, sha=edit.sha256, reason_code="incident", subject=ALICE)
+    env.store.put_draft("flow", "f_one", FLOW_BODY | {"title": "two"}, expected_rev=2, actor="alice")
+    after = env.ready(env.s.submit("flow", "f_one", expected_rev=3, locks={}, subject=ALICE))
+    assert env.s.approval(after, "alice")["needed"] is False and act(env, after)().state == "active"
+    a = env.live("agent", "a_one", {"grants": []})
+    env.s.disable("agent", "a_one", a.version, sha=a.sha256, reason_code="incident", subject=ALICE)
+    v = env.ready(env.candidate("agent", "a_one", {"grants": [], "title": "x"}))
+    assert refused("approval", act(env, v)).missing == ("second_approver",)
+
+
+def test_a_rollback_to_the_replaced_version_needs_no_second_person(env):
+    env.live("guardrail", "g_one", {"screen": "strict"})
+    env.store.put_draft("guardrail", "g_one", {"screen": "standard"}, expected_rev=1, actor="alice")
+    loose = env.ready(env.candidate("guardrail", "g_one", {"screen": "standard"}))
+    assert refused("approval", act(env, loose)).missing == ("second_approver",)  # loosening needs a second person
+    go_live(env, loose)
+    back = env.ready(env.s.rollback_candidate("guardrail", "g_one", "v001", subject=ALICE))
+    assert env.s.approval(back, "alice")["needed"] is False
+    assert env.s.approval(back, "alice")["ok"] and env.store.approvals("guardrail", "g_one", back.version) == []
+
+
+def test_a_rollback_to_a_version_that_was_retired_not_replaced_still_needs_a_second_person(env):
+    old = env.live("agent", "a_one", {"grants": []})
+    env.s.retire("agent", "a_one", old.version, sha=old.sha256, reason_code="old", subject=ALICE)
+    back = env.ready(env.s.rollback_candidate("agent", "a_one", old.version, subject=ALICE))
+    assert refused("approval", act(env, back)).missing == ("second_approver",)
+
+
+def test_a_forged_rollback_row_with_another_body_is_not_a_rollback(env):
+    env.live("agent", "a_one", {"grants": []})
+    env.store.put_draft("agent", "a_one", {"grants": ["x"]}, expected_rev=1, actor="alice")
+    go_live(env, env.ready(env.candidate("agent", "a_one", {"grants": ["x"]})))
+    back = env.s.rollback_candidate("agent", "a_one", "v001", subject=ALICE)
+    assert env.s._is_rollback(back)
+    forged = env.store.add_version("agent", "a_one", {"grants": ["y"]}, parent=None, locks=None, compiled_sha256=None,
+                                   actor="alice", editors=("alice",))
+    env.store.add_transition("agent", "a_one", forged.version, None, "candidate", "rollback", "alice", "rollback from v001")
+    assert not env.s._is_rollback(forged)
+
+
+def test_a_second_admin_rejects_a_candidate_with_a_masked_one_line_note(env):
+    v = env.ready(env.candidate("agent", "a_one"))
+    out = env.s.reject(v.kind, v.name, v.version, reason_code="wording", note="too loose\ncard 4111 1111 1111 1111", subject=BOB)
+    t = [t for t in env.store.transitions("agent", "a_one") if t.op == "reject"][-1]
+    assert out.state == "rejected" and t.actor == "bob" and t.reason.startswith("wording: too loose card")
+    assert "4111 1111 1111 1111" not in t.reason and "\n" not in t.reason
+    rows = env.store.approvals(v.kind, v.name, v.version)
+    assert [(r.approver, r.decision) for r in rows] == [("bob", "reject")]
+    assert env.s.approval(v, "alice")["missing"] == ["rejected"]
+    refused("state", act(env, v))
+
+
+# -- owner ruling 2026-11-29 (ADR 0156 amendment): the shipped table is single-person; automated gates protect a publish --
+
+def _shipped(monkeypatch):
+    from synapse.studio import lifecycle
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", lifecycle.Path(lifecycle.__file__).with_name("risk_table.json"))
+
+
+@pytest.mark.parametrize("kind,name", [("agent", "a_one"), ("guardrail", "g_one"), ("tool", "t_one"), ("policy", "p_one")])
+def test_with_the_shipped_table_one_designer_publishes_any_type_with_no_second_person(env, monkeypatch, kind, name):
+    _shipped(monkeypatch)
+    v = env.ready(env.candidate(kind, name))
+    assert env.s.approval(v, "alice")["needed"] is False
+    assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
+
+
+def test_a_failed_gate_blocks_going_live_even_with_the_shipped_single_person_table(env, monkeypatch):
+    _shipped(monkeypatch)
+    v = env.candidate("agent", "a_one")
+    refused("gate_missing", act(env, v))  # no gate run yet
+    env.gate(v, "failed")
+    refused("gate_failed", act(env, v))
+    assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"

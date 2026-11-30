@@ -220,6 +220,14 @@ def on_pump_done(on_mode: Callable[[str], None]):
     return cb
 
 
+def person_held(session, text: str) -> None:
+    """A person's typed turn goes into the session's history, so the call-end summary and memory transcript keep both sides."""
+    try:
+        session.history.add_message(role="assistant", content=f"[person] {text}")
+    except Exception as e:
+        log.warning("person turn not kept in the history: %s", type(e).__name__)
+
+
 async def gate(deps, text: str, notice: Callable[[], object] | None = None) -> None:
     """notice: says WAITING_NOTICE; called once per call, on the first turn the gate drops while waiting. The wait itself is
     bounded by the queue's max_wait_s in call-state (seeded 180 s), which then says the timeout line."""

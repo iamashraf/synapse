@@ -39,7 +39,7 @@ from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.waiting import DirectivePump, on_pump_done, set_mode
+from synapse.workers.waiting import DirectivePump, on_pump_done, person_held, set_mode
 
 log = logging.getLogger(__name__)
 
@@ -536,7 +536,7 @@ async def entrypoint(ctx: JobContext):
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
         staff = StaffOnCall()
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
-                                  person=lambda seq, text: client.person_line(seq, text), catch_up=directive_after > 0)
+                                  person=lambda seq, text: person_turn(session, client, seq, text), catch_up=directive_after > 0)
         deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
@@ -576,6 +576,13 @@ async def entrypoint(ctx: JobContext):
             ctx.shutdown("call ended")
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
+
+
+async def person_turn(session, client, seq: int, text: str) -> bool:
+    ok = await client.person_line(seq, text)
+    if ok:
+        person_held(session, text)
+    return ok
 
 
 def _running() -> bool:

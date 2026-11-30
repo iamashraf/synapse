@@ -22,7 +22,7 @@ from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
-from synapse.guard import screen
+from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.workers import lines, pace
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
@@ -351,6 +351,7 @@ class SynapseAgent(Agent):
             raw = new_message.text_content or ""
             if screen(raw).flagged:
                 await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+            self._record_held(new_message)
             raise StopResponse()
         raw = new_message.text_content or ""
         try:
@@ -368,7 +369,23 @@ class SynapseAgent(Agent):
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
-        await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
+        try:
+            await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
+        except StopResponse:  # a cancel phrase passes the gate and is recorded by the framework; a dropped turn is recorded here
+            self._record_held(new_message)
+            raise
+
+    def _record_held(self, new_message) -> None:
+        """While the queue or a person holds the call this turn is dropped (StopResponse) and the framework then records
+        nothing, so the call record, the observer and the call-end summary would miss it: record it here, as ConfirmedAction does."""
+        try:
+            deps = self.session.userdata
+        except RuntimeError:
+            return
+        if deps.mode in ("waiting", "passive"):
+            new_message.content = [mask_display(new_message.text_content or "", deps.call_id)]
+            self._chat_ctx.items.append(new_message)
+            self.session._conversation_item_added(new_message)
 
     def _handback_note(self, turn_ctx, handback) -> bool:
         """A person handed the call back with a closed summary: its fixed note goes into this turn's request and stays in the

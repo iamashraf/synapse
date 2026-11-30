@@ -102,7 +102,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         raise ValueError(f"{agent}/{candidate}: not in the registry")
     parent = entry.versions[candidate].parent
     active = next((k for k, v in entry.versions.items() if v.state == "active"), None)
-    first = parent is None and active is None  # a new agent's v001: no parent to compare with
+    first = active is None  # nothing active: a first activation (owner-authorized exception), whatever the candidate's parent
     if not first and parent != active:
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 

@@ -289,8 +289,7 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
     v = _version(entry, agent, version)
     frm, at = v.state, _stamp(now)
     if (frm, to) == ("candidate", "active") and not any(x.state == "active" for x in entry.versions.values()):
-        if v.parent is not None:
-            raise ValueError(f"{agent}/{version}: no active version; only a first version (no parent) can be promoted")
+        # owner-authorized exception: with nothing active a candidate may be first-promoted whatever its parent
         _check_first_promote(gate, agent, version, entry, root)
         _move(entry, version, "active", reason, at)
         v.gate = _stored_gate(gate)

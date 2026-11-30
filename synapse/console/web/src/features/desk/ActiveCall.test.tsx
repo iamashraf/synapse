@@ -11,7 +11,7 @@ import { VoiceError, type JoinVoice } from './voice';
 const voice: AcceptHandoff = { eid: 'a1b2c3d4e5f6', state: 'accepted', room: 'call-a210', identity: 'agent-human-ava', kind: 'voice', token: 'fixture-token', wsUrl: 'ws://call.localhost:9980' };
 const chat: AcceptHandoff = { eid: 'b2c3d4e5f6a1', state: 'accepted', room: 'call-k1c7', identity: 'agent-human-ava', kind: 'chat', history: [{ seq: 1, role: 'caller', text: 'hello <b>x</b>', ts: '2026-11-14T10:00:00Z' }], historyDropped: 2 };
 
-const show = (handoff: AcceptHandoff, callId: string, joinVoice: JoinVoice) => renderWithProviders(<ActiveCall callId={callId} handoff={handoff} joinVoice={joinVoice} onWrapUp={() => undefined} />);
+const show = (handoff: AcceptHandoff, callId: string, joinVoice: JoinVoice) => renderWithProviders(<ActiveCall callId={callId} handoff={handoff} joinVoice={joinVoice} onWrapUp={() => undefined} onHandedBack={() => undefined} />);
 
 describe('ActiveCall voice', () => {
   it('joins with the server url and the token, then can leave', async () => {
@@ -103,7 +103,7 @@ describe('ActiveCall chat', () => {
 describe('ActiveCall transfer button', () => {
   const showChat = (props: { canTransfer?: boolean; onTransferred?: (name: string | null) => void } = {}) => {
     setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('b2c3d4e5f6a1');
-    return renderWithProviders(<ActiveCall callId="k1c7" handoff={chat} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} {...props} />);
+    return renderWithProviders(<ActiveCall callId="k1c7" handoff={chat} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} onHandedBack={() => undefined} {...props} />);
   };
   it('is not there without the permission', () => {
     showChat({ canTransfer: false });
@@ -138,7 +138,7 @@ describe('ActiveCall transfer button', () => {
   it('on a voice call stays blocked, with its reason, until the audio is joined', async () => {
     setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('a1b2c3d4e5f6');
     const user = userEvent.setup();
-    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'connecting' }} joinVoice={() => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() })} onWrapUp={() => undefined} canTransfer />);
+    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'connecting' }} joinVoice={() => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() })} onWrapUp={() => undefined} onHandedBack={() => undefined} canTransfer />);
     await waitFor(() => { expect(screen.getByText('Join the audio first.')).toBeTruthy(); });
     expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Join audio' }));
@@ -149,7 +149,7 @@ describe('ActiveCall transfer button', () => {
   });
   it('on a restored voice call the server already calls live, needs no join', async () => {
     setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('a1b2c3d4e5f6');
-    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'live' }} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} canTransfer />);
+    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'live' }} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} onHandedBack={() => undefined} canTransfer />);
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-disabled')).toBeNull(); });
   });
 });

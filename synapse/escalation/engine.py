@@ -328,30 +328,40 @@ class EscalationEngine:
             return self._move(op, e, machine.HandBack())
         return self._do(f)
 
-    def take_over(self, call_id, user, *, display_name=None, team=None) -> Moved:
+    def take_over(self, call_id, user, *, display_name=None, team=None, ai=None) -> Moved:
         """`user` (a supervisor, often with no desk presence) becomes the person on a live call (R14, ADR 0098). A busy taker is
         refused before the call is looked at. The token is minted before the transaction, as accept's is. The taker's row
         gets their name, team and a fresh beat; one with no row gets one. A voice taker has the media grace to join the room;
-        a chat taker's beats keep the call. The row is marked, so the taker's wrap-up ends offline, never in offers."""
+        a chat taker's beats keep the call. The row is marked, so the taker's wrap-up ends offline, never in offers.
+        `ai` = (agent name, kind, attachment): the caller checked the call is live and has no person, so a call with no open
+        row gets a new one, live at once with the taker as owner (R21); the same media grace bounds a taker who never joins."""
         def busy():
             p = self.store.presence(user)
             if self.store.open_owned_by(user) is not None or (p is not None and p.state in ("reserved", "on_call", "wrap_up")):
                 raise EscalationRefused("taker_busy")
 
+        def current():
+            e = self.store.open_escalation_of(call_id)
+            if e is None and ai is None:
+                raise EscalationRefused("no_open_escalation")
+            if e is not None and e.state != "live":
+                raise EscalationRefused("not_live")
+            return e
+
         with self.lock:
             busy()
-            e = self._open(call_id)
-            if e.state != "live":
-                raise EscalationRefused("not_live")
+            current()
         self.hooks.mint_token(call_id, user)  # MediaUnavailable: nothing written
 
         def f(op):
             busy()
-            e = self._open(call_id)
+            e = current()
             now, p = self.clock(), self.store.presence(user)
             base = p or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
             self.store.put_presence(replace(base, display_name=display_name or base.display_name, team=team or base.team,
                                             last_heartbeat=now, left_at=None, left_pages=()))  # a refused move rolls this back
+            if e is None:
+                return self._take_from_ai(op, call_id, user, ai, now)
             att = e.attachment or {}
             # who lost the row and when: My calls labels each person, not the row (ADR 0141); a second take-over adds to the list
             e = replace(e, attachment={**att, "taken_over": True, "taken_from": [*att.get("taken_from", []), e.owner], "taken_over_at": now},
@@ -365,6 +375,20 @@ class EscalationEngine:
             except Exception as exc:
                 log.error("escalation hook failed: %s", type(exc).__name__)
             raise
+
+    def _take_from_ai(self, op, call_id, user, ai, now) -> Moved:
+        agent_name, kind, attachment = ai
+        q = self.store.queue_for(agent_name)
+        fb = self.store.setting("skill_fallback_s")
+        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, True)
+        e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="live", priority="high",
+                       trigger="supervisor_flag", reason="supervisor", queued_at=now, offered_to=None, offer_expires=None,
+                       owner=user, accepted_at=now, connect_deadline=None, live_at=now, ended_at=None, outcome=None,
+                       declined_by=(), attachment={**_masked(attachment or {}), "taken_over": True, "taken_from": [], "taken_over_at": now},
+                       snapshot=snap, max_wait_at=None, last_directive_at=None,
+                       media_lost_since=None if kind == "chat" else now)  # a voice taker who never joins: R13 hands back
+        m = machine.step(None, machine.TakeOver(user), None, machine.StepCtx(now, True, True, snap))
+        return self._commit(op, e, machine.TakeOver(user), m, now)
 
     def transfer(self, user, eid, qid) -> Moved:
         """The owner moves their live escalation to queue `qid`: the row closes (R19) and a new one for the same call queues

@@ -240,6 +240,10 @@ def review_cancelled() -> str:
     return "Okay, I've stopped that, so nothing has changed. What would you like to do?"
 
 
+def detail_corrected() -> str:  # a colleague corrected the card: said by code before the new read-back
+    return "Sorry, a colleague has just corrected that. Let me check it with you again."
+
+
 def frozen_line(kind: str, last4: str) -> str:
     """What the caller hears once the bank has frozen the card: said by code, not by the model."""
     return f"Done. Your {_card_words(kind, last4)} is now frozen."

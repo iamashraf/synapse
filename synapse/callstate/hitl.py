@@ -96,13 +96,14 @@ def get(conn, rid: str) -> dict | None:
     return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE id=?", (rid,)).fetchone())
 
 
-def open_for(conn, call_id: str) -> dict | None:
-    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND state IN ('open','claimed') "
-                             "ORDER BY opened_at DESC LIMIT 1", (call_id,)).fetchone())
+def open_for(conn, call_id: str, kind: str = "action") -> dict | None:
+    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND kind=? AND state IN ('open','claimed') "
+                             "ORDER BY opened_at DESC LIMIT 1", (call_id, kind)).fetchone())
 
 
 def all_open(conn) -> list[dict]:
-    return [_row(r) for r in conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE state IN ('open','claimed') "
+    """Open action reviews (the desk's approvals list); a take-over row is not a decision anyone else can make."""
+    return [_row(r) for r in conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE kind='action' AND state IN ('open','claimed') "
                                           "ORDER BY deadline")]
 
 
@@ -154,9 +155,9 @@ def consume(conn, rid: str, now: float) -> bool:
     return cur.rowcount == 1
 
 
-def unused_for(conn, call_id: str) -> list[str]:
-    return [r[0] for r in conn.execute("SELECT id FROM hitl_reviews WHERE call_id=? AND state IN ('approved','edited') "
-                                       "AND consumed_at IS NULL", (call_id,))]
+def unused_for(conn, call_id: str, kind: str = "action") -> list[str]:
+    return [r[0] for r in conn.execute("SELECT id FROM hitl_reviews WHERE call_id=? AND kind=? AND state IN ('approved','edited') "
+                                       "AND consumed_at IS NULL", (call_id, kind))]
 
 
 def latest_for(conn, call_id: str, rid: str) -> dict | None:
@@ -169,6 +170,71 @@ def void_unused(conn, rid: str, now: float) -> None:
     """A decided approval whose pending action is gone can never be used: mark it consumed without a run."""
     conn.execute("UPDATE hitl_reviews SET consumed_at=?, version=version+1 WHERE id=? AND state IN ('approved','edited') "
                  "AND consumed_at IS NULL", (now, rid))
+
+
+# --- a take-over (kind "takeover"): the claim is the lease that makes the first taker win; the hand-back is the decision
+# (state "handed_back", args the closed summary). The escalation row's own grace (media lost, heartbeat) bounds a taker who
+# never joins or leaves, so the row has no deadline of its own: it closes when that person no longer holds the call.
+
+TAKEOVER_LEASE_S = 30.0  # a second take-over of the same call is refused this long after the first
+FIX_LIMIT = 3  # field corrections per call: each one costs the caller another read-back
+
+
+def _insert(conn, call_id, kind, tool, card_id, args, user, now, lease_s, state) -> dict:
+    rid = secrets.token_hex(8)
+    conn.execute(f"INSERT INTO hitl_reviews({', '.join(_COLS)}) VALUES({','.join('?' * len(_COLS))})",
+                 (rid, call_id, kind, tool, card_id, json.dumps(args), "[]", "[]", now, now, lease_s, user,
+                  now + lease_s if state == "claimed" else None, 1, state, user if state != "claimed" else None,
+                  now if state != "claimed" else None, None))
+    return get(conn, rid)
+
+
+def take(conn, call_id: str, user: str, now: float, owner: str | None = None) -> dict | None:
+    """The take-over claim: a new row, or the call's open one re-claimed once its holder's lease has lapsed, by the holder, or when
+    the holder no longer owns the call (`owner`: who holds the live escalation now; a lost room hands back without a mutate).
+    None: another person took this call less than TAKEOVER_LEASE_S ago. A compare-and-set, so of two at once one wins."""
+    rev = open_for(conn, call_id, "takeover")
+    if rev is None:
+        return _insert(conn, call_id, "takeover", "takeover", None, {}, user, now, TAKEOVER_LEASE_S, "claimed")
+    if rev["claimed_by"] not in (user, None) and rev["claimed_by"] == owner and (rev["lease_until"] or 0) > now:
+        return None
+    cur = conn.execute("UPDATE hitl_reviews SET claimed_by=?, lease_until=?, version=version+1 WHERE id=? AND version=?",
+                       (user, now + rev["lease_s"], rev["id"], rev["version"]))
+    return get(conn, rev["id"]) if cur.rowcount == 1 else None
+
+
+def hand_back(conn, call_id: str, user: str, summary: dict, now: float) -> dict:
+    """The hand-back with its closed summary: the taker's open row is decided, or (a person who accepted an escalation) a new
+    row is written already decided. Single use: the newest one is what the assistant reads."""
+    rev = open_for(conn, call_id, "takeover")
+    if rev is not None and rev["claimed_by"] == user:
+        conn.execute("UPDATE hitl_reviews SET state='handed_back', args=?, decided_by=?, decided_at=?, version=version+1 WHERE id=?",
+                     (json.dumps(summary), user, now, rev["id"]))
+        return get(conn, rev["id"])
+    return _insert(conn, call_id, "takeover", "takeover", None, summary, user, now, 0.0, "handed_back")
+
+
+def latest_hand_back(conn, call_id: str) -> dict | None:
+    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND kind='takeover' AND state='handed_back' "
+                             "ORDER BY decided_at DESC, rowid DESC LIMIT 1", (call_id,)).fetchone())
+
+
+# --- a field correction (kind "field_fix"): one staff decision, written decided ("edited"); `args` name the field and the old
+# and new values as the call's own handles. It stays unused until the caller confirms the new value (consume) or the pending
+# action it corrected is gone (void_unused).
+
+def add_fix(conn, call_id: str, tool: str, card_id: str, args: dict, user: str, now: float) -> dict:
+    return _insert(conn, call_id, "field_fix", tool, card_id, args, user, now, 0.0, "edited")
+
+
+def fixes(conn, call_id: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM hitl_reviews WHERE call_id=? AND kind='field_fix'", (call_id,)).fetchone()[0]
+
+
+def open_fix(conn, call_id: str) -> dict | None:
+    """The newest correction the caller has not confirmed yet."""
+    return _row(conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND kind='field_fix' AND consumed_at IS NULL "
+                             "ORDER BY rowid DESC LIMIT 1", (call_id,)).fetchone())
 
 
 def usable(rev: dict | None, card_id: str | None) -> bool:

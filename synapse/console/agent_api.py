@@ -16,7 +16,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
-from synapse.interventions import COACH_NOTES
+from synapse.interventions import COACH_NOTES, HANDBACK_DISPOSITIONS, HANDBACK_MOODS, HANDBACK_TOPICS
 
 from . import masking
 from .auth import Subject, audit, require
@@ -190,6 +190,22 @@ class Coach(BaseModel):
     code: Literal[tuple(COACH_NOTES)]  # type: ignore[valid-type]  the fixed list; no free text reaches the model
 
 
+class HandBack(BaseModel):  # call-state's closed hand-back summary: codes only, nothing typed reaches the assistant
+    model_config = ConfigDict(extra="forbid", strict=True)
+    disposition: Literal[HANDBACK_DISPOSITIONS]  # type: ignore[valid-type]
+    done: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
+    todo: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
+    mood: Literal[tuple(HANDBACK_MOODS)]  # type: ignore[valid-type]
+    identity_checked: StrictBool
+
+
+class Correct(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: Literal["card"]  # the one captured field a person may correct today: the pending action's card
+    value: str = Field(pattern=r"^card-[0-9]{1,2}$")
+    current: str = Field(pattern=r"^card-[0-9]{1,2}$")  # the card the person saw: a changed one is refused
+
+
 class RoutingMode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
@@ -275,9 +291,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/say", body.model_dump(), "agent.say")
 
     @r.post("/escalations/{eid}/end")
-    async def end(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
-        # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check)
-        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", audited="agent.end")
+    async def end(eid: str, request: Request, body: HandBack | None = None, who: Subject = Depends(require(ACTION))):
+        # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check).
+        # With a body: the closed summary the assistant reads next and the disposition, saved with the hand-back
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", body.model_dump() if body else None,
+                           audited="agent.end")
 
     @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
     async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
@@ -428,6 +446,17 @@ def build_router(calls: CallsConfig) -> APIRouter:
         # a fixed code from the closed list; its note reaches the assistant's next turn, never the caller, never free text
         return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/coach", body.model_dump(), "call.coach",
                            supervisor(who), call_id=call_of(call_id))
+
+    # a person corrects a captured field of the assistant's pending action (HITL phase 4): call-state validates it as the AI's
+    # request is validated and the caller hears the new detail read back before anything runs
+    @appr.get("/api/calls/{call_id}/correction")
+    async def correction(call_id: str, request: Request, who: Subject = Depends(require("calls.correct"))):
+        return await proxy(request, who, "GET", f"/staff/calls/{call_of(call_id)}/correction", None, None, approver(who))  # polled: not audited
+
+    @appr.post("/api/calls/{call_id}/correct")
+    async def correct(call_id: str, body: Correct, request: Request, who: Subject = Depends(require("calls.correct"))):
+        return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/correct", body.model_dump(), "call.correct",
+                           approver(who), call_id=call_of(call_id))
 
     r.routes.extend(mon.routes)
     r.routes.extend(routing.routes)  # full paths: they sit beside the /api/agent ones

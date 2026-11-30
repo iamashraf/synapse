@@ -55,4 +55,14 @@ describe('call detail route', () => {
     await userEvent.click(button);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('a supervisor sees the correction panel on a live call, and none on an ended one (fixture)', async () => {
+    setFixtureUser('supervisor');
+    const view = renderApp('/wall/a210');
+    expect(await screen.findByRole('group', { name: 'Use this card instead' }, { timeout: 4000 })).toBeTruthy();
+    view.unmount();
+    renderApp('/wall/g8c4');
+    await screen.findByRole('button', { name: /^Take over/ }, { timeout: 4000 });
+    expect(screen.queryByTestId('call-correction')).toBeNull();
+  });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
 import { useCan, useMe } from '@/auth';
@@ -57,6 +57,9 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [presence, setPresence] = useState<DeskPresence>('offline');
   const [taken, setTaken] = useState<Taken | undefined>();
   const [wrapping, setWrapping] = useState(false);
+  /** The call was just handed back with its summary: say so where focus lands, since the call view is gone. */
+  const [handedBack, setHandedBack] = useState(false);
+  const focusOnMount = useCallback((el: HTMLDivElement | null) => { el?.focus(); }, []); // stable: focus once when it mounts, not on every render
   /** The call went to another queue: its name (null when unknown). Set by a transfer here or by a restore. */
   const [movedTo, setMovedTo] = useState<{ readonly name: string | null } | undefined>();
   const canTransfer = useCan()('desk.transfer');
@@ -119,7 +122,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
 
   const accept = useMutation({
     mutationFn: (offer: Offer) => request(endpoints.agentAccept, { params: { eid: offer.eid } }).then((handoff) => ({ offer, handoff })),
-    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setMovedTo(undefined); setNotice(undefined); },
+    onSuccess: ({ offer, handoff }) => { setTaken({ callId: offer.callId, handoff }); setWrapping(false); setMovedTo(undefined); setNotice(undefined); setHandedBack(false); },
     onError: (error) => {
       const code = isApiError(error) ? error.code : undefined;
       setNotice((code === undefined ? undefined : m.accept.failed[code]) ?? m.accept.fallback);
@@ -146,7 +149,8 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   } else if (taken && wrapping) {
     body = <WrapUp {...(movedTo ? { transferred: { name: movedTo.name ?? m.wrapup.otherQueue } } : {})} onBack={() => { setWrapping(false); }} onSaved={(state) => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence(presenceOf(state)); }} />;
   } else if (taken) {
-    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
+    body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} joinAside={joinAside} onWrapUp={() => { setWrapping(true); }}
+      onHandedBack={(state) => { setPending(() => []); setTaken(undefined); setWrapping(false); setMovedTo(undefined); setPresence(presenceOf(state)); setHandedBack(true); }} canTransfer={canTransfer} onTransferred={(name) => { setMovedTo({ name }); setWrapping(true); }} />;
   } else if (presence === 'offline') {
     body = <EmptyState title={m.offers.offlineTitle}>{m.offers.offlineBody}</EmptyState>;
   } else if (presence === 'not_ready') {
@@ -208,6 +212,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       </ConfirmDialog>
       <div className="sr" role="status" aria-live="polite" data-testid={deskTestIds.announce}>{announcement}</div>
       {notice && <Banner tone="danger" role="alert" title={notice.title}>{notice.body}</Banner>}
+      {handedBack && !taken && <div tabIndex={-1} ref={focusOnMount} data-testid={deskTestIds.handedBack}><Banner tone="verified" title={m.handBack.saved.title}>{m.handBack.saved.body}</Banner></div>}
       {beatLimited && <Banner tone="warning" title={m.presence.beatLimited.title}>{m.presence.beatLimited.body}</Banner>}
       <PanelErrorBoundary what={m.title}>{body}</PanelErrorBoundary>
     </div>

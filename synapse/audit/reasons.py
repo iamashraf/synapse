@@ -42,6 +42,9 @@ _TEMPLATES = [
     "observer redirect", "review pending", "review opened", "review claimed", "review approved", "review edited", "review rejected",
     "review timeout", "review cancelled", "review abandoned", "review superseded", "callback needed", "review not claimable",
     "review stale", "review not open", "not an approver", "edit not allowed",
+    # take-over of an AI-handled call, the structured hand-back, a field correction (HITL phases 3 and 4)
+    "person on call", "take-over claimed", "handed back with summary", "take-over closed",
+    "field corrected", "detail corrected", "fix not allowed", "fix stale", "fix limit", "already confirmed", "not at confirm",
     "answer log unavailable", "no escalation to cancel", "not offered to you", "move not allowed", "not your team", "not assigned",
     # call-state body limit and flow line
     "body_too_large", "line unavailable", "no flow", "stored flow failed verification", "not a worker event", "transcript", "stale position", "not the current step", "already frozen", "invalid query", "staff access unavailable",

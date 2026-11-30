@@ -5,8 +5,8 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read", "desk.handle", "desk.transfer", "approvals.decide"),
-    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
+    "agent": ("calls.read", "desk.handle", "desk.transfer", "approvals.decide", "calls.correct"),
+    "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "calls.correct", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
                    "customers.unlock", "studio.read", "studio.disable", "studio.stepup", "prompts.read", "prompts.feedback", "prompts.release"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
@@ -78,6 +78,8 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/approvals/{rid}/claim", "approvals.decide"),
     ("POST", "/api/approvals/{rid}/decide", "approvals.decide"),
     ("POST", "/api/calls/{call_id}/coach", "calls.coach"),
+    ("GET", "/api/calls/{call_id}/correction", "calls.correct"),
+    ("POST", "/api/calls/{call_id}/correct", "calls.correct"),
     ("GET", "/api/team/presence", "calls.watch"),
     ("GET", "/api/queue/overview", "calls.watch"),
     ("GET", "/api/alerts", "calls.watch"),

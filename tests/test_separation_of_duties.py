@@ -15,6 +15,10 @@ def w(tmp_path, monkeypatch):
     return World(tmp_path, monkeypatch)
 
 
+def lapse(w):
+    w.app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
+
+
 def handled(w, cid):
     r = w.c.get(f"/staff/calls/{cid}", headers=w.h())
     assert r.status_code == 200, r.text
@@ -24,6 +28,7 @@ def handled(w, cid):
 def test_every_owner_of_the_call_is_remembered_across_take_overs(w):
     cid = new_call(w, human=True)  # ann accepts
     assert take(w, cid, user="sue").status_code == 200  # sue takes over from ann
+    lapse(w)  # past sue's claim lease: a second supervisor's take-over is a deliberate move
     assert take(w, cid, user="bob").status_code == 200  # bob takes over from sue: R14 replaces the owner on the same row
     assert sorted(handled(w, cid)) == ["ann", "bob", "sue"]
 
@@ -117,6 +122,7 @@ def test_a_taker_taken_over_in_turn_still_cannot_unlock(w):
     call = verified_call_taken_by(w, "ann")
     w.app.state.escalation.track_seen(call["call_id"])
     assert take(w, call["call_id"], user="sue").status_code == 200
+    lapse(w)
     assert take(w, call["call_id"], user="bob").status_code == 200
     lock_pin(w)
     assert [unlock(w, u).status_code for u in ("ann", "sue", "bob")] == [403, 403, 403]

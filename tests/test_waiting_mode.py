@@ -132,6 +132,20 @@ async def test_pump_speaks_each_directive_once_in_order_and_advances_after():
     assert client.afters[:3] == [0, 2, 3]
 
 
+async def test_a_take_over_stops_the_assistant_before_the_handover_line_is_said():
+    events = []
+    stop = asyncio.Event()
+
+    async def say(t):
+        events.append(("say", t))
+
+    pump = DirectivePump(Script([ans("passive", 1, key="taken_over")], stop), say, lambda m: events.append(("mode", m)))
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    assert events[0] == ("mode", "passive") and events[1][0] == "say" and "colleague" in events[1][1]
+
+
 async def test_pump_applies_the_mode_from_every_answer():
     _, _, _, modes = await run_pump([ans("waiting", 1), ans("active")])
     assert modes[:2] == ["waiting", "active"]

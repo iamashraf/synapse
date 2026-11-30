@@ -1046,6 +1046,33 @@
         "title": "Consults",
         "type": "object"
       },
+      "Correct": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "pattern": "^card-[0-9]{1,2}$",
+            "title": "Current",
+            "type": "string"
+          },
+          "field": {
+            "const": "card",
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^card-[0-9]{1,2}$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "current"
+        ],
+        "title": "Correct",
+        "type": "object"
+      },
       "CostReport": {
         "properties": {
           "roles": {
@@ -1607,6 +1634,74 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandBack": {
+        "additionalProperties": false,
+        "properties": {
+          "disposition": {
+            "enum": [
+              "resolved",
+              "callback_needed",
+              "no_answer"
+            ],
+            "title": "Disposition",
+            "type": "string"
+          },
+          "done": {
+            "items": {
+              "enum": [
+                "card_lost",
+                "card_freeze",
+                "card_replacement",
+                "balance",
+                "transactions",
+                "complaint",
+                "other"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Done",
+            "type": "array"
+          },
+          "identity_checked": {
+            "title": "Identity Checked",
+            "type": "boolean"
+          },
+          "mood": {
+            "enum": [
+              "calm",
+              "upset",
+              "confused"
+            ],
+            "title": "Mood",
+            "type": "string"
+          },
+          "todo": {
+            "items": {
+              "enum": [
+                "card_lost",
+                "card_freeze",
+                "card_replacement",
+                "balance",
+                "transactions",
+                "complaint",
+                "other"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Todo",
+            "type": "array"
+          }
+        },
+        "required": [
+          "disposition",
+          "mood",
+          "identity_checked"
+        ],
+        "title": "HandBack",
         "type": "object"
       },
       "HandledItem": {
@@ -4256,6 +4351,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HandBack"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -5159,6 +5271,90 @@
           }
         },
         "summary": "Coach"
+      }
+    },
+    "/api/calls/{call_id}/correct": {
+      "post": {
+        "operationId": "correct_api_calls__call_id__correct_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Correct"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct"
+      }
+    },
+    "/api/calls/{call_id}/correction": {
+      "get": {
+        "operationId": "correction_api_calls__call_id__correction_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correction"
       }
     },
     "/api/calls/{call_id}/cost": {

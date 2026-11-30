@@ -38,9 +38,9 @@ describe('endpoints', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('uses an approvals or coach endpoint only in features/approvals, features/alerts and tests', () => {
+  it('uses an approvals, coach or correction endpoint only in features/approvals, features/alerts and tests', () => {
     const hitl = Object.entries(endpoints).filter(([, endpoint]) => hitlRoutes.some((route) => label(route) === label(endpoint))).map(([name]) => name);
-    expect(hitl).toHaveLength(4);
+    expect(hitl).toHaveLength(6);
     const offenders = Object.entries(sources)
       .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/approvals|features\/alerts)\//.test(path))
       .filter(([, text]) => hitl.some((name) => new RegExp(`endpoints\\.${name}\\b`).test(text)))

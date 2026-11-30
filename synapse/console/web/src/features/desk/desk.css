@@ -14,3 +14,12 @@
 .tq-opt.off { cursor: not-allowed; color: var(--text-2); }
 .tq-opt input { margin: 0; accent-color: var(--accent); }
 .tq-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Hand-back summary: the two topic lists side by side, stacked on a phone. */
+.desk-hb-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.desk-hb-topics { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; min-width: 0; }
+.desk-hb-topics legend { padding: 0; margin-bottom: var(--s-1); }
+.desk-hb-option { display: flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
+.desk-hb-option input { margin: 0; accent-color: var(--accent); }
+@media (max-width: 480px) {
+  .desk-hb-lists { grid-template-columns: 1fr; }
+}

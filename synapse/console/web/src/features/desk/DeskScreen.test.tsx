@@ -501,6 +501,59 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
   });
 
+  /** Opens the hand-back dialog and gives the two choices that have no default, then sends it. */
+  async function handBack(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Hand back with summary' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(within(dialog).getByRole('radiogroup', { name: 'How did your part end' })).getByRole('radio', { name: 'Callback needed' }));
+    await user.click(within(within(dialog).getByRole('radiogroup', { name: 'Identity checked' })).getByRole('radio', { name: 'Yes' }));
+    await user.click(within(within(dialog).getByRole('group', { name: 'Done on this call' })).getByRole('checkbox', { name: 'Lost or stolen card' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Hand back with summary' }));
+    return dialog;
+  }
+
+  it('hands the call back to the AI with the summary and goes straight back to the offers, with no wrap-up', async () => {
+    const sent: TransportRequest[] = [];
+    setTransport((r) => { sent.push(r); return fixtureTransport(r); });
+    const user = await acceptChat();
+    await handBack(user);
+    await screen.findByText('Offers');
+    expect(screen.queryByRole('button', { name: 'Save wrap-up' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
+    const banner = screen.getByTestId(deskTestIds.handedBack);
+    expect(banner.textContent).toContain('Handed back to the AI.');
+    expect(document.activeElement).toBe(banner); // the call view is gone: focus lands on the result, not on the page body
+    const end = sent.find((r) => r.url.endsWith('/end'));
+    expect(JSON.parse(end?.body ?? '{}')).toEqual({ disposition: 'callback_needed', done: ['card_lost'], todo: [], mood: 'calm', identity_checked: true });
+  });
+
+  it('warns in the hand-back dialog when the last reply never reached the caller', async () => {
+    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined)); // taken, but dropped as stale: no person line
+    const user = await acceptChat();
+    await user.type(screen.getByRole('textbox', { name: 'Your reply to the caller' }), 'One moment please.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('On its way to the caller.');
+    await user.click(screen.getByRole('button', { name: 'Hand back with summary' }));
+    const alert = await within(await screen.findByRole('dialog')).findByRole('alert');
+    expect(alert.textContent).toContain('Your last reply did not reach the caller.');
+    expect(alert.textContent).toContain('One moment please.');
+  });
+
+  it('goes where the server says after a hand-back: offline is not shown as Ready', async () => {
+    serve((path) => (path.endsWith('/end') ? json(200, { eid: 'b2c3d4e5f6a1', state: 'returned', presence: 'offline', disposition: 'callback_needed' }) : undefined));
+    const user = await acceptChat();
+    await handBack(user);
+    await screen.findByText('You are offline');
+  });
+
+  it('stays on the call and says so in the dialog when the hand-back is refused', async () => {
+    serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
+    const user = await acceptChat();
+    const dialog = await handBack(user);
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('The call was not handed back.');
+    expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
+  });
+
   it('treats a 409 wrap-up as "not yet", not a failure, and can go back', async () => {
     serve((path) => (path === '/api/agent/wrapup' ? refuse(409, 'not_in_wrap_up') : undefined));
     const user = await acceptChat();

@@ -154,6 +154,7 @@ TABLE: dict[tuple[str | None, str], str] = {
     **{(s, "Trigger"): "R18" for s in OPEN},
     ("live", "Transfer"): "R19",
     (None, "Transfer"): "R20",  # the target side: the new row, through open_transfer
+    (None, "TakeOver"): "R21",  # a supervisor takes a call the assistant handles alone: a new row, live at once
 }
 for _r in ("R1", "R2"):  # rows reached only through open_escalation
     TABLE[(None, f"Trigger:{_r}")] = _r
@@ -202,6 +203,7 @@ _HANDLERS = {
     ("queued", "ReassureDue"): lambda s, ev, e, c: Move("queued", (Say("reassure"),), "R17"),
     ("live", "Transfer"): lambda s, ev, e, c: Move("closed", (SetMode("active"),) + _agent(e.owner, "wrap_up") + ((RevokeToken(e.owner),) if e.owner else ()) + (Outcome("transferred"),), "R19"),
     (None, "Transfer"): lambda s, ev, e, c: open_transfer(c),
+    (None, "TakeOver"): lambda s, ev, e, c: Move("live", (SetOwner(ev.user), SetPresence(ev.user, "on_call"), Say("taken_over"), SetMode("passive")), "R21"),
 }
 
 

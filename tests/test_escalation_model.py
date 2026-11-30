@@ -20,7 +20,7 @@ def test_open_and_final_states_are_disjoint_and_cover_all():
 
 def test_line_keys_are_the_closed_set():
     assert m.LINE_KEYS == ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai",
-                           "transferred", "escalation_limit")
+                           "transferred", "escalation_limit", "taken_over")
     assert set(m.LineKey.__args__) == set(m.LINE_KEYS)
 
 

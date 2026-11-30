@@ -146,6 +146,10 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
+            early = isinstance(answer, dict) and answer.get("mode") == "passive" and self.mode == "active"
+            if early:  # a take-over of the assistant's call: it stops first, then the handover line is said
+                self.mode = "passive"
+                self.on_mode(self.mode)
             retry = False
             got = (answer.get("directives") or []) if isinstance(answer, dict) else []
             for d in got:
@@ -188,7 +192,7 @@ class DirectivePump:
                 line, self._held = self._held, None
                 if line:
                     await self._speak(*line)
-            if isinstance(answer, dict) and answer.get("mode") in MODES:
+            if isinstance(answer, dict) and answer.get("mode") in MODES and not early:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
             if retry:

@@ -27,6 +27,8 @@ import type {
   parseOffer,
   parseOfferList,
   parseApproval,
+  parseCorrectionView,
+  parseEndAck,
   parseWrapupAck,
   parseTransferOut,
   parseTransferTargets,
@@ -97,6 +99,7 @@ export const PERMISSIONS = [
   'prompts.read',
   'prompts.feedback',
   'prompts.release',
+  'calls.correct',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -145,6 +148,25 @@ export interface PageBody {
 }
 export interface WrapupBody {
   readonly disposition: WrapupAck['disposition'];
+}
+/** The closed hand-back topics (call-state HANDBACK_TOPICS). No free text reaches the assistant. */
+export type HandBackTopic = 'card_lost' | 'card_freeze' | 'card_replacement' | 'balance' | 'transactions' | 'complaint' | 'other';
+export type HandBackMood = 'calm' | 'upset' | 'confused';
+/** POST /api/agent/escalations/{eid}/end: the summary the assistant reads next. `done` and `todo` never share a topic. */
+export interface HandBackBody {
+  readonly disposition: 'resolved' | 'callback_needed' | 'no_answer';
+  readonly done: readonly HandBackTopic[];
+  readonly todo: readonly HandBackTopic[];
+  readonly mood: HandBackMood;
+  readonly identity_checked: boolean;
+}
+export type EndAck = Infer<typeof parseEndAck>;
+export type CorrectionView = Infer<typeof parseCorrectionView>;
+/** POST /api/calls/{id}/correct. `current` is the card the person saw: a changed one is refused (compare and set). */
+export interface CorrectBody {
+  readonly field: 'card';
+  readonly value: string;
+  readonly current: string;
 }
 export interface TransferBody {
   readonly qid: string;

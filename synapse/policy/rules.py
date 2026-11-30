@@ -106,7 +106,7 @@ RULES: tuple[Rule, ...] = (
     Rule("P36", F({"staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write"}), listeners=INTERNAL,
          identities=F({"observer"})),
     # the supervisor's coach code and the desk's staff reviews; the role is the route's own check (X-Staff-Role, from the console)
-    Rule("P39", F({"staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide"}), listeners=INTERNAL,
+    Rule("P39", F({"staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide", "staff.correction_read", "staff.field_fix"}), listeners=INTERNAL,
          identities=F({"console"})),
     Rule("P37", F({"knowledge.answers_read"}), listeners=INTERNAL, identities=F({"console"})),  # the answers page reads the log: read-only, no call binding
     Rule("P38", F({"knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"}), listeners=INTERNAL, identities=F({"console"})),  # console writes behind the write bearer: drafts, approve, answer review; the service adds its own bearer
@@ -122,7 +122,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.chat_leg", "call.feedback", "call.token_refresh",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.intervention_write", "staff.verdict_write", "staff.coach", "staff.approval_claim",
-          "staff.approval_decide", "call.review_cancel", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
+          "staff.approval_decide", "staff.field_fix", "call.review_cancel", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),

@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
+  parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
@@ -7,7 +7,7 @@ import {
   parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseSubmitResult,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
-import type { AcceptBody, AgentPresenceAck, CoachCode, DecideBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -113,7 +113,7 @@ export const endpoints = {
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
-  agentEnd: endpoint('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
+  agentEnd: endpoint<'/api/agent/escalations/{eid}/end', ReturnType<typeof parseEndAck>, HandBackBody | undefined>('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
   agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
     'agentTransfer', 'POST', '/api/agent/escalations/{eid}/transfer', parseTransferOut,
@@ -127,6 +127,8 @@ export const endpoints = {
     'approvalDecide', 'POST', '/api/approvals/{rid}/decide', parseDecideAck,
   ),
   coachCall: endpoint<'/api/calls/{id}/coach', undefined, { readonly code: CoachCode }>('coachCall', 'POST', '/api/calls/{id}/coach', nothing),
+  callCorrection: endpoint('callCorrection', 'GET', '/api/calls/{id}/correction', parseCorrectionView),
+  callCorrect: endpoint<'/api/calls/{id}/correct', ReturnType<typeof parseCorrectAck>, CorrectBody>('callCorrect', 'POST', '/api/calls/{id}/correct', parseCorrectAck),
 } as const;
 
 export interface Route {
@@ -190,7 +192,8 @@ export const monitorRoutes: readonly Route[] = [
 ];
 
 /**
- * Staff review of a pending action, and coaching the assistant (gateway agent_api.py, permissions approvals.decide and calls.coach).
+ * Staff review of a pending action, coaching the assistant and correcting a captured field (gateway agent_api.py, permissions
+ * approvals.decide, calls.coach and calls.correct).
  * Only features/approvals and features/alerts may call them.
  */
 export const hitlRoutes: readonly Route[] = [
@@ -198,6 +201,8 @@ export const hitlRoutes: readonly Route[] = [
   contractRoute('POST', '/api/approvals/{rid}/claim'),
   contractRoute('POST', '/api/approvals/{rid}/decide'),
   contractRoute('POST', '/api/calls/{id}/coach'),
+  contractRoute('GET', '/api/calls/{id}/correction'),
+  contractRoute('POST', '/api/calls/{id}/correct'),
 ];
 
 /** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */

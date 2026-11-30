@@ -6,8 +6,8 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
-import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureDecide } from './approvals';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
+import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtureCorrection, fixtureDecide } from './approvals';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
@@ -276,11 +276,7 @@ const routes: readonly Route[] = [
     fixtureSpoke(params['eid'] ?? '', text);
     return { status: 200, body: { ok: true } };
   }, 'desk.handle'),
-  route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
-    const eid = params['eid'] ?? '';
-    if (fixtureOwns(eid)) fixtureEnded(eid);
-    return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
-  }, 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/end', ({ params, body }) => fixtureHandBack(params['eid'] ?? '', body), 'desk.handle'),
   route('GET', '/api/agent/escalations/{eid}/transfer-targets', ({ params }) => fixtureTransferTargets(params['eid'] ?? ''), 'desk.transfer'),
   route('POST', '/api/agent/escalations/{eid}/transfer', ({ params, body }) => fixtureTransfer(params['eid'] ?? '', (body as { qid?: unknown } | undefined)?.qid), 'desk.transfer'),
   route('GET', '/api/agent/aside', () => ({ status: 200, body: { aside: null } }), 'desk.handle'),
@@ -306,6 +302,8 @@ const routes: readonly Route[] = [
   route('POST', '/api/approvals/{rid}/claim', ({ params, body }) => outcomeReply(fixtureClaim(params['rid'] ?? '', body, staffName())), 'approvals.decide'),
   route('POST', '/api/approvals/{rid}/decide', ({ params, body }) => outcomeReply(fixtureDecide(params['rid'] ?? '', body, staffName())), 'approvals.decide'),
   route('POST', '/api/calls/{id}/coach', ({ params, body }) => outcomeReply(fixtureCoach(params['id'] ?? '', body)), 'calls.coach'),
+  route('GET', '/api/calls/{id}/correction', ({ params }) => outcomeReply(fixtureCorrection(params['id'] ?? '')), 'calls.correct'),
+  route('POST', '/api/calls/{id}/correct', ({ params, body }) => outcomeReply(fixtureCorrect(params['id'] ?? '', body)), 'calls.correct'),
 ];
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

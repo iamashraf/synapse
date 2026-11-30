@@ -20,7 +20,7 @@ describe('desk whisper', () => {
     setTransport(transport);
     const leave = vi.fn(() => Promise.resolve());
     const join = vi.fn<JoinAside>(() => Promise.resolve({ leave }));
-    renderWithProviders(<ActiveCall callId="a210" handoff={voice} joinVoice={() => Promise.reject(new Error('x'))} joinAside={join} onWrapUp={() => undefined} />);
+    renderWithProviders(<ActiveCall callId="a210" handoff={voice} joinVoice={() => Promise.reject(new Error('x'))} joinAside={join} onWrapUp={() => undefined} onHandedBack={() => undefined} />);
     expect(ASIDE_POLL_MS).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 50));
     expect(join).not.toHaveBeenCalled();

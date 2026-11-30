@@ -29,14 +29,15 @@ export const messages = {
   },
   takeOver: {
     title: 'Take over this call',
-    caption: 'You become the person on the call, from your desk.',
+    caption: 'You take the call from the assistant, or from the person on it, and answer it from your desk.',
     button: 'Take over',
     ended: 'This call has ended, so it cannot be taken over.',
     confirmTitle: 'Take over this call',
-    consequence: 'The agent on this call goes to wrap-up and you take the call on your desk. When you are done, you can hand it back to the AI.',
+    consequence: 'The assistant stops at once and the caller hears that a colleague is joining. If an agent is on the call, they go to wrap-up. You take the call on your desk and can hand it back to the AI when you are done.',
     confirm: 'Take over',
     errors: {
-      take_over_refused: { title: 'This call cannot be taken over', body: 'Only a call with a person on it can be taken over. It may have ended or gone back to the AI.' },
+      take_over_refused: { title: 'This call cannot be taken over', body: 'It may have ended, or it is not live yet.' },
+      take_over_claimed: { title: 'Someone else has just taken this call', body: 'It is with them now. Nothing was changed.' },
       take_over_busy: { title: 'Finish your own call first', body: 'You are on a call or in wrap-up. Finish it, then try again.' },
       take_over_rate_limited: { title: 'Too many attempts', body: 'Wait a minute, then try again.' },
       take_over_forbidden: { title: 'You cannot take over calls', body: 'Your role does not allow it.' },

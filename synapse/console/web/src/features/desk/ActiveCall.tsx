@@ -8,6 +8,7 @@ import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
 import { useEnd } from './useEnd';
+import { HandBackDialog } from './HandBackDialog';
 import { TransferDialog } from './TransferDialog';
 
 interface ActiveCallProps {
@@ -17,6 +18,8 @@ interface ActiveCallProps {
   /** Joins a supervisor's whisper, listen only. Absent: the desk does not look for one. */
   readonly joinAside?: JoinAside;
   readonly onWrapUp: () => void;
+  /** Handed back with the summary: the outcome is saved, `presence` is where the person goes now. The desk leaves the call. */
+  readonly onHandedBack: (presence: string) => void;
   /** The agent holds desk.transfer. Absent: no Transfer control. */
   readonly canTransfer?: boolean;
   /** The call moved to another queue: `name` is that queue's name, or null when the server did not say. The desk goes to wrap-up. */
@@ -143,11 +146,12 @@ function ReplyBox({ eid, callId, persons }: { readonly eid: string; readonly cal
 }
 
 /** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
-export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, canTransfer = false, onTransferred }: ActiveCallProps) {
+export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, onHandedBack, canTransfer = false, onTransferred }: ActiveCallProps) {
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
   const end = useEnd(handoff.eid);
+  const [handingBack, setHandingBack] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
   // A voice call goes live on the agent's own audio: until then (or while the server still says connecting) there is nothing to move.
@@ -162,11 +166,13 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, ca
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
           {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          {!ended && <Button data-testid={deskTestIds.handBack} onClick={() => { setHandingBack(true); }}>{m.call.endWithSummary}</Button>}
           {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
+      <HandBackDialog open={handingBack} eid={handoff.eid} onClose={() => { setHandingBack(false); }} onHandedBack={onHandedBack} />
       {canTransfer && <TransferDialog open={transferring} ended={ended} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} onJoined={setAudioOn} />}
       {handoff.kind === 'voice' && !ended && joinAside && <Aside join={joinAside} />}

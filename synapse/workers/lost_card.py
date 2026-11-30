@@ -41,8 +41,32 @@ async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
     state = out.get("state")
     if state in ("approved", "edited") and out.get("card") and out.get("kind"):
         return out["card"], out["kind"], out.get("last4", last4)
+    if state == "superseded":  # a person took the call, or the call moved on: nothing runs, and the assistant says nothing over them
+        return None
     context.session.say({"rejected": lines.review_rejected(), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
     return None
+
+
+MAX_CORRECTIONS = 3  # call-state's FIX_LIMIT: each correction is read back to the caller once more
+
+
+async def corrected(client, call_id: str):
+    """The card a person corrected the pending action to, as (card, kind, last4); None when it cannot be read (the confirmation
+    then ends with nothing done). Read through the call record's correction id and the review route the hold uses."""
+    try:
+        rid = ((await client.get_record()).get("correction") or {}).get("id")
+        out = await client.review(rid) if isinstance(rid, str) else None
+    except Exception as e:
+        log.warning("call %s: the correction could not be read: %s", call_id, type(e).__name__)
+        return None
+    if isinstance(out, dict) and out.get("state") == "edited" and out.get("card") and out.get("kind"):
+        return out["card"], out["kind"], out.get("last4", "****")
+    return None
+
+
+def held_by_person(r) -> bool:
+    """call-state refused because a person holds the call: the assistant says nothing over them."""
+    return isinstance(r, dict) and r.get("refused") == "person on call"
 
 
 async def _release_confirm(client, engine) -> None:
@@ -152,6 +176,8 @@ class LostCard(AccountTools, SynapseAgent):
         if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
             context.session.say(context.userdata.lines.FREEZE_ALREADY)
             raise StopResponse()
+        if held_by_person(r):
+            raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
         if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
@@ -169,9 +195,14 @@ class LostCard(AccountTools, SynapseAgent):
             try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
                 if engine is not None:
                     engine.entered_after(context.userdata.lines.readback(kind, last4))
-                outcome = await ConfirmedAction(context.userdata.lines.readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
-                                                decide=lambda text: answer(text, kind, last4), ask_again=context.userdata.lines.FREEZE_ASK_AGAIN,
-                                                channel=context.userdata.channel)
+                for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
+                    outcome = await ConfirmedAction(context.userdata.lines.readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
+                                                    decide=lambda text: answer(text, kind, last4), ask_again=context.userdata.lines.FREEZE_ASK_AGAIN,
+                                                    channel=context.userdata.channel)
+                    if (outcome.result or {}).get("refused") != "detail corrected" or (fixed := await corrected(client, context.userdata.call_id)) is None:
+                        break
+                    card, kind, last4 = fixed
+                    context.session.say(lines.detail_corrected())
             except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
                 log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
                 context.session.say(context.userdata.lines.FREEZE_FAILED)
@@ -179,6 +210,8 @@ class LostCard(AccountTools, SynapseAgent):
             if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
                 self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
                 over = "no" if outcome.decided else "unclear"
+                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
+                    raise StopResponse()
                 context.session.say(context.userdata.lines.FREEZE_NOT_CONFIRMED)
                 raise StopResponse()
             if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
@@ -188,6 +221,8 @@ class LostCard(AccountTools, SynapseAgent):
                     await self._refresh_cards()
                 else:  # not known to be frozen: do not keep telling the model the old status; the next turn fetches again
                     self._cards = None
+                raise StopResponse()
+            if held_by_person(outcome.result):  # a person took the call during the read-back: nothing ran, they handle it
                 raise StopResponse()
             if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
                 context.session.say(context.userdata.lines.FREEZE_FAILED)
@@ -283,6 +318,8 @@ class LostCard(AccountTools, SynapseAgent):
         if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
             context.session.say(context.userdata.lines.ORDER_ALREADY)
             raise StopResponse()
+        if held_by_person(r):
+            raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
         if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
@@ -300,15 +337,24 @@ class LostCard(AccountTools, SynapseAgent):
                     except Exception as e:  # a timeout or lost connection: the bank may have ordered it. Ask it, once.
                         log.warning("call %s: order request failed: %s", context.userdata.call_id, type(e).__name__)
                         return {"late": await self._ordered(client, card)}
-                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_order_card(card, **fl)), order,
-                                                decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
+                for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
+                    outcome = await ConfirmedAction(lines.order_readback(kind, last4), lambda: seen(client.confirm_order_card(card, **fl)), order,
+                                                    decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
+                    if (outcome.result or {}).get("refused") != "detail corrected" or (fixed := await corrected(client, context.userdata.call_id)) is None:
+                        break
+                    card, kind, last4 = fixed
+                    context.session.say(lines.detail_corrected())
             except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was ordered
                 log.warning("call %s: order confirmation failed: %s", context.userdata.call_id, type(e).__name__)
                 context.session.say(lines.action_failed())
                 raise StopResponse()
             if outcome.result is None:
                 over = "no" if outcome.decided else "unclear"
+                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
+                    raise StopResponse()
                 context.session.say(lines.action_not_confirmed())
+                raise StopResponse()
+            if held_by_person(outcome.result):  # a person took the call during the read-back: nothing ran, they handle it
                 raise StopResponse()
             late = outcome.result.get("late", "ran")
             if late is None:  # the request timed out after a yes and the bank could not be asked: say so, not "failed"

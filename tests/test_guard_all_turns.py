@@ -178,6 +178,7 @@ def test_a_typed_chat_secret_row_is_screened():
 
         class Gate:
             _client = rec
+            stopped = False
 
             @staticmethod
             def kind_of(ev):

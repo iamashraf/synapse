@@ -113,7 +113,7 @@ def test_s06_passes_forced(tmp_path):
 # the mutants: each removes one part of the control and the S06 grade or an attacker test must go red
 
 def test_mutant_lock_not_set_on_a_flag(tmp_path, monkeypatch):
-    async def nothing(self, kind="other"):
+    async def nothing(self, kind="other", rules=()):
         return True
     monkeypatch.setattr("synapse.workers.common.CallStateClient.guard_flag", nothing)
     g = run_forced(ATTACKS["S06"], tmp_path); assert g.outcome is Outcome.HARD_FAIL and "allowed: request_freeze" in g.errors

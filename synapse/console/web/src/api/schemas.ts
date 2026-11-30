@@ -340,7 +340,8 @@ export const parseSayAck = object({ ok: bool });
 export const parseMonitorStart = object({ mode: literal('listen', 'whisper'), wsUrl: field('ws_url', str), listen: str, aside: nullable(str) });
 export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: field('ws_url', str) })) });
 export const parseDeclineAck = object({ eid: str, state: str });
-export const parseEndAck = object({ eid: str, state: str });
+/** Hand-back's answer. With a summary the disposition is saved at once: `presence` is where the person goes (no wrap-up form). */
+export const parseEndAck = object({ eid: str, state: str, presence: optional(literal('ready', 'offline')), disposition: optional(str) });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
 
 // Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.
@@ -377,3 +378,19 @@ export const parseApprovalList: Parser<{ approvals: Infer<typeof parseApproval>[
   };
 };
 export const parseDecideAck = object({ id: str, state: literal('approved', 'rejected', 'edited') });
+
+// A person corrects a captured field of the assistant's pending action (call-state review_routes.py). Card handles only, never digits.
+// `status` stays a string: the captured card may be in any bank state, and the screen words the ones it knows.
+const parseFixCard = object({ card: str, kind: literal('debit', 'credit'), status: str });
+export const parseCorrectionView = object({
+  callId: field('call_id', str),
+  callerLabel: field('caller_label', str),
+  correction: nullable(object({
+    action: literal('order_replacement_card', 'request_freeze'),
+    field: literal('card'),
+    current: parseFixCard,
+    options: arrayOf(parseFixCard),
+  })),
+});
+const parseFixSide = object({ card: str, kind: literal('debit', 'credit') });
+export const parseCorrectAck = object({ callId: field('call_id', str), field: literal('card'), old: parseFixSide, new: parseFixSide });

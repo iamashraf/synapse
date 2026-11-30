@@ -11,7 +11,7 @@ function problemOf(error: unknown): { readonly title: string; readonly body: str
   return code !== undefined && code in m.errors ? m.errors[code as keyof Errors] : m.errors.generic;
 }
 
-/** A supervisor takes the call from the person on it (the app shows it only with calls.take_over; the server decides). */
+/** A supervisor takes the call from the assistant or from the person on it (the app shows it only with calls.take_over; the server decides). */
 export function TakeOverPanel({ callId, ended }: { readonly callId: string; readonly ended: boolean }) {
   const { navigate } = useRouter();
   const [open, setOpen] = useState(false);

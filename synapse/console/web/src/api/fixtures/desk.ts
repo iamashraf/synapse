@@ -160,6 +160,31 @@ export function fixtureWrapped(): void {
   held = undefined;
 }
 
+const TOPICS = ['card_lost', 'card_freeze', 'card_replacement', 'balance', 'transactions', 'complaint', 'other'];
+const topicList = (v: unknown) => Array.isArray(v) && v.length <= TOPICS.length && new Set(v).size === v.length && v.every((t) => TOPICS.includes(t as string));
+const SUMMARY_KEYS = ['disposition', 'done', 'todo', 'mood', 'identity_checked'];
+
+/**
+ * POST .../end (call-state hand_back). No body: the old way, the agent goes to wrap-up. With the closed summary: it is checked
+ * like the gateway's HandBack model (422), the disposition is saved at once and the agent is Ready, with no wrap-up left.
+ */
+export function fixtureHandBack(eid: string, body: unknown): FixtureAnswer {
+  const summary = body === undefined || body === null ? undefined : (body as Record<string, unknown>);
+  if (summary) {
+    const fine = ['resolved', 'callback_needed', 'no_answer'].includes(summary['disposition'] as string) && topicList(summary['done'] ?? [])
+      && topicList(summary['todo'] ?? []) && ['calm', 'upset', 'confused'].includes(summary['mood'] as string)
+      && typeof summary['identity_checked'] === 'boolean' && Object.keys(summary).every((k) => SUMMARY_KEYS.includes(k));
+    if (!fine) return refusal(422, 'invalid_request', 'The request is not valid.');
+  }
+  if (!fixtureOwns(eid)) return refusal(409, 'conflict', 'The request conflicts with the current state.');
+  if (!summary) {
+    fixtureEnded(eid);
+    return { status: 200, body: { eid, state: 'returned' } };
+  }
+  if (held?.eid === eid) fixtureWrapped();
+  return { status: 200, body: { eid, state: 'returned', presence: 'ready', disposition: summary['disposition'] } };
+}
+
 /** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
 /**
  * A supervisor's take-over (POST /api/calls/{id}/take-over): a live call becomes this session's held voice call, so the

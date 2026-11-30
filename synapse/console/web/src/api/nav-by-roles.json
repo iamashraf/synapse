@@ -231,6 +231,7 @@
       "desk.handle",
       "desk.transfer",
       "approvals.decide",
+      "calls.correct",
       "flows.read",
       "lines.read",
       "users.read",
@@ -436,6 +437,7 @@
       "calls.read",
       "desk.handle",
       "approvals.decide",
+      "calls.correct",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
@@ -505,7 +507,8 @@
       "calls.read",
       "desk.handle",
       "desk.transfer",
-      "approvals.decide"
+      "approvals.decide",
+      "calls.correct"
     ]
   },
   "agent+supervisor": {
@@ -636,6 +639,7 @@
       "desk.handle",
       "desk.transfer",
       "approvals.decide",
+      "calls.correct",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",
@@ -868,6 +872,7 @@
       "calls.read",
       "desk.handle",
       "approvals.decide",
+      "calls.correct",
       "calls.watch",
       "calls.monitor",
       "calls.take_over",

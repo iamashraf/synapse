@@ -38,7 +38,7 @@ describe('TakeOverPanel', () => {
     expect(req).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST', path: '/api/calls/{id}/take-over' }), expect.objectContaining({ params: { id: 'c1' } }));
   });
   it.each([
-    ['take_over_refused', 409], ['take_over_busy', 409], ['take_over_rate_limited', 429], ['dependency_down', 503],
+    ['take_over_refused', 409], ['take_over_claimed', 409], ['take_over_busy', 409], ['take_over_rate_limited', 429], ['dependency_down', 503],
   ] as const)('a %s refusal shows its own fixed line and keeps the dialog open', async (code, status) => {
     req.mockReset(); req.mockRejectedValue(refused(status, code));
     window.history.replaceState(null, '', '/wall/c1');

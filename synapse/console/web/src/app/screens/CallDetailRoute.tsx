@@ -1,6 +1,7 @@
 import { useCan } from '@/auth';
 import { CallActionsPanel } from '@/features/actions/CallActionsPanel';
 import { CallRefusalsPanel } from '@/features/actions/CallRefusalsPanel';
+import { CorrectionPanel } from '@/features/approvals/CorrectionPanel';
 import { CallCostPanel } from '@/features/cost/CallCostPanel';
 import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetailScreen';
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
@@ -22,7 +23,13 @@ const actionsPanel = (callId: string, live: boolean) => <ActionsSlot callId={cal
 
 export function MonitorSlot({ callId, ended }: { readonly callId: string; readonly ended: boolean }) {
   const can = useCan();
-  return <>{can('calls.monitor') && <MonitorPanel callId={callId} ended={ended} />}{can('calls.take_over') && <TakeOverPanel callId={callId} ended={ended} />}</>;
+  return (
+    <>
+      {can('calls.monitor') && <MonitorPanel callId={callId} ended={ended} />}
+      {can('calls.take_over') && <TakeOverPanel callId={callId} ended={ended} />}
+      {can('calls.correct') && !ended && <CorrectionPanel callId={callId} />}
+    </>
+  );
 }
 const monitorPanel = (callId: string, ended: boolean) => <MonitorSlot callId={callId} ended={ended} />;
 

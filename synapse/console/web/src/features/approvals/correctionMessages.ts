@@ -1,0 +1,25 @@
+/** Every string the call detail's correction panel shows. No em dashes. Card handles only, never card digits. */
+export const correctionMessages = {
+  title: 'Correct a detail',
+  caption: 'Fix a detail the assistant captured for an action it is about to take. The caller confirms the change before anything happens.',
+  loading: 'Loading what can be corrected',
+  none: 'Nothing to correct. When the assistant is about to act on a captured card, it shows here.',
+  actions: { order_replacement_card: 'Replace a card', request_freeze: 'Freeze a card' },
+  kinds: { debit: 'Debit card', credit: 'Credit card' },
+  statuses: { active: 'active', frozen: 'frozen' } as Readonly<Record<string, string>>,
+  otherStatus: 'status not known',
+  captured: 'Captured card',
+  pick: 'Use this card instead',
+  noOptions: 'The caller has no other card that can be used for this.',
+  pickFirst: 'Pick a card first.',
+  change: 'Change the card',
+  confirmTitle: 'Change the card',
+  consequence: (from: string, to: string) =>
+    `The assistant will use the ${to} instead of the ${from}. The caller hears the new card read back and must say yes again before anything happens.`,
+  confirm: 'Change the card',
+  done: 'Card changed. The caller hears the new card read back now.',
+  changed: 'This detail changed or can no longer be corrected; the view has been refreshed.',
+  failed: { title: 'The card was not changed.', body: 'Nothing happened on the call. Try again.' },
+  error: { title: 'The correction could not be loaded.', body: 'Nothing was changed. Try again.' },
+  updates: 'Correction updates',
+} as const;

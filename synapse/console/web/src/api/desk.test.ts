@@ -111,9 +111,19 @@ describe('desk fixtures', () => {
     const { offers } = await request(endpoints.agentOffers);
     const chatOffer = offers.find((o) => o.kind === 'chat');
     if (!chatOffer) throw new Error('no chat offer');
-    await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    const body = { disposition: 'resolved', done: ['card_lost'], todo: ['balance'], mood: 'calm', identity_checked: true } as const;
+    await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid }, body })).rejects.toMatchObject({ status: 409, code: 'conflict' });
     await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
-    expect(await request(endpoints.agentEnd, { params: { eid: chatOffer.eid } })).toEqual({ eid: chatOffer.eid, state: 'returned' });
+    expect(await request(endpoints.agentEnd, { params: { eid: chatOffer.eid }, body })).toEqual({ eid: chatOffer.eid, state: 'returned', presence: 'ready', disposition: 'resolved' });
+    expect((await request(endpoints.agentMine)).open).toBeNull(); // the outcome is saved with the hand-back: no wrap-up is left to restore
+  });
+  it('refuses a hand-back summary outside the closed lists with a 422', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    const chatOffer = offers.find((o) => o.kind === 'chat');
+    if (!chatOffer) throw new Error('no chat offer');
+    await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
+    const bad = { disposition: 'resolved', done: ['card_lost', 'card_lost'], todo: [], mood: 'calm', identity_checked: true } as const;
+    await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid }, body: bad })).rejects.toMatchObject({ status: 422 });
   });
 
   it('says a line on an accepted chat and refuses one on an escalation that was never accepted', async () => {

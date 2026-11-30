@@ -6,5 +6,7 @@ export const deskTestIds = {
   reply: 'desk-reply',
   awayReason: 'desk-away-reason',
   transfer: 'desk-transfer',
+  handBack: 'desk-hand-back',
+  handedBack: 'desk-handed-back',
   wrapupTransferred: 'desk-wrapup-transferred',
 } as const;

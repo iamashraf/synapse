@@ -64,6 +64,7 @@ export function setFixtureApprovals(next: readonly FixtureApproval[]): void {
 export function resetFixtureApprovals(): void {
   stored = undefined;
   lastCoach.clear();
+  fixes = undefined;
 }
 
 function view(row: Row, now: number) {
@@ -124,4 +125,50 @@ export function fixtureCoach(callId: string, body: unknown): Outcome {
   if (last !== undefined && now - last < COACH_GAP_S) return { status: 409, code: 'conflict' };
   lastCoach.set(callId, now);
   return { status: 200, body: {} };
+}
+
+/** A captured card a person may correct (call-state fix_view): the current card and the caller's other eligible cards, handles only. */
+export interface FixtureCorrection {
+  readonly action: 'order_replacement_card' | 'request_freeze';
+  readonly current: { card: string; kind: string; status: string };
+  readonly options: readonly { card: string; kind: string; status: string }[];
+}
+
+/** Call a210 (live, AI only) has a replacement card waiting on the caller's yes; every other call has nothing to correct. */
+export const fixtureCorrectionRows = {
+  replacement: {
+    action: 'order_replacement_card',
+    current: { card: 'card-1', kind: 'debit', status: 'active' },
+    options: [{ card: 'card-2', kind: 'credit', status: 'active' }, { card: 'card-3', kind: 'debit', status: 'frozen' }],
+  },
+} as const satisfies Record<string, FixtureCorrection>;
+
+const FIX_LIMIT = 3;
+interface Fix { row: FixtureCorrection; made: number }
+let fixes: Map<string, Fix> | undefined;
+const fixesNow = () => (fixes ??= new Map([['a210', { row: fixtureCorrectionRows.replacement, made: 0 }]]));
+
+/** The server's correctable fields from now on, per call id. A call left out has nothing to correct. */
+export function setFixtureCorrections(next: Readonly<Record<string, FixtureCorrection>>): void {
+  fixes = new Map(Object.entries(next).map(([id, row]) => [id, { row, made: 0 }]));
+}
+
+export function fixtureCorrection(callId: string): Outcome {
+  const fix = fixesNow().get(callId);
+  const correction = fix ? { action: fix.row.action, field: 'card', current: fix.row.current, options: fix.row.options } : null;
+  return { status: 200, body: { call_id: callId, caller_label: `Call ref ${callId.slice(-4).toUpperCase()}`, correction } };
+}
+
+/** Compare and set, as call-state fix_field: the card the person saw must still be the captured one; three changes per action at most. */
+export function fixtureCorrect(callId: string, body: unknown): Outcome {
+  const { field, value, current } = (body ?? {}) as { field?: unknown; value?: unknown; current?: unknown };
+  if (field !== 'card' || typeof value !== 'string' || typeof current !== 'string') return { status: 422, code: 'invalid_request' };
+  const fix = fixesNow().get(callId);
+  if (fix?.row.current.card !== current || fix.made >= FIX_LIMIT) return { status: 409, code: 'conflict' };
+  const picked = fix.row.options.find((o) => o.card === value);
+  if (!picked) return { status: 400, code: 'bad_request' };
+  const old = fix.row.current;
+  fix.row = { ...fix.row, current: picked, options: [old, ...fix.row.options.filter((o) => o !== picked)] };
+  fix.made += 1;
+  return { status: 200, body: { call_id: callId, field: 'card', old: { card: old.card, kind: old.kind }, new: { card: picked.card, kind: picked.kind } } };
 }

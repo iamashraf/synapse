@@ -24,7 +24,7 @@ ROLE_PERMISSIONS = {
 }
 # insights.read (read-only counts for people who build or supervise flows), attached by role name so no role's own list is edited here.
 # A new role that should see insights is added to this tuple.
-INSIGHTS_ROLES = ("supervisor", "admin", "superuser")
+INSIGHTS_ROLES = ("supervisor", "flow_designer", "admin", "superuser")
 ROLE_PERMISSIONS = {r: (*p, "insights.read") if r in INSIGHTS_ROLES else p for r, p in ROLE_PERMISSIONS.items()}
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check

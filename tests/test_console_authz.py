@@ -23,7 +23,7 @@ TABLE = {
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
 }
-for _role in ("supervisor", "admin", "superuser"):   # insights.read: read-only counts, attached by role name (routes_table.INSIGHTS_ROLES)
+for _role in ("supervisor", "flow_designer", "admin", "superuser"):   # insights.read: read-only counts, attached by role name (routes_table.INSIGHTS_ROLES)
     TABLE[_role] = TABLE[_role] | {"insights.read"}
 
 

@@ -232,7 +232,7 @@ test(`${ID} verify in chat, read-back, yes, card frozen; the supervisor reads ac
       await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
       if (!FIXTURES) {
         await expect.soft(row, 'the wall row says Chat').toContainText('Chat', { timeout: 1000 }); // soft from here on: the card is frozen, a failed take needs an owner reset
-        await expect.soft(row, 'the wall row shows the verified tier').toContainText('strong_verified', { timeout: 1000 });
+        await expect.soft(row, 'the wall row shows the verified tier').toContainText('Verified', { timeout: 1000 });
       }
       await ns.point('sup-row', row, { hold: 1500 });
       await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
@@ -250,7 +250,7 @@ test(`${ID} verify in chat, read-back, yes, card frozen; the supervisor reads ac
       await kase.shot(s, '03-call-detail');
       const fact = (label) => { const dt = s.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
       const ver = fact('Verification');
-      if (!FIXTURES) await expect.soft(ver.dd, 'the call page shows the verification tier').toContainText('strong_verified');
+      if (!FIXTURES) await expect.soft(ver.dd, 'the call page shows the verification tier').toContainText('Verified');
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
 
       const actions = s.getByTestId('call-actions');

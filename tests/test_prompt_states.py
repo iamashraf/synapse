@@ -394,14 +394,15 @@ def test_lost_card_v002_keeps_every_other_frozen_block():
 def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_the_legacy_model():
     from synapse.prompts.registry import LEGACY_MODEL, gated_models
     raw = json.loads((Path(__file__).resolve().parents[1] / "prompts" / "registry.json").read_text())
-    # the committed file holds no per-model data: the new fields are absent, or their defaults once a tool has saved the file
-    assert all(v.get("model_gates", {}) == {} and v.get("token_model") is None
-               for e in raw["agents"].values() for v in e["versions"].values())
+    # entries nobody re-measured hold no per-model data; a version promoted since carries the model its gate ran on
+    for e in raw["agents"].values():
+        for v in e["versions"].values():
+            assert v.get("model_gates", {}) == {} or v.get("token_model")
     for agent, entry in load_registry().agents.items():
         v = next((v for v in entry.versions.values() if v.state == "active"), None)
         if v is None:  # a studio-added agent that was never active (registry._validate allows it)
             continue
-        assert v.model_gates == {} and v.token_model is None and LEGACY_MODEL in gated_models(v), agent
+        assert gated_models(v) >= {v.token_model or LEGACY_MODEL}, agent
 
 
 def test_counted_tokens_ignores_a_count_from_another_model(reg):

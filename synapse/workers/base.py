@@ -253,6 +253,7 @@ class SynapseAgent(Agent):
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
+        self._verify_told: set[str] = set()  # teams a transfer was answered "verify first" for without asking call-state
         self._step, self._all_tools = step, list(self._tools)
         assert_strict_schemas(self._all_tools)
         if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
@@ -589,6 +590,32 @@ class SynapseAgent(Agent):
         handoffs = (pos.get("body") or {}).get("handoffs", (target,))
         return list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None
 
+    def _verify_hint(self, target: str) -> str:
+        """The tool text for a transfer the caller's tier does not allow yet: the way to verify this agent has."""
+        if "verify_caller" in {t.id for t in self.tools}:
+            return lines.verify_first(target)
+        if self._step is None or "handoff_front_door" in self._step.on:  # a specialist cannot verify: the front door can
+            return lines.verify_via_front_door()
+        return lines.verify_unavailable()
+
+    async def _verify_before(self, deps: CallDeps, target: str) -> bool:
+        """True for the first transfer to a built-in team the caller's tier does not reach yet: the model is told how to
+        verify and call-state is not asked, so a normal call (route, verify, route) leaves no refused row. A repeat to the
+        same team (told to verify, did not) and an unreadable record go to call-state, which refuses and records it.
+        Built-in teams only: their entry tier here is the one call-state checks (AgentView.entry_tier); studio agents go there."""
+        if target not in specialists.names() or target in self._verify_told:
+            return False
+        try:
+            tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+        except Exception as e:  # the type only: call-state decides
+            log.warning("call %s: could not read the tier before a transfer: %s", deps.call_id, type(e).__name__)
+            return False
+        if specialists.tier_ok(tier, "handoff", specialists.entry_tier(target)):
+            return False
+        self._verify_told.add(target)
+        log.info("call %s: transfer to %s needs verification first; told the model, call-state not asked", deps.call_id, target)
+        return True
+
     @function_tool
     @timed_tool
     async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
@@ -613,16 +640,15 @@ class SynapseAgent(Agent):
         if self._step is None and (here := await self._no_edge(context.userdata, target)) is not None:  # after the claim: the await must not let a bank request in first
             self._claim = None
             return no_such_agent(here)
+        if await self._verify_before(context.userdata, target):
+            self._claim = None
+            return self._verify_hint(target)
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
                     self._claim = None
-                    if "verify_caller" in {t.id for t in self.tools}:
-                        return lines.verify_first(target)
-                    if self._step is None or "handoff_front_door" in self._step.on:  # a specialist cannot verify: the front door can
-                        return lines.verify_via_front_door()
-                    return lines.verify_unavailable()
+                    return self._verify_hint(target)
                 line = lines.refusal_line(r["refused"])
             else:
                 # a read refused for a stale sid answers the tier only (the same for any account): the rest is an empty note

@@ -4,6 +4,8 @@ The observer (`python -m synapse.control`, compose profile `observer`) reads fou
 
 Status 2026-11-29: `sentiment` v001, `guardrail` v002 and `supervisor` v004 are active. `quality` v005 is a candidate: its held-out case `03-off-policy` fails every run, so it is not promoted.
 
+Status 2026-11-30: `quality` v008 is a candidate that passes checks, held-out and red-team (3 of 3 runs each, Haiku). Its token count (1011, limit 1500) is recorded, so step 1 is done for it. It waits for a person to promote it.
+
 ## What the observer does without them
 
 At start-up `observer_prompts()` calls `load_active` for each name. With no active version it raises `agent_prompt_inactive: <name> has no active version`.

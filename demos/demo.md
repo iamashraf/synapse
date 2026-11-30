@@ -230,7 +230,8 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [decline-an-offer](decline-an-offer/GUIDE.md) | One agent declines an offer; the next lets it run out and is set Away | Two desks, customer | tbd |
 | [after-hours](after-hours/GUIDE.md) | Outside queue hours the customer is told the team is not available (needs an owner step) | Customer, desk | tbd |
 | [my-calls](my-calls/GUIDE.md) | An agent sees only the calls they handled, newest first | Desk | tbd |
-| [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code) | Supervisor, Langfuse | About 1:15 |
+| [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code; [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) shows what main does today) | Supervisor, Langfuse | About 1:15 |
+| [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) | A calm chat raises no alert; an upset chat raises "Needs attention" while live and stays live; afterwards no signals are shown (needs the observer service running) | Supervisor | About 3 min |
 
 ## Recordings
 
@@ -240,7 +241,7 @@ Tools: [capture-notes.md](capture-notes.md), [narration-kit.md](narration-kit.md
 
 ## Known gaps
 
-- Observer grader: a compose profile with no UI. Its scores are not sent to Langfuse.
+- Observer grader: a compose profile with no UI. Its only screen today is a live "Needs attention" row on Alerts: no mood, no Langfuse score, no coach note.
 - Langfuse traces of a call: no cost per agent, and the worker's `handoff`, `turn.cost`, `tool.call` and `filler` spans do not reach Langfuse (seen on 2026-11-29). A handoff shows as the `transfer` tool call and the call state service's `handoff` request. See [trace-one-call-and-cost](trace-one-call-and-cost/README.md).
 - No test-only line and no ops alerting.
 - No unbind in the console: unbind a line with `python -m synapse.flow unbind LINE`.

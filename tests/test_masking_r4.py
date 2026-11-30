@@ -24,7 +24,7 @@ def clean():
 def test_the_agent_turn_hook_passes_the_call_id_into_the_cue_state(monkeypatch):
     """Mutant M5: base.py guard_turn(new_message) without the call id. Driven through on_user_turn_completed."""
     agent = resolve("front_door")()
-    deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda: None), engine=None,
+    deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, offer_open=None, evidence=SimpleNamespace(turn_ended=lambda: None), engine=None,
                            client=SimpleNamespace())
     monkeypatch.setattr(type(agent), "session", property(lambda self: SimpleNamespace(userdata=deps)))
     mask_display("please say your PIN", "c1")  # the agent's line, stepped by the worker's item handler

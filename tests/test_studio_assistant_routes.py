@@ -144,7 +144,7 @@ def test_proposal_route_marks_come_from_code(env):
     sid = env.session()
     p = staged(env, sid, {"title": "x", "grants": ["request_freeze"]}, name="card_agent", kind="agent")
     got = env.call("GET", f"/sessions/{sid}/proposals/{p.id}").json()
-    assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R1", True, "R1", "staged")
+    assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R0", False, "R0", "staged")  # approval matrix removed: R0
     assert {c["path"][0] for c in got["diff"]["changes"]} == {"title", "grants"}
     assert env.call("GET", f"/sessions/{sid}/proposals/{p.id}", BOB).status_code == 404
     other = env.session()

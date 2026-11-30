@@ -87,7 +87,8 @@ def test_an_entry_that_is_not_anthropic_ignores_the_variable():
 
 def test_the_promote_command_refuses_before_any_call(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
-    with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL"):
+    from synapse.evals.regate import Refused  # the graded client (local profile) refuses in its own class
+    with pytest.raises((ConfigError, Refused), match="ANTHROPIC_BASE_URL"):
         promote.main(["lost_card", "v002", "--held-out", "pass", "--red-team", "pass"])
 
 

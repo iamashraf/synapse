@@ -63,7 +63,7 @@ describe('audit page', () => {
     b.unmount();
     serve(() => json({ error: { code: 'forbidden', message: 'x' } }, 403));
     open();
-    expect(await screen.findByText(/needs a supervisor or a superuser/)).toBeTruthy();
+    expect(await screen.findByText(/needs a supervisor, an administrator or a superuser/)).toBeTruthy();
   });
 
   it('filters on the server and goes back to the first page', async () => {  // mutant: filter applied only to the visible rows

@@ -15,9 +15,10 @@ class Subject:
     audience: str | None = None  # the credential audience verified for this request; None means no valid credential
     bound_call: str | None = None  # the call id the verified credential belongs to
     user: str | None = None  # staff only from here
-    role: str | None = None
+    role: str | None = None  # the primary role
     team: str | None = None
     stepup_at: float | None = None  # unix time of the last step-up
+    roles: frozenset[str] = frozenset()  # every role a stacked person holds; a rule's roles match any of these or `role`
 
 
 @dataclass(frozen=True)

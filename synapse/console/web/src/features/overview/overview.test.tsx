@@ -54,14 +54,16 @@ describe('overview gates each card by permission', () => {
 });
 
 describe('overview for a plain admin', () => {
-  it('shows no Monitor card (cost, quality, audit) and makes no request for them', async () => {
+  // ADR 0157: admin holds the superuser's audit.read, so its one Monitor card is the audit
+  it('shows no cost or quality card and makes no request for them, but shows the recent audit', async () => {
     setFixtureUser('admin');
     const seen: string[] = [];
     setTransport(async (r) => { seen.push(r.url.split('?')[0] ?? ''); return (await overviewLayer(r)) ?? fixtureTransport(r); });
     renderApp('/overview');
     await screen.findByRole('region', { name: 'Flows' });
-    for (const name of ['LLM cost, last 7 days', 'Quality', 'Recent audit']) expect(screen.queryByRole('region', { name })).toBeNull();
-    expect(seen.filter((p) => ['/api/cost', '/api/reviews', '/api/audit'].includes(p))).toEqual([]);
+    for (const name of ['LLM cost, last 7 days', 'Quality']) expect(screen.queryByRole('region', { name })).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Recent audit' })).toBeTruthy();
+    expect(seen.filter((p) => ['/api/cost', '/api/reviews'].includes(p))).toEqual([]);
   });
 });
 

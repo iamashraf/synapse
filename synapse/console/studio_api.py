@@ -1,7 +1,7 @@
 """/api/studio/chat/*: the builder assistant's staff routes, proxied to the studio service. Admin only (studio.chat).
 
 The studio reads who the staff member is from X-Synapse-Staff, which this gateway builds from the verified session (user name and
-highest role) and which the studio trusts only from the mTLS peer `staff-gateway`. Nothing the browser sent, in a header or in the body,
+every role, highest first, as the studio names them) and which the studio trusts only from the mTLS peer `staff-gateway`. Nothing the browser sent, in a header or in the body,
 reaches that header. Every call writes an attempt row before the studio is asked (an audit outage blocks it) and an outcome row after.
 Responses are masked with the one masker; opaque ids pass untouched.
 
@@ -21,10 +21,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import masking, stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
-from .authz import highest
 from .errors import ApiError
 
 log = logging.getLogger("synapse.console")
+STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona (ADR 0157)
+
+
+def staff_roles(who: Subject) -> str:
+    """Every persona the person holds, highest first, so the studio policy judges the union (the first is its primary)."""
+    return ",".join(STUDIO_ROLE.get(r, r) for r in who.user.all_roles)
 ACTION = "studio.chat"
 BASE = "/internal/studio/v1/assistant/sessions"
 DRAFTS = "/internal/studio/v1/drafts"
@@ -55,14 +60,14 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
         audit(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
-        headers = {"X-Synapse-Staff": f"{who.user.name};{highest(who.user.all_roles)};", "Content-Type": "application/json"}
+        headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json"}
         try:
             res = await client.request(method, path, content=raw, headers=headers, params=dict(request.query_params))
         except httpx.HTTPError:
             raise ApiError(503, "dependency_down", "The builder assistant is not available right now.") from None
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
-            ctx.audit.write(who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=who.user.role)
+            ctx.audit.write(who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:  # best effort: the studio has already acted
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -274,7 +279,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
                                                                    headers.get("if-match", ""), raw or b"")
             paid = challenge is not None and await run_in_threadpool(
                 grants.consume, ctx.sessions.path, who.user.id, who.sid, challenge, clock())
-            headers["X-Synapse-Staff"] = f"{who.user.name};{highest(who.user.all_roles)};{repr(clock()) if paid else ''}"
+            headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
             if raw:
                 headers["Content-Type"] = "application/json"
             params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
@@ -285,7 +290,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
                 raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
             outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
             try:
-                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=who.user.role)
+                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
             except Exception as e:  # best effort: the studio has already acted
                 log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
             if res.status_code >= 400:

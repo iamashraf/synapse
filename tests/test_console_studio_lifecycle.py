@@ -67,9 +67,10 @@ ROUTES = [
     ("GET", f"{A}/kill-switch", None, "studio.read"),
     ("PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}, "studio.promote"),
 ]
-HOLDERS = {"studio.read": {"admin", "supervisor"}, "studio.build": {"admin"}, "studio.promote": {"admin"},
-           "studio.disable": {"admin", "supervisor"}}
-USERS = {"alice": "admin", "sam": "supervisor", "ann": "agent", "sue": "superuser"}
+HOLDERS = {"studio.read": {"admin", "supervisor", "flow_designer"}, "studio.build": {"admin", "flow_designer"},
+           "studio.promote": {"admin", "flow_designer"}, "studio.disable": {"admin", "supervisor", "flow_designer"}}
+USERS = {"alice": "admin", "sam": "supervisor", "ann": "agent", "sue": "superuser", "dee": "flow_designer"}
+STACKED = ("supervisor", "flow_designer")  # dana: two personas, one sign-in
 
 
 class Fake:
@@ -93,6 +94,7 @@ class Env:
         self.app = create_app(data_dir=tmp_path / "console", clock=self.clock, audit=self.audit, studio=client)
         for name, role in USERS.items():
             self.app.state.ctx.users.add_user(name, PW, role)
+        self.app.state.ctx.users.add_user("dana", PW, "", roles=STACKED)
         self.ctx = self.app.state.ctx
 
     def login(self, name):
@@ -141,12 +143,14 @@ def test_each_role_holds_the_studio_actions_the_owner_decided():
     from synapse.console.routes_table import ROLE_PERMISSIONS as P
     held = {role: {a for a in P[role] if a.startswith("studio.") and a != "studio.chat"} for role in P}
     assert held == {"admin": {"studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup"},
-                    "supervisor": {"studio.read", "studio.disable", "studio.stepup"}, "agent": set(), "superuser": set()}
+                    "supervisor": {"studio.read", "studio.disable", "studio.stepup"}, "agent": set(), "superuser": set(),
+                    "flow_designer": {"studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup"}}
 
 
 def test_workflows_is_in_the_nav_of_who_may_read_the_studio():
     from synapse.console.authz import nav
-    for roles, shown in ((["admin"], True), (["supervisor"], True), (["agent"], False), (["superuser"], False)):
+    for roles, shown in ((["admin"], True), (["supervisor"], True), (["agent"], False), (["superuser"], False),
+                         (["flow_designer"], True)):
         got = [n for n in nav(roles) if n["id"] == "workflows"]
         assert bool(got) == shown, roles
         assert not got or (got[0]["path"], got[0]["group"]) == ("/workflows", "Set up")
@@ -511,6 +515,7 @@ def real_studio(tmp_path):
     env.app = create_app(data_dir=tmp_path / "console2", clock=clock, audit=env.audit, studio=client)
     for name in ("alice", "bob"):
         env.app.state.ctx.users.add_user(name, PW, "admin")
+    env.app.state.ctx.users.add_user("dana", PW, "", roles=STACKED)
     return env, store, app, clock
 
 
@@ -639,3 +644,69 @@ def test_a_console_route_can_require_a_grant_itself(env, alice):
     grants.require(db, uid, sid, ch, env.clock())  # paid
     with pytest.raises(ApiError):
         grants.require(db, uid, sid, ch, env.clock())  # once
+
+
+# -- stacked personas (ADR 0157): the studio sees every persona the person holds, not only the highest
+
+def test_a_stacked_person_sends_every_persona_to_the_studio_and_the_audit_row_names_them(env):
+    dana = env.login("dana")
+    assert env.send(dana, "GET", f"{A}/blocks").status_code == 200
+    assert env.staff_header() == "dana;studio_designer,supervisor;"  # flow_designer is the studio's studio_designer
+    assert dana.post("/api/studio/chat/sessions", headers=dana.h).status_code < 500
+    assert env.staff_header() == "dana;studio_designer,supervisor;"  # the builder chat route too
+    roles = {x["role"] for x in env.audit.rows if x["action"].startswith("studio") and "role" in x}
+    assert roles == {"flow_designer,supervisor"}
+
+
+@pytest.mark.parametrize("value,want", [
+    ("dana;studio_designer,supervisor;", ("studio_designer", {"studio_designer", "supervisor"})),
+    ("alice;admin;", ("admin", {"admin"})),
+    ("dana;studio_designer,,supervisor;", None), ("dana;,admin;", None), ("dana;admin,;", None), ("dana;Admin;", None),
+])
+def test_the_studio_reads_a_role_list_and_the_first_is_the_primary(value, want):
+    from starlette.requests import Request
+    req = Request({"type": "http", "headers": [(b"x-synapse-staff", value.encode())], "state": {"peer": "staff-gateway"}})
+    s = staff.GatewayStaff().subject(req)
+    assert (s and (s.role, set(s.roles))) == want
+
+
+def test_a_single_role_still_sends_one_role(env, alice):
+    env.send(alice, "GET", f"{A}/blocks")
+    assert env.staff_header() == "alice;admin;"
+    dee = env.login("dee")
+    env.send(dee, "GET", f"{A}/blocks")
+    assert env.staff_header() == "dee;studio_designer;"
+
+
+def _to_test(env, c):
+    put = env.send(c, "PUT", f"{G}/draft", {"body": GUARD}, headers={"If-None-Match": "*"})
+    assert put.status_code == 201, put.text
+    pub = env.send(c, "POST", f"{G}/publish", headers={"If-Match": put.headers["etag"]})
+    assert pub.status_code == 201, pub.text
+    v, sha = pub.json()["version"], pub.json()["sha256"]
+    assert env.send(c, "POST", f"{G}/versions/{v}/gate", {"confirm": True}).status_code == 200
+    assert env.send(c, "POST", f"{G}/versions/{v}/promote/test", headers={"If-Match": f'"{sha}"'}).status_code == 200
+    return v, {"If-Match": f'"{sha}"'}
+
+
+def test_a_supervisor_and_flow_designer_publishes_then_disables_through_the_real_studio(tmp_path):
+    env, store, _, _ = real_studio(tmp_path)
+    d = env.login("dana")
+    v, h = _to_test(env, d)
+    live = stepped(env, d, "POST", f"{G}/versions/{v}/promote/live", headers=h)
+    assert live.status_code == 200, live.text  # the flow designer persona goes live (P56)
+    assert store.active_version("guardrail", "g_one").version == v
+    off = stepped(env, d, "POST", f"{G}/versions/{v}/disable", {"reason_code": "incident"}, headers=h)
+    assert off.status_code == 200, off.text  # the supervisor persona disables (P58): the studio saw both
+    store.close()
+
+
+def test_a_flow_designer_alone_publishes_but_cannot_disable_or_kill_through_the_real_studio(tmp_path):
+    env, store, _, _ = real_studio(tmp_path)
+    env.app.state.ctx.users.add_user("dee", PW, "flow_designer")
+    d = env.login("dee")
+    v, h = _to_test(env, d)
+    assert stepped(env, d, "POST", f"{G}/versions/{v}/promote/live", headers=h).status_code == 200
+    err(stepped(env, d, "POST", f"{G}/versions/{v}/disable", {"reason_code": "incident"}, headers=h), 403, "forbidden")
+    err(stepped(env, d, "PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}), 403, "forbidden")
+    store.close()

@@ -9,7 +9,8 @@ from synapse.console import authz
 from synapse.console.routes_table import PUBLIC, ROLE_PERMISSIONS, ROUTES, SIGNED_IN
 from test_console_users_api import W
 
-COMBOS = [("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent")]
+COMBOS = [("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent"),
+          ("flow_designer",), ("flow_designer", "supervisor")]
 PATH_FILL = {"{id}": "1", "{name}": "x", "{version}": "v001", "{line_id}": "x", "{call_id}": "x", "{eid}": "x", "{answer_id}": "x"}
 
 
@@ -75,13 +76,13 @@ def test_nav_and_permissions_come_from_the_roles_only(mw):
         assert ("calls.read" in me["permissions"]) == has_calls
         assert ("calls" in ids) == ("supervisor" in combo)  # the wall: supervisors only
         assert (["desk", "mycalls"] == [i for i in ids if i in ("desk", "mycalls")]) == has_calls  # a supervisor's own calls too (ADR 0141)
-        assert ("overview" in ids) == any(r in ("admin", "superuser") for r in combo)
-        assert ids.count("users") == (1 if set(combo) - {"agent"} else 0)
+        assert ("overview" in ids) == any(r in ("admin", "superuser", "flow_designer") for r in combo)
+        assert ids.count("users") == (1 if set(combo) - {"agent", "flow_designer"} else 0)
         order = ["My work", "Monitor", "Set up", "People"]
         groups = [n["group"] for n in me["nav"]]
         assert groups == sorted(groups, key=order.index)
         top = authz.highest(combo)
-        assert me["home"] == {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}[top]
+        assert me["home"] == {"superuser": "/overview", "admin": "/overview", "flow_designer": "/workflows", "supervisor": "/wall", "agent": "/desk"}[top]
 
 
 @pytest.mark.parametrize("m,p,a", [r for r in ROUTES if r[2] not in PUBLIC | {"session.logout"}])

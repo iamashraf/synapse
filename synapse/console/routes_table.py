@@ -13,7 +13,12 @@ ROLE_PERMISSIONS = {
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "document.withdraw", "sim.run"),
+              "document.read", "document.approve", "document.withdraw", "sim.run",
+              "audit.read", "erasure.run"),  # every superuser and flow designer power too (ADR 0157); calls come with the supervisor persona
+    # builds, tests and publishes flows and studio blocks; no users.*, no erasure, no audit, no calls (ADR 0157)
+    "flow_designer": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "tools.read", "tools.draft",
+                      "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
+                      "studio.promote", "studio.disable", "studio.stepup"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
@@ -184,4 +189,4 @@ NAV = (
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
     ("workflows", "Workflows", "Set up", "layers", "studio.read", "/workflows", None),
 )
-HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}
+HOME = {"superuser": "/overview", "admin": "/overview", "flow_designer": "/workflows", "supervisor": "/wall", "agent": "/desk"}

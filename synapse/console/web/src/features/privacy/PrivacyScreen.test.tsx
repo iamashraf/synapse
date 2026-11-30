@@ -109,7 +109,7 @@ describe('privacy page', () => {
   it('shows the forbidden notice on a 403 and an error state when the counts fail', async () => {
     serve(() => json({}), () => json({ error: { code: 'forbidden', message: 'x' } }, 403));
     const a = open();
-    expect(await screen.findByText(/needs a superuser/)).toBeTruthy();
+    expect(await screen.findByText(/needs an administrator or a superuser/)).toBeTruthy();
     a.unmount();
     serve(() => json({}), () => json({ error: { code: 'x', message: 'x' } }, 503));
     open();

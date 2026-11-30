@@ -35,8 +35,10 @@ def decide(s, action, **kw):
 YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-    "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor"}, "studio.activate": {"admin"},
-    "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin"},
+    # ADR 0156 amendment / 0157: the flow designer publishes, rolls back and discards; no second person
+    "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor", "studio_designer"},
+    "studio.activate": {"admin", "studio_designer"},
+    "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin", "studio_designer"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
     "studio.assistant_use": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
     "studio.gate_report": set(), "studio.cosign": set(),
@@ -53,10 +55,22 @@ def test_permission_cell(action, role):
             else d.reason == "identity not allowed"
 
 
-def test_designer_cannot_approve_activate_disable_kill():
-    for a in ("studio.approve", "studio.reject", "studio.activate", "studio.disable", "studio.kill_switch", "studio.rollback",
-              "studio.retire", "studio.bind_x"):
+def test_designer_cannot_approve_disable_retire_kill():
+    for a in ("studio.approve", "studio.disable", "studio.kill_switch", "studio.retire", "studio.bind_x"):
         assert not decide(staff("studio_designer"), a).allow
+
+
+def test_designer_live_changes_need_a_fresh_step_up():
+    for a in ("studio.activate", "studio.rollback", "studio.reject"):
+        assert decide(staff("studio_designer"), a).allow
+        assert decide(staff("studio_designer", stepup=None), a).reason == "step-up required"
+
+
+def test_a_stacked_subject_is_judged_on_every_role_it_holds():
+    both = Subject("staff-gateway", "internal", role="studio_designer", roles=frozenset({"studio_designer", "supervisor"}),
+                   user="dee", stepup_at=T - 10)
+    assert decide(both, "studio.draft").allow and decide(both, "studio.disable").allow  # designer + supervisor
+    assert not decide(both, "studio.kill_switch").allow and not decide(both, "studio.retire").allow  # neither holds these
 
 
 def test_supervisor_can_disable_and_discard_only():

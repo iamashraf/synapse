@@ -60,7 +60,7 @@ describe('tools page: list', () => {
   it('shows a permission notice when the server answers 403', async () => {
     fixtureControl.scenario = 'forbidden';
     await open();
-    expect(await screen.findByText(/The tools page needs an administrator/)).toBeTruthy();
+    expect(await screen.findByText(/The tools page needs a flow designer or an administrator/)).toBeTruthy();
   });
 
   it('shows a loading state first', async () => {
@@ -153,7 +153,7 @@ describe('tools page: lifecycle buttons', () => {
   it('a supervisor never gets the page or its buttons', async () => {
     setFixtureUser('supervisor');
     renderApp('/tools');
-    await screen.findByText(/The tools page needs an administrator/);
+    await screen.findByText(/The tools page needs a flow designer or an administrator/);
     expect(screen.queryByRole('button', { name: /^Activate / })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Tools list' })).toBeNull();
   });
@@ -348,6 +348,6 @@ describe('tools page: audit view (real GET /api/tools/{name}/audit)', () => {
   it('shows a permission notice on 403', async () => {
     fixtureControl.auditStatus = 403;
     await open();
-    expect(await within(await detailsOf('Loyalty points')).findByText(/audit trail needs an administrator/)).toBeTruthy();
+    expect(await within(await detailsOf('Loyalty points')).findByText(/audit trail needs a flow designer or an administrator/)).toBeTruthy();
   });
 });

@@ -17,7 +17,7 @@ from .seed import posture
 from .users import ROLES, LastSuperuser, User
 
 NAME = re.compile(r"[a-z0-9._-]{3,32}")
-Role = Literal["superuser", "admin", "supervisor", "agent"]
+Role = Literal["superuser", "admin", "flow_designer", "supervisor", "agent"]
 Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 Action = Literal["disable", "enable"]
 

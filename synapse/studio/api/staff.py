@@ -10,12 +10,12 @@ from fastapi import Request
 from synapse.policy.model import Subject
 
 GATEWAY = "staff-gateway"
-HEADER = "x-synapse-staff"  # "user;role;stepup-unix-time", set by the gateway
+HEADER = "x-synapse-staff"  # "user;role[,role...];stepup-unix-time", set by the gateway: every persona, the primary first
 ROLE_TTL = 15 * 60  # the console's idle session limit: a role asserted longer ago than this is no longer known
 TEST_HEADER = "x-test-staff"  # "user;role;stepup-unix-time" (stepup may be empty)
 TEST_ENABLED = False  # tests set this; production code never does
 _USER = re.compile(r"[a-z][a-z0-9_.-]{0,31}")
-_ROLE = re.compile(r"[a-z_]{1,32}")
+_ROLES = re.compile(r"[a-z_]{1,32}(,[a-z_]{1,32}){0,7}")
 
 
 class StaffContext(Protocol):
@@ -39,14 +39,15 @@ class GatewayStaff:
         if request.scope.get("state", {}).get("peer") != GATEWAY:
             return None
         parts = request.headers.get(self.header, "").split(";")
-        if len(parts) != 3 or not _USER.fullmatch(parts[0]) or not _ROLE.fullmatch(parts[1]):
+        if len(parts) != 3 or not _USER.fullmatch(parts[0]) or not _ROLES.fullmatch(parts[1]):
             return None
         try:
             stepup = float(parts[2]) if parts[2] else None
         except ValueError:
             return None
-        self._seen[parts[0]] = (parts[1], self._clock())
-        return Subject(GATEWAY, "internal", user=parts[0], role=parts[1], stepup_at=stepup)
+        roles = parts[1].split(",")
+        self._seen[parts[0]] = (roles[0], self._clock())  # shortcut: the assistant acts as the primary persona only
+        return Subject(GATEWAY, "internal", user=parts[0], role=roles[0], roles=frozenset(roles), stepup_at=stepup)
 
 
 class TestStaff(GatewayStaff):

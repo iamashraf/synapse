@@ -117,7 +117,7 @@ describe('flow canvas states', () => {
     setFixtureUser('supervisor');
     failing(403, 'forbidden');
     renderApp('/flows/card-lost');
-    expect(await screen.findByText(/This flow needs a supervisor, an administrator or a superuser/)).toBeTruthy();
+    expect(await screen.findByText(/This flow needs a supervisor, a flow designer, an administrator or a superuser/)).toBeTruthy();
   });
 
   it('shows the error with its ref', async () => {

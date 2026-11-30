@@ -195,7 +195,7 @@ describe('builder chat', () => {
   it('shows the forbidden notice on a 403', async () => {
     setFixtureAssistantMode('forbidden');
     await open2();
-    expect(await screen.findByText(/needs an administrator/i)).toBeTruthy();
+    expect(await screen.findByText(/needs a flow designer or an administrator/i)).toBeTruthy();
   });
 
   it('shows the loading state while the chat starts', async () => {

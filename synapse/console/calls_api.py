@@ -102,6 +102,11 @@ class GraphRef(BaseModel):
     version: Name = None
 
 
+class MemoryCounts(BaseModel):
+    facts: Seq
+    open_items: Seq
+
+
 class CallDetail(CallItem):
     trace_ref: safe(r"trace:[0-9a-f]{32}") | None = None
     trace_url: safe(r"https?://[^\s?#]+") | None = None  # Langfuse deep link; only for calls.watch and only when CONSOLE_TRACE_URL is set
@@ -110,6 +115,7 @@ class CallDetail(CallItem):
     graph_ref: GraphRef | None = None
     ended_reason: Reason = None
     ended_at: Stamp = None  # null while live, and on an older ended row that has none
+    memory: MemoryCounts | None = None  # counts of what memory gave the call (call-state's recalled_*), never content
 
 
 ACTIONS = ("request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card", "order_card")

@@ -87,7 +87,7 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call",)),
     # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
-                   "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.review_cancel"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+                   "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.review_cancel", "call.memory_offer"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # the worker reports a flagged caller turn: the call locks (call-state keeps it; nothing releases it before the end)
     Rule("P5g", F({"call.guard_flag"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "call_open")),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
@@ -116,7 +116,7 @@ RULES: tuple[Rule, ...] = (
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "escalation.media", "presence.set", "presence.offline", "escalation.accept",
-          "escalation.decline", "call.flag", "call.guard_flag", "routing.edit", "escalation.move",
+          "escalation.decline", "call.flag", "call.guard_flag", "call.memory_offer", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.caller_verify_start", "call.caller_verify_code",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback", "call.token_refresh",

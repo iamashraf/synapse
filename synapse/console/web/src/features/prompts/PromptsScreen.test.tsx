@@ -146,7 +146,7 @@ describe('release', () => {
     await waitFor(() => { expect(screen.getByTestId('prompts-strip').textContent).toBe('Registry active: v8 · Running in calls: v6'); });
   });
 
-  it('asks a second admin for a safety-critical version: the first gets 202 and "Waiting for a second admin"', async () => {
+  it('asks a second person for a safety-critical version: the first gets 202 and "Waiting for a second person"', async () => {
     const user = userEvent.setup();
     resetPromptsFixture();
     const guard = promptsFixture.agents.find((a) => a.agent === 'citation_guard');
@@ -161,7 +161,7 @@ describe('release', () => {
     await giveReason(user, dialog);
     await user.click(within(dialog).getByRole('button', { name: 'Request release' }));
     const note = await screen.findByTestId('prompts-approval');
-    expect(within(note).getByText('Waiting for a second admin')).toBeTruthy();
+    expect(within(note).getByText('Waiting for a second person')).toBeTruthy();
     expect(await within(note).findByText(/requested by ari/)).toBeTruthy();
     // The one who asked cannot be the second admin.
     expect(within(await about('v2')).getByRole('button', { name: /Request release/ }).getAttribute('aria-disabled')).toBe('true');
@@ -171,7 +171,7 @@ describe('release', () => {
     const user = userEvent.setup();
     await openAgent('citation_guard');
     promptsFixture.stepUpFresh = true;
-    expect(screen.getByText(/requested by kit, waiting for a second admin/)).toBeTruthy();
+    expect(screen.getByText(/requested by kit, waiting for a second person/)).toBeTruthy();
     await user.click(within(await about('v2')).getByRole('button', { name: 'Approve and release' }));
     const dialog = await screen.findByRole('dialog', { name: 'Approve and release v2?' });
     await giveReason(user, dialog);
@@ -205,12 +205,12 @@ describe('release', () => {
     expect(screen.getAllByText('The prompt registry is read-only on this server').length).toBeGreaterThan(1);
   });
 
-  it('gives a supervisor no promote or rollback buttons, but the feedback form', async () => {
+  it('gives a supervisor the promote and rollback buttons and the feedback form', async () => {
     const user = userEvent.setup();
     await openAgent('front_door', 'supervisor');
-    expect(within(await about('v8')).queryByRole('button', { name: /Promote/ })).toBeNull();
+    expect(within(await about('v8')).getByRole('button', { name: /Promote/ })).toBeTruthy();
     await user.click(screen.getByTestId('prompts-version-v007'));
-    expect(within(await about('v7')).queryByRole('button', { name: /Roll back/ })).toBeNull();
+    expect(within(await about('v7')).getByRole('button', { name: /Roll back/ })).toBeTruthy();
     expect(screen.getByRole('form', { name: 'Add feedback' })).toBeTruthy();
   });
 });

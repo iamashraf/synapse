@@ -152,7 +152,7 @@ function ReleaseActions({ detail: d, version: v, onAwaiting }: { readonly detail
   );
 }
 
-/** Under the version: why a release is blocked (the gate command a person runs) and the second-admin state. */
+/** Under the version: why a release is blocked (the gate command a person runs) and the second-person state. */
 function ApprovalNote({ agent, version: v, justAsked }: { readonly agent: string; readonly version: Version; readonly justAsked: boolean }) {
   const p = messages.promote;
   const requested = v.approval?.requestedBy ?? [];

@@ -1,11 +1,10 @@
 """Prompts screen: the registry's versions per agent with state, lineage, gate and evidence; staff feedback; and the
 person-gated release (ADR 0157): promote a candidate, roll back to the previous live version.
 
-Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: admin (prompts.release).
+Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: supervisor and admin (prompts.release).
 A release spends a fresh password grant for that exact request (stepup.py; If-Match is the version file's sha256, so the
 grant binds the bytes). The gate is never a client claim: promote re-runs the registry's own check on the stored gate report
-(states.promote_problem, then change_state re-checks from disk). A safety-critical version (a caller-facing guard or citation prompt,
-or a recorded frozen-block change; classes live in prompt_risk.json, observers and a brand-new agent are single-admin) also needs a second admin who did not request it (studio/approval.py, mode second_person).
+(states.promote_problem, then change_state re-checks from disk). A version whose class is R1 in prompt_risk.json (all R0 since the 2026-11-29 ruling: nobody needs a second person) also needs a second admin who did not request it (studio/approval.py, mode second_person).
 Rollback re-activates the previous live version with a fresh password and no second person.
 
 Delivery is not changed here: agents load prompts/ from the app image, so a release is "pending rollout" until the image is

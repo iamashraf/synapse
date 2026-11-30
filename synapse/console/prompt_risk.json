@@ -1,7 +1,7 @@
 {
-  "_help": "Who must release a prompt version. R0: one admin with a fresh password step-up and the stored gate check. R1: also one approval by a second admin who did not ask for it. Edit a value to R0 or R1; a missing key or an unreadable file counts as R1. Observers (sentiment, guardrail, quality, supervisor) only send signals a workflow designer reviews, and a brand-new agent has no caller history to protect (owner, 2026-11-29, ADR 0157). guard_or_citation is a caller-facing guard or citation prompt; frozen_change is a recorded edit of a frozen block.",
+  "_help": "Who must release a prompt version. R0: one person who holds prompts.release (supervisor or flow designer) with a fresh password step-up and the stored gate check. R1: also one approval by a second person who did not ask for it. Edit a value to R0 or R1; a missing key or an unreadable file counts as R1. Owner ruling 2026-11-29 (ADR 0157): every class is R0; the table stays so a class can be tightened later. Classes: observer (sentiment, guardrail, quality, supervisor), new_agent (first release of a brand-new agent), guard_or_citation (caller-facing guard or citation prompt), frozen_change (a recorded edit of a frozen block).",
   "observer": "R0",
   "new_agent": "R0",
-  "guard_or_citation": "R1",
-  "frozen_change": "R1"
+  "guard_or_citation": "R0",
+  "frozen_change": "R0"
 }

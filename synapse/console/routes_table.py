@@ -8,7 +8,7 @@ ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "desk.transfer", "approvals.decide"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
-                   "customers.unlock", "studio.read", "studio.disable", "studio.stepup", "prompts.read", "prompts.feedback"),
+                   "customers.unlock", "studio.read", "studio.disable", "studio.stepup", "prompts.read", "prompts.feedback", "prompts.release"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",

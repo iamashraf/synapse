@@ -107,6 +107,7 @@
       "studio.stepup",
       "prompts.read",
       "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -123,8 +124,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run",
-      "prompts.release"
+      "sim.run"
     ]
   },
   "admin+agent": {
@@ -260,6 +260,7 @@
       "studio.stepup",
       "prompts.read",
       "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -276,8 +277,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run",
-      "prompts.release"
+      "sim.run"
     ]
   },
   "admin+supervisor": {
@@ -486,6 +486,7 @@
       "studio.stepup",
       "prompts.read",
       "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -502,8 +503,7 @@
       "document.read",
       "document.approve",
       "document.withdraw",
-      "sim.run",
-      "prompts.release"
+      "sim.run"
     ]
   },
   "agent": {
@@ -695,7 +695,8 @@
       "studio.disable",
       "studio.stepup",
       "prompts.read",
-      "prompts.feedback"
+      "prompts.feedback",
+      "prompts.release"
     ]
   },
   "superuser": {
@@ -936,7 +937,8 @@
       "studio.disable",
       "studio.stepup",
       "prompts.read",
-      "prompts.feedback"
+      "prompts.feedback",
+      "prompts.release"
     ]
   }
 }

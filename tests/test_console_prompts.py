@@ -114,6 +114,12 @@ def test_safety_critical_needs_a_second_distinct_admin(env, monkeypatch):
     assert len(env.admin.get(f"{A}/lost_card").json()["releases"][0]["approvals"]) == 2
 
 
+def test_supervisor_releases_alone_with_a_step_up(env):
+    gated(env)
+    r = stepped(env, env.sup, f"{V2}/promote", {"reason": "feedback addressed"}, ifm(env))
+    assert r.status_code == 200 and r.json()["status"] == "released" and state(env, "v002") == "active"
+
+
 def test_rollback_retires_by_default_and_needs_step_up_only(env, monkeypatch):
     monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: True)  # still no second person for a rollback
     gated(env)
@@ -168,12 +174,9 @@ def test_safety_critical_rule(tmp_path, monkeypatch):
 
     def sc(agent, first=False, **kw):
         return prompts_api.safety_critical(agent, VersionEntry(**base, **kw), first=first)
-    # stays two-person: a caller-facing guard or citation prompt, and any frozen-block change (observers too)
-    assert sc("citation_guard") and sc("lost_card", frozen_change="a person changed it") and sc("guardrail", frozen_change="x")
-    # single admin: the four observers (guardrail is an observer, not a caller-facing guard), ordinary agents, a first release
-    assert not any(sc(o) for o in ("sentiment", "guardrail", "quality", "supervisor")) and not sc("lost_card")
-    assert not sc("brand_new", first=True)
-    assert sc("brand_new_guard", first=True)  # a new guard prompt is still two-person
+    # the shipped table: nobody needs a second person, whatever the prompt (owner, 2026-11-29)
+    assert not sc("citation_guard") and not sc("lost_card", frozen_change="x") and not sc("guardrail", frozen_change="x")
+    assert not any(sc(o) for o in ("sentiment", "guardrail", "quality", "supervisor")) and not sc("brand_new", first=True)
     # the table is the owner's lever; a missing key or an unreadable file is two-person
     table = tmp_path / "risk.json"
     monkeypatch.setattr(prompts_api, "RISK_TABLE_PATH", table)

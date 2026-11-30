@@ -1,14 +1,14 @@
 # Prompt releases and feedback
 
-The console's Prompts screen shows each agent's prompt versions, the evidence about them and staff feedback. An admin
+The console's Prompts screen shows each agent's prompt versions, the evidence about them and staff feedback. A flow designer
 releases a gated candidate or rolls back from there. The rules are in [ADR 0157](decisions/0157-prompt-releases-are-person-gated.md).
 
 ## Who can do what
 
 | Role | Sees versions and evidence | Adds feedback | Promotes and rolls back |
 |---|---|---|---|
-| supervisor | yes | yes | no |
-| admin | yes | yes | yes, with a password re-check |
+| supervisor | yes | yes | yes, with a password re-check |
+| flow designer | yes | yes | yes, with a password re-check |
 
 ## Release a candidate
 
@@ -21,22 +21,17 @@ releases a gated candidate or rolls back from there. The rules are in [ADR 0157]
    The improvement loop records its gate the same way when it stops at `candidate`.
 2. Commit `prompts/registry.json`.
 3. On the Prompts screen, open the agent and press Promote on the candidate. Give a reason, then re-enter your password.
-4. A safety-critical version (a caller-facing guard or citation prompt, or a frozen-block change) waits for a second admin. They press
+4. Only if a class is set to R1 in the table: the version waits for a second person. They press
    "Approve and release" and re-enter their own password.
 
-### Who needs a second admin
+### Who releases, and the second person
 
-The class table is `synapse/console/prompt_risk.json` (R0 one admin, R1 also a second admin). A missing key or an unreadable file counts as R1.
+The supervisor or the flow designer releases; both hold `prompts.release`. No prompt needs a second person
+(owner, 2026-11-29): observers, new agents, guard and citation prompts and frozen-block changes all release on one person's
+fresh password and a passing stored gate. Rollback and the audit rows stay.
 
-| Prompt | Release needs | Why |
-|---|---|---|
-| Observer: `sentiment`, `guardrail`, `quality`, `supervisor` | One admin | Signal-only. A workflow designer sees the observer's feedback in the UI, reviews, publishes and promotes. |
-| First release of a brand-new agent | One admin | Nothing live to protect yet. |
-| Caller-facing guard or citation prompt (name contains `guard` or `citation`, not an observer) | Two admins | It changes what a caller is told or shown directly. |
-| Any version with a frozen-block change | Two admins | Frozen blocks hold the safety rules, for every agent. |
-| Any other agent | One admin | The stored gate and the step-up apply to every release. |
-
-The optimizer denylist (`synapse/evals/gepa.py`) is unchanged: the optimizer still never edits `guardrail`.
+`synapse/console/prompt_risk.json` holds the classes (`observer`, `new_agent`, `guard_or_citation`, `frozen_change`), all R0.
+Set one to R1 and a release of that class waits for a second person again. A missing key or an unreadable file counts as R1.
 
 The button stays disabled with the reason when the stored gate no longer matches the files on disk.
 
@@ -51,7 +46,7 @@ active version next to the running version. When they differ:
 ## Roll back
 
 Press Roll back on the active version. The previous live version becomes active again. The newer one becomes `retired`, or
-`rejected` if you choose that. You re-enter your password; no second admin is needed.
+`rejected` if you choose that. You re-enter your password.
 
 ## Evidence shown, and what is missing
 

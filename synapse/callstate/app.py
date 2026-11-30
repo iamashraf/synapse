@@ -975,8 +975,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         return await call_next(request)
 
-    lock = threading.RLock()
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
+    lock = store._tx  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
     bank = store.conn
     hitl.init(bank)
     _seed(bank)
@@ -3211,7 +3211,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def fresh_all():
         live = [fresh(cid) for cid in list(calls)]
-        return live + [c for c in store.load_ended(200) if c["id"] not in calls]
+        with lock:  # the shared connection: a threadpool reader must not interleave with another
+            ended = store.load_ended(200)
+        return live + [c for c in ended if c["id"] not in calls]
 
     def staff_audit(call, action, outcome, reason):
         # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
@@ -3221,7 +3223,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock,
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
               prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),

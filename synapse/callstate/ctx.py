@@ -4,8 +4,9 @@ Each such module offers `router(ctx: Ctx) -> APIRouter`; create_app includes it 
 into app.py: it uses only these members, so it can be built and tested with a fake Ctx."""
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -34,6 +35,7 @@ class Ctx:
     # denied, else the keypad-token decision on the call's facts. Order: 404, then 403.
     caller_gate: Callable[[str], Any] | None = None
     chat_raw: dict | None = None  # (call, inbound row id) -> (kind, raw text, expiry on `clock`): a secret the caller typed, memory only
+    lock: Any = field(default_factory=threading.RLock)  # the app's RLock over the shared SQLite connection: a sync route's reads outside `mutate` take it
     raw_lock: Any = None  # a threading lock: a typed secret's row and its raw slot appear together for a reader (message route, chat inbound)
     voice_status: Callable[[str], str] | None = None  # customer id -> enrolled | not_enrolled | opted_out; None without SYNAPSE_VOICE_ENROL
     call_actions: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (actions.read_actions); None: staff route answers 503

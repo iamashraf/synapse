@@ -128,3 +128,19 @@ def test_store_error_is_503(cs):
     for q in ("after=0", ""):
         r = c.get(f"/staff/events?{q}", headers=H)
         assert r.status_code == 503 and r.json() == {"detail": "state unavailable"}
+
+
+def test_concurrent_pollers_share_one_connection_safely(cs):
+    """The console and the observer poll at the same moment; the sync route runs both on threadpool threads over one
+    SQLite connection, which must not interleave (it answered 503/500 and could hand one poller the other's rows)."""
+    from concurrent.futures import ThreadPoolExecutor
+    c, s = cs
+    s.add_events([ev(i) for i in range(1, 51)])
+
+    def poll(after):
+        r = c.get(f"/staff/events?after={after}&limit=500", headers=H)
+        return r.status_code, [i["seq"] for i in r.json()["items"]] if r.status_code == 200 else None
+
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(poll, [i % 50 for i in range(800)]))
+    assert all(code == 200 and seqs == list(range(after + 1, 51)) for after, (code, seqs) in zip([i % 50 for i in range(800)], got))

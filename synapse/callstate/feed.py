@@ -29,9 +29,10 @@ def router(ctx: Ctx) -> APIRouter:
     def events(after: str | None = None, limit: str = "200"):
         after_n, limit_n = _int(after, 0), _int(limit, 1, 500)
         try:
-            if after_n is None:
-                return {"items": [], "next": ctx.store.last_seq(), "gap": False}
-            rows, nxt, gap = ctx.store.events_after(after_n, limit_n)
+            with ctx.lock:  # one shared connection: the console and the observer poll this at once from threadpool threads
+                if after_n is None:
+                    return {"items": [], "next": ctx.store.last_seq(), "gap": False}
+                rows, nxt, gap = ctx.store.events_after(after_n, limit_n)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
         items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "at": e["at"], "kind": e["kind"],

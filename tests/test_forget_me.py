@@ -21,6 +21,7 @@ from voiceprint_fakes import FakeEmbedder
 from livekit.agents import llm
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import http_memory_delete
+from synapse.callstate.customer_refs import is_ref
 from test_callstate_policy import all_rows, chain_rows, make_chain, short_secret_text
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.memory.app import create_app as create_memory
@@ -179,7 +180,7 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     assert staff.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     row = audit(env_strong)[-1]
-    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C**01"  # a typed id: its tail only
+    assert row["action"] == "forget_me" and row["actor"] == "retention" and is_ref(row["customer_id"])  # a typed id: its opaque ref only
     assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
@@ -396,7 +397,8 @@ def test_admin_forget_outcome_rows_allowed_and_refused_without_secrets(env_stron
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json()["done"] is False
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
     rows = [r for r in audit(env_strong) if r["action"] == "forget_me"]
-    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C**01", None), ("allowed", "C**01", None)]
+    ref = rows[0]["customer_id"]  # a partial forget keeps the mapping: both rows name the same ref
+    assert is_ref(ref) and [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", ref, None), ("allowed", ref, None)]
     assert "Paris" not in env_strong.audit_path.read_text() and STAFF["X-Staff-Token"] not in env_strong.audit_path.read_text()
 
 
@@ -743,7 +745,8 @@ def test_a_staff_forget_answers_and_audits_the_same_with_or_without_a_live_call(
             assert keypad(e).status_code == 200
         n = len(audit(e))
         assert console(e).post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
-        rows.append([{k: v for k, v in r.items() if k not in ("at", "ts", "time", "seq", "prev", "hash")} for r in audit(e)[n:]])
+        assert all(is_ref(r["customer_id"]) for r in audit(e)[n:])  # two banks: two random refs, compared by shape
+        rows.append([{k: v for k, v in r.items() if k not in ("at", "ts", "time", "seq", "prev", "hash", "customer_id")} for r in audit(e)[n:]])
     assert rows[0] == rows[1]
 
 

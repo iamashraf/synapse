@@ -66,6 +66,15 @@ def test_scan_rejects_a_digit_run_a_bearer_and_a_token_shaped_run():
             scan(AuditEvent.model_construct(**{**GOOD, field: value}))
 
 
+def test_a_customer_ref_is_typed_and_passes_the_scan():  # the opaque ref (synapse.callstate.customer_refs) replaces the bank id
+    scan(AuditEvent(**{**GOOD, "customer": "cus_" + "q" * 30}))
+    for bad in ("cus_" + "q" * 29, "cus_" + "Q" * 30, "cus_" + "1" * 30):
+        with pytest.raises(ValueError):
+            AuditEvent(**{**GOOD, "customer": bad})
+    with pytest.raises(AuditRefused):  # only the exact ref shape skips the scan
+        scan(AuditEvent.model_construct(**{**GOOD, "customer": "cus_" + "a" * 20 + "41111111"}))
+
+
 def test_scan_looks_at_subject_values_too():
     bad = SubjectRef.model_construct(identity="4111111111111111", listener=None, audience=None, user=None, role=None)
     with pytest.raises(AuditRefused):

@@ -36,7 +36,7 @@ class AuditEvent(_Frozen):
     reason: str
     subject: SubjectRef
     call_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None
-    customer: Annotated[str, StringConstraints(pattern=r"^C[0-9]{4,7}$")] | None = None
+    customer: Annotated[str, StringConstraints(pattern=r"^(?:C[0-9]{4,7}|cus_[a-z]{30})$")] | None = None  # a bank id (older rows) or its opaque ref
     resource: Annotated[str, StringConstraints(pattern=(
         r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page|tool:(?:[a-z][a-z0-9_-]{0,63}|\*)|esc:[0-9a-f]{8,32})$"))] | None = None
     suppressed: int = 0
@@ -86,6 +86,7 @@ class AuditRow(AuditEvent):
 
 _DIGITS = re.compile(r"[0-9](?:[ -]?[0-9]){7,}")  # 8 or more digits, spaces or dashes between groups allowed
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_CUSTOMER_REF = re.compile(r"cus_[a-z]{30}")  # synapse.callstate.customer_refs mints these
 _REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 
 
@@ -93,7 +94,8 @@ def scan(event: AuditEvent) -> None:
     """Reject a digit run, 'Bearer ' or a token-shaped run in the caller-supplied fields. Never scans the writer's own
     fields (ts, hashes), which are long hex by design."""
     s = event.subject
-    for value in (event.action, event.reason, event.resource, event.customer,
+    customer = None if event.customer and _CUSTOMER_REF.fullmatch(event.customer) else event.customer  # a ref: 30 letters, no digit
+    for value in (event.action, event.reason, event.resource, customer,
                   s.identity, s.listener, s.audience, s.user, s.role):
         if value is None:
             continue

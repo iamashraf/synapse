@@ -116,7 +116,7 @@ def test_download_through_the_gateway_after_the_end_is_masked_audited_and_own_ca
     for secret in (PIN, CARD, "4111", env.call(cid)["keypad_token"], cid):
         assert secret not in r.text
     rows = [x for x in env.rows() if x["action"] == "transcript_export"]
-    assert len(rows) == 1 and rows[0]["outcome"] == "allowed" and rows[0]["customer_id"] == "CUST-1"
+    assert len(rows) == 1 and rows[0]["outcome"] == "allowed" and rows[0]["customer_id"] is None  # no bank customer has CUST-1: no ref, never the clear id
     env.call(cid)["ended_at"] -= 100000  # past the window: refused
     assert env.c.get("/customer/transcript").status_code == 410
     assert len([x for x in env.rows() if x["action"] == "transcript_export"]) == 1  # no second allowed row (the stale-token refusal writes none: unauthenticated)

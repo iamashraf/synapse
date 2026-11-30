@@ -204,7 +204,7 @@ def test_verify_ok_has_an_attempt_and_an_outcome_row_and_the_chain_verifies(env)
     assert verify(c, call).status_code == 200
     rows = chain_rows(chain, action="call.verify")
     assert [(r["kind"], r["decision"]) for r in rows] == [("attempt", "allow"), ("outcome", "ok")]
-    assert rows[0]["rule_id"] == "P2" and rows[0]["subject"]["audience"] == "caller" and rows[1]["customer"] == "C1001"
+    assert rows[0]["rule_id"] == "P2" and rows[0]["subject"]["audience"] == "caller" and re.fullmatch(r"cus_[a-z]{30}", rows[1]["customer"])  # the opaque ref
     assert verify_dir(chain.log_dir, chain.keys).ok
 
 
@@ -598,7 +598,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /admin/customers/{customer_id}/pin_unlock": ("staff.pin_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
-                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "prompts/usage", "staff.prompt_usage_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "customers/{customer_id}/locks", "staff.customer_locks"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "prompts/usage", "staff.prompt_usage_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "customers/{customer_id}/locks", "staff.customer_locks"), ("POST", "customers/ref", "staff.customer_ref"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
         "POST /calls/{call_id}/interventions": ("staff.intervention_write", ("internal",), True),

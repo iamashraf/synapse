@@ -505,3 +505,59 @@ def test_all_without_reset_refuses_and_keeps_base_rows(world):
     with pytest.raises(ValueError, match="--all needs --reset"):
         real_run(db, out, all_ids=True)
     assert bank_rows(db, demo_seed.BASE_IDS) == before
+
+
+def active_refs(db):
+    return dict(rows(db, "SELECT customer_id, ref FROM customer_refs WHERE status='active'"))
+
+
+def test_the_seed_fills_the_ref_store_and_a_reset_tombstones_the_replaced_callers(world):
+    _, db, out = world
+    demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
+    first = active_refs(db)
+    assert {"C1001", "C1002", "C2001", "C2002", "C2003"} <= set(first)
+    assert rows(db, "SELECT display_name FROM customer_refs WHERE customer_id='C2001'") == [("Ana Demo",)]
+    demo_seed.seed_demo(db, out, reset=True, env=ENV, write_section=Writer())
+    again = active_refs(db)
+    assert again["C1001"] == first["C1001"] and again["C2001"] != first["C2001"]  # a replaced caller is a new person
+    assert rows(db, f"SELECT customer_id, status FROM customer_refs WHERE ref='{first['C2001']}'") == [(None, "erased")]
+
+
+def test_a_restart_keeps_the_refs_and_never_backfills(tmp_path):  # the store is the source of truth: an old bank is wiped, not migrated
+    db, out = str(tmp_path / "state.db"), str(tmp_path / "seed.env")
+    create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
+    before = active_refs(db)
+    create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    assert active_refs(db) == before
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM customer_refs WHERE customer_id='C2001'")
+    create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    assert "C2001" not in active_refs(db)
+
+
+def test_add_customer_makes_a_callable_customer_with_a_ref(world):
+    app, db, out = world
+    cid = demo_seed.add_customer(db, out, "Gus Demo", env=ENV)
+    assert cid == "C3001" and demo_seed.add_customer(db, out, "Hal Demo", env=ENV) == "C3002"
+    v = creds(entries_of(out))["Gus Demo"]
+    assert v["customer-id"] == ["C3001"] and verify(app, cid, v["pin"][0], v["card-last4"][0]) == 200
+    assert rows(db, "SELECT display_name, status FROM customer_refs WHERE customer_id='C3001'") == [("Gus Demo", "active")]
+
+
+@pytest.mark.parametrize("env,name,match", [({}, "Gus Demo", "SYNAPSE_DEMO_SEED=1"), ({**ENV, "SYNAPSE_REQUIRE_TLS": "1"}, "Gus Demo", "product posture"),
+                                            (ENV, "gus", "capital"), (ENV, "Gus 4821", "capital"), (ENV, "Ana Demo", "already exists")])
+def test_add_customer_refuses_and_writes_nothing(world, env, name, match):
+    _, db, out = world
+    w = Writer()
+    with pytest.raises(ValueError, match=match):
+        demo_seed.add_customer(db, out, name, env=env, write_section=w)
+    assert not w.calls and not rows(db, "SELECT * FROM customers WHERE id LIKE 'C3%'")
+
+
+def test_add_customer_cli_dispatches_without_serving(monkeypatch, tmp_path, capsys):
+    seen = {}
+    monkeypatch.setattr(demo_seed, "add_customer", lambda db, out, name: seen.update(name=name) or "C3001")
+    monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("served"))
+    assert entry.main(["add-customer", "--name", "Gus Demo", "--out", str(tmp_path / "s.env")]) == 0
+    assert seen == {"name": "Gus Demo"} and "C3001" in capsys.readouterr().out

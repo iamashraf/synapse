@@ -88,6 +88,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/customers/{customer_id}/voice": RouteSpec("staff.voice_status", _I, static=True),  # opt-in status only
     "GET /staff/voice/summary": RouteSpec("staff.voice_summary", _I, static=True),  # aggregate counts only
     "GET /staff/customers/{customer_id}/locks": RouteSpec("staff.customer_locks", _I, static=True),  # two booleans, the console only
+    "POST /staff/customers/ref": RouteSpec("staff.customer_ref", _I, static=True),  # id to opaque ref and back, the console only
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # retention, and the console (superuser erasure page, P33)
     "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # retention and the console (P34)
     "POST /admin/customers/{customer_id}/pin_unlock": RouteSpec("staff.pin_unlock", _I, static=True),  # same identities

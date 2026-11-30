@@ -47,6 +47,16 @@ By hand, each step is a throwaway container: `podman run --rm --network none --r
 
 If the reseed fails, stop. It is one transaction, so the bank is unchanged. Restore from the backups only if a check shows damage.
 
+## Start clean: wipe the old demo data
+
+Each customer now has an opaque ref (`cus_...`) in call-state's `customer_refs` table. Old data is not migrated: wipe it and seed fresh customers.
+
+1. Stop call-state and memory. The script refuses while either runs, and never stops anything itself.
+2. `DEMO_WIPE_CONFIRM=1 scripts/demo_wipe.sh`. It backs up `state.db`, `memory.db` and the `mem0` folder to `results/demo-out/wipe-<time>/`, then deletes them. It never touches Langfuse, other projects' volumes, or the audit logs.
+3. Start the stack. Call-state seeds C1001 and C1002 with fresh refs.
+4. `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`, then `add-callers` if needed. Each caller gets a new ref.
+5. To add more: `python -m synapse.callstate add-customer --name "Gus Demo" --out /tmp/seed.env` (same gates and insert as the seed; ids C3001 up). Run it in a throwaway container on the state volume with `SYNAPSE_DEMO_SEED=1`, as step 2 of `demo_reseed.sh` runs `seed-callers`.
+
 ## Fresh callers C2004 to C2006
 
 Use these when a demo needs a caller nobody has used yet, such as an unfrozen card or no memory facts, without an erase or a reseed. Each is added once and then stays as the demo left it.

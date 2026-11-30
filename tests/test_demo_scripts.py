@@ -354,3 +354,43 @@ def test_check_after_an_erasure_prints_fail_instead_of_crashing(tmp_path):
                          env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert out.returncode == 1 and "Traceback" not in out.stderr, out.stderr
     assert "FAIL same voice: not enrolled" in out.stdout and "pass stranger: not enrolled" in out.stdout
+
+
+# --- demo_wipe.sh ---
+
+def wipe_root(tmp_path) -> Path:
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "demo_wipe.sh", root / "scripts" / "demo_wipe.sh")
+    mem = root / "results" / "stack" / "memory"
+    (mem / "mem0").mkdir(parents=True)
+    for f in ("memory.db", "audit.jsonl", "mem0/x"):
+        (mem / f).write_text(f)
+    return root
+
+
+def wipe(root, env, **extra):
+    return subprocess.run(["sh", str(root / "scripts" / "demo_wipe.sh")], capture_output=True, text=True, timeout=30,
+                          env={**env, "BACKUP_DIR": str(root / "results" / "demo-out"), **extra})
+
+
+def test_wipe_needs_confirm_and_refuses_while_callstate_or_memory_runs(tmp_path):
+    root = wipe_root(tmp_path)
+    assert wipe(root, env_with_fakes(tmp_path)).returncode == 2
+    for ps in ("synapse-callstate-1", "synapse-memory-1"):
+        r = wipe(root, env_with_fakes(tmp_path, ps=f"synapse-langfuse-web-1 {ps}"), DEMO_WIPE_CONFIRM="1")
+        assert r.returncode == 1 and "nothing was changed" in r.stderr
+    assert (root / "results" / "stack" / "memory" / "memory.db").exists() and not [c for c in calls(tmp_path) if " run " in c]
+
+
+def test_wipe_backs_up_first_then_wipes_only_our_stores(tmp_path):
+    root = wipe_root(tmp_path)
+    r = wipe(root, env_with_fakes(tmp_path, ps="synapse-langfuse-web-1 sibling-agent-1"), DEMO_WIPE_CONFIRM="1")
+    assert r.returncode == 0, r.stderr
+    runs = [c for c in calls(tmp_path) if " run " in c]
+    assert [c.split("synapse-wipe-")[1].split("-")[0] for c in runs] == ["backup", "wipe"]
+    assert all("synapse_callstate_state:/state" in c and "langfuse" not in c for c in runs) and ":ro" in runs[0]
+    mem = root / "results" / "stack" / "memory"
+    assert not (mem / "memory.db").exists() and not (mem / "mem0").exists() and (mem / "audit.jsonl").exists()  # the audit stays
+    [bk] = (root / "results" / "demo-out").glob("wipe-*")
+    assert (bk / "memory.db").read_text() == "memory.db" and (bk / "mem0" / "x").exists()

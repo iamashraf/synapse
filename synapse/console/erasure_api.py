@@ -2,7 +2,7 @@
 
 The erase forwards to call-state's `POST /admin/customers/{id}/forget`. It is irreversible, so the body needs `confirm: true`
 and the subject reference typed a second time (`confirm_customer_id`), and a session may erase 3 times a minute.
-The customer id goes upstream and nowhere else: not echoed, not logged, not in the audit row (only a two-digit tail).
+The customer id goes upstream and nowhere else: not echoed (a two-digit tail), not logged; the audit row names its opaque ref.
 """
 import json
 import logging
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from .auth import Subject, audit, require
 from .calls_api import _trace
 from .callstate_client import CallStateDown, NotConfigured, Refused
+from .customers_api import customer_resource
 from .errors import ApiError
 from .throttle import RateLimit
 
@@ -61,12 +62,18 @@ def build_router(calls) -> APIRouter:
     @r.post("", response_model=ErasureOut)
     async def erase(body: ErasureIn, request: Request, who: Subject = Depends(require(ACTION))):
         ctx, tail = request.app.state.ctx, "C**" + body.customer_id[-2:]
-        res = f"customer:{tail}"
+        res = "customer:unresolved"
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
             audit(ctx, who.user.id, "erasure.run", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many erasures. Try again in a minute.", headers={"Retry-After": "60"})
+        try:
+            with _trace(request):
+                res = await customer_resource(client, body.customer_id)  # the ref before the erase: the rows name what was erased
+        except CallStateDown as e:
+            audit(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
+            raise unavailable(e) from None
         audit(ctx, who.user.id, "erasure.run", res, "attempt", "ok")
         try:
             with _trace(request):

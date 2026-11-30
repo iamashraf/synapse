@@ -159,6 +159,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/prompts/{agent}/versions/{v}/promote", "prompts.release"),
     ("POST", "/api/prompts/{agent}/versions/{v}/rollback", "prompts.release"),
     ("GET", "/api/calls/{call_id}/prompts", "calls.watch"),
+    ("POST", "/api/customers/resolve", "audit.read"),  # an audit row's opaque customer ref to the person, audited
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

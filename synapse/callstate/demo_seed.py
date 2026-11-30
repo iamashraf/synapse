@@ -14,6 +14,7 @@ Only `--reset` with DOB_PEPPER_FILE set fixes it. C2002's stored hash is a decoy
 """
 import datetime
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -22,6 +23,7 @@ from pathlib import Path
 from synapse import seedfile
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
+from . import customer_refs as refs
 from .app import DEMO_CONTACTS, _dob_hash, _scrypt
 
 _PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
@@ -33,6 +35,7 @@ _PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
     ("C2006", "Fay Demo", [("CARD-2006-A", "debit"), ("CARD-2006-B", "credit")]),
 )
 IDS = tuple(p[0] for p in _PLAN)
+NAMES = {cid: label for cid, label, _ in _PLAN}  # the demo plan's labels: an added customer may not take one
 BASE_IDS = IDS[:3]  # what a plain seed and --reset replace; the fresh ones are added once (--add) and replaced only with --all
 _REFUSE_FLAG = "demo seed refused: set SYNAPSE_DEMO_SEED=1"
 _REFUSE_TLS = "demo seed refused: the product posture (SYNAPSE_REQUIRE_TLS=1) never holds demo callers"
@@ -49,6 +52,26 @@ def store_dob(db: sqlite3.Connection, customer_id: str, dob: str, pepper: str | 
     salt = secrets.token_bytes(16)
     db.execute("UPDATE customers SET dob_salt=?, dob_hash=? WHERE id=?", (salt, _dob_hash(dob, salt, pepper), customer_id))
     return True
+
+
+def insert_customer(db: sqlite3.Connection, cid: str, label: str, cards, contact: str | None, pepper: str | None,
+                    used: set, decoy: bool = False) -> list[tuple[str, str, str]]:
+    """One bank customer, its cards, its DOB hash and its opaque ref, in the caller's transaction. Returns the seed-file
+    entries (the only place the PIN, card endings and DOB are written in clear). The seed and add-customer share it."""
+    dob = _random_dob()
+    pin, salt = f"{secrets.randbelow(10000):04d}", secrets.token_bytes(16)
+    db.execute("INSERT INTO customers(id,salt,pin_hash,failures,contact) VALUES(?,?,?,0,?)", (cid, salt, _scrypt(pin, salt), contact))
+    entries = [("customer-id", label, cid), ("pin", label, pin)]
+    for card_id, kind in cards:
+        while (last4 := f"{secrets.randbelow(10000):04d}") in used:
+            pass
+        used.add(last4)
+        db.execute("INSERT INTO cards VALUES(?,?,?,?,?)", (card_id, cid, last4, kind, "active"))
+        entries.append(("card-last4", label, last4))
+    stored = store_dob(db, cid, DECOY_DOB if decoy else dob, pepper)
+    entries.append(("dob", label, dob if stored or not decoy else "no DOB pepper"))
+    refs.create(db, cid, label)
+    return entries
 
 
 def _pepper(env) -> str | None:
@@ -115,19 +138,11 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
             labels = {label for _, label, _ in plan}
             # shortcut: read then write is two lock holds; fine for a one-shot container, lock across both if two seeds can race
             kept = [e for e in _old_entries(out_path) if len(e) < 2 or e[1] not in labels]  # other callers' credentials survive
+            refs.create_table(db)
+            for cid in scope:  # a replaced caller is a new person: rows holding the old ref must not lead to them
+                refs.erase(db, cid, remint=False)
             for cid, label, cards in plan:
-                dob = _random_dob()
-                pin, salt = f"{secrets.randbelow(10000):04d}", secrets.token_bytes(16)
-                db.execute("INSERT INTO customers(id,salt,pin_hash,failures,contact) VALUES(?,?,?,0,?)", (cid, salt, _scrypt(pin, salt), DEMO_CONTACTS[cid]))
-                entries += [("customer-id", label, cid), ("pin", label, pin)]
-                for card_id, kind in cards:
-                    while (last4 := f"{secrets.randbelow(10000):04d}") in used:
-                        pass
-                    used.add(last4)
-                    db.execute("INSERT INTO cards VALUES(?,?,?,?,?)", (card_id, cid, last4, kind, "active"))
-                    entries.append(("card-last4", label, last4))
-                stored = store_dob(db, cid, DECOY_DOB if cid == "C2002" else dob, pepper)
-                entries.append(("dob", label, dob if stored or cid != "C2002" else "no DOB pepper"))
+                entries += insert_customer(db, cid, label, cards, DEMO_CONTACTS[cid], pepper, used, decoy=cid == "C2002")
             write_section(Path(out_path), "callers", kept + entries)  # SeedFileError propagates (path-free text); the DB commits only after the file is written
             db.execute("COMMIT")
         except BaseException:
@@ -137,6 +152,64 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
     finally:
         db.close()
     return have > 0
+
+
+NAME = re.compile(r"[A-Z][A-Za-z .'-]{1,39}")  # a display name, letters only: the seed file keys entries by it
+ADD_FIRST = 3001  # added customers take C3001..C3999; the demo plan owns C1xxx and C2xxx
+
+
+def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, write_section=None) -> str:
+    """An admin adds one bank customer: the next free C3xxx id, a random PIN, one debit card, its ref. Same gates and the same
+    insert as the demo seed; the credentials go to the seed file's callers section only. Returns the new id."""
+    if env.get("SYNAPSE_DEMO_SEED") != "1":
+        raise ValueError(_REFUSE_FLAG)
+    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):
+        raise ValueError(_REFUSE_TLS)
+    if not NAME.fullmatch(name or ""):
+        raise ValueError("the name must start with a capital and hold 2 to 40 letters, spaces, dots, apostrophes or dashes")
+    old = _old_entries(out_path)
+    if name in {e[1] for e in old if len(e) > 1} or name in NAMES.values():
+        raise ValueError("a caller with that name already exists in the seed file")
+    write_section = write_section or seedfile.write_section
+    pepper = _pepper(env)
+    db = sqlite3.connect(db_path, timeout=10, isolation_level=None)
+    try:
+        if not {"customers", "cards"} <= {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+            raise ValueError(_NO_TABLES)
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            taken = {r[0] for r in db.execute("SELECT id FROM customers WHERE id LIKE 'C3%'")}
+            cid = next((f"C{n}" for n in range(ADD_FIRST, 4000) if f"C{n}" not in taken), None)
+            if cid is None:
+                raise ValueError("no free customer id is left in C3001..C3999")
+            refs.create_table(db)
+            refs.erase(db, cid, remint=False)  # an orphan mapping of a deleted row must not attach to the new person
+            entries = insert_customer(db, cid, name, [(f"CARD-{cid[1:]}-A", "debit")], None, pepper, set())
+            write_section(Path(out_path), "callers", old + entries)  # the DB commits only after the file is written
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+    finally:
+        db.close()
+    return cid
+
+
+def add_main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m synapse.callstate add-customer")
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
+    a = ap.parse_args(argv)
+    try:
+        cid = add_customer(a.db, a.out, a.name)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"customer {cid} added; credentials are in the seed file")
+    return 0
 
 
 def main(argv: list[str]) -> int:

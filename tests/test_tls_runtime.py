@@ -168,7 +168,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         "GET /staff/prompts/usage": {"console"},  # P30 staff.prompt_usage_read
         "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console", "observer"},
         "GET /staff/customers/{customer_id}/voice": {"console", "e2e"}, "GET /staff/voice/summary": {"console", "e2e"},
-        "GET /staff/customers/{customer_id}/locks": {"console"},
+        "GET /staff/customers/{customer_id}/locks": {"console"}, "POST /staff/customers/ref": {"console"},
         "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"},
         "GET /staff/simulator/phone/{call_id}": {"console"},
         # human in the loop: rule P39 names the console identity only (call-state checks the X-Staff-Role itself)

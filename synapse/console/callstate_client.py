@@ -89,6 +89,7 @@ class CallState(Protocol):
     async def voice_summary(self) -> dict: ...
     async def customer_locks(self, customer_id: str) -> dict: ...
     async def unlock(self, customer_id: str, kind: str, user: str | None = None) -> dict: ...
+    async def customer_ref(self, body: dict) -> dict | None: ...
 
 
 class HttpCallState:
@@ -216,6 +217,10 @@ class HttpCallState:
         """Lift a PIN or date-of-birth lock: call-state's admin routes, `{"unlocked": bool}`. `user` names the supervisor, so
         call-state can refuse one who handled this customer's call (Refused separation_of_duties)."""
         return await self._call("POST", f"/admin/customers/{customer_id}/{UNLOCK_PATHS[kind]}", user=user)
+
+    async def customer_ref(self, body: dict) -> dict | None:
+        """The ref store: {"customer_id": id} answers {"ref": ref or None}; {"ref": ref} answers who it is, None when unknown."""
+        return await self._call("POST", "/staff/customers/ref", body=body, ok_404=True)
 
     async def aclose(self) -> None:
         await self.client.aclose()

@@ -59,6 +59,7 @@ from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, _app_keys
 from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from . import customer_refs as refs
 from . import flowstate
 from .flowsnap import Flows
 from .studiosnap import StudioSnapshot
@@ -309,6 +310,7 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
+    refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/demo_wipe.sh), not migrated
     if pepper:
         for cid, dob in DEMO_DOBS.items():
             if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():
@@ -319,6 +321,7 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
 def _seed(db: sqlite3.Connection):
     with _immediate(db):  # the counts are read under the lock: two starts at once seed once
         db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
+        refs.create_table(db)
         db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
         for ddl in ACCOUNT_TABLES:
             db.execute(ddl)
@@ -363,6 +366,7 @@ def _insert_seed(db: sqlite3.Connection):
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
     db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", SEED_CARDS)
     _insert_accounts(db)
+    refs.ensure(db, DEMO_CALLERS)  # a test reset keeps the refs it finds: the audit trail stays joinable
 
 
 class SidRequired(HTTPException):
@@ -413,6 +417,18 @@ class VerifyBody(BaseModel):
     customer_id: str = Field(max_length=64)
     pin: str = Field(max_length=64)
     card_last4: str = Field(max_length=16)
+
+
+class RefBody(BaseModel):
+    """Exactly one of a bank id or an opaque ref."""
+    customer_id: str | None = Field(None, pattern=r"^C[0-9]{4}$")
+    ref: str | None = Field(None, pattern=f"^{refs.REF.pattern}$")
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.customer_id is None) == (self.ref is None):
+            raise ValueError("one of customer_id or ref")
+        return self
 
 
 class VoiceBody(BaseModel):
@@ -985,10 +1001,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
 
+    def cref(cid):
+        """The opaque ref an audit row carries for a bank id; None when it has none, never the clear id. No cache: seed-callers
+        writes the same file from another process."""
+        with lock:  # the shared connection (RLock: audit runs inside and outside it)
+            return refs.ref_of(bank, cid)
+
+    if audit_chain is not None:  # chain rows carry the ref too: one wrap covers the Decider, system and fold rows
+        chain_write = audit_chain.write
+        audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
+
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
-               "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+               "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
         if call["id"] is not None:  # a row about a call carries that call's trace id (null when untraced); refusal rows keep their shape
             row["trace_id"] = call.get("trace_id")
         if card_id is not None:  # the bank's internal card id, never a card number
@@ -2205,6 +2231,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
             bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
             bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed (ADR 0081)
+            with store.tx():  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref
+                refs.erase(bank, cid)
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
         return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 
@@ -2217,19 +2245,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_me"):
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
-            snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
-        result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
+            cid, snapshot = call["customer_id"], {"id": call["id"], "customer_id": cref(call["customer_id"])}  # the row keeps the erased ref
+        result, reason = forget_customer(cid)  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
         if not result["done"]:
             request.scope.setdefault("state", {})["act_failed"] = reason  # the chain outcome says error, not ok
         return result
 
     def staff_typed(cid):
-        """The row subject for an id staff typed: its tail (C**34) when a customer has it, else no id and the class unknown."""
+        """The row subject for an id staff typed: its ref when a customer has it, else no id and the class unknown."""
         with lock:  # the shared connection: another route's write on it at the same moment raises InterfaceError
-            known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone()
+            known = bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() and refs.ref_of(bank, cid)
         if known:
-            return {"id": None, "customer_id": f"C**{cid[-2:]}"}, None
+            return {"id": None, "customer_id": known}, None
         return {"id": None, "customer_id": None}, "unknown"
 
     def not_own_customer(request, customer_id, user, action):
@@ -2321,6 +2349,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         staff_check(x_staff_token)
         with lock:  # the shared connection, as staff_typed
             return {"pin_locked": pin_locked(customer_id), "dob_locked": dob_locked(customer_id)}
+
+    @app.post("/staff/customers/ref")
+    def staff_customer_ref(body: RefBody, x_staff_token: str = Header("")):
+        """The ref store for the console: a bank id answers its active ref (null when none), a ref answers who it is (an erased
+        one names nobody). The console checks the role and writes the audit row; both values travel in the body only."""
+        staff_check(x_staff_token)
+        with lock:  # the shared connection, as staff_typed
+            if body.customer_id is not None:
+                return {"ref": refs.ref_of(bank, body.customer_id)}
+            found = refs.resolve(bank, body.ref)
+        if found is None:
+            raise HTTPException(404, "not found")
+        return found
 
     @app.get("/staff/voice/summary")
     def staff_voice_summary(x_staff_token: str = Header("")):

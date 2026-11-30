@@ -379,12 +379,12 @@ def test_resolve_is_for_audit_readers_and_audited_without_the_answer(tmp_path):
     e = world(tmp_path)
     e.cs.known_ids = {CID}
     ref = fake_ref(CID)
-    assert all(resolve(c, ref).status_code == 403 for c in (e.admin, e.agent))
-    for c in (e.sup, e.su):
+    assert resolve(e.agent, ref).status_code == 403
+    for c in (e.sup, e.admin, e.su):  # admin holds audit.read since ADR 0157
         r = resolve(c, ref)
         assert r.status_code == 200 and r.json() == {"ref": ref, "customer_id": CID, "display_name": "Demo Person", "status": "active"}
     got = rows(e, "customer.resolve")
-    assert [(x["outcome"], x["reason"], x["resource"]) for x in got] == [("success", "ok", f"customer:{ref}")] * 2
+    assert [(x["outcome"], x["reason"], x["resource"]) for x in got] == [("success", "ok", f"customer:{ref}")] * 3
     assert CID not in json.dumps(e.audit.rows) and "Demo Person" not in json.dumps(e.audit.rows)
 
 

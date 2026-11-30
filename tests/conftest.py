@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 
@@ -256,3 +257,34 @@ def world(tmp_path, monkeypatch):
     from contract_world import build_world
 
     return build_world(tmp_path, monkeypatch=monkeypatch)
+
+
+_log_fd = None
+_write = os.write  # bound now: tests patch os.write (test_seedfile fails it on purpose)
+
+
+def pytest_configure(config):
+    """scripts/run_tests.py names a file in SYNAPSE_TEST_LOG: one JSON line per event, written as it happens, so a shard
+    stopped by its timeout still shows what passed and which test was running. Opened here, before any test patches
+    open() (the held-out guard, a test that asserts nothing is opened for writing)."""
+    global _log_fd
+    if path := os.environ.pop("SYNAPSE_TEST_LOG", None):  # popped: a pytest a test starts must not write here
+        _log_fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+
+
+def _test_log(**row) -> None:
+    if _log_fd is not None:
+        _write(_log_fd, (json.dumps(row) + "\n").encode())
+
+
+def pytest_runtest_logstart(nodeid, location):
+    _test_log(id=nodeid, when="start")
+
+
+def pytest_runtest_logreport(report):
+    _test_log(id=report.nodeid, when=report.when, outcome=report.outcome, s=round(report.duration, 3))
+
+
+def pytest_collectreport(report):
+    if report.failed:
+        _test_log(id=report.nodeid, when="collect", outcome="failed", s=0)

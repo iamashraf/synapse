@@ -269,7 +269,7 @@ def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
 
     async def flaky():
         calls_made.append(1)
-        if len(calls_made) > 2:  # the turn hook and the tool read worked; the one after the join does not
+        if len(calls_made) > 3:  # the turn hook, the tier check before the transfer and the tool read worked; the one after the join does not
             raise RuntimeError("down")
         return await real()
     h.deps.client.get_record = flaky
@@ -432,7 +432,7 @@ def test_instructions_default_to_the_system_prompt_and_can_be_overridden():
 
 
 def test_a_handoff_refused_because_another_is_pending_gets_the_fixed_line_and_no_model_reply(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])  # verified: the worker's tier check passes it to call-state
     h.app.state.calls[h.call_id]["pending_handoff"], h.app.state.calls[h.call_id]["pending_at"] = "front_door", 1e12
     h.run("x")  # 409 from call-state, a different target than the pending one
     assert type(h.session.current_agent) is FrontDoor and h.assistant_texts()[-1] == TRANSFER_NOT_POSSIBLE

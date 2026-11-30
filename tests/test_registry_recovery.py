@@ -151,7 +151,7 @@ def test_only_the_two_commands_can_skip_the_active_check():
                     users.setdefault(path.name, set()).add(getattr(fn, "name", "<module>"))
     assert set(users) == {"registry.py", "states.py"}
     assert users["states.py"] <= {"record_seed", "recover", "status", "_save", "<module>"}  # <module>: the import
-    assert not (users["registry.py"] - {"_load", "load_registry", "_validate", "validate", "<module>"})
+    assert not (users["registry.py"] - {"_load", "load_registry", "_validate", "validate", "prompt_pin", "<module>"})  # prompt_pin only reports a trace pin; the loaders enforce
 
 
 # item 6: one stale agent does not stop another

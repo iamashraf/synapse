@@ -1,6 +1,6 @@
 # Testing
 
-The Python suite has about 18,600 tests in 525 files. `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
+The Python suite has about 18,600 tests in 500 files. `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
 
 ## Tiers
 
@@ -18,6 +18,8 @@ scripts/run_tests.py fast -- -x -k voice
 
 A single file still runs with plain pytest: `.venv/bin/python -m pytest tests/test_confirm.py`.
 
+In a git worktree, link the main checkout's `.venv` and `models` into the worktree root first. Some tests expect `.venv/bin/python` there, and the `needs_models` tests read `models/`.
+
 ## How a run works
 
 1. Test files are packed into shards, longest first, using the per-file times in `tests/durations.json`. The split is the same on every run.
@@ -25,7 +27,7 @@ A single file still runs with plain pytest: `.venv/bin/python -m pytest tests/te
 3. Every failed test then runs again alone, one at a time. A test that passes alone is reported as a load flake. A test that fails again is a real failure.
 4. A real failure listed in `tests/known_failures.txt` is reported apart and does not fail the run.
 
-The summary prints at the end and is kept with every shard's output in `results/test-runs/<tier>-<time>/`. A full run with no extra arguments rewrites `tests/durations.json`. Commit that file when the split has drifted.
+The summary prints at the end and is kept with every shard's output in `results/test-runs/<tier>-<time>/`. When the split has drifted, run `scripts/run_tests.py full --save-durations` and commit the new `tests/durations.json`. Other runs never touch it, so the split and the test order inside each shard stay fixed.
 
 ## How the changed tier picks tests
 
@@ -80,7 +82,7 @@ Each takes seconds even on an idle machine, so only the full tier runs them. Lis
 
 ## Simulated time
 
-Spoken-session tests run on simulated time (`tests/virtual_clock.py`). The event loop clock and `time.time`, `time.perf_counter` and `time.monotonic` read one clock. It stands still while code runs and jumps straight to the next timer when the loop would otherwise wait. Every delay keeps its length and order, but a 30 s call takes about a second and machine load cannot reorder events.
+Spoken-session tests run on simulated time (`tests/virtual_clock.py`). The event loop clock and `time.time`, `time.perf_counter` and `time.monotonic` read one clock. It moves one microsecond per read while code runs, so no measured duration is zero. When the loop would otherwise wait, it jumps straight to the next timer. Every delay keeps its length and order, but a 30 s call takes about a second and machine load cannot reorder events.
 
 Use `virtual_clock.run(coro)` in place of `asyncio.run` for any test that calls `run_voice_session`. The harness refuses to run without it.
 

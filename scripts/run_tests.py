@@ -4,10 +4,11 @@
     scripts/run_tests.py fast            # everything but @slow, in parallel: the everyday run
     scripts/run_tests.py changed         # only the tests that import what this branch changed
     scripts/run_tests.py full            # every default test incl. @slow: the one pre-merge run
+    scripts/run_tests.py full --save-durations   # and rewrite tests/durations.json from this run
     scripts/run_tests.py fast -- -x -k voice   # extra pytest arguments after --
 
-Files are packed into one shard per CPU, longest first, by tests/durations.json (a full run rewrites it), so the
-split is the same every run. A shard past --timeout is stopped. Every failed test is then run again on its own, one
+Files are packed into one shard per CPU, longest first, by tests/durations.json (only `full --save-durations`
+rewrites it), so the split is the same every run. A shard past --timeout is stopped. Every failed test is then run again on its own, one
 after another: passing alone marks it a load flake, failing again marks it real. Real failures listed in
 tests/known_failures.txt are reported apart. The summary is printed and kept in results/test-runs/<tier>-<time>/."""
 from __future__ import annotations
@@ -255,7 +256,8 @@ def summary(tier, wall, groups, info, outcome, secs, rerun, known, out) -> tuple
         if ids:
             lines += ["", f"## {title}"] + [f"- {t}" for t in ids]
     if timeouts:
-        lines += ["", "## Shards stopped at the timeout"] + [f"- shard {i}: {groups[i]}" for i in timeouts]
+        lines += ["", "## Shards stopped at the timeout (their running test is listed as failed; later files never ran)"]
+        lines += [f"- shard {i}: {len(groups[i])} files, see shard{i}.out" for i in timeouts]
     if crashed:
         lines += ["", "## Shards that ended with an error (see shardN.out)"] + [f"- shard {i}: rc {info[i]['rc']}"
                                                                               for i in crashed]
@@ -273,6 +275,8 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=900, help="seconds before a shard is stopped (default 900)")
     ap.add_argument("--base", default="main", help="changed tier: compare with the merge base of this ref")
     ap.add_argument("--no-rerun", action="store_true", help="do not run failures again alone")
+    ap.add_argument("--save-durations", action="store_true",
+                    help="full tier: write this run's per-file times to tests/durations.json (commit it to change the split)")
     ap.add_argument("pytest_args", nargs="*", help="after --: passed to every pytest shard")
     a = ap.parse_args()
 
@@ -296,7 +300,7 @@ def main() -> int:
     bad = sorted(t for t, o in outcome.items() if o in ("failed", "killed"))
     rerun = {} if a.no_rerun or len(bad) > 50 else rerun_alone(bad, marks, out, a.timeout)
     wall = time.monotonic() - began
-    if a.tier == "full" and not a.pytest_args:  # a complete run: keep its times for the next split
+    if a.save_durations and a.tier == "full" and not a.pytest_args:  # only a complete run sets the split
         DURATIONS.write_text(json.dumps({f: round(s, 1) for f, s in sorted(secs.items())}, indent=0) + "\n")
     text, ok = summary(a.tier, wall, groups, info, outcome, secs, rerun, known_failures(), out)
     print(text)

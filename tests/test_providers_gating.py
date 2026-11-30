@@ -10,6 +10,7 @@ from synapse.providers.__main__ import main
 from synapse.providers.config import ProvidersConfig, load_config
 from synapse.providers.gating import gate_status
 from synapse.providers.registry import Providers, RoleUnavailable
+from synapse.providers.roles import role_names_valid
 from synapse.workers import providers_wiring as pw
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,11 +32,12 @@ def test_default_config_every_active_prompt_is_gated():
     served = [a for a, e in load_registry().agents.items() if any(v.state == "active" for v in e.versions.values())]
     for agent in served:  # candidate-only agents (the observers) have nothing active to gate
         assert gate_status(agent, "claude", p).gated
-    assert p.startup_check(["voice"], agents=served).failed() == {}
+    voice = [a for a in served if role_names_valid(f"voice.{a}")]  # an active observer has an observer.<name> role, not a voice one
+    assert p.startup_check(["voice"], agents=voice).failed() == {}
 
 
 def test_an_agent_with_no_active_version_is_not_gated_rather_than_an_error():
-    s = gate_status("guardrail", "claude", Providers(load_config(), env={}))
+    s = gate_status("quality", "claude", Providers(load_config(), env={}))
     assert not s.gated and "no active prompt version" in s.message
 
 

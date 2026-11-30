@@ -15,7 +15,7 @@
   {"id": "verified", "text": "The status now reads: We have confirmed it is you.", "caption": "Status: confirmed"},
   {"id": "done", "text": "The caller says done, and the assistant carries on.", "caption": "Caller: done"},
   {"id": "end-call", "text": "The caller presses End call.", "caption": "End call"},
-  {"id": "sup-verified", "text": "On the supervisor's call page, Verification reads strong verified.", "caption": "Verification: strong_verified"},
+  {"id": "sup-verified", "text": "On the supervisor's call page, the caller shows as Verified.", "caption": "Verification: Verified"},
   {"id": "sup-refused", "text": "Refused attempts lists the voice match tries, each refused.", "caption": "Refused: Voice match"},
   {"id": "sup-transcript", "text": "The transcript keeps the assistant's words. Neither the spoken ID nor the PIN is in it.", "caption": "No ID, no PIN in the transcript"},
   {"id": "close", "text": "The PIN went from the page to the bank. It was never spoken.", "caption": "PIN on the keypad"}

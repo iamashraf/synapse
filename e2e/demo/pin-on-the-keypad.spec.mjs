@@ -160,7 +160,7 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       const ver = fact(s, 'Verification');
-      await expect(ver.dd, 'the call page shows the keypad tier').toContainText('strong_verified', { timeout: 30000 });
+      await expect(ver.dd, 'the call page shows the keypad tier').toContainText('Verified', { timeout: 30000 });
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
       const refusals = s.getByTestId('call-refusals');
       await expect(refusals, 'the refused attempts panel is shown').toBeVisible({ timeout: 30000 });

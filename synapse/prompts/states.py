@@ -25,9 +25,15 @@ FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare 
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
 
-def tokens_within_limit(candidate: int | None, parent: int | None) -> bool | None:
+# Owner decision 2026-11-29: the supervisor prompt may grow to 900 tokens (its v001 is 725, so the 10% ratio caps it at 797).
+TOKEN_LIMIT_CEILING = {"supervisor": 900}
+
+
+def tokens_within_limit(candidate: int | None, parent: int | None, agent: str | None = None) -> bool | None:
     """None when either count is unknown."""
-    return None if candidate is None or parent is None else candidate <= parent * TOKEN_LIMIT_RATIO
+    if candidate is None or parent is None:
+        return None
+    return candidate <= max(parent * TOKEN_LIMIT_RATIO, TOKEN_LIMIT_CEILING.get(agent, 0))
 
 
 def token_input_sha256(agent: str, system: str, model: str | None = None) -> str:
@@ -148,7 +154,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
             counted_tokens(entry.versions[version], agent, composed.text, gate.get("model")),
-            counted_tokens(entry.versions[active], agent, parent_composed.text, gate.get("model"))) is True),
+            counted_tokens(entry.versions[active], agent, parent_composed.text, gate.get("model")), agent) is True),
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),

@@ -124,7 +124,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     else:
         parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
         parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text, client.model)
-        tokens_ok = tokens_within_limit(cand_n, parent_n)
+        tokens_ok = tokens_within_limit(cand_n, parent_n, agent)
 
     reasons = []
     all_passed = False

@@ -61,6 +61,7 @@ def main(argv: list[str], sdk=None) -> int:
     p.add_argument("candidate")
     p.add_argument("--budget", type=int, required=True, help="token budget")
     p.add_argument("--max-requests", type=int, required=True)
+    p.add_argument("--verbose", action="store_true", help="print each reply (local debugging; never commit the output)")
     a = p.parse_args(argv)
     need = sum(SET_SIZE.values())  # one request per case; these cases never resample
     if a.max_requests < need:
@@ -75,6 +76,8 @@ def main(argv: list[str], sdk=None) -> int:
         print(f"{name}: {_verdict(results)}")
         for c in results:
             print(f"  {c.case_id}: {c.outcome}" + (f" ({'; '.join(c.reasons)})" if c.reasons else ""))
+            if a.verbose:
+                print(f"    replies: {c.replies}")
     print(f"requests: {counting.n}")
     return 0
 

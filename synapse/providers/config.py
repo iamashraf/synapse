@@ -184,14 +184,14 @@ def model_profile(env: Mapping[str, str] = os.environ) -> str | None:
 def load_config(path: Path | None = None, env: Mapping[str, str] = os.environ) -> ProvidersConfig:
     profile = model_profile(env)
     path = Path(path or env.get("SYNAPSE_PROVIDERS_FILE") or REPO_ROOT / "deploy" / PROFILES[profile or "cloud"])
-    cfg = _load(path)
+    cfg = _read_config(path)
     if profile is not None and cfg.policy.profile != profile:
         # e.g. the profile says local but the file in effect is the image's cloud one: never run on it
         raise ConfigError(f"{path.name}: SYNAPSE_MODEL_PROFILE is {profile} but the file's policy profile is {cfg.policy.profile}")
     return cfg
 
 
-def _load(path: Path) -> ProvidersConfig:
+def _read_config(path: Path) -> ProvidersConfig:
     name = path.name
     try:
         size = path.stat().st_size

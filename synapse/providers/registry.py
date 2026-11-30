@@ -359,8 +359,10 @@ def span_tags(resolved: Resolved | None) -> dict:
     0 rather than no cost for a model id it has no price row for. Names and numbers only."""
     if resolved is None:
         return {}
-    out = {"synapse.provider": resolved.entry_name, "synapse.data_leaves_machine": resolved.data_leaves_machine}
-    if resolved.price_spec == "free":
+    out = {"synapse.provider": resolved.entry_name}
+    if (leaves := getattr(resolved, "data_leaves_machine", None)) is not None:  # a test double may carry only name and model
+        out["synapse.data_leaves_machine"] = leaves
+    if getattr(resolved, "price_spec", None) == "free":
         out["langfuse.observation.cost_details"] = '{"input": 0, "output": 0, "total": 0}'
     return out
 

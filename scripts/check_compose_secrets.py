@@ -18,6 +18,13 @@ URL_PASSWORD = re.compile(r"://[^/\s:@]*:[^/\s@]+@")  # the user may be empty: r
 FIXTURES = {("compose.mtls-proof.yaml", "callstate", "LIVEKIT_API_SECRET")}
 
 
+class _Loader(yaml.SafeLoader):
+    """Safe YAML plus compose's !override merge tag (deploy/compose.local-models.yaml): the value is read as plain data."""
+
+
+_Loader.add_constructor("!override", lambda ld, n: ld.construct_sequence(n) if isinstance(n, yaml.SequenceNode) else ld.construct_mapping(n))
+
+
 def _secret_var(name: str) -> bool:
     return bool(SECRET_NAME.search(name)) and not name.endswith("_FILE") and name not in ALLOWED_NAMES
 
@@ -33,7 +40,7 @@ def inline_secrets(files) -> list[tuple[str, str, str, str]]:
     out = []
     for f in files:
         f = Path(f)
-        for svc, d in (yaml.safe_load(f.read_text()).get("services") or {}).items():
+        for svc, d in (yaml.load(f.read_text(), Loader=_Loader).get("services") or {}).items():
             env = _env(d)
             if d.get("env_file") and (d.get("secrets") or any(k.endswith("_FILE") and v.startswith("/run/secrets/") for k, v in env.items())):
                 out.append((f.name, svc, "env_file", "env_file on a service with credentials"))

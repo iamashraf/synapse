@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setTransport, type TransportRequest } from '@/api';
 import { fixtureCorrectionRows, resetFixtureApprovals, setFixtureCorrections } from '@/api/fixtures/approvals';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
-import { renderWithProviders } from '@/test/helpers';
+import { renderWithProviders, testQueryClient } from '@/test/helpers';
 import { correctionMessages as m } from './correctionMessages';
 import { CorrectionPanel } from './CorrectionPanel';
 import { approvalsTestIds } from './testIds';
@@ -74,6 +75,16 @@ describe('CorrectionPanel', () => {
     expect(posts()).toEqual([{ field: 'card', value: 'card-2', current: 'card-1' }]);
     await waitFor(() => { expect(panel().textContent).toMatch(new RegExp(`${m.captured}:\\s+Credit card · active\\s+card-2`)); }); // refetched
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a failed poll keeps the card on screen and says it may be out of date', async () => {
+    const client = testQueryClient();
+    render(<QueryClientProvider client={client}><CorrectionPanel callId="a210" /></QueryClientProvider>);
+    await screen.findByRole('group', { name: m.pick });
+    setTransport(() => Promise.resolve(refuse(503, 'dependency_down')));
+    await act(() => client.refetchQueries());
+    expect(await within(panel()).findByText(m.stale.title)).toBeTruthy();
+    expect(within(panel()).getByRole('group', { name: m.pick })).toBeTruthy();
   });
 
   it('Cancel sends nothing', async () => {

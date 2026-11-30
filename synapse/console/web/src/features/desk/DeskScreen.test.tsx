@@ -511,6 +511,18 @@ describe('desk accept, reply and wrap-up', () => {
     expect(JSON.parse(end?.body ?? '{}')).toEqual({ disposition: 'callback_needed', done: ['card_lost'], todo: [], mood: 'calm', identity_checked: true });
   });
 
+  it('warns in the hand-back dialog when the last reply never reached the caller', async () => {
+    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined)); // taken, but dropped as stale: no person line
+    const user = await acceptChat();
+    await user.type(screen.getByRole('textbox', { name: 'Your reply to the caller' }), 'One moment please.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('On its way to the caller.');
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    const alert = await within(await screen.findByRole('dialog')).findByRole('alert');
+    expect(alert.textContent).toContain('Your last reply did not reach the caller.');
+    expect(alert.textContent).toContain('One moment please.');
+  });
+
   it('goes where the server says after a hand-back: offline is not shown as Ready', async () => {
     serve((path) => (path.endsWith('/end') ? json(200, { eid: 'b2c3d4e5f6a1', state: 'returned', presence: 'offline', disposition: 'callback_needed' }) : undefined));
     const user = await acceptChat();

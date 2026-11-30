@@ -341,7 +341,7 @@ export const parseMonitorStart = object({ mode: literal('listen', 'whisper'), ws
 export const parseAside = object({ aside: nullable(object({ token: str, wsUrl: field('ws_url', str) })) });
 export const parseDeclineAck = object({ eid: str, state: str });
 /** Hand-back's answer. With a summary the disposition is saved at once: `presence` is where the person goes (no wrap-up form). */
-export const parseEndAck = object({ eid: str, state: str, presence: optional(literal('ready', 'offline')), disposition: optional(str) });
+export const parseEndAck = object({ eid: str, state: str, presence: optional(str), disposition: optional(str) });
 export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });
 
 // Staff review of a pending action (gateway agent_api.py, call-state review_routes.py). Closed codes and card handles only.

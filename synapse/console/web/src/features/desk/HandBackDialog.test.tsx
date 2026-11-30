@@ -114,6 +114,15 @@ describe('HandBackDialog', () => {
     expect(v.onHandedBack).not.toHaveBeenCalled();
   });
 
+  it('leaves the call when a refused retry follows a hand-back that did go through', async () => {
+    req.mockImplementation((endpoint) => (endpoint.path.endsWith('/end') ? Promise.reject(refused(409, 'conflict')) : Promise.resolve({ open: null, presence: 'ready', reason: null })));
+    const user = userEvent.setup();
+    const v = show();
+    await fill(user, v);
+    await user.click(v.send());
+    await waitFor(() => { expect(v.onHandedBack).toHaveBeenCalledWith('ready'); });
+  });
+
   it('Keep the call closes without sending', async () => {
     const user = userEvent.setup();
     const v = show();

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { isApiError, type HandBackBody, type HandBackMood, type HandBackTopic } from '@/api';
+import { endpoints, isApiError, request, type HandBackBody, type HandBackMood, type HandBackTopic } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, RadioGroup } from '@/ui';
 import { messages } from './messages';
 import { usePendingReplies } from './queries';
@@ -28,9 +28,16 @@ function problemOf(error: unknown) {
 export function HandBackDialog({ open, eid, onClose, onHandedBack }: HandBackDialogProps) {
   const end = useEnd(eid);
   const close = () => { if (!end.isPending) { end.reset(); onClose(); } };
+  /** A refusal or a lost answer may follow a hand-back that did go through (a retry then gets 409): if the call is no longer ours, leave it. */
+  const reconcile = () => {
+    request(endpoints.agentMine).then((mine) => { if (mine.open === null) onHandedBack(mine.presence ?? 'ready'); }, () => undefined);
+  };
   const send = (body: HandBackBody) => {
     if (end.isPending) return;
-    end.mutate(body, { onSuccess: (ack) => { onHandedBack(ack.presence ?? 'ready'); } });
+    end.mutate(body, {
+      onSuccess: (ack) => { onHandedBack(ack.presence ?? 'ready'); },
+      onError: (error) => { if (!isApiError(error) || error.status !== 422) reconcile(); },
+    });
   };
   return (
     <Dialog open={open} onClose={close} title={m.title}>

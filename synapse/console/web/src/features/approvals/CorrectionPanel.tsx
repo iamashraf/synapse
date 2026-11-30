@@ -33,7 +33,8 @@ export function CorrectionPanel({ callId }: { readonly callId: string }) {
   const [notice, setNotice] = useState<Notice>();
   const radioName = useId();
 
-  const fix = query.data?.correction ?? null;
+  const gone = isApiError(query.error) && query.error.status === 404; // the call ended: nothing is left to correct
+  const fix = gone ? null : query.data?.correction ?? null;
   const chosen = fix?.options.find((o) => o.card === pick); // a poll that drops the picked card clears the pick
   const close = () => { setSent(undefined); setProblem(undefined); };
 
@@ -51,15 +52,12 @@ export function CorrectionPanel({ callId }: { readonly callId: string }) {
   };
 
   let body;
-  if (query.isPending) {
-    body = <SkeletonRows label={m.loading} rows={2} />;
-  } else if (query.isError && !(isApiError(query.error) && query.error.status === 404)) {
-    body = <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{m.error.body}</ErrorState>;
-  } else if (fix === null) {
-    body = <p className="sm muted" data-testid={approvalsTestIds.correctionNone}>{m.none}</p>; // a call that ended (404) has nothing left to correct
-  } else {
+  if (gone || (query.data && fix === null)) {
+    body = <p className="sm muted" data-testid={approvalsTestIds.correctionNone}>{m.none}</p>;
+  } else if (fix !== null) {
     body = (
       <div className="col g3">
+        {query.isError && <Banner tone="warning" title={m.stale.title}>{m.stale.body}</Banner>}
         <div className="col g1">
           <b>{m.actions[fix.action]}</b>
           {query.data && <span className="sm muted"><UntrustedText text={query.data.callerLabel} /></span>}
@@ -84,6 +82,10 @@ export function CorrectionPanel({ callId }: { readonly callId: string }) {
         )}
       </div>
     );
+  } else if (query.isError) {
+    body = <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{m.error.body}</ErrorState>;
+  } else {
+    body = <SkeletonRows label={m.loading} rows={2} />;
   }
 
   return (

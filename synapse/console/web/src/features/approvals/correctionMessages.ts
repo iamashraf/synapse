@@ -21,5 +21,6 @@ export const correctionMessages = {
   changed: 'This detail changed or can no longer be corrected; the view has been refreshed.',
   failed: { title: 'The card was not changed.', body: 'Nothing happened on the call. Try again.' },
   error: { title: 'The correction could not be loaded.', body: 'Nothing was changed. Try again.' },
+  stale: { title: 'This may be out of date.', body: 'Retrying every 3 seconds.' },
   updates: 'Correction updates',
 } as const;

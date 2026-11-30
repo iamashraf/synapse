@@ -22,7 +22,7 @@ PIDFILE="$OUT/stt.pid"
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Ids (not credentials) that stay in .env: the LiveKit key id (make_env), the Langfuse public key and MinIO user, generated when absent.
 LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
-# Credentials are files (docs/decisions/0110-secrets-as-files.md): NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
+# Credentials are files (ADR 0110): NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
 # ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
 # at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
 SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token"

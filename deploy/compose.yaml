@@ -666,7 +666,7 @@ secrets:
   # made by scripts/stack.sh (ensure_knowledge_write_token); mounted into knowledge and console only, never the same file as the read token
   knowledge_write_token:
     file: ../.secrets/knowledge/write_token
-  # credentials that were env values (docs/decisions/0110-secrets-as-files.md): mode-600 files made by scripts/stack.sh ensure-secrets,
+  # credentials that were env values (ADR 0110): mode-600 files made by scripts/stack.sh ensure-secrets,
   # values migrated from .env unchanged. SECRETS_DIR is absolute when stack.sh runs compose; the default is relative to this file.
   livekit_api_secret:
     file: ${SECRETS_DIR:-../.secrets}/livekit/api_secret

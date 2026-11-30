@@ -1,7 +1,7 @@
 # Prompt releases and feedback
 
 The console's Prompts screen shows each agent's prompt versions, the evidence about them and staff feedback. A flow designer
-releases a gated candidate or rolls back from there. The rules are in [ADR 0157](decisions/0157-prompt-releases-are-person-gated.md).
+releases a gated candidate or rolls back from there. The rules are in ADR 0157.
 
 ## Who can do what
 

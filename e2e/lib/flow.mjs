@@ -73,8 +73,7 @@ export async function resetBank({ token = testResetToken, post = fetch } = {}) {
 
 // The call-creation limits (and the handoff timeout) the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
 // Throws naming a setting found in neither. `origin` is an allowed Origin for POST /calls.
-export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`, 'utf8'), app = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8'),
-  adr = readFileSync(`${ROOT}/docs/decisions/0019-protected-call-creation.md`, 'utf8')) {
+export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`, 'utf8'), app = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8')) {
   const block = compose.match(/^  callstate:\n([\s\S]*?)(?=^  \w[\w-]*:\s*$|(?![\s\S]))/m)?.[1] ?? '';
   const setting = (name) => {
     const v = block.match(new RegExp(`^\\s+${name}:\\s*"?([^"#\\n]*?)"?\\s*(?:#.*)?$`, 'm'))?.[1]
@@ -90,8 +89,7 @@ export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`,
     if (!Number.isFinite(n) || n <= 0) throw new Error(`callLimits: setting ${name} must be a finite number above 0, got "${v}"`);
     return n;
   };
-  const refusalStatus = Number(adr.match(/Refusal: (\d{3})/)?.[1]);
-  if (!refusalStatus) throw new Error('callLimits: no "Refusal: <status>" line in decision record 0019');
+  const refusalStatus = 429; // too many calls: Retry-After, the status POST /calls answers with when a limit is hit
   const origins = (block.match(/^\s+CALL_ALLOWED_ORIGINS:\s*"([^"]*)"/m)?.[1] ?? `http://127.0.0.1:${setting('CALLSTATE_PORT')}`).split(',');
   return { perWindow: num('CALL_RATE_LIMIT'), windowSeconds: num('CALL_RATE_WINDOW'), concurrent: num('MAX_CONCURRENT_CALLS'),
     perClient: num('MAX_CALLS_PER_CLIENT'), handoffSeconds: num('HANDOFF_TIMEOUT'), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };

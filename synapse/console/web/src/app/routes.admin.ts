@@ -39,6 +39,6 @@ export const adminRoutes = [
   { path: '/admin/privacy', title: 'Privacy', permission: 'erasure.run', component: lazy(() => import('@/features/privacy/PrivacyScreen')) },
   { path: '/audit', title: 'Audit log', permission: 'audit.read', component: lazy(() => import('@/features/audit/AuditScreen')) },
   { path: '/settings', title: 'Settings', permission: null, component: Settings },
-  // Public. Renders only once SessionGate lets an unauthenticated /activate through (see docs/design/activate.md).
+  // Public. Renders only once SessionGate lets an unauthenticated /activate through.
   { path: '/activate', title: 'Activate your account', permission: null, component: lazy(() => import('@/features/activate/ActivateScreen')) },
 ] as const satisfies readonly RouteDef[];

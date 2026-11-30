@@ -1,6 +1,6 @@
 # Adopted patterns
 
-This file lists each pattern Synapse takes from the 32 open-source repos studied on 2026-11-12. For each one it gives the source, the licence and what Synapse changed. Decision records in [decisions/](decisions/README.md) explain the choices.
+This file lists each pattern Synapse takes from the 32 open-source repos studied on 2026-11-12. For each one it gives the source, the licence and what Synapse changed. Decision records in decisions/ explain the choices.
 
 **Licence rule.** Code may be reused only from MIT or Apache-2.0 repos, with attribution: a header comment naming the repo, file, licence and date. AGPL repos, repos with no LICENSE file and enterprise-licensed folders (onyx `backend/ee`, `web/src/app/ee`, `web/src/ee`) are ideas only. LiveKit's own models (the turn detector and similar) have a separate MODEL_LICENSE. They may be used only with LiveKit Agents, which is how Synapse uses them.
 

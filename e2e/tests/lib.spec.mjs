@@ -160,13 +160,12 @@ test('parsePorts expands a port range', () => {
 test('callLimits refuses a malformed limit and resolves ${VAR:-default}', () => {
   const compose = (v) => `  callstate:\n    environment:\n      CALL_RATE_LIMIT: ${v}\n      CALL_RATE_WINDOW: "60"\n      MAX_CONCURRENT_CALLS: "12"\n      MAX_CALLS_PER_CLIENT: "12"\n`;
   const app = 'env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)\nos.environ.get("HANDOFF_TIMEOUT", "10")';
-  const adr = 'Refusal: 429';
   for (const bad of ['"abc"', '""', '"0"', '"-5"', '"Infinity"', '"${X:+20}"', '"${A}${B}"'])
-    expect(() => callLimits(compose(bad), app, adr), bad).toThrow(/CALL_RATE_LIMIT/);
+    expect(() => callLimits(compose(bad), app), bad).toThrow(/CALL_RATE_LIMIT/);
   delete process.env.E2E_TEST_LIMIT;
-  expect(callLimits(compose('"${E2E_TEST_LIMIT:-20}"'), app, adr).perWindow).toBe(20);
+  expect(callLimits(compose('"${E2E_TEST_LIMIT:-20}"'), app).perWindow).toBe(20);
   process.env.E2E_TEST_LIMIT = '7';
-  try { expect(callLimits(compose('${E2E_TEST_LIMIT:-20}'), app, adr).perWindow).toBe(7); } finally { delete process.env.E2E_TEST_LIMIT; }
+  try { expect(callLimits(compose('${E2E_TEST_LIMIT:-20}'), app).perWindow).toBe(7); } finally { delete process.env.E2E_TEST_LIMIT; }
 });
 
 test('pickPlace cycles by least recent use', () => {
@@ -404,9 +403,9 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
 `;
   const app = 'env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)\nenv_setting("CALLSTATE_PORT", "8800", int, 1, 65535)\nfloat(os.environ.get("HANDOFF_TIMEOUT", "10"))';
   const adr = '- Refusal: 429 with `Retry-After`, body `too many calls`.';
-  expect(callLimits(compose, app, adr)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, handoffSeconds: 10, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
-  expect(callLimits(compose.replace('MAX_CONCURRENT_CALLS', 'HANDOFF_TIMEOUT: "4"\n      MAX_CONCURRENT_CALLS'), app, adr).handoffSeconds).toBe(4); // compose wins
-  expect(() => callLimits(compose.replace('MAX_CONCURRENT_CALLS: "12"', ''), app, adr)).toThrow(/MAX_CONCURRENT_CALLS/);
+  expect(callLimits(compose, app)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, handoffSeconds: 10, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
+  expect(callLimits(compose.replace('MAX_CONCURRENT_CALLS', 'HANDOFF_TIMEOUT: "4"\n      MAX_CONCURRENT_CALLS'), app).handoffSeconds).toBe(4); // compose wins
+  expect(() => callLimits(compose.replace('MAX_CONCURRENT_CALLS: "12"', ''), app)).toThrow(/MAX_CONCURRENT_CALLS/);
   expect(() => callLimits(compose, app, 'no status here')).toThrow(/0019/);
   const real = callLimits();
   expect(real.perWindow).toBeGreaterThan(0);

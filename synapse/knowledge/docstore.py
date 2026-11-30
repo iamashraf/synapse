@@ -5,10 +5,10 @@ service rebuilds its index. The file name is the document's id, so it must match
 reaches the file system. Parsing runs in a child process under a timeout (docjob).
 
 Withdraw moves an approved file into the withdrawn folder, which the loader never reads, beside a who-and-when sidecar
-(docs/decisions/0078-document-withdrawal.md). There is no way back: the name stays taken.
+(ADR 0078). There is no way back: the name stays taken.
 
 Approve with `supersedes` makes the draft a new edition: the old upload is withdrawn in the same step, under the same lock and
-rebuild, and its sidecar names the edition that replaced it (docs/decisions/0112-document-editions.md).
+rebuild, and its sidecar names the edition that replaced it (ADR 0112).
 """
 import base64
 import binascii

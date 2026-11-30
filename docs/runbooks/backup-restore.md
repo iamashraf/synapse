@@ -1,6 +1,6 @@
 # Backup and restore
 
-How to run the nightly backup, and how to restore a store without bringing back an erased customer. The design is in `docs/decisions/0120-backups-and-restore.md`.
+How to run the nightly backup, and how to restore a store without bringing back an erased customer. The design is in `ADR 0120`.
 
 ## Run a backup
 

@@ -1,6 +1,6 @@
 """The call memory record: one typed record per call, held and written by the call-state service.
 
-It holds no secret and no keypad factor (PIN, card last 4): see docs/decisions/0040-call-memory-record.md."""
+It holds no secret and no keypad factor (PIN, card last 4): see ADR 0040."""
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator

@@ -1,6 +1,6 @@
 # Demo player
 
-A static page that plays the recorded demos with captions, chapters and each demo's GUIDE.md. Open `demos/index.html` in a browser: it needs no server, npm or build. Decision: [ADR 0153](../../docs/decisions/0153-static-demo-player.md).
+A static page that plays the recorded demos with captions, chapters and each demo's GUIDE.md. Open `demos/index.html` in a browser: it needs no server, npm or build. Decision: ADR 0153.
 
 ## Watch
 

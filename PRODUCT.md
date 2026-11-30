@@ -32,14 +32,14 @@ Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, 
 ## Capabilities and Constraints
 - Built screens: sign-in, role-based shell, live wall, call detail (transcript plus flow with current step), flows list, flow viewer and editor, caller simulator, agent desk, my calls, team, queue and agents, alerts, customer locks, quality, overview, specialist agents, tools, policies, LLM cost, answers and documents, builder chat, phone numbers, users, privacy (erasure), audit log, settings. A states reference screen exists in fixture mode only. The routes are in `synapse/console/web/src/app/routes*.ts`.
 - Built on calls and escalation:
-  - The customer chat says when a person is coming, has joined and has left ([ADR 0091](docs/decisions/0091-customer-chat-person-state.md)).
-  - A wrap-up saved after it ran out still records the disposition ([ADR 0090](docs/decisions/0090-late-wrap-up-save.md)).
+  - The customer chat says when a person is coming, has joined and has left (ADR 0091).
+  - A wrap-up saved after it ran out still records the disposition (ADR 0090).
   - The desk button says Hand back to AI. It returns the call to the AI and does not end it.
-  - A supervisor can take over a live call and work it from the desk ([ADR 0098](docs/decisions/0098-supervisor-take-over.md)).
-  - The team tiles show service level, speed of answer, handle time and returns, last hour and today ([ADR 0093](docs/decisions/0093-team-tile-windows.md)).
-  - A voice caller gets a fresh room token on every join, so a rejoin works ([ADR 0096](docs/decisions/0096-caller-token-refresh.md)).
-  - Live calls and new escalations are capped per customer peer, and new escalations also have one ceiling per hour across everyone. No escalation trigger is exempt ([ADR 0097](docs/decisions/0097-per-peer-call-and-escalation-caps.md)).
-  - A live call page writes one `calls.watch` audit row per session and call, not one per poll ([ADR 0094](docs/decisions/0094-watch-audit-once-per-session.md)).
+  - A supervisor can take over a live call and work it from the desk (ADR 0098).
+  - The team tiles show service level, speed of answer, handle time and returns, last hour and today (ADR 0093).
+  - A voice caller gets a fresh room token on every join, so a rejoin works (ADR 0096).
+  - Live calls and new escalations are capped per customer peer, and new escalations also have one ceiling per hour across everyone. No escalation trigger is exempt (ADR 0097).
+  - A live call page writes one `calls.watch` audit row per session and call, not one per poll (ADR 0094).
 - Not built yet: password reset, alert acknowledge, audit export, card unfreeze, scheduled callbacks (wrap-up can only mark "Callback needed").
 - Contract-first: the UI builds to one API contract; fixture mode covers every state.
 - Stack: React 19, TypeScript strict, Vite, @xyflow/react for the canvas; visual values only in `styles/tokens.css`.

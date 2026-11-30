@@ -100,7 +100,7 @@ Rollback for step 13: `cp .secrets/env.backup-<date> .env`.
 
 ## Merging with feat/memory
 
-A dry merge (`git merge-tree`) of feat/secrets and feat/memory conflicts in four files: `deploy/compose.yaml`, `scripts/stack.sh`, `tests/test_mtls_compose.py` (the compose digest pin) and `docs/decisions/README.md`. Keep both sides in each. After the merge:
+A dry merge (`git merge-tree`) of feat/secrets and feat/memory conflicts in four files: `deploy/compose.yaml`, `scripts/stack.sh`, `tests/test_mtls_compose.py` (the compose digest pin) and the decision-record index. Keep both sides in each. After the merge:
 
 - Swap feat/memory's `MEMORY_JOB_TOKEN` reads (`synapse/memory/app.py`, `synapse/memory/extract.py`) to `secret_from_env("MEMORY_JOB_TOKEN", required=False)`.
 - Move its compose source `../.secrets/memory/job_token` to `${SECRETS_DIR:-../.secrets}/memory/job_token`, and add `MEMORY_JOB_TOKEN=memory/job_token` to `SECRET_FILES` in `scripts/stack.sh` (`tests/test_compose_no_inline_secrets.py` then checks the pair).

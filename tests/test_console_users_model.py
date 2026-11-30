@@ -167,9 +167,9 @@ def test_permissions_are_the_union_and_admins_have_no_calls():
         assert not {"calls.read", "calls.watch"} & set(authz.permissions(r))
     union = set(authz.permissions(["admin", "supervisor"]))
     assert {"calls.read", "calls.watch", "flows.publish"} <= union
-    assert [n["id"] for n in authz.nav(["admin"])] == ["audit", "overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "workflows", "privacy", "users"]
+    assert [n["id"] for n in authz.nav(["admin"])] == ["audit", "overview", "agents", "flows", "lines", "policies", "tools", "settings", "documents", "simulator", "builder", "workflows", "prompts", "privacy", "users"]
     # admin-only pages must not reach a supervisor through the union
-    assert not {"policies", "tools", "settings", "builder", "overview"} & {n["id"] for n in authz.nav(["supervisor"])}
+    assert not {"policies", "tools", "builder", "overview"} & {n["id"] for n in authz.nav(["supervisor"])}  # settings is not here: a supervisor holds routing.mode, which the Settings page needs
     assert "calls" in [n["id"] for n in authz.nav(["admin", "supervisor"])]
     # /agents is gated by the route's own permission (flows.draft): admin and superuser see it, supervisor and agent never
     assert all("agents" in {n["id"] for n in authz.nav(r)} for r in ("admin", "superuser"))

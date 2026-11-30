@@ -1,9 +1,10 @@
 """Spoken session tests: a real AgentSession with a scripted caller (fake VAD, fake speech-to-text, fake audio input),
 the production turn handling, a scripted chat model, and a record of every channel a secret could leak through.
 
-Real time, sub-second delays: the fake VAD and speech-to-text run on `time.perf_counter`, so a skipping event loop
-(tests/session_harness.py) would break them. `run_voice_session` returns a VoiceRun; `VoiceRun.blobs()` feeds
-`synapse.demo_secrets.scan`."""
+Simulated time: run the test with `virtual_clock.run` (tests/virtual_clock.py). The fake VAD and speech-to-text read
+`time.perf_counter` and the session reads `time.time`; both follow the loop's clock, so every delay keeps its length but
+costs no wall time, and a loaded machine cannot reorder them. `run_voice_session` returns a VoiceRun;
+`VoiceRun.blobs()` feeds `synapse.demo_secrets.scan`."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,7 @@ import logging
 from dataclasses import dataclass, field
 
 import numpy as np
+import virtual_clock
 from fake_audio import FakeTTS
 from fake_io import FakeAudioInput, FakeAudioOutput, FakeTextOutput
 from fake_llm import FakeLLM
@@ -98,6 +100,7 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
                             stt=None, settle: float = 2.0) -> VoiceRun:
     """Start `agent` in a real AgentSession, play `speeches`, wait `settle` seconds after the last one, close.
     `stt` replaces the streaming FakeSTT (pass a non-streaming engine to test the StreamAdapter path)."""
+    assert virtual_clock.is_virtual(), "run the test with virtual_clock.run: on the wall clock it is slow and races"
     run = VoiceRun(llm=llm or FakeLLM())
     fakes = [FakeUserSpeech(start_time=s.start, end_time=s.end, transcript=s.transcript, stt_delay=STT_DELAY)
              for s in speeches]

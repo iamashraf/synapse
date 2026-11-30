@@ -2,7 +2,6 @@
 
 The memory service is the real app behind a TestClient; call-state reaches it through `memory_delete`, as the stack does
 over HTTP. Text the caller said or a template digit must never reach the audit log."""
-import asyncio
 import functools
 import json
 import re
@@ -14,6 +13,7 @@ from fake_llm import FakeLLM, call
 from fastapi.testclient import TestClient
 from test_memory import FakeCallState, auth, save
 from test_voice_callstate import (ORIGIN, STAFF, staff_file, dob, keypad, make_env, record, second_call, unit, voice)
+import virtual_clock
 from verify_harness import verify_harness
 from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder
@@ -38,7 +38,7 @@ SAVED = "I lost my debit card in Paris on the ninth of March"
 def sync(fn):
     @functools.wraps(fn)
     def wrapper(*a, **kw):
-        asyncio.run(fn(*a, **kw))
+        virtual_clock.run(fn(*a, **kw))  # simulated time (tests/virtual_clock.py)
     return wrapper
 
 

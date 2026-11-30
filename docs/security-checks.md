@@ -13,7 +13,7 @@
 | `tls` | `verify=False`, `ssl._create_unverified_context` | a CA file path for `verify` |
 | `web-html` | `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `insertAdjacentHTML`, `document.write` in the web apps | text nodes and JSX |
 
-Python is checked under `synapse/` and `scripts/` with `ast`, so comments and strings never trigger it. Web sources are checked under `synapse/console/web/src`, `synapse/console/web/customer/src` and `demos/player/src`. Test files are skipped.
+Python is checked under `synapse/`, `scripts/` and `deploy/` with `ast`, so comments and strings never trigger it. Web sources are checked under `synapse/console/web/src`, `synapse/console/web/customer/src` and `demos/player/src`. Test files are skipped.
 
 ## Writing SQL that passes
 
@@ -37,11 +37,14 @@ db.execute(f"SELECT {col}_failures FROM customers WHERE id IN ({marks(len(ids))}
 ```
 
 - The key is the exact expression, so a new site or a changed one fails again.
+- One line covers one site. The same expression added again in that file fails.
 - A line that matches no code fails the test, so the file only shrinks.
 - Never list a whole file or directory. Prefer `ident` over a new line.
+
+A function parameter is always treated as unknown, even when it is reassigned. Put the `ident` result in a new name, as in the example above.
 
 ## What it does not catch
 
 - SQL built in one function and passed as a parameter to a wrapper. The check follows names inside a function and module constants, not calls between functions.
 - Path traversal, SSRF, open redirects, weak hashing and secrets in logs. These need a reviewer. The last audit found none.
-- Code run through an alias, such as `from os import system`.
+- Calls through an alias, such as `from os import system` or `from pickle import loads`.

@@ -1,6 +1,6 @@
 """Static guard against injection-class patterns in shipped code (docs/security-checks.md).
 
-Python under synapse/ and scripts/ is parsed with ast and fails on:
+Python under synapse/, scripts/ and deploy/ is parsed with ast and fails on:
   sql      SQL text built at run time (f-string, %, +, .format, .join) passed to execute/executemany/executescript,
            unless every run-time piece is a constant, synapse.sqlsafe.ident(...) or synapse.sqlsafe.marks(...)
   shell    shell= anything but False, os.system, os.popen, subprocess.getoutput, create_subprocess_shell
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PY_ROOTS = ("synapse", "scripts")
+PY_ROOTS = ("synapse", "scripts", "deploy")
 WEB_ROOTS = ("synapse/console/web/src", "synapse/console/web/customer/src", "demos/player/src")
 BASELINE = Path(__file__).with_name("security_baseline.txt")
 
@@ -68,6 +68,12 @@ class _Scopes:
             if isinstance(n, ast.ClassDef):
                 for k, v in self._binds(n.body).items():
                     self.classes.setdefault(k, []).extend(v)
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(
+                n, (ast.AugAssign, ast.AnnAssign)) else []
+            for t in targets:  # self.X = ... anywhere counts too; its value is unknown outside its method
+                if isinstance(t, ast.Attribute) and _dotted(t.value) in ("self", "cls"):
+                    self.classes.setdefault(t.attr, []).append(None)
+        self.class_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
         changed = True
         classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
         while changed:
@@ -219,6 +225,8 @@ class _Checker:
             return False
         if isinstance(node, ast.Attribute):  # self.X / Cls.X -> a class attribute of this module
             key = "." + node.attr
+            if _dotted(node.value) not in {"self", "cls"} | self.s.class_names:
+                return False
             if key in seen or node.attr not in self.s.classes:
                 return key in seen
             return all(self.safe(v, bound, seen | {key}) for v in self.s.classes[node.attr])
@@ -319,9 +327,17 @@ def load_baseline(text: str) -> dict[tuple[str, str, str], str]:
 # ------------------------------------------------------------------ the guard
 
 
+def test_every_scanned_root_exists():  # a moved folder must not silently drop out of the scan
+    assert [r for r in PY_ROOTS + WEB_ROOTS if not (ROOT / r).is_dir()] == []
+
+
 def test_no_new_unsafe_pattern():
-    allowed = load_baseline(BASELINE.read_text(encoding="utf-8"))
-    new = [f"{p}:{line} [{rule}] {key}" for p, rule, key, line in scan_repo() if (p, rule, key) not in allowed]
+    allowed, used = load_baseline(BASELINE.read_text(encoding="utf-8")), set()
+    new = []
+    for p, rule, key, line in scan_repo():
+        if (p, rule, key) not in allowed or (p, rule, key) in used:  # one line covers one site: a copy elsewhere fails
+            new.append(f"{p}:{line} [{rule}] {key}")
+        used.add((p, rule, key))
     assert not new, ("unsafe pattern (see docs/security-checks.md): use bound parameters, synapse.sqlsafe, an argv "
                      "list, a safe loader; or add a reviewed line to tests/security_baseline.txt\n" + "\n".join(new))
 
@@ -349,6 +365,9 @@ BAD = {
         'T = {"a": "x"}\ndef f(db, k, d):\n    db.execute(f"DELETE FROM {T.get(k, d)}")',
         'def f(db):\n    q = lambda t: db.execute(f"SELECT COUNT(*) FROM {t}")',
         'def f(db, t):\n    db.execute(f"DELETE FROM {t}")\n    t = "x"',
+        'class B:\n    name: str = ""\ndef f(db, body):\n    db.execute(f"SELECT 1 FROM t WHERE n=\'{body.name}\'")',
+        'class S:\n    t = "a"\n    def __init__(self, t):\n        self.t = t\n    def g(self, db):\n'
+        '        db.execute(f"DELETE FROM {self.t}")',
         'def ident(x, y):\n    return x\ndef f(db, t):\n    db.execute(f"DELETE FROM {ident(t, ())}")',  # not synapse.sqlsafe
         'from pathlib import Path\ndef f(db, n):\n    db.executescript(Path(__file__).with_name(n).read_text())',
     ],

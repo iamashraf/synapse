@@ -1,0 +1,9 @@
+.ins-stack { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.ins-stack h4, .ins-stack h5 { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--text-2); }
+.ins-stack p { margin: 0; }
+.ins-sub { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--text-2); }
+.ins-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.ins-list li { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); align-items: baseline; justify-content: space-between; padding: var(--s-1) 0; border-bottom: var(--bw) solid var(--line); overflow-wrap: anywhere; }
+.ins-list li:last-child { border-bottom: 0; }
+.ins-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.ins-why { display: flex; flex-wrap: wrap; gap: var(--s-1); }

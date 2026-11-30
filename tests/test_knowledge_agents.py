@@ -463,6 +463,16 @@ def test_record_carries_doc_id_tag_and_gate_score_without_call_text(tmp_path):
     assert "tags" not in r["passages"][0] or r["passages"][0]["tags"] != Q
 
 
+def test_record_carries_low_confidence_and_the_agents_search_tags(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: LOW, "who won the football last night": NOT_IN_CONTEXT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.run("who won the football last night")
+    h.close()
+    cited, refused = h.knowledge.records[:2]
+    assert cited["low_confidence"] is True and refused["low_confidence"] is False
+    assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.tags)
+
+
 def test_failed_check_is_recorded(tmp_path):  # forced fake: a model that skips its citation
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)

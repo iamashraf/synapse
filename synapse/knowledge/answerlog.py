@@ -63,6 +63,8 @@ class AnswerRecord(BaseModel):
     escalation_eid: str | None = None
     gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
     tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown
+    low_confidence: bool = False   # a search was thin (the service's flag, whose threshold is configurable): stored at write time
+    searched_tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
     created_at: str
 
     @field_validator("created_at")
@@ -78,6 +80,31 @@ class AnswerRecord(BaseModel):
         if any(set(p) - keys for p in v):
             raise ValueError("unknown passage key")
         return v
+
+
+MISS_DAYS = 14   # the misses window is fixed
+MISS_ROWS = 5000   # most rows one read scans. shortcut: a busier 14 days counts only the newest 5000; split by agent if that ever bites
+MISS_REASONS = ("not_in_corpus", "failed_check", "partial", "low_grounding", "reviewed_incorrect")
+
+
+def miss_reason(a: dict) -> tuple[str, str | None] | None:
+    """(reason, sub-code) for an answer that missed, else None. Derived on read, first match wins. `unavailable` and `ack` never miss."""
+    status = a["status"]
+    if status in ("unavailable", "ack"):
+        return None
+    if status == "refused_in_code":
+        return "not_in_corpus", None
+    if status == "replaced":
+        f = a.get("failures") or []
+        sub = "uncited" if "uncited" in f or "source" in f else next((c for c in ("figures", "advice") if c in f), None)
+        return "failed_check", sub or ("currency" if (a.get("checks") or {}).get("currency") == "fail" else "other")
+    if status == "partial":
+        return "partial", None
+    if a.get("low_confidence"):
+        return "low_grounding", None
+    if (a.get("review") or {}).get("verdict") == "incorrect":
+        return "reviewed_incorrect", None
+    return None
 
 
 def _words(text: str) -> list[str]:
@@ -138,6 +165,36 @@ class AnswerLog:
             order = "created_at DESC, answer_id DESC" if newest_first else "created_at, answer_id"
             rows = db.execute(f"{sql} ORDER BY {order} LIMIT ?", (*args, max(1, min(int(limit), 1000)))).fetchall()
             return [self._row(r, db.execute(self._LATEST, (r["answer_id"],)).fetchone()) for r in rows]
+
+    def misses(self, days: int = MISS_DAYS, *, agent: str | None = None, reason: str | None = None, limit: int = 50) -> dict:
+        """Counts by reason and tag over the window, and the newest rows. `by_reason` ignores the reason filter (it is the breakdown);
+        the tag counts, total and rows follow it. `repeats` counts rows with the same lowercased masked question in the window."""
+        cutoff = _z(datetime.now(UTC) - timedelta(days=days))
+        with self._db() as db:
+            rows = db.execute("SELECT answer_id, body FROM answers WHERE created_at >= ? ORDER BY created_at DESC, answer_id DESC LIMIT ?",
+                              (cutoff, MISS_ROWS)).fetchall()
+            latest = {r[0]: r[1] for r in db.execute("SELECT answer_id, verdict FROM reviews WHERE id IN (SELECT MAX(id) FROM reviews GROUP BY answer_id)")}
+        found = []
+        for r in rows:
+            a = json.loads(r["body"])
+            if agent is not None and a["agent"] != agent:
+                continue
+            a["review"] = {"verdict": latest[r["answer_id"]]} if r["answer_id"] in latest else None
+            if hit := miss_reason(a):
+                found.append((a, *hit))
+        asked: dict[str, int] = {}
+        for a, *_ in found:
+            asked[a["question"].lower()] = asked.get(a["question"].lower(), 0) + 1
+        by_reason = {k: n for k in MISS_REASONS if (n := sum(1 for _, why, _s in found if why == k))}
+        shown = [x for x in found if reason in (None, x[1])]
+        by_tag: dict[str, int] = {}
+        for a, *_ in shown:
+            for t in a.get("searched_tags") or a.get("tags") or []:
+                by_tag[t] = by_tag.get(t, 0) + 1
+        return {"days": days, "total": len(shown), "by_reason": by_reason, "by_tag": dict(sorted(by_tag.items(), key=lambda kv: (-kv[1], kv[0]))),
+                "rows": [{"answer_id": a["answer_id"], "agent": a["agent"], "reason": why, "sub": sub, "tags": a.get("searched_tags") or a.get("tags") or [],
+                          "gate_score": a.get("gate_score"), "created_at": _zs(a["created_at"]), "question": a["question"],
+                          "repeats": asked[a["question"].lower()]} for a, why, sub in shown[:max(1, min(int(limit), 100))]]}
 
     def review(self, answer_id: str, verdict: Literal["correct", "incorrect"], reviewer: str, note: str = "") -> str:
         """Append a review (the latest wins); returns its reviewed_at."""

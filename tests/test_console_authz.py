@@ -23,6 +23,8 @@ TABLE = {
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
 }
+for _role in ("supervisor", "admin", "superuser"):   # insights.read: read-only counts, attached by role name (routes_table.INSIGHTS_ROLES)
+    TABLE[_role] = TABLE[_role] | {"insights.read"}
 
 
 @pytest.mark.parametrize("role,action", list(itertools.product(TABLE, sorted(ACTIONS))))

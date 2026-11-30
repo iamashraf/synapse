@@ -277,6 +277,15 @@ describe('withdraw', () => {
   });
 });
 
+describe('topic from a link', () => {
+  it.each([['fees', ['Fees']], ['nonsense', []]])('?tag=%s ticks %j only', async (tag, ticked) => {
+    renderApp(`/knowledge/documents?tag=${tag}`);
+    await screen.findByRole('table', { name: 'Knowledge documents' });
+    const topics = screen.getByRole('group', { name: 'Topics (optional)' });
+    expect(within(topics).getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked).map((c) => c.parentElement?.textContent.trim())).toEqual(ticked);
+  });
+});
+
 describe('topics on upload (K2)', () => {
   it('sends the picked topics and shows them in the list', async () => {
     mountList();

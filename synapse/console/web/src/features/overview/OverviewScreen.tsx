@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -55,6 +55,7 @@ const auditColumns: readonly Column<OverviewAudit['items'][number]>[] = [
 /** Admin and superuser home. Only reads routes those roles already hold; a card for a permission the role lacks is not shown. */
 export default function OverviewScreen() {
   const can = useCan();
+  const slots = useSlots();
   const has = (p: Permission) => can(p);
   const health = useHealth();
   const flows = useOverviewFlows(has('flows.read'));
@@ -103,6 +104,7 @@ export default function OverviewScreen() {
             {(d) => <Stat value={d.reviews.length >= REVIEW_CAP ? `${String(REVIEW_CAP)}+` : String(d.reviews.length)} label="to review" note={d.reviews.length === 0 ? messages.quality.none : messages.quality.line} />}
           </Card>
         )}
+        {has('insights.read') && slots.needsAttention}
         {has('audit.read') && (
           <Card title={messages.audit.title} to="/audit" page="audit log" q={audit} wide empty={audit.data?.items.length === 0 ? { title: messages.audit.empty, body: messages.audit.emptyBody } : null}>
             {(d) => (

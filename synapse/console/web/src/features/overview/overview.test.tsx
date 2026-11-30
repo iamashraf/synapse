@@ -44,11 +44,11 @@ describe('overview gates each card by permission', () => {
     expect(seen).not.toContain(path);
   });
 
-  it('a superuser-like role keeps Flows, Phone numbers, Agents and Audit only', async () => {
+  it('a superuser-like role keeps Flows, Phone numbers, Agents, Needs attention and Audit only', async () => {
     const seen = asRole(['cost.read', 'reviews.read', 'tools.read']);
     renderApp('/overview');
     await screen.findByRole('table', { name: 'Recent audit rows' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Flows', 'Phone numbers', 'Specialist agents', 'Recent audit']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Flows', 'Phone numbers', 'Specialist agents', 'Needs attention', 'Recent audit']);
     expect(seen.filter((p) => p === '/api/cost' || p === '/api/reviews')).toEqual([]);
   });
 });

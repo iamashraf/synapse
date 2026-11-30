@@ -319,7 +319,7 @@ export const messages = {
       stepLabel: 'Step settings',
       stepActions: 'Step actions',
       panel: 'Step panel',
-      tabs: { parameters: 'Parameters', connections: 'Connections' },
+      tabs: { parameters: 'Parameters', connections: 'Connections', insights: 'How it is doing' },
       empty: 'Select a step or a connection.',
       readOnly: (reason: string) => `Settings are read only. ${reason}`,
       loading: 'Loading settings',

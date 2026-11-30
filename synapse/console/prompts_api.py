@@ -256,6 +256,32 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         out = await asyncio.to_thread(detail_sync, agent, u, who)
         return {**out, "evidence": status}
 
+    def insights_sync(u: dict) -> list[dict]:
+        """Per agent: the running version's counts and what is waiting. Numbers and closed codes only, no text and no call ids."""
+        out = []
+        for agent, e in registry().agents.items():
+            run = running_of(u, agent)
+            active = next((k for k, v in e.versions.items() if v.state == "active"), None)
+            ev = next((i for i in u["items"] if isinstance(i, dict) and i.get("agent") == agent and i.get("version") == run), None) if run else None
+            fb = [f for f in feedback_rows(agent) if f["version"] == run]
+            score = scorecards(ev.get("call_ids") or []) if ev else None
+            candidates = sum(v.state == "candidate" for v in e.versions.values())
+            pending = None if run is None or active is None else run != active
+            improve = sum(f["improve"] for f in fb)
+            attention = [code for code, hit in (("candidate_waiting", candidates > 0), ("pending_rollout", pending is True), ("improve_flagged", improve > 0),
+                                                ("scored_no", bool(score and score["items"]["no"]))) if hit]
+            out.append({"agent": agent, "active": active, "running": run, "pending_rollout": pending, "candidates": candidates,
+                        "evidence": None if ev is None else {x: ev.get(x) for x in ("calls", "refused", "handoffs", "guard_flags", "to_person")},
+                        "scorecard": score, "feedback": {"total": len(fb), "improve": improve}, "attention": attention})
+        return sorted(out, key=lambda a: (-len(a["attention"]), -((a["evidence"] or {}).get("calls") or 0), a["agent"]))
+
+    @r.get("/insights/agents")
+    async def insights_agents(_: Subject = Depends(require("insights.read"))):
+        """Read only, for Home: one call-state usage read, then each agent's counts for the version the image runs. The counts come
+        from call-state's newest audit tail (per call, not a date range), so `window` says "recent"."""
+        u, status = await usage()
+        return {"agents": await asyncio.to_thread(insights_sync, u), "evidence": status, "window": "recent"}
+
     @r.get("/prompts/{agent}/diff")
     def diff(agent: str, frm: str = Query(alias="from", pattern=r"^v[0-9]{3}$"), to: str = Query(pattern=r"^v[0-9]{3}$"),
              _: Subject = Depends(require("prompts.read"))):

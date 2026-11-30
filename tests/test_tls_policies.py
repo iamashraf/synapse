@@ -114,7 +114,7 @@ MEMORY = {
     "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }
-KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /answers/{answer_id}": C, "POST /answers/{answer_id}/review": C,
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /answers/misses": C, "GET /answers/{answer_id}": C, "POST /answers/{answer_id}/review": C,
              "GET /documents": C, "GET /documents/{doc_id}": C, "POST /documents": C, "POST /documents/{doc_id}/approve": C, "DELETE /documents/{doc_id}": C,
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}

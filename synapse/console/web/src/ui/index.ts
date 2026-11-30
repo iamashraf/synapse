@@ -41,6 +41,7 @@ export { presenceTone } from './presence';
 export { toneClass, toneIcon, type Tone } from './tone';
 export { Transcript, type Turn } from './Transcript';
 export { transcriptTestIds } from './transcriptTestIds';
+export { SlotsProvider, useSlots, type Slots } from './slots';
 export { Tooltip } from './Tooltip';
 export { UntrustedText } from './UntrustedText';
 export {

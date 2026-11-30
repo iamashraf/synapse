@@ -49,7 +49,7 @@ The local file sets `[policy] profile = "local"`. Every load of it then refuses 
 |---|---|---|---|
 | summariser, memory.extract | `ollama-t1` | `qwen3:1.7b` | `reasoning_effort = "none"` |
 | voice (all agents), simcaller | `ollama-t2` | `llama3.1:8b` | default entry, no thinking |
-| observer, supervisor | `ollama-t2` | `llama3.1:8b` | escalates once to `ollama-t3` |
+| observer, supervisor | `ollama-t2` | `llama3.1:8b` | escalation wired, off in the file |
 | eval.judge, optimiser | `ollama-t3` | `gpt-oss:20b` | batch only, `reasoning_effort = "low"` |
 | builder | `ollama-t3` | `gpt-oss:20b` | refused for now (see below) |
 | (unbound) | `ollama-t1-plus` | `qwen3:4b` | next step for T1 work |
@@ -88,10 +88,11 @@ Known gaps:
 ## What degrades
 
 - The studio assistant still requires an Anthropic entry (spec B3). Under `local` it answers every ask with its outage line.
-- Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`, or the owner lists them in `SYNAPSE_UNGATED_AGENTS`.
+- Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
+- The entries declare no `context_window`, so the probe does not measure Ollama's real context. Set `OLLAMA_CONTEXT_LENGTH` and declare it before long calls.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - `observer.<name>` bindings are not applied yet: sentiment runs on `ollama-t2` with guardrail and quality.
-- Observer escalation to `gpt-oss:20b` loads 13 GB during a call. Watch memory.
+- Observer escalation is off in the file: to `gpt-oss:20b` it would load 13 GB during a call and delay the guard verdict.
 
 ## How to verify
 

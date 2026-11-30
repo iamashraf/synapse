@@ -36,7 +36,7 @@ prices = "free"
 forced_tool_via = "response_format"
 capabilities = { streaming = true, tools = true, usage = "exact" }
 
-[providers.ollama-t3]  # T3: judge and builder, batch only (13 GB: never during live calls unless an observer escalates)
+[providers.ollama-t3]  # T3: judge and builder, batch only (13 GB: never during live calls)
 kind = "openai-compatible"
 model = "gpt-oss:20b"
 base_url = "http://127.0.0.1:11434/v1"
@@ -58,7 +58,8 @@ retries = 1
 
 [roles.observer]
 provider = "ollama-t2"
-escalate = "ollama-t3"  # one retry on a reply that fails its schema; logged as llm_escalate
+# escalate = "ollama-t3" would retry once on a reply that fails its schema (wired, logged as llm_escalate). Off: it loads
+# 13 GB during a live call and makes a guard verdict wait, which retries = 0 exists to prevent. The owner decides.
 retries = 0
 
 [roles.supervisor]

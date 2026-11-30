@@ -8,10 +8,8 @@ from synapse.control import __main__ as entry
 from synapse.control.observers import OBSERVERS, observer_prompts
 
 
-def test_the_committed_registry_has_no_active_observer_prompt():
-    """Pins the finding: every observer prompt is a candidate until a person promotes it. Delete this test then."""
-    with pytest.raises(ValueError, match="no active version"):
-        observer_prompts()
+def test_the_committed_registry_has_an_active_prompt_for_every_observer():
+    assert set(observer_prompts()) == set(OBSERVERS) == {"sentiment", "guardrail", "quality", "supervisor"}
 
 
 def test_start_up_without_active_prompts_idles_loudly_and_touches_nothing(monkeypatch, caplog, tmp_path):
@@ -22,6 +20,10 @@ def test_start_up_without_active_prompts_idles_loudly_and_touches_nothing(monkey
     monkeypatch.setenv("STAFF_TOKEN_FILE", str(token))
     monkeypatch.setattr(entry, "REPEAT_S", 0.01)
     monkeypatch.setattr(entry.otel, "setup", lambda name: None)
+
+    def no_active():
+        raise ValueError("quality has no active version")
+    monkeypatch.setattr(entry, "observer_prompts", no_active)
     for name in ("feed_client", "LedgerModel", "CallStateControl", "Engine"):
         monkeypatch.setattr(entry, name, lambda *a, **k: pytest.fail("degraded mode must not build this"))
 

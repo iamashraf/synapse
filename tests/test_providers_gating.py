@@ -1,6 +1,7 @@
 """Step 9 of the start-up check: the active prompt of an agent must be gated for the model that will run it."""
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -36,7 +37,10 @@ def test_default_config_every_active_prompt_is_gated():
     assert p.startup_check(["voice"], agents=voice).failed() == {}
 
 
-def test_an_agent_with_no_active_version_is_not_gated_rather_than_an_error():
+def test_an_agent_with_no_active_version_is_not_gated_rather_than_an_error(monkeypatch):
+    candidate_only = SimpleNamespace(versions={"v001": SimpleNamespace(state="candidate")})
+    monkeypatch.setattr("synapse.providers.gating.load_registry",
+                        lambda root, agent=None: SimpleNamespace(agents={"quality": candidate_only}))
     s = gate_status("quality", "claude", Providers(load_config(), env={}))
     assert not s.gated and "no active prompt version" in s.message
 

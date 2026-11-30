@@ -1407,6 +1407,27 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v008": {
+          "parent": "v006",
+          "run": "quality-planted-2",
+          "scores": {},
+          "token_count": 1011,
+          "state": "candidate",
+          "state_changed_at": "2026-11-30T13:46:56Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "cd18896d8f4a43e425d05b76990d5bbd5900d1b9247b5f5ba7b63823afebaa32",
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": "claude-haiku-5-5",
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1458,6 +1479,13 @@
           "to_state": "candidate",
           "at": "2026-11-30T13:44:59Z",
           "reason": "candidate from run quality-planted"
+        },
+        {
+          "version": "v008",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-30T13:46:56Z",
+          "reason": "candidate from run quality-planted-2"
         }
       ]
     },

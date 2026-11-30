@@ -74,6 +74,50 @@ def malformed_chat(lines: list[dict], call_channel: str | None) -> int:
     return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat" and not valid_at(l.get("at")))
 
 
+class _Rows:
+    """A statement's rows, read in full while the lock was held; the cursor parts the callers use."""
+    def __init__(self, cur: sqlite3.Cursor):
+        self._it = iter(cur.fetchall())
+        self.lastrowid, self.rowcount, self.description = cur.lastrowid, cur.rowcount, cur.description
+
+    def fetchone(self):
+        return next(self._it, None)
+
+    def fetchall(self):
+        return list(self._it)
+
+    def __iter__(self):
+        return self._it
+
+
+class LockedConn:
+    """The one shared connection, safe across threads. Each statement runs and is read to the end under one RLock (the
+    store's `_tx`, which is also the app's lock); a thread that opens a transaction keeps the lock until it ends, so no
+    other thread's statement can join it. `in_transaction` is this thread's own transaction only."""
+    def __init__(self, conn: sqlite3.Connection, lock):
+        self._conn, self._lock, self._owner = conn, lock, None
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._owner == threading.get_ident()
+
+    def execute(self, sql: str, params=()) -> _Rows:
+        with self._lock:
+            mine = self._owner == threading.get_ident()
+            try:
+                return _Rows(self._conn.execute(sql, params))
+            finally:
+                if self._conn.in_transaction and not mine:  # BEGIN or SAVEPOINT: hold one more count until it ends
+                    self._lock.acquire()
+                    self._owner = threading.get_ident()
+                elif mine and not self._conn.in_transaction:  # COMMIT, ROLLBACK, RELEASE or SQLite's own rollback
+                    self._owner = None
+                    self._lock.release()
+
+
 class Store:
     def __init__(self, path: str):
         p = Path(path)
@@ -81,7 +125,8 @@ class Store:
         os.close(os.open(p, os.O_RDWR | os.O_CREAT, 0o600))  # owner only; SQLite gives its journal the same mode
         os.chmod(p, 0o600)
         self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
-        self.conn = sqlite3.connect(p, isolation_level=None, check_same_thread=False)
+        self._tx = threading.RLock()  # the one lock over the one connection; create_app uses it as the app's lock
+        self.conn = LockedConn(sqlite3.connect(p, isolation_level=None, check_same_thread=False), self._tx)
         # secure_delete from the open: a forget's summary blank and the escalation directive purge share this connection
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000", "secure_delete=ON"):
             self.conn.execute(f"PRAGMA {pragma}")
@@ -106,7 +151,6 @@ class Store:
         self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
-        self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
 
     @contextmanager
     def tx(self):

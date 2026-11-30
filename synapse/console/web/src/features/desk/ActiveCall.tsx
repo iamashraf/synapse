@@ -7,6 +7,7 @@ import { useAside, useCallTranscript, usePendingReplies, useSetPendingReplies } 
 import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
+import { useEnd } from './useEnd';
 import { HandBackDialog } from './HandBackDialog';
 import { TransferDialog } from './TransferDialog';
 
@@ -149,6 +150,7 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
   const detail = useCallTranscript(callId);
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended';
+  const end = useEnd(handoff.eid);
   const [handingBack, setHandingBack] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
@@ -163,10 +165,12 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
       <Panel title={`${m.call.title}: ${kind}`}>
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
-          {!ended && <Button variant="danger" data-testid={deskTestIds.handBack} onClick={() => { setHandingBack(true); }}>{m.call.end}</Button>}
+          {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          {!ended && <Button data-testid={deskTestIds.handBack} onClick={() => { setHandingBack(true); }}>{m.call.endWithSummary}</Button>}
           {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
+        {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
       <HandBackDialog open={handingBack} eid={handoff.eid} onClose={() => { setHandingBack(false); }} onHandedBack={onHandedBack} />
       {canTransfer && <TransferDialog open={transferring} ended={ended} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}

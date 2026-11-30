@@ -87,6 +87,8 @@ export const messages = {
     loading: 'Loading the call',
     wrapUp: 'Go to wrap-up',
     end: 'Hand back to AI', // the call stays open: the assistant takes it again (hand_back), the caller is not hung up
+    ending: 'Handing back',
+    endWithSummary: 'Hand back with summary', // opt-in: the closed summary for the assistant, outcome saved, no wrap-up
     endFailed: { title: 'The call was not handed back.', body: 'It may already be over or no longer yours. Go to wrap-up if the caller has left.' },
     voiceTitle: 'Voice',
     joinAudio: 'Join audio',
@@ -126,13 +128,13 @@ export const messages = {
     transferredLead: 'The customer is in the new queue. Save to be Ready again.',
     save: 'Save wrap-up',
     saving: 'Saving',
-    notYet: { title: 'The call has not ended yet.', body: 'Save once the caller hangs up, or go back to the call and hand it back to the AI.' },
+    notYet: { title: 'The call has not ended yet.', body: 'Save once the caller hangs up or you hand the call back to the AI.' },
     failed: { title: 'The wrap-up was not saved.', body: 'Try again.' },
     back: 'Back to the call',
     saved: 'Wrap-up saved.',
   },
   handBack: {
-    title: 'Hand back to the AI',
+    title: 'Hand back with summary',
     lead: 'Tell the assistant where the call stands. These are fixed choices: the assistant gets them as they are, and nothing typed goes with them.',
     consequence: 'The assistant takes the call again at once. Your outcome is saved, so there is no wrap-up after this.',
     disposition: 'How did your part end',
@@ -155,7 +157,7 @@ export const messages = {
     yesNo: { yes: 'Yes', no: 'No' },
     pickDisposition: 'Pick how your part ended.',
     pickIdentity: 'Say whether the identity was checked.',
-    confirm: 'Hand back to AI',
+    confirm: 'Hand back with summary',
     busy: 'Handing back',
     keep: 'Keep the call',
     invalid: { title: 'The summary was not accepted.', body: 'Check the choices and try again. You still have the call.' },

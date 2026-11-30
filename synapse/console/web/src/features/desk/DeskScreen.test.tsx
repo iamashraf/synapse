@@ -425,7 +425,7 @@ describe('desk accept, reply and wrap-up', () => {
     await waitFor(() => { expect((box as HTMLTextAreaElement).value).toBe(''); });
     expect(await screen.findByText('On its way to the caller.')).toBeTruthy();
     expect(screen.queryByText('Sent.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('button', { name: 'Save wrap-up' });
     const banner = (await screen.findByText('Your last reply did not reach the caller.')).closest('.alert');
     expect(banner?.getAttribute('role')).toBe('alert');
@@ -485,14 +485,30 @@ describe('desk accept, reply and wrap-up', () => {
     await screen.findByText('You are offline');
   });
 
+  it('hands the call back to the AI from the desk, lands in wrap-up, and saves', async () => {
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    await screen.findByRole('button', { name: 'Save wrap-up' });
+    await user.click(screen.getByRole('button', { name: 'Save wrap-up' }));
+    await screen.findByText('Offers');
+  });
+
+  it('stays on the call and says so when the hand-back is refused', async () => {
+    serve((path) => (path.endsWith('/end') ? refuse(409, 'conflict') : undefined));
+    const user = await acceptChat();
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The call was not handed back.');
+    expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
+  });
+
   /** Opens the hand-back dialog and gives the two choices that have no default, then sends it. */
   async function handBack(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back with summary' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(within(dialog).getByRole('radiogroup', { name: 'How did your part end' })).getByRole('radio', { name: 'Callback needed' }));
     await user.click(within(within(dialog).getByRole('radiogroup', { name: 'Identity checked' })).getByRole('radio', { name: 'Yes' }));
     await user.click(within(within(dialog).getByRole('group', { name: 'Done on this call' })).getByRole('checkbox', { name: 'Lost or stolen card' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Hand back to AI' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Hand back with summary' }));
     return dialog;
   }
 
@@ -517,7 +533,7 @@ describe('desk accept, reply and wrap-up', () => {
     await user.type(screen.getByRole('textbox', { name: 'Your reply to the caller' }), 'One moment please.');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('On its way to the caller.');
-    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back with summary' }));
     const alert = await within(await screen.findByRole('dialog')).findByRole('alert');
     expect(alert.textContent).toContain('Your last reply did not reach the caller.');
     expect(alert.textContent).toContain('One moment please.');

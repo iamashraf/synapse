@@ -74,7 +74,7 @@ describe('transfer on the desk', () => {
 
   it('the normal wrap-up offers three outcomes and no Transferred', async () => {
     const { user } = await takeChat();
-    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     const select = await screen.findByRole('combobox', { name: 'How did it end' });
     await user.click(select);
     expect(within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Resolved', 'Callback needed', 'No answer']);
@@ -86,9 +86,9 @@ describe('transfer on the desk', () => {
     await screen.findByText('Transferred to Cards.');
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
   });
-  it('after Go to wrap-up focus lands on Save wrap-up too', async () => {
+  it('after a hand-back focus lands on Save wrap-up too', async () => {
     const { user } = await takeChat();
-    await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
+    await user.click(screen.getByRole('button', { name: 'Hand back to AI' }));
     await screen.findByRole('combobox', { name: 'How did it end' });
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save wrap-up' })); });
   });

@@ -113,7 +113,7 @@ export const endpoints = {
   monitorStop: endpoint('monitorStop', 'DELETE', '/api/calls/{id}/monitor', nothing),
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
-  agentEnd: endpoint<'/api/agent/escalations/{eid}/end', ReturnType<typeof parseEndAck>, HandBackBody>('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
+  agentEnd: endpoint<'/api/agent/escalations/{eid}/end', ReturnType<typeof parseEndAck>, HandBackBody | undefined>('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
   agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
     'agentTransfer', 'POST', '/api/agent/escalations/{eid}/transfer', parseTransferOut,

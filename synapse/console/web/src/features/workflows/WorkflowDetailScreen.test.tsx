@@ -342,7 +342,7 @@ describe('the problem banner', () => {
   });
 
   it('shows nothing for a cancelled step-up', async () => {
-    const { StepUpCancelled } = await import('./StepUp');
+    const { StepUpCancelled } = await import('@/auth');
     const { container } = render(<>{null}</>);
     show(new StepUpCancelled());
     expect(screen.queryByRole('alert')).toBeNull();

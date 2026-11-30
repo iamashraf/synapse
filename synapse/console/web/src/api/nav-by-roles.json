@@ -80,6 +80,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -98,6 +105,9 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -219,6 +229,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -241,6 +258,9 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -418,6 +438,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -457,6 +484,9 @@
       "studio.read",
       "studio.disable",
       "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
+      "prompts.release",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -617,6 +647,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -656,7 +693,10 @@
       "customers.unlock",
       "studio.read",
       "studio.disable",
-      "studio.stepup"
+      "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
+      "prompts.release"
     ]
   },
   "superuser": {
@@ -850,6 +890,13 @@
         "path": "/workflows"
       },
       {
+        "group": "Set up",
+        "icon": "quote",
+        "id": "prompts",
+        "label": "Prompts",
+        "path": "/prompts"
+      },
+      {
         "group": "People",
         "icon": "lock",
         "id": "customers",
@@ -888,7 +935,10 @@
       "customers.unlock",
       "studio.read",
       "studio.disable",
-      "studio.stepup"
+      "studio.stepup",
+      "prompts.read",
+      "prompts.feedback",
+      "prompts.release"
     ]
   }
 }

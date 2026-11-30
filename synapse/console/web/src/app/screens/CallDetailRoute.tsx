@@ -6,6 +6,7 @@ import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetail
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
 import { TakeOverPanel } from '@/features/monitor/TakeOverPanel';
 import { FlowReadOnly } from '@/features/flows/canvas';
+import { CallPromptsLine } from '@/features/prompts/CallPromptsLine';
 
 // Features may not import each other, so the app fills the wall's flow and cost slots.
 const flowView = (props: FlowViewProps) => <FlowReadOnly {...props} />;
@@ -26,6 +27,11 @@ export function MonitorSlot({ callId, ended }: { readonly callId: string; readon
 }
 const monitorPanel = (callId: string, ended: boolean) => <MonitorSlot callId={callId} ended={ended} />;
 
+export function PromptsSlot({ callId }: { readonly callId: string }) {
+  return useCan()('calls.watch') ? <CallPromptsLine callId={callId} /> : null;
+}
+const promptsLine = (callId: string) => <PromptsSlot callId={callId} />;
+
 export default function CallDetailRoute() {
-  return <CallDetailScreen flowView={flowView} costPanel={costPanel} actionsPanel={actionsPanel} monitorPanel={monitorPanel} />;
+  return <CallDetailScreen flowView={flowView} costPanel={costPanel} actionsPanel={actionsPanel} monitorPanel={monitorPanel} promptsLine={promptsLine} />;
 }

@@ -1,0 +1,28 @@
+.prompts-stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+/* A flex item defaults to min-width: auto, which lets a table push the page wider; 0 makes the table's own wrapper scroll. */
+.prompts-stack > * { min-width: 0; }
+.prompts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min), 100%), 1fr)); gap: var(--gap); align-items: start; }
+.prompts-grid > * { min-width: 0; }
+.prompts-chips { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
+.prompts-nowrap, .prompts-nowrap .untrusted { white-space: nowrap; }
+.prompts-note { margin: 0; color: var(--text-2); }
+.prompts-strip { margin: 0; font-weight: var(--fw-medium); }
+.prompts-cmd { overflow-wrap: anywhere; }
+.prompts-h { margin: var(--s-3) 0 var(--s-1); font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); }
+.prompts-kv { display: grid; grid-template-columns: var(--kv-label-w) minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; align-items: center; }
+.prompts-kv dt { color: var(--text-2); font-size: var(--fs-sm); }
+.prompts-kv dd { margin: 0; min-width: 0; }
+.prompts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.prompts-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
+.prompts-feedback li { flex-direction: column; align-items: flex-start; gap: var(--s-1); padding-bottom: var(--s-2); border-bottom: var(--bw) solid var(--line); overflow-wrap: anywhere; }
+.prompts-feedback li:last-child { border-bottom: 0; padding-bottom: 0; }
+.prompts-form { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--bw) solid var(--line); }
+.prompts-count { margin-top: calc(-1 * var(--s-2)); }
+.prompts-check { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
+.prompts-pick { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-3); }
+/* The prompt text is shown as lines of plain text; colour marks the change, and the +/- marker and a hidden word say it too. */
+.prompts-diff { list-style: none; margin: 0; padding: var(--s-2) 0; background: var(--bg-sunken); border: var(--bw) solid var(--line); border-radius: var(--r-1); max-height: 60vh; overflow: auto; font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.prompts-diff li { display: flex; gap: var(--s-2); padding: 0 var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompts-diff .prompts-add { background: var(--verified-bg); color: var(--verified); }
+.prompts-diff .prompts-del { background: var(--danger-bg); color: var(--danger); }
+.prompts-mark { flex: none; width: 1ch; user-select: none; }

@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS lockout(
   PRIMARY KEY(user, dev));
 CREATE TABLE IF NOT EXISTS stepup_grants(
   sid_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, digest TEXT NOT NULL, expires_at REAL NOT NULL);  -- stepup.py
+CREATE TABLE IF NOT EXISTS review_feedback(
+  id INTEGER PRIMARY KEY, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL, version TEXT, call_id TEXT, turn INTEGER,
+  source TEXT NOT NULL, code TEXT NOT NULL, note TEXT NOT NULL, score INTEGER, improve INTEGER NOT NULL DEFAULT 0,
+  author TEXT NOT NULL, author_role TEXT NOT NULL, at REAL NOT NULL);  -- prompts_api.py: one review record for any actor; only prompts write it now
+CREATE TABLE IF NOT EXISTS prompt_releases(
+  id INTEGER PRIMARY KEY, agent TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('promote','rollback')), from_version TEXT,
+  to_version TEXT NOT NULL, actor TEXT NOT NULL, role TEXT NOT NULL, reason TEXT NOT NULL, gate_sha TEXT, approvals TEXT NOT NULL,
+  at REAL NOT NULL);  -- prompts_api.py: the Release event; reason is masked
+CREATE TABLE IF NOT EXISTS prompt_approvals(
+  id INTEGER PRIMARY KEY, agent TEXT NOT NULL, version TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('request','approve')),
+  version_sha TEXT NOT NULL, gate_sha TEXT NOT NULL, approver TEXT NOT NULL, at REAL NOT NULL, stepup_at REAL NOT NULL);
 """
 
 

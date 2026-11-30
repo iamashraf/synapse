@@ -60,7 +60,8 @@ def test_console_env_and_flows_mounts():
     assert e["CONSOLE_INSECURE_LOOPBACK_COOKIES"] == "1"
     assert "../flows:/app/flows" in d["volumes"]  # rw: the console is the only writer
     assert "../flows:/app/flows:ro" in svc("callstate")["volumes"]
-    assert "../prompts:/app/prompts:ro" in d["volumes"]
+    assert "../prompts:/app/prompts" in d["volumes"]  # rw: prompt releases (ADR 0157)
+    assert "../prompts:/app/prompts" not in str(svc("callstate")["volumes"])  # call-state and the agents keep the image copy
     assert d["depends_on"]["callstate"] == {"condition": "service_healthy"}
 
 

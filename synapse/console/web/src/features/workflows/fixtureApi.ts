@@ -7,6 +7,7 @@
 import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';
 import { fixtureUsers } from '@/api/fixtures/data';
+import { fixtureStepUps } from '@/api/fixtures/stepUp';
 import { REASONS } from './queries';
 
 export type WorkflowsScenario = 'ok' | 'empty' | 'error' | 'forbidden' | 'slow' | 'kill_on';
@@ -279,6 +280,7 @@ async function studio(r: TransportRequest): Promise<Response | undefined> {
     if (body['password'] === 'wrong') return failure(401, 'invalid_credentials');
     if (body['password'] === 'many') return failure(429, 'rate_limited');
     fixtureControl.grant = body['challenge'];
+    fixtureStepUps.add(body['challenge']); // another feature's layer may own this challenge
     return reply(200, { expires_in_seconds: 120 });
   }
   if (path === '/api/studio/kill-switch') {

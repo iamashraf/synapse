@@ -253,7 +253,7 @@ services:
     volumes:
       - ../flows:/app/flows
       - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
-      - ../prompts:/app/prompts:ro
+      - ../prompts:/app/prompts  # rw: the Prompts screen records releases in registry.json (ADR 0157); agents still read the image copy
     ports:
       - "127.0.0.1:8900:8900/tcp"
     depends_on:

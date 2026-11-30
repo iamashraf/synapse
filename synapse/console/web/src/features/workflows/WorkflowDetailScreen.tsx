@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
-import { roleName, rolesFor, useCan, useMe } from '@/auth';
+import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
 import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
@@ -9,7 +9,6 @@ import { DraftCard } from './components/DraftCard';
 import { shortSha, when } from './format';
 import { messages } from './messages';
 import { ifMatch, notFound, studioEndpoints, useBlock, useGate, type Detail, type Version } from './queries';
-import { StepUpProvider } from './StepUp';
 import './workflows.css';
 
 const key = () => ({ 'Idempotency-Key': crypto.randomUUID() });

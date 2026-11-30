@@ -50,6 +50,8 @@ interface CallDetailScreenProps {
   readonly actionsPanel?: (callId: string, live: boolean) => ReactNode;
   /** app/ passes the supervisor's listen-in and whisper panel here; it decides who sees it. */
   readonly monitorPanel?: (callId: string, ended: boolean) => ReactNode;
+  /** app/ passes the "Prompts used" line here: a dt/dd pair inside the facts list, or nothing. */
+  readonly promptsLine?: (callId: string) => ReactNode;
 }
 
 /** Below this width the three panels share one tab strip (design language 5). */
@@ -103,7 +105,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
+function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, promptsLine }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
@@ -134,6 +136,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
           <><dt>{m.facts.trace}</dt><dd><ExternalLink href={call.traceUrl}>{m.openTrace}</ExternalLink> <span className="xs muted">{m.newTab}</span></dd></>
         )}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
+        {promptsLine?.(call.id)}
       </dl>
     </Panel>
   );
@@ -211,7 +214,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel }: { rea
   );
 }
 
-export default function CallDetailScreen({ flowView, costPanel, actionsPanel, monitorPanel }: CallDetailScreenProps) {
+export default function CallDetailScreen({ flowView, costPanel, actionsPanel, monitorPanel, promptsLine }: CallDetailScreenProps) {
   const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
@@ -233,7 +236,7 @@ export default function CallDetailScreen({ flowView, costPanel, actionsPanel, mo
       />
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(actionsPanel ? { actionsPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} />
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} {...(actionsPanel ? { actionsPanel } : {})} {...(monitorPanel ? { monitorPanel } : {})} {...(promptsLine ? { promptsLine } : {})} />
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>

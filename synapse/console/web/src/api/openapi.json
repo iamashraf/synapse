@@ -1268,6 +1268,69 @@
         "title": "EventsOut",
         "type": "object"
       },
+      "FeedbackBody": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "code": {
+            "enum": [
+              "wrong_answer",
+              "missed_verification",
+              "unclear_wording",
+              "too_long",
+              "tone",
+              "policy_breach",
+              "unneeded_handoff",
+              "missed_handoff",
+              "wrong_refusal",
+              "good_example",
+              "other"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "improve": {
+            "default": false,
+            "title": "Improve",
+            "type": "boolean"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "FeedbackBody",
+        "type": "object"
+      },
       "FieldOut": {
         "additionalProperties": false,
         "properties": {
@@ -2237,6 +2300,22 @@
         "title": "Presence",
         "type": "object"
       },
+      "PromoteBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PromoteBody",
+        "type": "object"
+      },
       "PublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -2483,6 +2562,31 @@
           "roles"
         ],
         "title": "RolesBody",
+        "type": "object"
+      },
+      "RollbackBody": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "default": "retired",
+            "enum": [
+              "retired",
+              "rejected"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RollbackBody",
         "type": "object"
       },
       "RoutingMode": {
@@ -5183,6 +5287,44 @@
         "summary": "Monitor Renew"
       }
     },
+    "/api/calls/{call_id}/prompts": {
+      "get": {
+        "description": "The prompt versions the call's audit rows name ('Prompts used'); `status` as on /api/prompts.",
+        "operationId": "call_prompts_api_calls__call_id__prompts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Prompts"
+      }
+    },
     "/api/calls/{call_id}/refusals": {
       "get": {
         "description": "Refused verification and hand-off attempts on one call, oldest first: time, act and outcome only.",
@@ -6202,6 +6344,323 @@
           }
         },
         "summary": "Password"
+      }
+    },
+    "/api/prompts": {
+      "get": {
+        "description": "Every registry agent: the registry's active version, the version the running image serves, and what is waiting.",
+        "operationId": "agents_api_prompts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agents"
+      }
+    },
+    "/api/prompts/{agent}": {
+      "get": {
+        "description": "Versions newest first with state, lineage, gate, models passed and evidence; feedback; release history.\n`evidence` says where the call counts came from: ok, off (no call-state) or unavailable.",
+        "operationId": "detail_api_prompts__agent__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "title": "Agent",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detail"
+      }
+    },
+    "/api/prompts/{agent}/diff": {
+      "get": {
+        "description": "The version files' text, line by line: op is same, add or del. The page shows it as plain text only.",
+        "operationId": "diff_api_prompts__agent__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "pattern": "^v[0-9]{3}$",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "pattern": "^v[0-9]{3}$",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff"
+      }
+    },
+    "/api/prompts/{agent}/versions/{v}/feedback": {
+      "post": {
+        "description": "Feedback on one version: a closed reason code, a short masked note, the 'Improve this' flag, an optional call.",
+        "operationId": "add_feedback_api_prompts__agent__versions__v__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "v",
+            "required": true,
+            "schema": {
+              "title": "V",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Feedback"
+      }
+    },
+    "/api/prompts/{agent}/versions/{v}/promote": {
+      "post": {
+        "description": "Make a candidate active. 403 step_up_required carries the challenge for this exact request. A safety-critical\nversion answers 202 awaiting_approval for the first admin; a second, different admin's promote releases it.",
+        "operationId": "promote_api_prompts__agent__versions__v__promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "v",
+            "required": true,
+            "schema": {
+              "title": "V",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "description": "Accepted"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "412": {
+            "description": "Precondition Failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "Precondition Required"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Promote"
+      }
+    },
+    "/api/prompts/{agent}/versions/{v}/rollback": {
+      "post": {
+        "description": "Re-activate the previous live version. `v` is the active one; it becomes retired, or rejected if asked.",
+        "operationId": "roll_back_api_prompts__agent__versions__v__rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "title": "Agent",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "v",
+            "required": true,
+            "schema": {
+              "title": "V",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "412": {
+            "description": "Precondition Failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "Precondition Required"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Roll Back"
       }
     },
     "/api/queue/overview": {

@@ -20,7 +20,7 @@ from synapse.evals.gate import gate, measure_tokens
 from synapse.evals.harness import Outcome
 from synapse.loop.proposer import Proposer
 from synapse.prompts.registry import PROMPTS_ROOT, load_registry, load_version, read_raw, system_prompt
-from synapse.prompts.states import (Change, add_candidate, change_state, record_lineage, record_measurement, rollback,
+from synapse.prompts.states import (Change, add_candidate, change_state, record_gate, record_lineage, record_measurement, rollback,
                                     token_input_sha256)
 from synapse.sim.grade import SCENARIO_TOKENS_EST, ScenarioResult, SetResult, grade, grade_set
 from synapse.sim.scenario import Scenario, load_scenarios
@@ -205,4 +205,5 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
     elif report.decision == "undecided":
         rep.decision = "undecided"
     else:
-        rep.decision = "candidate"  # stays a candidate: promotion is a person's step
+        rep.decision = "candidate"  # stays a candidate: promotion is a person's step (the console's Promote)
+        record_gate(agent, cand, report.model_dump(), root=root)  # the evidence that person's release re-checks

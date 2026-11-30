@@ -8,12 +8,12 @@ ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "desk.transfer", "approvals.decide"),
     "supervisor": ("calls.read", "calls.watch", "calls.monitor", "calls.take_over", "calls.coach", "approvals.decide", "desk.handle", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "teams.assign",
                    "routing.mode", "reviews.read", "reviews.score", "answer.read", "answer.review", "cost.read", "audit.read",
-                   "customers.unlock", "studio.read", "studio.disable", "studio.stepup"),
+                   "customers.unlock", "studio.read", "studio.disable", "studio.stepup", "prompts.read", "prompts.feedback", "prompts.release"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "teams.manage", "teams.assign", "studio.chat", "routing.mode",
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
-              "document.read", "document.approve", "document.withdraw", "sim.run"),
+              "document.read", "document.approve", "document.withdraw", "sim.run", "prompts.read", "prompts.feedback", "prompts.release"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
@@ -150,6 +150,13 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/admin/erasure/summary", "erasure.run"),
     ("POST", "/api/customers/locks", "customers.unlock"),
     ("POST", "/api/customers/unlock", "customers.unlock"),
+    ("GET", "/api/prompts", "prompts.read"),
+    ("GET", "/api/prompts/{agent}", "prompts.read"),
+    ("GET", "/api/prompts/{agent}/diff", "prompts.read"),
+    ("POST", "/api/prompts/{agent}/versions/{v}/feedback", "prompts.feedback"),
+    ("POST", "/api/prompts/{agent}/versions/{v}/promote", "prompts.release"),
+    ("POST", "/api/prompts/{agent}/versions/{v}/rollback", "prompts.release"),
+    ("GET", "/api/calls/{call_id}/prompts", "calls.watch"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
@@ -182,5 +189,6 @@ NAV = (
     ("simulator", "Caller simulator", "Set up", "speaker", "sim.run", "/simulator", None),  # sim.run: only roles that may draft flows (a test call is a real call)
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
     ("workflows", "Workflows", "Set up", "layers", "studio.read", "/workflows", None),
+    ("prompts", "Prompts", "Set up", "quote", "prompts.read", "/prompts", None),
 )
 HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

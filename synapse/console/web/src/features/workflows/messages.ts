@@ -204,17 +204,6 @@ export const messages = {
       rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved',
     } as Readonly<Record<string, string>>,
   },
-  stepUp: {
-    title: 'Confirm it is you',
-    body: 'This step changes what is live. Enter your password again. It confirms this one step only.',
-    password: 'Password',
-    submit: 'Confirm',
-    busy: 'Checking',
-    wrong: 'That password is not right.',
-    throttled: 'Too many tries. Wait a few minutes, then try again.',
-    failed: 'Could not check the password. Try again.',
-    empty: 'Enter your password',
-  },
   problem: {
     stale: { title: 'Someone changed this.', body: 'Reload to see the latest, then try again.' },
     reload: 'Reload',

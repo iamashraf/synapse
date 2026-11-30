@@ -34,6 +34,14 @@ def test_promote_activates_and_returns_the_change(reg, tmp_path):
     assert len(report_files(tmp_path)) == 1
 
 
+def test_record_only_keeps_the_candidate_with_its_gate(reg, tmp_path):
+    with_candidate(reg)
+    report, change = run(reg, passing_replies(reg), tmp_path, record_only=True)
+    assert report.decision == "promote" and state(reg) == "candidate" and change.to_state == "candidate"
+    from synapse.prompts.states import promote_problem
+    assert promote_problem("lost_card", "v002", root=reg) is None
+
+
 def test_promote_rejects_on_failed_checks(reg, tmp_path):
     with_candidate(reg)
     replies = passing_replies(reg)

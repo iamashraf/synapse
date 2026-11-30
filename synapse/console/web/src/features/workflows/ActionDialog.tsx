@@ -4,7 +4,7 @@ import { ConfirmDialog, Field, Select, useToast } from '@/ui';
 import { messages } from './messages';
 import { Problem } from './Problem';
 import { REASONS, useRefresh, type Reason } from './queries';
-import { useGuard } from './StepUp';
+import { useGuard } from '@/auth';
 
 export interface Action {
   readonly title: string;

@@ -94,6 +94,9 @@ export const PERMISSIONS = [
   'studio.stepup',
   'approvals.decide',
   'calls.coach',
+  'prompts.read',
+  'prompts.feedback',
+  'prompts.release',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

@@ -176,3 +176,10 @@ def test_regate_costs_the_subject_and_the_judge_under_separate_roles(reg, tmp_pa
         client = rg.build_client(p, "fake", 100_000, judge_sdk=judge_for(reg))
         rg.regate(client, "lost_card", held_out=True, red_team=True, root=reg, results_dir=tmp_path / "results")
     assert set(client.ledger.agents()) == {"voice", "eval.judge"}
+
+
+def test_an_observer_is_graded_on_the_observer_role_not_split_to_the_judge():
+    # the observer's own call forces its tool; a SplitClient would route it to the judge's model
+    c = rg.graded_client("quality", 1000)
+    assert not isinstance(c, rg.SplitClient) and c.model == rg.make_sdk("observer").resolved.model
+    assert isinstance(rg.graded_client("lost_card", 1000), rg.SplitClient)

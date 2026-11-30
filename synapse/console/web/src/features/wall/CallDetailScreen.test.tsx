@@ -433,6 +433,24 @@ describe('call detail', () => {
     expect(document.body.textContent).not.toMatch(/NaN|null@|@null/);
   });
 
+  it.each([
+    [{ facts: 3, open_items: 1 }, 'Memory3 facts used, 1 open item'],
+    [{ facts: 1, open_items: 0 }, 'Memory1 fact used, 0 open items'],
+  ])('shows the memory line as counts only for %j', async (memory, text) => {
+    setFixtureUser('supervisor');
+    setTransport((req) => (req.url !== '/api/calls/a210' ? fixtureTransport(req) : fixtureTransport(req).then(async (res) => {
+      const body = await res.json() as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, memory }), { status: 200 });
+    })));
+    await open('a210');
+    expect(document.body.textContent).toContain(text);
+  });
+
+  it('shows no memory line when the call has none', async () => {
+    await open('a210');
+    expect(document.body.textContent).not.toContain('Memory');
+  });
+
   it('shows a plain Ended for a call.ended with a null reason and time', async () => {
     await open('a210');
     source.emit('call.ended', { id: 'a210', at: null, reason: null });

@@ -123,6 +123,8 @@ export const parseCallDetail = object({
   transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
+  /** Counts of what memory gave the call (no content); null or absent when it gave nothing. */
+  memory: optional(nullable(object({ facts: seqNum, openItems: field('open_items', seqNum) }))),
 });
 
 /** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */

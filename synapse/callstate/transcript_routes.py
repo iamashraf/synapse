@@ -209,7 +209,10 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(403, "caller not verified")
             secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
             lines = [mask(x[:4 * RECALL_ITEM_MAX], secrets, call_id=call_id)[:RECALL_ITEM_MAX] for x in body.items]
-            call["record"].recall = [x for x in lines if x.strip() and not screen(x).flagged]
+            rec = call["record"]
+            rec.recall = [x for x in lines if x.strip() and not screen(x).flagged]
+            rec.recalled_facts = sum(x.startswith("Fact: ") for x in rec.recall)  # the lines recall_lines writes (workers/common.py)
+            rec.recalled_open = sum(not x.startswith("Fact: ") and "; pending nothing;" not in x for x in rec.recall)
         return Response(status_code=204)
 
     return r

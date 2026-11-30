@@ -44,7 +44,7 @@ def run(root, env, *args, **extra):
 
 def secret_files(root):
     fs = [root / ".env", root / "results/stack/staff_token", root / "flows/.lock", root / ".secrets/demo/dob_pepper"]
-    fs += [p for d in (".secrets/studio", ".secrets/knowledge") for p in (root / d).iterdir()]
+    fs += [p for d in (".secrets/studio", ".secrets/knowledge") for p in (root / d).iterdir() if p.is_file()]
     fs += list((root / ".secrets/audit").rglob("k0001.key"))
     return fs
 

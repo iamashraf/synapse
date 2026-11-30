@@ -133,7 +133,7 @@ export const messages = {
     titleRequest: (v: string) => `Request release of ${v}?`,
     titleApprove: (v: string) => `Approve and release ${v}?`,
     body: (v: string, active: string | null) => `${v} becomes the registry's active version${active === null ? '' : `, replacing ${active}`}. Calls keep the running version until the image is rebuilt.`,
-    bodyRequest: (v: string) => `${v} is safety-critical. Your request is recorded; a second admin must approve it before it becomes active.`,
+    bodyRequest: (v: string) => `${v} is safety-critical (a caller-facing guard or citation prompt, or a frozen-block change). Your request is recorded; a second admin must approve it before it becomes active.`,
     bodyApprove: (v: string, who: string) => `${who} requested this release. Your approval makes ${v} the registry's active version.`,
     released: (v: string) => `${v} is the registry's active version. It reaches calls after the next rollout.`,
   },

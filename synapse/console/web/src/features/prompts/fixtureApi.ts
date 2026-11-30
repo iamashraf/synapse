@@ -53,7 +53,7 @@ const seed = (): FAgent[] => [
     ],
   },
   {
-    agent: 'guardrail', running: 'v001', safety: true, health: 'ok',
+    agent: 'citation_guard', running: 'v001', safety: true, health: 'ok',
     versions: [ver(1, 'active', { evidence: evidence(18, [CALL_B]) }), ver(2, 'candidate', { requests: ['kit'] })],
   },
   {

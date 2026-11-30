@@ -41,7 +41,7 @@ describe('prompts list', () => {
     expect(within(front).getByText('v7')).toBeTruthy();
     expect(within(front).getByText('v6')).toBeTruthy();
     expect(within(front).getByText('Pending rollout')).toBeTruthy();
-    expect(within(within(table).getByTestId('prompts-row-guardrail')).getByText('Safety-critical')).toBeTruthy();
+    expect(within(within(table).getByTestId('prompts-row-citation_guard')).getByText('Safety-critical')).toBeTruthy();
     expect(within(within(table).getByTestId('prompts-row-lost_card')).queryByText('Pending rollout')).toBeNull();
     expect(within(within(table).getByTestId('prompts-row-general_help')).getByText('Unknown')).toBeTruthy();
     expect(within(front).getByRole('link', { name: 'Open front_door' }).getAttribute('href')).toBe('/prompts/front_door');
@@ -149,13 +149,13 @@ describe('release', () => {
   it('asks a second admin for a safety-critical version: the first gets 202 and "Waiting for a second admin"', async () => {
     const user = userEvent.setup();
     resetPromptsFixture();
-    const guard = promptsFixture.agents.find((a) => a.agent === 'guardrail');
+    const guard = promptsFixture.agents.find((a) => a.agent === 'citation_guard');
     const v2 = guard?.versions[1];
     if (v2) v2.requests = [];
     promptsFixture.stepUpFresh = true;
     serve();
     setFixtureUser('admin');
-    renderApp('/prompts/guardrail');
+    renderApp('/prompts/citation_guard');
     await user.click(within(await about('v2')).getByRole('button', { name: 'Request release' }));
     const dialog = await screen.findByRole('dialog', { name: 'Request release of v2?' });
     await giveReason(user, dialog);
@@ -169,7 +169,7 @@ describe('release', () => {
 
   it('offers "Approve and release" to an admin who did not request it', async () => {
     const user = userEvent.setup();
-    await openAgent('guardrail');
+    await openAgent('citation_guard');
     promptsFixture.stepUpFresh = true;
     expect(screen.getByText(/requested by kit, waiting for a second admin/)).toBeTruthy();
     await user.click(within(await about('v2')).getByRole('button', { name: 'Approve and release' }));

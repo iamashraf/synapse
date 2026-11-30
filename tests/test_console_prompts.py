@@ -99,7 +99,7 @@ def test_a_grant_for_one_body_does_not_pay_for_another(env):
 
 
 def test_safety_critical_needs_a_second_distinct_admin(env, monkeypatch):
-    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v: agent == "lost_card")
+    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: agent == "lost_card")
     gated(env)
     body = {"reason": "tighten refusal wording"}
     r = stepped(env, env.admin, f"{V2}/promote", body, ifm(env))
@@ -115,7 +115,7 @@ def test_safety_critical_needs_a_second_distinct_admin(env, monkeypatch):
 
 
 def test_rollback_retires_by_default_and_needs_step_up_only(env, monkeypatch):
-    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v: True)  # still no second person for a rollback
+    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: True)  # still no second person for a rollback
     gated(env)
     from synapse.prompts.states import change_state
     change_state("lost_card", "v002", "active", "test", gate=gate_for(env.prompts), root=env.prompts)
@@ -163,9 +163,26 @@ def test_call_prompts_and_call_state_down(env):
     assert env.sup.get(A).json()["evidence"] == "unavailable"
 
 
-def test_safety_critical_rule():
+def test_safety_critical_rule(tmp_path, monkeypatch):
     base = dict(parent="v001", run="r", scores={}, token_count=None, state="candidate", state_changed_at="x", replaced=None, gate=None)
-    assert prompts_api.safety_critical("guardrail", VersionEntry(**base))
-    assert prompts_api.safety_critical("lost_card", VersionEntry(**base, frozen_change="a person changed it"))
-    assert not prompts_api.safety_critical("lost_card", VersionEntry(**base))
+
+    def sc(agent, first=False, **kw):
+        return prompts_api.safety_critical(agent, VersionEntry(**base, **kw), first=first)
+    # stays two-person: a caller-facing guard or citation prompt, and any frozen-block change (observers too)
+    assert sc("citation_guard") and sc("lost_card", frozen_change="a person changed it") and sc("guardrail", frozen_change="x")
+    # single admin: the four observers (guardrail is an observer, not a caller-facing guard), ordinary agents, a first release
+    assert not any(sc(o) for o in ("sentiment", "guardrail", "quality", "supervisor")) and not sc("lost_card")
+    assert not sc("brand_new", first=True)
+    assert sc("brand_new_guard", first=True)  # a new guard prompt is still two-person
+    # the table is the owner's lever; a missing key or an unreadable file is two-person
+    table = tmp_path / "risk.json"
+    monkeypatch.setattr(prompts_api, "RISK_TABLE_PATH", table)
+    table.write_text(json.dumps({"observer": "R1", "guard_or_citation": "R0", "frozen_change": "R1", "new_agent": "R0"}))
+    assert sc("sentiment") and not sc("citation_guard")
+    table.write_text(json.dumps({"observer": "R0"}))
+    assert not sc("sentiment") and sc("citation_guard") and sc("lost_card", frozen_change="x") and sc("n", first=True)
+    table.write_text("{broken")
+    assert sc("sentiment") and sc("citation_guard")
+    table.unlink()
+    assert sc("sentiment")
     assert json.dumps(prompts_api.CODES)

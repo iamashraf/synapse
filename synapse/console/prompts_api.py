@@ -4,8 +4,8 @@ person-gated release (ADR 0157): promote a candidate, roll back to the previous 
 Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: admin (prompts.release).
 A release spends a fresh password grant for that exact request (stepup.py; If-Match is the version file's sha256, so the
 grant binds the bytes). The gate is never a client claim: promote re-runs the registry's own check on the stored gate report
-(states.promote_problem, then change_state re-checks from disk). A safety-critical version (a guard or citation prompt,
-or a recorded frozen-block change) also needs a second admin who did not request it (studio/approval.py, mode second_person).
+(states.promote_problem, then change_state re-checks from disk). A safety-critical version (a caller-facing guard or citation prompt,
+or a recorded frozen-block change; classes live in prompt_risk.json, observers and a brand-new agent are single-admin) also needs a second admin who did not request it (studio/approval.py, mode second_person).
 Rollback re-activates the previous live version with a fresh password and no second person.
 
 Delivery is not changed here: agents load prompts/ from the app image, so a release is "pending rollout" until the image is
@@ -72,10 +72,38 @@ def one_line(text: str, cap: int) -> str:
     return mask_capped(" ".join(text.split()))[:cap]
 
 
-def safety_critical(agent: str, v: VersionEntry) -> bool:
-    """A guard or citation prompt (the optimizer's denylist), or a version with a recorded frozen-block change."""
+RISK_TABLE_PATH = Path(__file__).with_name("prompt_risk.json")
+
+
+def risk_of_class(cls: str) -> str:
+    """R0 or R1 for a class in prompt_risk.json, read on each call so an edit applies without a restart. A missing key,
+    a bad value or an unreadable file counts as R1: a broken table never loosens the rule."""
+    try:
+        v = json.loads(RISK_TABLE_PATH.read_text()).get(cls)
+    except (OSError, ValueError, AttributeError):
+        return "R1"
+    return v if v in ("R0", "R1") else "R1"
+
+
+def first_release(entry) -> bool:
+    """A brand-new agent: no version of it has ever been live."""
+    return not any(x.state in ("active", "retired") for x in entry.versions.values())
+
+
+def safety_critical(agent: str, v: VersionEntry, first: bool = False) -> bool:
+    """Needs a second admin when any class that applies to this version is R1 in the table. Classes: a recorded frozen-block
+    change; an observer prompt (signal-only: a workflow designer reviews its feedback); a caller-facing guard or citation
+    prompt (the optimizer's denylist minus the observers); the first release of a brand-new agent."""
+    from synapse.control.observers import OBSERVERS
     from synapse.evals.gepa import denied  # lazy: the optimizer module is only needed for its name rule
-    return denied(agent) or bool(v.frozen_change)
+    classes = ["frozen_change"] if v.frozen_change else []
+    if agent in OBSERVERS:
+        classes.append("observer")
+    elif denied(agent):
+        classes.append("guard_or_citation")
+    if first:
+        classes.append("new_agent")
+    return any(risk_of_class(c) == "R1" for c in classes)
 
 
 def gate_sha(gate: dict | None) -> str | None:
@@ -141,7 +169,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             out.append({"agent": agent, "active": active, "running": run,
                         "pending_rollout": None if run is None or active is None else run != active,
                         "candidates": sum(v.state == "candidate" for v in e.versions.values()),
-                        "safety_critical": any(safety_critical(agent, v) for v in e.versions.values())})
+                        "safety_critical": any(safety_critical(agent, v, first_release(e)) for v in e.versions.values())})
         return {"agents": out, "evidence": status, "writable": writable(root)}
 
     def feedback_rows(agent: str) -> list[dict]:
@@ -176,8 +204,8 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                         tally[item["score"]] += 1
         return {"scored_calls": scored, "items": tally}
 
-    def approval_view(agent: str, version: str, v: VersionEntry, who: Subject) -> dict | None:
-        if v.state != "candidate" or not safety_critical(agent, v):
+    def approval_view(agent: str, version: str, v: VersionEntry, who: Subject, first: bool) -> dict | None:
+        if v.state != "candidate" or not safety_critical(agent, v, first):
             return None
         sha, g = raw_sha256(agent, version, root), gate_sha(v.gate)
         rows = [x for x in approval_rows(agent, version) if (x[2], x[3]) == (sha, g)]
@@ -202,11 +230,11 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                 "run": v.run, "optimizer": v.optimizer, "optimizer_version": v.optimizer_version, "dataset_sha256": v.dataset_sha256,
                 "cost_usd": v.cost_usd, "token_count": v.token_count, "token_model": v.token_model, "scores": v.scores,
                 "models_passed": sorted(gated_models(v)), "frozen_change": bool(v.frozen_change),
-                "safety_critical": safety_critical(agent, v),
+                "safety_critical": safety_critical(agent, v, first_release(e)),
                 "gate": None if not v.gate else {x: v.gate.get(x) for x in ("decision", "checks", "held_out", "red_team", "tokens_ok", "model")},
                 "sha256": raw_sha256(agent, k, root),
                 "promote": None if v.state != "candidate" else {"ok": problem is None, "reason": problem},
-                "approval": approval_view(agent, k, v, who),
+                "approval": approval_view(agent, k, v, who, first_release(e)),
                 "evidence": None if ev is None else {
                     **{x: ev.get(x) for x in ("calls", "refused", "handoffs", "guard_flags", "to_person", "ended")},
                     "examples": [x for x in ev.get("examples") or [] if isinstance(x, dict) and CALL_ID.fullmatch(str(x.get("call_id")))],
@@ -314,7 +342,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             entry = registry(agent).agents[agent]
             ver, prev = entry.versions[v], next((k for k, x in entry.versions.items() if x.state == "active"), None)
             gsha, approvals = gate_sha(ver.gate), []
-            if safety_critical(agent, ver):
+            if safety_critical(agent, ver, first_release(entry)):
                 rows = [x for x in approval_rows(agent, v) if (x[2], x[3]) == (sha, gsha)]
                 requests = [x for x in rows if x[1] == "request"]
                 if not requests or me in {x[4] for x in requests}:  # the first admin asks; asking twice adds nothing

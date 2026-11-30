@@ -21,8 +21,22 @@ releases a gated candidate or rolls back from there. The rules are in [ADR 0157]
    The improvement loop records its gate the same way when it stops at `candidate`.
 2. Commit `prompts/registry.json`.
 3. On the Prompts screen, open the agent and press Promote on the candidate. Give a reason, then re-enter your password.
-4. A safety-critical version (a guard or citation prompt, or a frozen-block change) waits for a second admin. They press
+4. A safety-critical version (a caller-facing guard or citation prompt, or a frozen-block change) waits for a second admin. They press
    "Approve and release" and re-enter their own password.
+
+### Who needs a second admin
+
+The class table is `synapse/console/prompt_risk.json` (R0 one admin, R1 also a second admin). A missing key or an unreadable file counts as R1.
+
+| Prompt | Release needs | Why |
+|---|---|---|
+| Observer: `sentiment`, `guardrail`, `quality`, `supervisor` | One admin | Signal-only. A workflow designer sees the observer's feedback in the UI, reviews, publishes and promotes. |
+| First release of a brand-new agent | One admin | Nothing live to protect yet. |
+| Caller-facing guard or citation prompt (name contains `guard` or `citation`, not an observer) | Two admins | It changes what a caller is told or shown directly. |
+| Any version with a frozen-block change | Two admins | Frozen blocks hold the safety rules, for every agent. |
+| Any other agent | One admin | The stored gate and the step-up apply to every release. |
+
+The optimizer denylist (`synapse/evals/gepa.py`) is unchanged: the optimizer still never edits `guardrail`.
 
 The button stays disabled with the reason when the stored gate no longer matches the files on disk.
 

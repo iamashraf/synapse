@@ -1,0 +1,7 @@
+# Reviewed exceptions to tests/test_security_patterns.py (docs/security-checks.md). One site per line:
+#   <path> :: <rule> :: <key, as the guard prints it> :: <reason it is safe>
+# Prefer synapse.sqlsafe.ident/marks over a new line here. Never list a whole file or directory.
+synapse/callstate/store.py :: sql :: f'SELECT {COLUMNS} FROM calls {tail}' :: tail is a literal at each of the three _calls callers in this file
+synapse/console/store.py :: sql :: f'INSERT INTO users({cols}) SELECT {cols} FROM users_old' :: cols are the users table's own column names from PRAGMA table_info, in a one-off migration
+synapse/studio/assistant/staging.py :: sql :: f'SELECT {cols}, s.user FROM {table} t JOIN assistant_sessions s ON s.id=t.session WHERE t.id=?' :: table and cols are literals at every _row and in_session caller (this file and studio/api/assistant.py)
+synapse/studio/store.py :: sql :: f'{sql}{cond} ORDER BY {key_col} LIMIT ?' :: _page gets sql and key_col as literals from its two callers in this file; the cursor value is bound

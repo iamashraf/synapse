@@ -23,6 +23,7 @@ def spans(monkeypatch):
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
     provider.add_span_processor(SimpleSpanProcessor(raw))
     monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: provider.get_tracer("t"))
+    monkeypatch.setattr(tracing, "_moments", None)  # an earlier call-state app in this process routed moments to its provider
     inner.raw = raw
     return inner
 

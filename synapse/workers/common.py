@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -192,13 +193,22 @@ class TurnEvidence:
         return out
 
 
+TIMING_MAX_S = 86400.0  # call-state's bound on one timing; a value past it, or not finite, is left out
+
+
+def _seconds(v) -> bool:
+    return isinstance(v, int | float) and math.isfinite(v) and 0 <= v <= TIMING_MAX_S
+
+
 def turn_timings(evidence: dict) -> dict:
     """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
-    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only; a request
-    with no output (-1.0) and a missing or negative gap are left out."""
-    out = {"stt_s": evidence.get("stt_s", []), "llm_ttft_s": [t for t in evidence.get("model_ttft", []) if t >= 0],
-           "tts_ttfb_s": evidence.get("tts_ttfb_s", [])}
-    if (gap := evidence.get("first_audio_s")) is not None and gap >= 0:
+    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only. Total: any
+    value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
+    cost the line its post."""
+    def kept(key: str) -> list[float]:
+        return [v for v in evidence.get(key, []) if _seconds(v)][:TurnEvidence.MAX]
+    out = {"stt_s": kept("stt_s"), "llm_ttft_s": kept("model_ttft"), "tts_ttfb_s": kept("tts_ttfb_s")}
+    if _seconds(gap := evidence.get("first_audio_s")):
         out["first_audio_s"] = gap
     return out
 

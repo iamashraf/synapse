@@ -30,6 +30,15 @@ def test_a_missing_or_negative_first_audio_gap_is_left_out(gap):
     assert turn_timings(evidence) == {"stt_s": [], "llm_ttft_s": [], "tts_ttfb_s": []}
 
 
+def test_turn_timings_is_total_so_a_bad_value_never_costs_the_line():
+    evidence = {"stt_s": [-1.0, float("nan"), 0.2], "model_ttft": [float("inf"), 0.5], "tts_ttfb_s": [-0.1, 90000.0, 0.1],
+                "first_audio_s": float("nan")}
+    got = turn_timings(evidence)
+    assert got == {"stt_s": [0.2], "llm_ttft_s": [0.5], "tts_ttfb_s": [0.1]}
+    from synapse.callstate.transcript_routes import Timings
+    Timings.model_validate(got)  # what the worker sends always passes the route's check
+
+
 def _client(seen):
     def handler(request):
         seen.append(json.loads(request.content))

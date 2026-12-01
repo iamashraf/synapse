@@ -161,11 +161,11 @@ All rows need a supervisor login.
 | F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | [tool-ground-check](tool-ground-check/GUIDE.md) | Admin | `features/tools/ToolsScreen.tsx` |
 | F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | [connector-hosts](connector-hosts/GUIDE.md) | Admin | spec 21 |
 | F6 Tool lifecycle | Draft, approve, canary, active; no delete. No author check: promotion is gated, the canary stage is the control (ADR 0154, supersedes 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md), [canary-then-live-tool](canary-then-live-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
-| F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | None yet | Admin | `features/users/`, ADR 0050 |
+| F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | [users-and-invites](users-and-invites/GUIDE.md) | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [prove-the-record](prove-the-record/GUIDE.md) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
 | F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [prove-the-record](prove-the-record/GUIDE.md), [who-froze-the-card](who-froze-the-card/GUIDE.md) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
-| F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | None yet | Each login | `api/nav-by-roles.json` |
-| F11 Own settings | Password, theme and density | Open Settings | `/settings` | None yet | Any login | `features/settings/SettingsScreen.tsx` |
+| F10 Roles | The role decides nav and routes; others show "Not available" | Sign in as each role | `/` | [one-console-four-roles](one-console-four-roles/GUIDE.md) | Each login | `api/nav-by-roles.json` |
+| F11 Own settings | Password, theme and density | Open Settings | `/settings` | [your-own-settings](your-own-settings/GUIDE.md) | Any login | `features/settings/SettingsScreen.tsx` |
 
 ### G. Builder
 
@@ -180,7 +180,7 @@ All rows need an admin login. Restore line bindings after a take.
 | G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [point-a-line-and-roll-back](point-a-line-and-roll-back/GUIDE.md) | `features/lines/` |
 | G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | `features/simulator/` |
 | G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md), [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md) | `features/builder/` |
-| G8 Overview | One card per area, recent audit rows | Open it | `/overview` | None yet | spec 43 |
+| G8 Overview | One card per area, recent audit rows | Open it | `/overview` | [overview](overview/GUIDE.md) | spec 43 |
 
 ### H. Operations
 
@@ -189,8 +189,8 @@ All rows run from a terminal as the operator.
 | Feature | Gist | Steps | Demo (not recorded yet) | Needs | Source |
 |---|---|---|---|---|---|
 | H1 Trace one call | One masked trace per call | Place a call, find its session | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | Langfuse login. Shared: never reset it | ADR 0012 |
-| H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | None yet | None | tutorial 10 |
-| H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | None yet | Owner GO: rotation restarts services | ADR 0052 |
+| H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | [stack-health-and-recreate](stack-health-and-recreate/GUIDE.md) | None | tutorial 10 |
+| H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | [certificates-and-mtls](certificates-and-mtls/GUIDE.md), [setup-cli-and-preflight](setup-cli-and-preflight/GUIDE.md), [rotate-a-secret-plan](rotate-a-secret-plan/GUIDE.md) | Owner GO: rotation restarts services | ADR 0052 |
 | H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md), [eval-gate-and-loop](eval-gate-and-loop/GUIDE.md), [regate-on-another-model](regate-on-another-model/GUIDE.md), [call-checks-without-a-model](call-checks-without-a-model/GUIDE.md), [speech-benchmarks](speech-benchmarks/GUIDE.md), [retrieval-eval](retrieval-eval/GUIDE.md), [two-flow-engines](two-flow-engines/GUIDE.md) | Spends model credit | ADR 0026 |
 | H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | [flow-cli](flow-cli/GUIDE.md) | None | tutorial 08 |
 | H6 States screen | Every UI state on one screen | `/states` | None yet | Fixture build | `app/routes.ts` |
@@ -256,6 +256,18 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [canary-then-live-tool](canary-then-live-tool/GUIDE.md) | A tool goes draft, approved, canary, active; the allow-list and the audit trail | Admin, two callers off screen | About 2.5 min |
 | [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md) | Describe a flow in chat, review the proposal, save it as a draft | Admin | About 2 min |
 | [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md) | A guardrail drafted in chat; one looser than the floor is refused by its validator | Admin | About 3 min |
+| [one-console-four-roles](one-console-four-roles/GUIDE.md) | Each role sees only its own pages; any other page says "Not available" | Agent, supervisor, flow designer, admin, admin and supervisor | About 1:30 |
+| [users-and-invites](users-and-invites/GUIDE.md) | Each role creates the one below; an invite becomes a login; disabling keeps the history | Admin, new supervisor | About 2 min |
+| [your-own-settings](your-own-settings/GUIDE.md) | Theme, density, password rules; too many wrong tries are refused | Supervisor (made up) | About 1 min |
+| [overview](overview/GUIDE.md) | One card per area, the seven-day cost included | Admin and supervisor | About 1 min |
+| [verify-the-log-offline](verify-the-log-offline/GUIDE.md) | A signed audit log checked on another machine; one changed word breaks it | Operator | About 1 min |
+| [re-mask-old-text](re-mask-old-text/GUIDE.md) | Old stored text masked again on scratch copies; a second run changes nothing | Operator | About 1:30 |
+| [runs-on-this-machine](runs-on-this-machine/GUIDE.md) | Every model, and whether data leaves the machine, cloud and local profile | Operator | About 1:15 |
+| [certificates-and-mtls](certificates-and-mtls/GUIDE.md) | Certificate expiry dates, and four refused clients on a scratch stack | Operator | About 1:30 |
+| [setup-cli-and-preflight](setup-cli-and-preflight/GUIDE.md) | doctor, status, preflight PASS / NOT YET / FAIL | Operator | About 1:30 |
+| [rotate-a-secret-plan](rotate-a-secret-plan/GUIDE.md) | A rotation shows its plan and changes nothing without --yes | Operator | About 1:15 |
+| [supply-chain-checks](supply-chain-checks/GUIDE.md) | Secrets as files, pinned downloads, image scan reports | Operator | About 1:30 |
+| [stack-health-and-recreate](stack-health-and-recreate/GUIDE.md) | Health of every service, and one service recreated alone | Operator | About 1:30 |
 
 ## Recordings
 

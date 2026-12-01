@@ -1,0 +1,14 @@
+[
+  {"id": "cold-1", "text": "Services talk to each other over mutual TLS, with certificates from a local authority.", "caption": "Mutual TLS"},
+  {"id": "title", "text": "This is the certificate check. It prints names and dates, never keys.", "caption": "Demo data"},
+  {"id": "ca", "text": "The local authority comes first, with its expiry date.", "caption": "The local authority"},
+  {"id": "leaves", "text": "Then each service certificate, with the hours it has left.", "caption": "Service certificates"},
+  {"id": "dates", "text": "Anyone can read these dates before they matter.", "caption": "Expiry dates"},
+  {"id": "proof", "text": "Next a proof, on a separate scratch stack with its own authority.", "caption": "A scratch stack"},
+  {"id": "nocert", "text": "A client with no certificate is refused.", "caption": "No certificate"},
+  {"id": "wrongca", "text": "So is a certificate from another authority.", "caption": "Wrong authority"},
+  {"id": "trust", "text": "A client that trusts another authority refuses the server.", "caption": "Wrong server"},
+  {"id": "plain", "text": "Plain http to the TLS port is refused too.", "caption": "Plain http"},
+  {"id": "count", "text": "All checks pass. The live stack was never touched.", "caption": "All checks pass"},
+  {"id": "limits", "text": "That is the certificate check: expiry dates, and four refusals.", "caption": "Mutual TLS"}
+]

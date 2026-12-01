@@ -1,0 +1,11 @@
+[
+  {"id": "cold-1", "text": "Two checks come before a demo: a doctor for secrets and certificates, and a preflight that exercises the console.", "caption": "Setup checks"},
+  {"id": "title", "text": "These checks only read. They never print a secret.", "caption": "Demo data"},
+  {"id": "doctor", "text": "Doctor checks the secret files, their modes, the audit keys and the certificates.", "caption": "Doctor"},
+  {"id": "warn", "text": "OK means fine. A warning is advice, not a failure.", "caption": "OK and warnings"},
+  {"id": "status", "text": "Status lists every service and whether it is healthy.", "caption": "Status"},
+  {"id": "preflight", "text": "Preflight starts the console and call-state on spare ports, with no stack and no model.", "caption": "Preflight"},
+  {"id": "counts", "text": "It prints PASS, NOT YET or FAIL for every step, and these are the totals.", "caption": "The totals"},
+  {"id": "notyet", "text": "Not yet means the screen is not built. Only a fail stops the run.", "caption": "Not yet"},
+  {"id": "limits", "text": "Init and trust are not run here. These checks change nothing.", "caption": "Setup checks"}
+]

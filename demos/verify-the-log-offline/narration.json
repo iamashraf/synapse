@@ -1,0 +1,11 @@
+[
+  {"id": "cold-1", "text": "A signed audit log can be checked on a machine that runs nothing else. It needs only the log and its key.", "caption": "Check a signed log offline"},
+  {"id": "title", "text": "This is the offline log check. The log and every record in it are made up.", "caption": "Demo data"},
+  {"id": "copy", "text": "Here are the log and its key folder, copied to a second machine.", "caption": "Log and key, copied"},
+  {"id": "files", "text": "One log segment, one head file, and one key. Nothing else is needed.", "caption": "Three files"},
+  {"id": "run", "text": "One command reads every row and checks the chain that links them.", "caption": "Verify the chain"},
+  {"id": "ok", "text": "It prints ok with the row count, and exits with zero.", "caption": "ok, exit 0"},
+  {"id": "edit", "text": "Now change one word in one row, on another copy.", "caption": "One word changed"},
+  {"id": "broken", "text": "The check fails. It names the file, the line and the row.", "caption": "Broken, exit 1"},
+  {"id": "limits", "text": "That is the offline check. The key is never printed.", "caption": "Check a signed log offline"}
+]

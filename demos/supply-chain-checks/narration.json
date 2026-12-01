@@ -1,0 +1,12 @@
+[
+  {"id": "cold-1", "text": "Three checks show how the stack handles secrets and downloads: no inline credentials, pinned files, and scanned images.", "caption": "Supply chain checks"},
+  {"id": "title", "text": "These checks print names and results, never values.", "caption": "Demo data"},
+  {"id": "inline", "text": "First, compose carries no credential inline. A credential is a file.", "caption": "No inline credential"},
+  {"id": "inline-ok", "text": "The check passes with none found, and exits with zero.", "caption": "Pass, exit 0"},
+  {"id": "files", "text": "The doctor confirms every secret file is present, and mode six hundred.", "caption": "Secret files"},
+  {"id": "manifest", "text": "Next, every download is pinned in one manifest, with its checksum.", "caption": "Pinned downloads"},
+  {"id": "manifest-ok", "text": "Both checks stay silent and exit zero. Silent means clean.", "caption": "Silent means clean"},
+  {"id": "scan", "text": "Last, the images are scanned for high and critical findings.", "caption": "Image scan"},
+  {"id": "scan-n", "text": "One report per image. A scan that could not run is an error, not a pass.", "caption": "One report per image"},
+  {"id": "limits", "text": "Pinned downloads, scanned images, and no credential inline.", "caption": "Supply chain checks"}
+]

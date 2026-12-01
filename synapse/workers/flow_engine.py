@@ -8,12 +8,13 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from livekit.agents import llm
 from livekit.agents.llm import ChatChunk, FunctionToolCall
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
+from synapse.tracing import DELEGATING_LLM_SPAN
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
@@ -159,6 +160,12 @@ class StepGuardLLM(llm.LLM):
 
 
 class _GuardStream(llm.LLMStream):
+    # a delegating stream, as livekit's fallback adapter is: its own span name, no per-attempt span, no usage of its own
+    # (the inner stream's llm_request is the one generation); metrics_collected still fires for the cost ledger
+    _llm_request_span_name: ClassVar[str] = DELEGATING_LLM_SPAN
+    _llm_attempt_span_name: ClassVar[str | None] = None
+    _genai_operation_name: ClassVar[str | None] = None
+
     def __init__(self, guard: StepGuardLLM, *, chat_ctx, tools, conn_options, allowed, extra):
         super().__init__(guard, chat_ctx=chat_ctx, tools=tools, conn_options=conn_options)
         self._guard, self._allowed, self._extra = guard, allowed, extra

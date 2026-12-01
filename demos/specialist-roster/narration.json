@@ -1,0 +1,9 @@
+[
+  {"id": "title", "text": "This is the Specialist agents page: every AI specialist, and the tools it may use.", "caption": "Specialist agents"},
+  {"id": "readonly", "text": "The page is read only. Nothing on it can be changed.", "caption": "Read only"},
+  {"id": "card", "text": "Each card is one specialist.", "caption": "One card per specialist"},
+  {"id": "version", "text": "It names the prompt version that specialist runs.", "caption": "Prompt version"},
+  {"id": "tools", "text": "Below that, the tools it may call. Nothing else.", "caption": "Its tools"},
+  {"id": "changes", "text": "A tag marks the tools that change customer data.", "caption": "Tag: Changes data"},
+  {"id": "close", "text": "Who can do what, and which actions change data, is on one page.", "caption": "Specialist agents"}
+]

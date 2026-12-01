@@ -22,6 +22,12 @@ export async function openAs(kase, id, role, path, { label = 'admin' } = {}) {
   return { context, page, n, csrf };
 }
 
+// Loads `path` again (after a seed, so the page lists what was seeded) and puts the Demo data tag back.
+export async function reload(page, path) {
+  await page.goto(`${CONSOLE}${path}`);
+  await demoTag(page);
+}
+
 const nodeAgent = (id, agent, tools) => ({ id, type: 'agent', agent, tools, max_turns: 200, timeout_s: 1800 });
 const edge = (from, event, to, line) => ({ from, event, to, ...(line ? { line } : {}) });
 export { nodeAgent as agentNode, edge };

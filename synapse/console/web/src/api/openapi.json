@@ -626,6 +626,57 @@
         "title": "CallDetail",
         "type": "object"
       },
+      "CallExplain": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisions": {
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable"
+            ],
+            "title": "Decisions",
+            "type": "string"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ExplainTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "call_id",
+          "turns",
+          "decisions"
+        ],
+        "title": "CallExplain",
+        "type": "object"
+      },
       "CallItem": {
         "properties": {
           "agent": {
@@ -1183,6 +1234,100 @@
         "title": "Decide",
         "type": "object"
       },
+      "Decision": {
+        "properties": {
+          "action": {
+            "enum": [
+              "chat_verify_start",
+              "otp_issued",
+              "otp_verify",
+              "dob_verify",
+              "verify",
+              "voice_verify",
+              "handoff",
+              "guard_flag",
+              "tool_refused",
+              "request_freeze",
+              "confirm_freeze",
+              "freeze_card",
+              "request_order_card",
+              "confirm_order_card",
+              "order_card",
+              "take_over"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "policy_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Sha256"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Rules",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
@@ -1324,6 +1469,86 @@
           "prefixes"
         ],
         "title": "EventsOut",
+        "type": "object"
+      },
+      "ExplainTurn": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/Decision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "grounding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Grounding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PathItem"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "seq",
+          "prompt",
+          "steps",
+          "decisions",
+          "grounding",
+          "timing"
+        ],
+        "title": "ExplainTurn",
         "type": "object"
       },
       "FeedbackBody": {
@@ -1642,6 +1867,45 @@
           "policy_text"
         ],
         "title": "GroundIn",
+        "type": "object"
+      },
+      "Grounding": {
+        "properties": {
+          "gate_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Score"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "maxItems": 6,
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "refused_below_floor"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "sources"
+        ],
+        "title": "Grounding",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2464,6 +2728,56 @@
         "title": "PromoteBody",
         "type": "object"
       },
+      "PromptPin": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "PromptPin",
+        "type": "object"
+      },
       "PublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -2943,6 +3257,35 @@
           }
         },
         "title": "SettingsIn",
+        "type": "object"
+      },
+      "Source": {
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "effective_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Date"
+          },
+          "heading_path": {
+            "title": "Heading Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "heading_path"
+        ],
+        "title": "Source",
         "type": "object"
       },
       "StepTypeOut": {
@@ -5553,6 +5896,46 @@
           }
         },
         "summary": "Call Cost"
+      }
+    },
+    "/api/calls/{call_id}/explain": {
+      "get": {
+        "description": "Per agent turn of one call: prompt pin, flow steps, decisions with reasons and guard rules, grounding, timings.",
+        "operationId": "call_explain_api_calls__call_id__explain_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallExplain"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Explain"
       }
     },
     "/api/calls/{call_id}/monitor": {

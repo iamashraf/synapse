@@ -101,6 +101,11 @@ def _report(rows: list[tuple[str, dict]]) -> dict:
     return {"roles": items, "total_usd": None if unpriced else sum(i.cost_usd for i in items), "unpriced": unpriced}
 
 
+def call_report(call_id: str) -> dict:
+    """One call's cost by role (also the Explain drawer's cost section). ApiError 503 when the file is not set or unreadable."""
+    return _report([(k[1], {**v, "call": k[0]}) for k, v in _read().items() if k[0] == call_id])
+
+
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -108,8 +113,7 @@ def build_router() -> APIRouter:
     def call_cost(call_id: str, who: Subject = Depends(require("calls.watch"))):
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(404, "not_found", "Nothing was found here.")
-        rows = [(k[1], {**v, "call": k[0]}) for k, v in _read().items() if k[0] == call_id]
-        return {"call_id": call_id, **_report(rows)}
+        return {"call_id": call_id, **call_report(call_id)}
 
     @r.get("/cost", response_model=CostReport)
     def cost(days: int = Query(7, ge=1, le=90), who: Subject = Depends(require("cost.read"))):

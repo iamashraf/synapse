@@ -40,6 +40,7 @@ class Ctx:
     voice_status: Callable[[str], str] | None = None  # customer id -> enrolled | not_enrolled | opted_out; None without SYNAPSE_VOICE_ENROL
     call_actions: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (actions.read_actions); None: staff route answers 503
     call_refusals: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (refusals.read_call_refusals); None: 503
+    call_explain: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (explain.read_call_explain); None: 503
     refusals: Callable[[int], dict] | None = None  # limit -> {"items"} across calls (refusals.read_refusals); None: 503
     prompt_usage: Callable[[str | None], dict] | None = None  # per prompt version counts and the image's active versions (prompt_usage.py); None: 503
     call_owner: Callable[[str], str | None] | None = None  # call id -> the staff user who took it (internal; the console never forwards it)

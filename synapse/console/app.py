@@ -28,7 +28,8 @@ from .users import Users
 from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from .errors import ApiError
 from synapse.prompts.registry import PROMPTS_ROOT
-from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
+from . import explain_api
+from .calls_api import CallsConfig, Watcher, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
 from .adopt import make_adopter
 
@@ -209,7 +210,9 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             tools_router.publish()
             app.state.tools_publish = tools_router.publish
             app.state.tools_every = tools.export_every
-        app.include_router(build_calls_router(calls, hub))
+        watcher = Watcher(calls, hub)  # one: a call's first view is audited once, whichever of its routes asked
+        app.include_router(build_calls_router(calls, hub, watcher))
+        app.include_router(explain_api.build_router(calls, watcher))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))
         app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))  # the clock the step-up grants are minted with

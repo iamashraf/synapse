@@ -68,6 +68,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/calls/{call_id}": RouteSpec("staff.call_read", _I, static=True),
     "GET /staff/calls/{call_id}/actions": RouteSpec("staff.call_actions_read", _I, static=True),
     "GET /staff/calls/{call_id}/refusals": RouteSpec("staff.refusals_read", _I, static=True),
+    "GET /staff/calls/{call_id}/explain": RouteSpec("staff.call_explain_read", _I, static=True),
     "GET /staff/refusals": RouteSpec("staff.refusals_read", _I, static=True),
     "GET /staff/prompts/usage": RouteSpec("staff.prompt_usage_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),

@@ -1,0 +1,36 @@
+"""One call's decisions from call-state's own audit file, for the console's Explain drawer: what the agent did or was
+refused, the reason call-state wrote, the guard rules that fired and the prompt and flow pin it acted on.
+
+A whitelist of closed fields: no customer, card, staff or trace ids, no sizes and no caller text. The console masks the
+reason again."""
+import json
+from pathlib import Path
+
+from synapse.callstate.actions import _utc_z
+
+# the verification checks, hand-offs, guard and worker refusals and card acts; the console's copy is pinned equal by a test
+EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_flag",
+                   "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
+                   "order_card", "take_over")
+FIELDS = ("action", "outcome", "reason", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version")
+
+
+def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:
+    items, truncated = [], False
+    try:
+        # shortcut: scans the whole AUDIT_LOG per read, as read_actions does; upgrade to a per-call index past a few MB
+        with Path(path).open() as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue  # a write in flight
+                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in EXPLAIN_ACTIONS:
+                    continue
+                if len(items) == limit:
+                    truncated = True
+                    break
+                items.append({"at": _utc_z(row.get("ts")), **{k: row[k] for k in FIELDS if row.get(k) not in (None, "", [])}})
+    except FileNotFoundError:
+        pass
+    return {"items": items, "truncated": truncated}

@@ -65,6 +65,7 @@ CALLSTATE = _table({
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/actions": {"console"},
     "GET /staff/calls/{call_id}/refusals": {"console"},
+    "GET /staff/calls/{call_id}/explain": {"console"},
     "GET /staff/refusals": {"console"},
     "GET /staff/prompts/usage": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},

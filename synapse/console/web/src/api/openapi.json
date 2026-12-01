@@ -830,6 +830,27 @@
         "title": "CallRefusals",
         "type": "object"
       },
+      "CallTurns": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TurnTiming"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "call_id",
+          "items"
+        ],
+        "title": "CallTurns",
+        "type": "object"
+      },
       "CanaryIn": {
         "additionalProperties": false,
         "properties": {
@@ -3396,6 +3417,79 @@
         "title": "TransferOut",
         "type": "object"
       },
+      "TurnTiming": {
+        "description": "One agent turn's timings (call-state's `turns`): seconds only.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "first_audio_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Audio S"
+          },
+          "llm_ttft_s": {
+            "items": {
+              "maximum": 86400.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "maxItems": 8,
+            "title": "Llm Ttft S",
+            "type": "array"
+          },
+          "seq": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stt_s": {
+            "items": {
+              "maximum": 86400.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "maxItems": 8,
+            "title": "Stt S",
+            "type": "array"
+          },
+          "tts_ttfb_s": {
+            "items": {
+              "maximum": 86400.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "maxItems": 8,
+            "title": "Tts Ttfb S",
+            "type": "array"
+          }
+        },
+        "required": [
+          "seq",
+          "stt_s",
+          "llm_ttft_s",
+          "tts_ttfb_s"
+        ],
+        "title": "TurnTiming",
+        "type": "object"
+      },
       "UnlockIn": {
         "additionalProperties": false,
         "properties": {
@@ -5693,6 +5787,46 @@
           }
         },
         "summary": "Take Over"
+      }
+    },
+    "/api/calls/{call_id}/turns": {
+      "get": {
+        "description": "Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio.",
+        "operationId": "call_turns_api_calls__call_id__turns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallTurns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Turns"
       }
     },
     "/api/catalogue": {

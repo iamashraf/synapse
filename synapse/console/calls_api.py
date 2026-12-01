@@ -12,6 +12,7 @@ import os
 import re
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -151,6 +152,24 @@ class CallRefusals(BaseModel):
     truncated: bool
 
 
+Seconds = Annotated[float, Field(ge=0, le=86400)]
+
+
+class TurnTiming(BaseModel):
+    """One agent turn's timings (call-state's `turns`): seconds only."""
+    seq: Seq
+    at: Stamp = None
+    first_audio_s: Seconds | None = None
+    stt_s: list[Seconds] = Field(max_length=8)
+    llm_ttft_s: list[Seconds] = Field(max_length=8)
+    tts_ttfb_s: list[Seconds] = Field(max_length=8)
+
+
+class CallTurns(BaseModel):
+    call_id: Id
+    items: list[TurnTiming]
+
+
 class CallList(BaseModel):
     items: list[CallItem]
     next: safe(r"[A-Za-z0-9_-]{1,64}") | None = None
@@ -209,7 +228,7 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, CallActions, CallRefusals, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, CallActions, CallRefusals, CallTurns, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
@@ -278,6 +297,19 @@ def _last_id(request: Request) -> tuple[int | None, bool]:
     return (int(raw), False) if raw.isascii() and raw.isdigit() and len(raw) < 18 else (None, True)
 
 
+def _acts(names, outcomes, model):
+    """The shape of an acts read (actions, refusals): a row call-state sends that this console does not know is dropped, not a 503."""
+    def shape(call_id: str, row: dict) -> dict:
+        items = [i for i in row["items"] if isinstance(i, dict) and i.get("action") in names and i.get("outcome") in outcomes]
+        return model.model_validate({"call_id": call_id, "items": items, "truncated": row["truncated"] is True}).model_dump()
+    return shape
+
+
+def _turns(call_id: str, row: dict) -> dict:
+    """The timings from the call's detail; a call-state from before turns were kept has none: an empty list."""
+    return CallTurns.model_validate({"call_id": call_id, "items": row.get("turns") or []}).model_dump()
+
+
 def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
@@ -327,9 +359,9 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
         return out
 
-    async def _watched(call_id: str, request: Request, who: Subject, fetch, names, outcomes, model) -> dict:
-        """A calls.watch read of one call's acts from call-state, cut to the model's fields. One audit row for the first view
-        of a call in a console session; the page's later polls are not audited again (ADR 0094)."""
+    async def _watched(call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
+        """A calls.watch read of one call from call-state, cut by `shape` to its response model. One audit row for the first
+        view of a call in a console session; the page's later polls are not audited again (ADR 0094)."""
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if hub.cause or client is None:
@@ -339,9 +371,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                 row = await fetch(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
-            # a row call-state sends that this console does not know is dropped, not a 503
-            items = [i for i in row["items"] if isinstance(i, dict) and i.get("action") in names and i.get("outcome") in outcomes]
-            out = model.model_validate({"call_id": call_id, "items": items, "truncated": row["truncated"] is True}).model_dump()
+            out = shape(call_id, row)
         except (CallStateDown, ValidationError, TypeError, KeyError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
@@ -357,12 +387,17 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
 
     @r.get("/calls/{call_id}/actions", response_model=CallActions)
     async def call_actions(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
-        return await _watched(call_id, request, who, client and client.call_actions, ACTIONS, ("done", "refused"), CallActions)
+        return await _watched(call_id, request, who, client and client.call_actions, _acts(ACTIONS, ("done", "refused"), CallActions))
 
     @r.get("/calls/{call_id}/refusals", response_model=CallRefusals)
     async def call_refusals(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
         """Refused verification and hand-off attempts on one call, oldest first: time, act and outcome only."""
-        return await _watched(call_id, request, who, client and client.call_refusals, REFUSAL_ACTIONS, ("refused",), CallRefusals)
+        return await _watched(call_id, request, who, client and client.call_refusals, _acts(REFUSAL_ACTIONS, ("refused",), CallRefusals))
+
+    @r.get("/calls/{call_id}/turns", response_model=CallTurns)
+    async def call_turns(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
+        """Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio."""
+        return await _watched(call_id, request, who, client and client.get_call, _turns)
 
     @r.get("/events", response_class=Response, responses={200: {"description": "Server-sent events", "content": {
         "text/event-stream": {"schema": {"type": "string"}}}}})

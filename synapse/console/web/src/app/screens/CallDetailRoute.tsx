@@ -4,6 +4,7 @@ import { CallRefusalsPanel } from '@/features/actions/CallRefusalsPanel';
 import { CorrectionPanel } from '@/features/approvals/CorrectionPanel';
 import { CallCostPanel } from '@/features/cost/CallCostPanel';
 import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetailScreen';
+import { TurnsPanel } from '@/features/wall/TurnsPanel';
 import { MonitorPanel } from '@/features/monitor/MonitorPanel';
 import { TakeOverPanel } from '@/features/monitor/TakeOverPanel';
 import { FlowReadOnly } from '@/features/flows/canvas';
@@ -18,7 +19,7 @@ export function CostSlot({ callId }: { readonly callId: string }) {
 const costPanel = (callId: string) => <CostSlot callId={callId} />;
 
 export function ActionsSlot({ callId, live }: { readonly callId: string; readonly live: boolean }) {
-  return useCan()('calls.watch') ? <><CallActionsPanel callId={callId} live={live} /><CallRefusalsPanel callId={callId} live={live} /></> : null;
+  return useCan()('calls.watch') ? <><CallActionsPanel callId={callId} live={live} /><CallRefusalsPanel callId={callId} live={live} /><TurnsPanel callId={callId} live={live} /></> : null;
 }
 const actionsPanel = (callId: string, live: boolean) => <ActionsSlot callId={callId} live={live} />;
 

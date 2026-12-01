@@ -30,10 +30,10 @@ def make_root(tmp_path):
         '#!/bin/sh\n[ "$1 $2" = "volume ls" ] && exit 0\n'
         '[ "$1 $2" = "image inspect" ] && { echo "${FAKE_IMAGE_LABEL-src1}"; exit 0; }\n'
         f'echo "$*" >> "{log}"\n'
-        f'echo "ENV POSTURE=[$SYNAPSE_TEST_POSTURE] RESET=[$TEST_RESET_TOKEN] TRACE=[$CONSOLE_TRACE_URL] DEMO=[$STACK_DEMO] MTLS=[$STACK_MTLS]" >> "{log}"\n')
+        f'echo "ENV POSTURE=[$SYNAPSE_TEST_POSTURE] RESET=[$TEST_RESET_TOKEN] TRACE=[$CONSOLE_TRACE_URL] DEMO=[$STACK_DEMO] MTLS=[$STACK_MTLS] ENROL=[$SYNAPSE_VOICE_ENROL]" >> "{log}"\n')
     (b / "podman").chmod(0o755)
     env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(tmp_path)}
-    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS", "FAKE_IMAGE_LABEL"):
+    for k in ("STACK_DEMO", "STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "SYNAPSE_TEST_POSTURE", "TEST_RESET_TOKEN", "CONSOLE_TRACE_URL", "AUDIT_KEYS", "FAKE_IMAGE_LABEL", "SYNAPSE_VOICE_ENROL"):
         env.pop(k, None)
     return root, env, log
 
@@ -390,3 +390,16 @@ def test_status_lists_the_stt_relay_under_stack_mtls_only(tmp_path):
     with_mtls = run(root, env, "status", STACK_MTLS="1").stdout
     assert any(line.split()[:1] == ["stt-relay"] for line in with_mtls.splitlines()), with_mtls
     assert "stt-relay" not in run(root, env, "status").stdout
+
+
+def test_voice_enrol_set_on_a_recreate_reaches_compose_and_callstate_reads_it_from_there(tmp_path):
+    root, env, log = make_root(tmp_path)
+    assert run(root, env, "recreate", "callstate", SYNAPSE_VOICE_ENROL="1").returncode == 0
+    assert "ENROL=[1]" in log.read_text()  # stack.sh neither blanks nor filters it
+    log.unlink()
+    assert run(root, env, "recreate", "callstate").returncode == 0
+    assert "ENROL=[]" in log.read_text()
+    import yaml
+    services = yaml.safe_load((REPO / "deploy" / "compose.yaml").read_text())["services"]
+    assert services["callstate"]["environment"]["SYNAPSE_VOICE_ENROL"] == "${SYNAPSE_VOICE_ENROL:-}"  # unset or empty = off
+    assert [n for n, d in services.items() if "SYNAPSE_VOICE_ENROL" in str(d.get("environment", {}))] == ["callstate"]

@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from pathlib import Path
@@ -61,6 +62,7 @@ def main(argv: list[str] | None = None) -> int | None:
         print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset [--all] | --add]"
               " | add-customer --name NAME --out FILE [--db STATE_DB]]", file=sys.stderr)
         return 2
+    logging.basicConfig(level=logging.INFO)
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
     own_audit_dir()
     listeners = build_listeners()

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient, Usage
-from synapse.evals.harness import CaseResult, Outcome, RunReport, run_case, run_cases, tool_schemas
+from synapse.evals.harness import NOT_RUN, CaseResult, Outcome, RunReport, run_case, run_cases, tool_schemas
 from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, decode_raw, load_registry, read_bytes,
                                       read_shared, sha256_hex, system_prompt, system_sha256)
 from synapse.prompts.render import frozen_intact
@@ -58,6 +58,8 @@ class GateReport(BaseModel):
     parent_sha256: str | None
     system_sha256: str  # the composed text graded: shared rules plus the candidate
     frozen_change: str | None = None  # the person's recorded reason the gate accepted for a changed frozen block
+    parent_checks: Literal["pass", "fail", "ungraded"] | None = None  # the parent on the same checks (before); None: not run
+    parent_cases: list[dict] = []  # per case, the parent's outcome and tokens; informational, never part of the decision
 
 
 
@@ -82,6 +84,16 @@ def grade(client: ClaudeClient, agent: str, composed, root: Path):
     if checks == "pass" and not all_passed:
         reasons.append("a flaky case soft-failed: not a pass for promotion")
     return checks, checks_report, cases, all_passed, reasons
+
+
+def grade_parent(client: ClaudeClient, agent: str, parent_composed, root: Path, reasons: list[str]) -> tuple[str, list[dict]]:
+    """The before numbers: the parent prompt on the same checks as the candidate. It informs the reader and never
+    decides. A run the token budget cut short is reported as not run, not as a parent failure."""
+    checks, report, cases, _, _ = grade(client, agent, parent_composed, root)
+    if any(r.get("reasons") == [NOT_RUN] for r in report.get("results", [])):
+        reasons.append("parent comparison not run: token budget used up")
+        return "ungraded", []
+    return checks, cases
 
 
 def run_prompt_checks(client: ClaudeClient, agent: str, version: str | None = None,
@@ -119,6 +131,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     composed = compose(agent, candidate, cand_bytes, shared_bytes, root)
     # a count counts only when it was measured on the text graded here, with today's tools and model
     cand_n = counted_tokens(entry.versions[candidate], agent, composed.text, client.model)
+    parent_composed = None
     if first:
         parent_n, tokens_ok = None, None if cand_n is None else cand_n <= FIRST_VERSION_TOKEN_LIMIT
     else:
@@ -128,8 +141,11 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
 
     reasons = []
     all_passed = False
+    parent_checks, parent_cases = None, []
     if intact or approved:
         checks, checks_report, cases, all_passed, reasons = grade(client, agent, composed, root)
+        if parent_composed is not None:
+            parent_checks, parent_cases = grade_parent(client, agent, parent_composed, root, reasons)
     else:  # rejected before any check runs, so no tokens are spent
         checks, checks_report, cases = "ungraded", {}, []
         reasons.append("frozen sections changed; checks not run")
@@ -154,4 +170,4 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
                       parent_sha256=parent_sha, system_sha256=system_sha256(composed),
-                      frozen_change=recorded if approved else None)
+                      frozen_change=recorded if approved else None, parent_checks=parent_checks, parent_cases=parent_cases)

@@ -20,7 +20,7 @@ from synapse.versioned import write_atomic as _write_atomic
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model")
+               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model", "parent_checks")
 FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare with, so its prompt has this ceiling
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
@@ -125,7 +125,8 @@ def _move(entry: AgentEntry, version: str, to: str, reason: str, at: str) -> Non
 
 def _stored_gate(gate: dict) -> dict:
     kept = {k: gate[k] for k in GATE_FIELDS if k in gate}
-    kept["cases"] = [{k: c.get(k) for k in ("id", "outcome", "tokens")} for c in gate.get("cases") or []]
+    for key in ("cases", "parent_cases"):
+        kept[key] = [{k: c.get(k) for k in ("id", "outcome", "tokens")} for c in gate.get(key) or []]
     return kept
 
 

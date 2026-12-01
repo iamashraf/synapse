@@ -51,6 +51,15 @@ export const messages = {
     by: (who: string) => `by ${who}`,
     select: (v: string) => `Show ${v}`,
   },
+  beforeAfter: {
+    title: (before: string, after: string) => `Before and after: ${before} to ${after}`,
+    tableLabel: 'Gate checks, parent and candidate',
+    columns: { check: 'Check', before: 'Before', after: 'After', tokens: 'Tokens before / after' },
+    summary: (before: number, after: number, total: number) => `Passing checks: ${String(before)} of ${String(total)} before, ${String(after)} of ${String(total)} after.`,
+    outcome: { pass: 'Pass', soft_fail: 'Soft fail', hard_fail: 'Hard fail', ungraded: 'Ungraded' } as Readonly<Record<string, string>>,
+    missing: 'Not run',
+    notRun: 'The parent was not run on these checks, so there is no before number.',
+  },
   about: {
     title: (v: string) => `About ${v}`,
     lineage: 'Lineage',

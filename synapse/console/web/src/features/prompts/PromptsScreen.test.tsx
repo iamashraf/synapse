@@ -83,6 +83,19 @@ describe('prompt detail: what it shows', () => {
     expect(within(screen.getByTestId('prompts-version-v005')).getByText('not recorded')).toBeTruthy();
   });
 
+  it('shows the parent and the candidate on the same gate checks, and says so when an older gate has no before', async () => {
+    const user = userEvent.setup();
+    await openAgent('front_door');
+    const panel = await screen.findByRole('region', { name: 'Before and after: v7 to v8' });
+    expect(within(panel).getByTestId('prompts-before-after').textContent).toBe('Passing checks: 1 of 2 before, 2 of 2 after.');
+    const row = within(within(panel).getByRole('table', { name: 'Gate checks, parent and candidate' })).getByText('01-asks-for-verification').closest('tr');
+    expect(row?.textContent).toContain('Soft fail');
+    expect(row?.textContent).toContain('330 / 310');
+    await user.click(screen.getByTestId('prompts-version-v006'));
+    const old = await screen.findByRole('region', { name: 'Before and after: v5 to v6' });
+    expect(within(old).getByTestId('prompts-before-after').textContent).toContain('no before number');
+  });
+
   it('shows the evidence of a version with worst calls linked to the call page for a supervisor', async () => {
     const user = userEvent.setup();
     await openAgent('front_door', 'supervisor');

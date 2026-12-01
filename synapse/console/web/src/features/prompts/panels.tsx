@@ -36,6 +36,43 @@ export function GateChips({ gate }: { readonly gate: Gate | null }) {
   );
 }
 
+const outcomeTone = (o: string | undefined): Tone => (o === 'pass' ? 'verified' : o === undefined || o === 'ungraded' ? 'unverified' : 'danger');
+
+function OutcomePill({ outcome }: { readonly outcome: string | undefined }) {
+  const b = messages.beforeAfter;
+  return <Pill tone={outcomeTone(outcome)}>{outcome === undefined ? b.missing : (b.outcome[outcome] ?? outcome)}</Pill>;
+}
+
+type GateCase = NonNullable<Gate['cases']>[number];
+interface GateRow { readonly id: string; readonly before: GateCase | undefined; readonly after: GateCase }
+
+/** The recorded gate ran the parent on the same checks as the candidate: show both outcomes and tokens per check. A gate recorded before that existed says so. */
+export function BeforeAfterPanel({ version: v }: { readonly version: Version }) {
+  const b = messages.beforeAfter;
+  const gate = v.gate;
+  if (gate === null || v.parent === null) return null;
+  const parentCases = gate.parentCases ?? [];
+  const cases = gate.cases ?? [];
+  if (cases.length === 0) return null;
+  const rows: readonly GateRow[] = cases.map((c) => ({ id: c.id, before: parentCases.find((p) => p.id === c.id), after: c }));
+  const passed = (list: readonly { readonly outcome: string }[]) => list.filter((c) => c.outcome === 'pass').length;
+  const tokens = (c: GateCase | undefined) => (c === undefined || c.tokens === null ? messages.none : c.tokens.toLocaleString());
+  const columns: readonly Column<GateRow>[] = [
+    { id: 'check', header: b.columns.check, cell: (r) => <span className="mono">{r.id}</span> },
+    { id: 'before', header: b.columns.before, cell: (r) => <OutcomePill outcome={r.before?.outcome} /> },
+    { id: 'after', header: b.columns.after, cell: (r) => <OutcomePill outcome={r.after.outcome} /> },
+    { id: 'tokens', header: b.columns.tokens, align: 'end', cell: (r) => <span className="num">{tokens(r.before)} / {tokens(r.after)}</span> },
+  ];
+  return (
+    <Panel title={b.title(formatVersion(v.parent), formatVersion(v.version))} body="flat">
+      <p className="sm muted prompts-ba-note" data-testid="prompts-before-after">
+        {parentCases.length === 0 ? b.notRun : b.summary(passed(parentCases), passed(cases), cases.length)}
+      </p>
+      <Table label={b.tableLabel} columns={columns} rows={rows} getRowId={(r) => r.id} empty={<EmptyState title={messages.none} />} />
+    </Panel>
+  );
+}
+
 export function ModelChips({ models }: { readonly models: readonly string[] }) {
   const a = messages.about;
   return (

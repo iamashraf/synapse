@@ -89,7 +89,7 @@ describe('builder voice input', () => {
     expect(mic.stop).toHaveBeenCalledTimes(1);
     await userEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
     await screen.findByRole('button', { name: 'Stop voice input' });
-    await userEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    await userEvent.click(screen.getByRole('button', { name: 'End chat' }));
     await waitFor(() => { expect(mic.stop).toHaveBeenCalledTimes(2); });
   });
 

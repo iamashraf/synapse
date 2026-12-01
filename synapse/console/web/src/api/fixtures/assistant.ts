@@ -53,6 +53,7 @@ const blocked = (): Outcome | null =>
   : mode === 'forbidden' ? fail(403, 'forbidden', 'Not allowed.')
   : null;
 const mine = (sid: string): boolean => session !== null && session.id === sid;
+export const fixtureChatStatus = (): string | null => session?.status ?? null;
 
 /** What the fake Whisper hears next; null answers the 503 an unwired console gives. Reset to the default by resetAssistantFixture. */
 const HEARD = 'Add a step to check the balance.';
@@ -78,6 +79,13 @@ export const assistantFixture = {
     session = { id: 's1', status: 'open', turns: 0, tokens: 0 };
     messages = []; proposals = [];
     return ok(session, 201);
+  },
+  end(sid: string): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    if (!mine(sid) || session === null) return fail(404, 'not_found', 'There is no such chat.');
+    if (session.status === 'open') session = { ...session, status: 'closed' };
+    return ok(session);
   },
   post(sid: string, body: unknown): Outcome {
     const no = blocked();

@@ -103,6 +103,10 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     async def create(request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", BASE, "studio.chat.open")
 
+    @r.delete("/sessions/{s}")  # the admin ends their own chat: it frees one of the three open slots
+    async def close(s: str, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "DELETE", f"{BASE}/{sid(s)}", "studio.chat.close")
+
     @r.post("/sessions/{s}/messages")
     async def post(s: str, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", f"{BASE}/{sid(s)}/messages", "studio.chat.message", await request.body())

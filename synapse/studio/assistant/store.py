@@ -150,6 +150,13 @@ class AssistantStore:
         last = self._s.meta_get("assistant_heartbeat")
         return None if last is None else (now - datetime.fromisoformat(last)).total_seconds()
 
+    def close(self, sid: str) -> Session:
+        """The admin ends an open session; a session that already ended keeps its status (misuse, caps, expiry)."""
+        self._expire_idle()
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET status='closed' WHERE id=? AND status='open'", (sid,))
+        return self._get(sid)
+
     def set_status(self, sid: str, status: str) -> Session:
         with self._s._lock:
             self._s._db.execute("UPDATE assistant_sessions SET status=? WHERE id=?", (status, sid))

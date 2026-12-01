@@ -237,6 +237,7 @@ const routes: readonly Route[] = [
     return { status: 200, body: { scope: scope.scope, settings } };
   }, 'retrieval.write'),
   route('POST', '/api/studio/chat/sessions', () => assistantReply(assistantFixture.create()), 'studio.chat'),
+  route('DELETE', '/api/studio/chat/sessions/{s}', ({ params }) => assistantReply(assistantFixture.end(params['s'] ?? '')), 'studio.chat'),
   route('POST', '/api/studio/chat/sessions/{s}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['s'] ?? '', body)), 'studio.chat'),
   route('GET', '/api/studio/chat/sessions/{s}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['s'] ?? '')), 'studio.chat'),
   route('GET', '/api/studio/chat/sessions/{s}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['s'] ?? '')), 'studio.chat'),

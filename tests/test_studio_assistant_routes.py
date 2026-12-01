@@ -337,3 +337,15 @@ def test_tool_route_denies_when_the_role_lookup_fails(env):
         assert r.status_code == 403
         rows = [e for e in env.chain.rows if e.action == "studio.assistant_tool"]
         assert len(rows) == before + 1 and (rows[-1].decision, rows[-1].reason, rows[-1].subject.user) == ("deny", "refused", "alice")
+
+
+def test_end_closes_only_an_open_session_is_idempotent_and_audited(env):
+    sid = env.session()
+    env.chain.rows.clear()
+    assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"
+    assert [(e.action, e.decision) for e in env.chain.rows] == [("studio.assistant_use", "allow")]  # the policy decision row
+    assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"  # a second close answers the same
+    for status in ("ended_misuse", "ended_caps", "expired"):  # a close never relabels why a session ended
+        s = env.session()
+        env.assistant.set_status(s, status)
+        assert env.call("DELETE", f"/sessions/{s}").json()["status"] == status

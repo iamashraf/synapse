@@ -5,7 +5,7 @@ import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Pa
 import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
-import { isDown, isUnconfigured, useAutoSave, useMessages, useProposals, useSend, useStartChat } from './queries';
+import { isDown, isUnconfigured, useAutoSave, useEndChat, useMessages, useProposals, useSend, useStartChat } from './queries';
 import './builder.css';
 
 /** Admin chat with the builder assistant. Accept only ever stages a draft; activation stays in Tools and Flows. */
@@ -59,6 +59,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
   const tried = useRef(new Set<string>());
   const autoSave = useAutoSave(sid);
   const undo = useSend(sid);
+  const end = useEndChat(sid);
   const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
   const [waiting, setWaiting] = useState(0);
   const onVoice = (on: boolean) => {
@@ -90,7 +91,8 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
     <div className="builder-grid">
       <div className="builder-col">
         <ChatPanel sid={sid} thread={thread} onDown={down} onVoice={onVoice} hold={hold} onWaiting={setWaiting} />
-        <Button onClick={onNew}>{m.newChat}</Button>
+        {/* a failed end still leaves the chat: the studio expires it after 8 idle hours */}
+        <Button loading={end.isPending} onClick={() => { end.mutate(undefined, { onSettled: onNew }); }}>{m.endChat}</Button>
       </div>
       <Panel title={m.proposalsTitle}>
         {voice && <Banner tone="ai" title={m.voice.on} />}

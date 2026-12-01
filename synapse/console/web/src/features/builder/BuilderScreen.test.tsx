@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
-import { resetAssistantFixture, setFixtureAssistantMode } from '@/api/fixtures/assistant';
+import { fixtureChatStatus, resetAssistantFixture, setFixtureAssistantMode } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
@@ -211,6 +211,20 @@ describe('builder chat', () => {
     expect(screen.queryByRole('link', { name: 'Builder chat' })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start chat' })).toBeNull();
+  });
+
+  it('ends the chat on the server and goes back to the empty state', async () => {  // an open chat holds one of three slots
+    await open();
+    await userEvent.click(screen.getByRole('button', { name: 'End chat' }));
+    expect(await screen.findByText('No chat open')).toBeTruthy();
+    expect(fixtureChatStatus()).toBe('closed');
+  });
+
+  it('goes back to the empty state even when the end fails', async () => {
+    await open();
+    setFixtureAssistantMode('down');
+    await userEvent.click(screen.getByRole('button', { name: 'End chat' }));
+    expect(await screen.findByText('No chat open')).toBeTruthy();
   });
 
   it('shows the nav link to an admin', async () => {

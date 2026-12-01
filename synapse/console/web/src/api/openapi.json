@@ -8078,6 +8078,43 @@
         "summary": "Create"
       }
     },
+    "/api/studio/chat/sessions/{s}": {
+      "delete": {
+        "operationId": "close_api_studio_chat_sessions__s__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "s",
+            "required": true,
+            "schema": {
+              "title": "S",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close"
+      }
+    },
     "/api/studio/chat/sessions/{s}/messages": {
       "get": {
         "operationId": "messages_api_studio_chat_sessions__s__messages_get",

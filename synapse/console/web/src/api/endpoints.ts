@@ -79,6 +79,7 @@ export const endpoints = {
     'assistantDraftSubmit', 'POST', '/api/studio/drafts/{kind}/{name}/submit', parseSubmitResult,
   ),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
+  assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/studio/chat/sessions/{s}', parseChatSession),
   assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
     'assistantMessagePost', 'POST', '/api/studio/chat/sessions/{s}/messages', parseMessageAck,
   ),
@@ -213,10 +214,11 @@ export const retrievalRoutes: readonly Route[] = [
 
 /**
  * The builder assistant's admin routes (console gateway studio_api.py, action studio.chat). Not in the slice contract; only features/builder may call them.
- * Not served by the gateway: end chat, reject, status.
+ * Not served by the gateway: reject, status.
  */
 export const assistantRoutes: readonly Route[] = [
   contractRoute('POST', '/api/studio/chat/sessions'),
+  contractRoute('DELETE', '/api/studio/chat/sessions/{s}'),
   contractRoute('POST', '/api/studio/chat/sessions/{s}/messages'),
   contractRoute('GET', '/api/studio/chat/sessions/{s}/messages'),
   contractRoute('GET', '/api/studio/chat/sessions/{s}/proposals'),

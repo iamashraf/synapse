@@ -288,3 +288,21 @@ def test_a_bad_session_id_is_404_without_asking_the_studio(stack):
     assert stack.alice.get(f"{API}/sessions/..%2Fx/messages").status_code == 404
     assert stack.alice.get(f"{API}/sessions/s123/proposals").status_code == 404
     assert stack.seen == []
+
+
+def test_closing_a_chat_frees_a_slot_owner_only_and_audited(stack):  # the studio holds three open chats per admin
+    c = stack.alice
+    sids = [c.post(f"{API}/sessions", headers=c.h).json()["id"] for _ in range(3)]
+    assert c.post(f"{API}/sessions", headers=c.h).status_code == 429
+    stack.app.state.ctx.users.add_user("bob", PW, "admin")
+    bob = stack.login("bob")
+    assert bob.delete(f"{API}/sessions/{sids[0]}", headers=bob.h).status_code == 404  # another admin's chat looks missing
+    stack.seen.clear()
+    assert stack.sam.delete(f"{API}/sessions/{sids[0]}", headers=stack.sam.h).status_code == 403
+    assert stack.seen == []  # a non-admin never reaches the studio
+    assert c.delete(f"{API}/sessions/nope", headers=c.h).status_code == 404
+    stack.audit.rows.clear()
+    r = c.delete(f"{API}/sessions/{sids[0]}", headers=c.h)
+    assert r.status_code == 200 and r.json()["status"] == "closed"
+    assert [(x["action"], x["outcome"]) for x in stack.audit.rows] == [("studio.chat.close", "attempt"), ("studio.chat.close", "ok")]
+    assert c.post(f"{API}/sessions", headers=c.h).status_code == 201

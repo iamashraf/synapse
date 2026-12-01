@@ -112,6 +112,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/agent/wrapup", "desk.handle"),
     ("GET", "/api/agent/calls", "desk.handle"),
     ("POST", "/api/studio/chat/sessions", "studio.chat"),
+    ("DELETE", "/api/studio/chat/sessions/{s}", "studio.chat"),
     ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
     ("GET", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
     ("GET", "/api/studio/chat/sessions/{s}/proposals", "studio.chat"),

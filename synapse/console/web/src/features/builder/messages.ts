@@ -16,7 +16,7 @@ export const messages = {
   starting: 'Starting chat',
   tooManyChats: 'Too many chats are open. Try again in a moment.',
   startFailed: 'Could not start a chat. Try again.',
-  newChat: 'New chat',
+  endChat: 'End chat',
   chatTitle: 'Conversation',
   aiPill: 'AI, can make mistakes',
   logLabel: 'Conversation',

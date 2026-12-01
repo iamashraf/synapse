@@ -3,7 +3,7 @@
 // One continuous narrated take, no cards. Storyboard and limits: demos/edit-a-flow-by-voice/README.md.
 // Needs $DEMO_OUT/voice-builder-flow.json from build-a-flow-by-voice (or DEMO_BUILDER_FLOW). Nothing is published.
 // Leaves: one studio chat (two turns), two saved proposals, the draft at a higher revision with its first body. Live only; DEMO_CONFIRM=1.
-import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { MIXER_INIT, saveCallAudio, builderChat, wavsReady, loadFlow } from './console-voice.mjs';
@@ -20,6 +20,7 @@ test(`${ID} change a flow by voice, then undo it`, async ({ kase }) => {
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
   const { context, page } = await kase.open('admin', { initScript: MIXER_INIT });
+  const chats = chatCloser(context);
   page.setDefaultTimeout(30000);
   const getDraft = async () => { const r = await page.request.get(`${CONSOLE}/api/studio/drafts/flow/${flow}`); expect(r.status(), `the draft of ${flow}`).toBe(200); return r.json(); };
   try {
@@ -72,6 +73,7 @@ test(`${ID} change a flow by voice, then undo it`, async ({ kase }) => {
     await n.say('close');
     await pause(page, 800);
   } finally {
+    await chats.closeAll();
     await saveCallAudio(page, kase.dir, 'call-audio-admin').catch(() => 0);
     writeCueLog(kase.dir, log);
   }

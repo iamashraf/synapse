@@ -8,7 +8,7 @@
 // characters. Nothing is published or promoted. Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_CREDIT_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/builder-chat-drafts-a-block.spec.mjs
 import { writeFileSync } from 'node:fs';
-import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { typeSlow, clearPointer, demoTag } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
@@ -23,13 +23,16 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
   guardConfirm('this spends model credit on the studio assistant and saves a draft in the studio store');
   if (!FIXTURES && process.env.DEMO_CREDIT_CONFIRM !== '1') throw new Error('refused: the assistant spends model credit. Set DEMO_CREDIT_CONFIRM=1.');
   const { context, page, n, csrf } = await openAs(kase, ID, 'admin', '/builder');
+  const chats = chatCloser(context);
   const writes = [];
   const logWrite = (what) => { writes.push({ at: new Date().toISOString(), what }); writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2)); };
   try {
-    if (!FIXTURES) { // off camera: is the assistant up? (a session is opened and left empty)
+    if (!FIXTURES) { // off camera: is the assistant up? (a session is opened, then closed)
       const r = await context.request.post(`${CONSOLE}/api/studio/chat/sessions`, { headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
       expect(r.ok(), `the studio assistant is running and set up (README, prerequisites): status ${r.status()}`).toBe(true);
-      logWrite('opened one empty assistant chat session (availability check)');
+      chats.add((await r.json()).id);
+      await chats.closeAll();
+      logWrite('opened and closed one empty assistant chat session (availability check)');
       await page.reload();
       await demoTag(page);
     }
@@ -86,6 +89,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
     await n.point('no-save', bad, { hold: 1500 });
     await n.point('close', bad.getByText('Not valid'), { hold: 800 });
   } finally {
+    await chats.closeAll();
     n.write();
   }
 });

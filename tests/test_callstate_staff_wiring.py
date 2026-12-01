@@ -482,3 +482,13 @@ def test_every_audit_row_of_a_call_carries_its_trace_id_and_an_untraced_call_has
     assert detail == tids["traced"] != TP_ID and {r["trace_id"] for r in rows} == {detail}
     assert {r["action"] for r in rows} >= {"flow", "handoff", "joined"} and any(r["outcome"] == "hold" for r in rows)
     assert out["plain"][0] is None and {r["trace_id"] for r in out["plain"][1]} == {None}
+
+
+def test_the_live_list_ends_an_idle_chat_on_a_quiet_stack(tmp_path, monkeypatch):
+    """The idle end ran only on a write (a new call, a message): on a quiet stack a dead chat stayed on the live list, which
+    the wall and the demos' 'no live call' preflight read. Reading the list ends it, like the lazy flow expiry."""
+    app, c, clk = build(tmp_path, monkeypatch)
+    cid = c.post("/calls", json={"channel": "chat"}).json()["call_id"]
+    assert [i["id"] for i in c.get("/staff/calls", headers=H).json()["items"]] == [cid]
+    clk.t += 601
+    assert c.get("/staff/calls", headers=H).json()["items"] == []

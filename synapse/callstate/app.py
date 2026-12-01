@@ -3210,6 +3210,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return copy.deepcopy(calls[call_id])
 
     def fresh_all():
+        reap()  # the idle and lapse ends, on a read too: on a quiet stack nothing else would run them
         live = [fresh(cid) for cid in list(calls)]
         with lock:  # the shared connection: a threadpool reader must not interleave with another
             ended = store.load_ended(200)

@@ -27,6 +27,16 @@ def quote_untrusted(text: str, source: str) -> str:
     return f'<untrusted source="{source}">{text}</untrusted>'
 
 
+_CALLER_QUOTE = re.compile(r'<untrusted source="caller_speech">(.*)</untrusted>', re.S)
+
+
+def unquote_caller(text: str) -> str:
+    """A flagged caller turn as people read it (the transcript, the caller's own bubble): the words, still masked, without the
+    quote that is for the model only. Anything else is returned as it is."""
+    m = _CALLER_QUOTE.fullmatch(text)
+    return m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") if m else text
+
+
 # the screen reasons that are an attempt to instruct the model; the rest (hidden characters, blobs, asking for secrets) only lock
 INJECTION_REASONS = frozenset({"override", "role_marker", "skip_verify"})
 

@@ -435,7 +435,7 @@ class SynapseAgent(Agent):
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
         facts = await self._facts(tier)
-        recall = recall_note(record) if record.get("recall") else ""  # the front door reads it here; later agents in their note
+        recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model, for every agent
         # caller data goes after CALLER_SECTION: with caching on only the text before it enters the provider cache
         text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (deps.lines.verification_note(tier), facts, recall)))
         if self.instructions != text:

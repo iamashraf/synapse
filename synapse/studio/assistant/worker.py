@@ -230,7 +230,7 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         if clock() - start >= limits.wall_s:
             return stop("limit", CAP_MESSAGE, "limit")  # out of time during the model call: its tool call is not made
         res = port.call_tool(sid, reply.tool, reply.args)
-        if reply.tool == "say":
+        if reply.tool == "say" and res.code != "propose_first":  # a refused second question goes back to the model
             return TurnResult("said" if res.ok else "ended", calls, tokens)
         calls += 1
         staged = bool(res.ok and res.data and res.data.get("status") == "staged")

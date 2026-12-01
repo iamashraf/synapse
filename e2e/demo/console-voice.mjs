@@ -10,7 +10,11 @@ import { parseRoster } from './roles.mjs';
 
 export { MIXER_INIT, saveCallAudio };
 export const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/builder-wavs`;
-// BD16 writes the flow name the assistant chose; BD17 and BD18 read it (DEMO_BUILDER_FLOW overrides). Spoken "hours line" -> hours_line, usually.
+// The flow name the admin speaks in bd16-create: the same BUILDER_FLOW_WORDS scripts/demo_caller_wavs.sh puts in the WAV, so the
+// spec and the recording cannot drift apart. "hours line" is spoken; the flow is hours_line.
+export const FLOW_WORDS = process.env.BUILDER_FLOW_WORDS ?? 'hours line';
+export const FLOW_NAME = FLOW_WORDS.trim().toLowerCase().replace(/\s+/g, '_');
+// BD16 writes the flow name of its proposal; BD17 and BD18 read it (DEMO_BUILDER_FLOW overrides).
 const FLOW_FILE = `${ARTIFACTS}/voice-builder-flow.json`;
 export const saveFlow = (name) => writeFileSync(FLOW_FILE, JSON.stringify({ name }));
 export function loadFlow() {

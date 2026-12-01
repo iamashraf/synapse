@@ -20,6 +20,7 @@ from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.studio.assistant")
 TICK_S, BACKOFF_S = 1.0, 5.0
+PROMPT_VERSION = "v002.md"
 
 
 def build_studio(env=os.environ) -> Studio:
@@ -62,8 +63,9 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
 
 
 def _prompt() -> str:
-    # shortcut: read v001 directly; the registry has no studio_assistant row until the owner records the seed
-    return render((PROMPTS_ROOT / "studio_assistant" / "v001.md").read_text())
+    # shortcut: read PROMPT_VERSION directly; the registry has no studio_assistant row (its gate composes the spoken
+    # rules of shared.md, which this text assistant does not get), so v001 stays on disk as history. Register once the gate can grade it.
+    return render((PROMPTS_ROOT / "studio_assistant" / PROMPT_VERSION).read_text())
 
 
 if __name__ == "__main__":

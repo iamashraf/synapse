@@ -10,12 +10,12 @@ An admin speaks one request in the builder chat. Local Whisper writes it down, t
 |---|---|---|
 | Voice on | Builder chat, Start voice input, the status "Listening" | G7 |
 | The request | The admin's spoken request as a "You" message in the chat | G7 |
-| The proposal | "Proposed change to hours_line" (the name the assistant chose), its changes, its risk pill | G7 |
+| The proposal | "Proposed change to hours_line" (the name the admin spoke), its changes, its risk pill | G7 |
 | Saved | The card's status "Saved as draft" (voice mode saves each valid proposal) | G7 |
 | Review | Review draft: "Draft hours_line" and the whole draft body | G7 |
 | Test | Workflows `/workflows/flow/<name>`: Test draft, "No problems found.", "No versions yet" | G9 |
 
-The spec checks every narrated claim before its line: the transcript holds "hours", the proposal is a new flow (no base revision, a name that did not exist) with no issues, the card says "Saved as draft", the draft body names the flow, Test draft finds no problems, and no version exists.
+The spec checks every narrated claim before its line: the transcript holds the spoken flow name, the proposal is that new flow (no base revision, the name the admin spoke, which did not exist) with no issues, the card says "Saved as draft", the draft body names the flow, Test draft finds no problems, and no version exists.
 
 ## What it does not show
 
@@ -40,7 +40,7 @@ The spec checks every narrated claim before its line: the transcript holds "hour
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| A studio flow draft (name from the proposal, usually `hours_line`) | For good (the studio keeps it) | None needed. It is never published here and no line uses it |
+| A studio flow draft (`hours_line`, the name the admin spoke) | For good (the studio keeps it) | None needed. It is never published here and no line uses it |
 | One builder chat, one proposal, about 40k model tokens on `demo-admin-sup` | For good | None |
 | `$DEMO_OUT/voice-builder-flow.json` (the flow name) | Until deleted | Read by the next two demos |
 
@@ -60,7 +60,7 @@ python3 scripts/check_demo_assets.py
 
 From a worktree, set `DEMO_CALLERS` (the WAV maker checks the file exists) and `DEMO_ROSTER` to the main checkout's files. There is no fixture run.
 
-Retake: the studio keeps every flow, so a retake needs a new name. Make the WAVs with `BUILDER_FLOW_WORDS="opening hours line"` and run the spec with `DEMO_BUILDER_FLOW=opening_hours_line`. The spec refuses before any spend if that name exists.
+Retake: the studio keeps every flow, so a retake needs a new name. Export `BUILDER_FLOW_WORDS="opening hours line"` for both the WAVs and the spec: the spec expects the flow the WAV names (`opening_hours_line`) and refuses before any spend if it exists.
 
 ## Demo data
 

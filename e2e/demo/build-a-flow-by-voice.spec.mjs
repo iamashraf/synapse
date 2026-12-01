@@ -7,15 +7,16 @@
 import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
-import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow } from './console-voice.mjs';
+import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow, FLOW_WORDS, FLOW_NAME } from './console-voice.mjs';
 
 const ID = 'build-a-flow-by-voice';
 const SEAT = 'demo-admin-sup'; // admin (studio.chat, studio.draft)
-const EXPECT = process.env.DEMO_BUILDER_FLOW ?? 'hours_line'; // what the spoken "hours line" usually becomes; refused before any spend if it exists
+const EXPECT = FLOW_NAME; // the request names the flow (BUILDER_FLOW_WORDS, the WAV's words); refused before any spend if it exists
 
 test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
   test.setTimeout(12 * 60 * 1000);
   if (FIXTURES) throw new Error('refused: the builder chat, Whisper and the studio are live only; this demo has no fixture path.');
+  if ((process.env.DEMO_BUILDER_FLOW ?? EXPECT) !== EXPECT) throw new Error(`refused: DEMO_BUILDER_FLOW is not ${EXPECT}, the flow the WAV names (BUILDER_FLOW_WORDS). Set both from the same words.`);
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this spends model credit (one builder turn) and leaves a flow draft in the studio. Set DEMO_CONFIRM=1.');
   wavsReady(['bd16-create']);
   const lines = loadLines(ID);
@@ -40,7 +41,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     await n.point('listening', b.voice, { hold: 800, pad: 4 });
 
     const heard = await b.speak('bd16-create');
-    await expect(heard, 'Whisper heard the flow request').toContainText(/hours/i);
+    await expect(heard, 'Whisper heard the flow name').toContainText(new RegExp(FLOW_WORDS.trim().split(/\s+/).join('[\\s_-]*'), 'i'));
     await n.point('heard', heard, { hold: 800, pad: 4 });
     await n.point('working', b.job, { hold: 600, pad: 4 });
     await n.say('rules');
@@ -51,6 +52,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     const p = items.filter((x) => x.kind === 'flow').at(-1);
     expect(p, 'the assistant proposed a flow').toBeTruthy();
     expect(before.has(p.name), `the proposal is a new flow, not an edit of ${p.name}`).toBe(false);
+    expect(p.name, 'the proposal uses the name the admin spoke').toBe(EXPECT);
     expect(p.base_rev, 'a new flow has no base revision').toBeNull();
     expect(p.issues, 'the proposal has no problems').toEqual([]);
     saveFlow(p.name);

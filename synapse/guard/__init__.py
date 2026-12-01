@@ -164,7 +164,7 @@ _DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires
 _BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:(?>(?:(?!{_MARK})[^\w]|_)+)(?:and\s+)?{_CUED_ITEM})*")  # any separator run, as _SEP
-_DETERMINER = re.compile(r"(?i)(?<![a-z])(?:no|any|some|every|each|this|that|which|the|another)\s+$")
+_DETERMINER = re.compile(r"(?i)(?<![a-z])(?:no|any|some|every|each|this|that|which|another)\s+$")
 
 
 def _pronoun_one(m) -> bool:

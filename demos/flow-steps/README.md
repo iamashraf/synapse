@@ -8,9 +8,9 @@ The admin walks a lost-card flow in the editor: an AI step with the knowledge se
 
 | Chapter | Seat | On screen | Function ids |
 |---|---|---|---|
-| 1 The steps | Admin | The canvas of `bd05_steps`; the AI step's Tools checklist with the knowledge search; the confirm step's Action `request_freeze`; its yes edge to the action; the action `freeze_card` | G2, FE15, CU12 |
-| 2 The guard | Admin | A timeout edge moved to the action; the live check's issue "changes state and is reachable without a confirmed yes"; Save off; Undo; "No problems" | G2, FE15 |
-| 3 The gate | Admin | The hand-to-a-person step with queue general; Publish; the gate's "Every route can be walked" passed | G2, G4 |
+| 1 The steps | Admin | The canvas of `bd05_steps`; the AI step's Tools checklist with the knowledge search; the confirm step's Action `request_freeze`; its yes edge to the action; the action `freeze_card` | AG3, G2 |
+| 2 The guard | Admin | A timeout edge moved to the action; the live check's issue "changes state and is reachable without a confirmed yes"; Save off; Undo; "No problems" | AG3, G2 |
+| 3 The gate | Admin | The hand-to-a-person step with queue general; Publish; the gate's "Every route can be walked" passed | AG3, G4 |
 
 The spec asserts each claim before its line: the Tools group and its knowledge entry, the confirm's action value, the yes connection, the refusal text with Save off (aria-disabled), a clean check after Undo, the queue value, and the gate's checks (no "Failed", the walk passed, and the flow's active version is the seeded one).
 

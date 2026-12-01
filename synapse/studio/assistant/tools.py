@@ -97,7 +97,7 @@ ACTION_OF: Mapping[str, str | None] = {
 
 _DOC = {
     "catalogue.read": ("Read the tools, limits and guardrail floor you may build with, the names of every block, and the flow "
-                       "agents, lines and an example flow. It is read for you at the start of each turn."),
+                       "agents, lines, step types and an example flow. It is read for you at the start of each turn."),
     "blocks.read": "Read the active blocks of one kind and your own drafts.",
     "flows.read": "Read a flow as a graph with its validator issues.",
     "bindings.read": "Read the lines, numbers and exposure.",
@@ -250,6 +250,21 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
     "bye": {"type": "end"}}}
 
 
+def _step_types() -> dict:
+    """Every flow step type with its required and optional fields, read from the flow model (escalate hands over to a person)."""
+    from typing import get_args
+    from synapse.flow.model import Step
+    out = {}
+    for cls in get_args(get_args(Step)[0]):
+        fields = {n: f for n, f in cls.model_fields.items() if n != "type"}
+        out[get_args(cls.model_fields["type"].annotation)[0]] = {
+            "required": [n for n, f in fields.items() if f.is_required()], "optional": [n for n, f in fields.items() if not f.is_required()]}
+    return out
+
+
+STEP_TYPES = _step_types()
+
+
 def _index(ctx: ToolContext) -> dict:
     """Every kind's block names (active version, or the session admin's own draft rev); no bodies, so it stays small."""
     out: dict[str, list] = {k: [] for k in KINDS}
@@ -265,7 +280,7 @@ def _flow_context(ctx: ToolContext) -> dict:
     fc = ctx.studio.activeset().to_flow_catalogue()
     agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents  # the names flow validate accepts
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
-            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE}
+            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "step_types": STEP_TYPES}
 
 
 def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:

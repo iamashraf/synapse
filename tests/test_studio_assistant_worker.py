@@ -16,7 +16,7 @@ from synapse.studio.activeset import builtin_activeset
 from synapse.studio.assistant import tools, worker
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
+from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_DRAFT_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
                                              Job, LocalPort, ModelReply, run_turn)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
@@ -232,6 +232,14 @@ def test_a_second_question_before_any_proposal_is_refused_so_the_model_proposes(
     sent = m.inputs[1][1][-1]["content"][0]  # the refusal went back to the model as the say call's result
     assert sent["type"] == "tool_result" and json.loads(sent["content"]) == {"error": "propose_first"}
     assert env.status() == "open"  # a refused question is not misuse
+
+
+def test_a_model_that_keeps_asking_is_nudged_once_then_code_ends_the_turn_and_the_chat_stays_open(env):
+    env.turn(Model([ask_q()]), env.ask())
+    m = Model([lambda n: ask_q("Again?")])
+    r = env.turn(m, env.ask("not sure"))
+    assert r.status == "said" and len(m.inputs) == 2 and env.status() == "open"
+    assert env.says()[-1] == {"say": NO_DRAFT_MESSAGE, "code": "propose_first"}
 
 
 def test_a_staged_proposal_closes_the_question_and_plain_messages_are_never_refused(env):

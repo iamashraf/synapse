@@ -26,6 +26,7 @@ JOB_KIND = "assistant_turn"
 ALLOWED_MODELS = ASSISTANT_MODELS
 CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by hand."
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
+NO_DRAFT_MESSAGE = "I could not draft this yet. Tell me what you want changed, or edit it by hand."
 NO_KEY_MESSAGE = "The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed."
 
 
@@ -187,7 +188,7 @@ def _timed(fn, timeout: float):
 
 def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
           prompt: str) -> TurnResult:
-    sid, start, calls, tokens = job.session, clock(), 0, 0
+    sid, start, calls, tokens, nudged = job.session, clock(), 0, 0, False
     s = port.session(sid)
     if s is None or s.status != "open":
         return TurnResult("ended", 0, 0)
@@ -230,7 +231,11 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         if clock() - start >= limits.wall_s:
             return stop("limit", CAP_MESSAGE, "limit")  # out of time during the model call: its tool call is not made
         res = port.call_tool(sid, reply.tool, reply.args)
-        if reply.tool == "say" and res.code != "propose_first":  # a refused second question goes back to the model
+        if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
+            if nudged:
+                return stop("said", NO_DRAFT_MESSAGE, "propose_first")
+            nudged = True
+        elif reply.tool == "say":
             return TurnResult("said" if res.ok else "ended", calls, tokens)
         calls += 1
         staged = bool(res.ok and res.data and res.data.get("status") == "staged")

@@ -81,7 +81,7 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     return before;
   };
   const reply = async (before) => {
-    await expect(bots, 'the assistant replies').toHaveCount(before + 1, { timeout: 120000 });
+    await expect.poll(() => bots.count(), { message: 'the assistant replies', timeout: 120000 }).toBeGreaterThan(before); // a reply may come as two bubbles (a hand-off line, then the answer)
     await expect(typing).toHaveCount(0, { timeout: 120000 });
     await pause(c, 800);
   };

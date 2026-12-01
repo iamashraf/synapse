@@ -68,6 +68,7 @@ export function terminalDemo(cfg) {
     }
     const shots = dry ? Object.fromEntries(Object.entries(cfg.cmds).map(([k, cmd]) => [k, { cmd, out: '(dry run: not run)' }])) : await cfg.run(sh);
     for (const k of Object.keys(shots)) shots[k] = { ...shots[k], out: tidy(shots[k].out ?? '') };
+    for (const ch of cfg.chapters) for (const sc of ch.screens) if (!shots[sc.shot]) throw new Error(`screen "${sc.shot}" has no shot: add it to cmds and to what run() returns`);
     writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2)); // what the screens show, for the README and a review
 
     const lines = loadLines(cfg.id);

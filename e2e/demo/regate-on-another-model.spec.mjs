@@ -26,7 +26,7 @@ terminalDemo({
   name: 'the active prompt graded again on a new model',
   confirm: true,
   refuse: 'this runs local models for several minutes and may write prompts/registry.json in DEMO_GATE_REPO.',
-  cmds: CMD,
+  cmds: { ...CMD, status2: CMD.status },
   run: (sh) => {
     if (!FLAG('DEMO_HELD_OUT') || !FLAG('DEMO_RED_TEAM')) throw new Error('refused: set DEMO_HELD_OUT and DEMO_RED_TEAM to pass or fail, as recorded for the new model (README). They are never defaulted.');
     const at = gateWorktree(GATE);

@@ -18,7 +18,7 @@ terminalDemo({
   name: 'retrieval variants compared, then the held-out thresholds',
   confirm: true,
   refuse: 'this runs the held-out questions, which are read once per clean commit.',
-  cmds: CMD,
+  cmds: { ...CMD, held: CMD.heldout },
   run: (sh) => {
     expect(sh('git status --short').out.trim(), 'DEMO_REPO is a clean checkout (the held-out read refuses otherwise)').toBe('');
     const thresholds = sh(CMD.thresholds, { timeout: 60000 });

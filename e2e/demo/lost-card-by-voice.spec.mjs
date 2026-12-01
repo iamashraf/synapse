@@ -146,7 +146,9 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       }, [b64, Date.now() - 300]);
       expect(early, 'the read-back started').not.toBeNull();
       console.log(`early yes ${early.start - early.rose} to ${early.end - early.rose} ms after the read-back began; assistant still speaking at its end: ${early.talking}`);
-      expect(early.talking, 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe(true);
+      // the read-back pauses between its sentences: the yes may end in a pause, so the read-back must also go on speaking after it
+      const resumed = early.talking || await page.evaluate((end) => new Promise((res) => { const t0 = Date.now(); const id = setInterval(() => { if (window.__mix.lastLoud > end) { clearInterval(id); res(true); } else if (Date.now() - t0 > 2500) { clearInterval(id); res(false); } }, 50); }), early.end);
+      expect(resumed, 'the early yes came inside the read-back (it went on speaking after it; otherwise it proves nothing)').toBe(true);
       await page.waitForFunction(() => window.__mix.quietMs() >= 1200, null, { timeout: 30000, polling: 100 });
       const rbEnd = Date.now() - 1200; // the read-back ended when the quiet began
       await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now

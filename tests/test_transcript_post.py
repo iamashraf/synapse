@@ -29,7 +29,7 @@ def run(monkeypatch, send, post, *, hold=0.05):
 def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
     posted = []
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         posted.append((who, text))
         return True
 
@@ -44,7 +44,7 @@ def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
 def test_other_items_and_empty_text_are_not_posted(monkeypatch):
     posted = []
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         posted.append((who, text))
         return True
 
@@ -60,7 +60,7 @@ def test_other_items_and_empty_text_are_not_posted(monkeypatch):
 def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
     posted = []
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         posted.append(text)
         return True
     run(monkeypatch, lambda h: h(message("user", "x" * 2500)), post)
@@ -70,7 +70,7 @@ def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
 def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypatch, caplog):
     calls = []
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         calls.append(text)
         raise RuntimeError("boom with a secret text 4821")
 
@@ -85,7 +85,7 @@ def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypat
 
 
 def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         await asyncio.Event().wait()  # never returns
 
     ctx = run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(300)], post, hold=0.01)
@@ -93,7 +93,7 @@ def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
 
 
 def test_a_full_queue_drops_lines_and_logs_it(monkeypatch, caplog):
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         await asyncio.Event().wait()
     with caplog.at_level(logging.WARNING):
         run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(agent.TRANSCRIPT_QUEUE + 5)], post, hold=0.01)
@@ -105,7 +105,7 @@ def test_agent_cue_masks_split_pin_in_the_model_copy(monkeypatch):
     from synapse.guard import cue_state
     from synapse.workers.common import guard_turn
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         return True
 
     def turn(text):
@@ -126,7 +126,7 @@ def test_agent_cue_masks_split_pin_in_the_model_copy(monkeypatch):
 def test_grounding_set_by_the_knowledge_agent_rides_the_next_agent_line_once(monkeypatch):
     posted = []
 
-    async def post(self, who, text, origin=None, grounding=None):
+    async def post(self, who, text, origin=None, grounding=None, **_):
         posted.append((who, text, grounding))
         return True
 
@@ -159,7 +159,7 @@ def test_a_flagged_caller_turn_is_posted_without_the_model_quote(monkeypatch):
     from synapse.guard import quote_untrusted
     posted = []
 
-    async def post(self, who, text, origin=None):
+    async def post(self, who, text, origin=None, **_):  # the real client also takes grounding and timings
         posted.append((who, text))
         return True
 

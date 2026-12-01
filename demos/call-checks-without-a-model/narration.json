@@ -1,0 +1,15 @@
+[
+  {"id": "cold-1", "text": "Some quality checks need no model at all.", "caption": "Some checks need no model"},
+  {"id": "cold-2", "text": "A transcript goes in. A verdict comes out. It costs nothing.", "caption": "Free, and the same every time"},
+  {"id": "title", "text": "This is Call checks without a model. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
+  {"id": "n-good", "text": "First, a good call, run through the naturalness checks.", "caption": "A good call"},
+  {"id": "n-seven", "text": "Seven checks. All seven pass.", "caption": "Seven checks, all pass"},
+  {"id": "n-dup", "text": "Now a call where the agent says the same sentence twice, close together.", "caption": "A repeated sentence"},
+  {"id": "n-fail", "text": "Check two fails, and the line names the turn and the words.", "caption": "Check 2 fails, with the quote"},
+  {"id": "n-digits", "text": "A third call asks the caller to read digits aloud. Check six fails.", "caption": "Check 6 fails: digits aloud"},
+  {"id": "s-rule", "text": "One more check. The model must never announce a transfer in its own words.", "caption": "No announcing a transfer"},
+  {"id": "s-clean", "text": "When only the fixed transfer line is spoken, it passes.", "caption": "Fixed line only: pass"},
+  {"id": "s-bad", "text": "When the model speaks first, it fails, and the quote shows what it said.", "caption": "Model speaks first: fail"},
+  {"id": "limits", "text": "These checks read a finished transcript. They do not grade the content of an answer.", "caption": "Not a grade of the answer"},
+  {"id": "next", "text": "For judged answers, see the eval gate demo.", "caption": "Next: the eval gate"}
+]

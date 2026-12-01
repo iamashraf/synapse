@@ -9,7 +9,7 @@ import pytest
 from fake_llm import call, calls, say
 from session_harness import lost_card_harness
 
-from livekit.agents import AgentTask, StopResponse, UserInputTranscribedEvent, llm
+from livekit.agents import AgentTask, StopResponse, UserInputTranscribedEvent, UserStateChangedEvent, llm
 from synapse.callstate import app as callstate_app
 from synapse.workers import confirm, lines
 from synapse.workers.common import safe_tool_result, save_call_memory
@@ -626,6 +626,34 @@ def test_speech_that_never_settles_freezes_nothing(tmp_path, monkeypatch):
     task = h.session.current_agent
     hear_while(h, task, "Yes.", lambda: speaking(h, True))  # still talking when the wait runs out
     assert h.card() == "active" and not task.done() and lines.FREEZE_ASK_AGAIN in h.assistant_texts()
+
+
+def started_speaking(h, at: float) -> None:
+    async def go():
+        h.session.emit("user_state_changed", UserStateChangedEvent(old_state="listening", new_state="speaking", created_at=at))
+    h.runner.run(go())
+
+
+def test_a_yes_after_an_early_yes_over_the_readback_counts(tmp_path):
+    """The early yes over the read-back is dropped: its audio reached the speech-to-text as silence, so nothing was
+    committed, but the detector keeps its start as the next turn's start. The later yes, speech that began after the
+    read-back, still counts (the lost-card-by-voice demo: 'Yes, freeze it.' was dropped and the freeze lapsed)."""
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+    started_speaking(h, task._heard_from - 10.0)  # the early yes
+    started_speaking(h, task._heard_from + 5.0)  # the later yes
+    hear(h, task, "Yes, freeze it.", task._heard_from - 10.0)
+    assert h.card() == "frozen" and task.done()
+
+
+def test_speech_that_began_over_the_readback_and_ran_on_is_still_not_an_answer(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+    started_speaking(h, task._heard_from - 1.0)  # one stretch of speech, begun over the read-back
+    hear(h, task, "yes", task._heard_from - 1.0)
+    assert h.card() == "active" and not task.done()
 
 
 def test_the_confirmations_own_turn_handling_is_in_force_only_during_it(tmp_path):

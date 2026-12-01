@@ -56,10 +56,13 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         self._asked_again = False
         self._heard: list[tuple[bool, str]] = []  # (is_final, text) of every transcript the session reported
         self._last_activity = 0.0  # loop time of the last transcript or change of the caller's speaking state
+        self._spoke_at: float | None = None  # wall clock when the caller last started speaking
 
     def _on_activity(self, ev) -> None:
         if hasattr(ev, "transcript"):
             self._heard.append((ev.is_final, (ev.transcript or "").strip()))
+        elif getattr(ev, "new_state", None) == "speaking":
+            self._spoke_at = ev.created_at
         self._last_activity = asyncio.get_running_loop().time()
 
     async def _caller_resumed(self, base: int) -> tuple[bool, str] | None:
@@ -106,9 +109,11 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         # a turn heard before the question finished, or one that began while it was playing, is not an answer to it.
         # The detector backdates a turn's start by its prefix padding, so a yes that began as the question ended is
         # allowed that much before it (VAD_PREFIX_PADDING, which also configures the detector); audio during the
-        # question itself was discarded by the framework.
+        # question itself was discarded by the framework. That discarded speech still sets the detector's turn start, which
+        # nothing commits or clears, so a later turn can carry it: speech that started again after the question is an answer.
         if self.done() or self._answered or self._heard_from is None \
-                or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING):
+                or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING
+                    and (self._spoke_at is None or self._spoke_at < self._heard_from)):
             raise StopResponse()
         self._answered = True
         try:

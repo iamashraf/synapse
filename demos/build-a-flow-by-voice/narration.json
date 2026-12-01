@@ -1,0 +1,17 @@
+[
+  {"id": "open", "text": "An admin builds a new phone flow just by speaking to the builder. Nothing goes live from this chat.", "caption": "Build a flow by voice"},
+  {"id": "data", "text": "The bank and its customers are made up, and the admin's voice is synthetic.", "caption": "Demo data. Synthetic voice"},
+  {"id": "voice-on", "text": "The admin opens a builder chat and turns on voice input.", "caption": "Voice input on"},
+  {"id": "listening", "text": "Speech becomes text on this server, with a local Whisper model. No audio leaves the machine.", "caption": "Local speech to text"},
+  {"id": "heard", "text": "The request lands in the chat as text, exactly as it was heard.", "caption": "What was heard"},
+  {"id": "working", "text": "The assistant is working. It reads the blocks that already exist before it drafts anything.", "caption": "The assistant is working"},
+  {"id": "rules", "text": "It can only propose. Saving, testing and publishing stay with people, and code decides what each step allows.", "caption": "It can only propose"},
+  {"id": "proposal", "text": "Here is the proposal: a complete new flow. Code checks it and rates its risk, not the model.", "caption": "A proposed flow"},
+  {"id": "saved", "text": "With voice on, a valid proposal is saved straight into a draft. A draft reaches no caller.", "caption": "Saved as draft"},
+  {"id": "review", "text": "Review draft opens what was saved.", "caption": "Review the draft"},
+  {"id": "whole", "text": "This is the whole flow, as stored.", "caption": "The whole draft"},
+  {"id": "workflows", "text": "Workflows is where a draft is tested, published and promoted.", "caption": "Workflows"},
+  {"id": "test", "text": "Test draft runs the code checks and walks every path through the flow.", "caption": "Test draft"},
+  {"id": "tested", "text": "No problems found.", "caption": "No problems found"},
+  {"id": "close", "text": "From one spoken request to a checked draft. Nothing is published, and no caller is affected.", "caption": "Build a flow by voice"}
+]

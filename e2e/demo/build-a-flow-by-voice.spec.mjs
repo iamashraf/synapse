@@ -1,0 +1,85 @@
+// Demo build-a-flow-by-voice (BD16): one admin seat. The admin speaks one request in the builder chat; local Whisper writes it down,
+// the assistant proposes a whole new flow, voice mode saves it into a draft, and Workflows' Test draft runs the code checks on it.
+// Nothing is published. One continuous narrated take, no cards. Storyboard and limits: demos/build-a-flow-by-voice/README.md.
+// The admin's voice is a Kokoro WAV played as the microphone (console-voice.mjs); it is recorded into call-audio-admin.webm for the mux.
+// Writes $DEMO_OUT/voice-builder-flow.json (the flow name the assistant chose) for edit-a-flow-by-voice and republish-a-flow-by-voice.
+// Leaves: one studio chat (about 40k model tokens), one proposal, one flow draft. Live only; refuses without DEMO_CONFIRM=1.
+import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
+import { narrator, loadLines, writeCueLog } from './narrate.mjs';
+import { pause, demoTag, clearPointer } from './ui.mjs';
+import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow } from './console-voice.mjs';
+
+const ID = 'build-a-flow-by-voice';
+const SEAT = 'demo-admin-sup'; // admin (studio.chat, studio.draft)
+const EXPECT = process.env.DEMO_BUILDER_FLOW ?? 'hours_line'; // what the spoken "hours line" usually becomes; refused before any spend if it exists
+
+test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
+  test.setTimeout(12 * 60 * 1000);
+  if (FIXTURES) throw new Error('refused: the builder chat, Whisper and the studio are live only; this demo has no fixture path.');
+  if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this spends model credit (one builder turn) and leaves a flow draft in the studio. Set DEMO_CONFIRM=1.');
+  wavsReady(['bd16-create']);
+  const lines = loadLines(ID);
+  const log = { marker: 0, cues: [] };
+  const { context, page } = await kase.open('admin', { initScript: MIXER_INIT });
+  page.setDefaultTimeout(30000);
+  try {
+    await signIn(context, SEAT);
+    const blocks = (await (await page.request.get(`${CONSOLE}/api/studio/blocks`)).json()).items;
+    const before = new Set(blocks.filter((x) => x.kind === 'flow').map((x) => x.name));
+    if (before.has(EXPECT)) throw new Error(`refused: the studio already has a flow ${EXPECT} (an earlier take). Retake with a new name: BUILDER_FLOW_WORDS for the WAVs and DEMO_BUILDER_FLOW here (README, Retake). Nothing was spent.`);
+    const b = builderChat(page);
+    await b.open();
+    await demoTag(page);
+
+    const n = narrator(kase, lines, { page, dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
+    await n.marker();
+    await n.say('open');
+    await n.say('data');
+    await n.show('voice-on', b.mic, async () => { await clearPointer(page); await b.voiceOn(); }, { actAt: 2200, hold: 600 });
+    await n.point('listening', b.voice, { hold: 800, pad: 4 });
+
+    const heard = await b.speak('bd16-create');
+    await expect(heard, 'Whisper heard the flow request').toContainText(/hours/i);
+    await n.point('heard', heard, { hold: 800, pad: 4 });
+    await n.point('working', b.job, { hold: 600, pad: 4 });
+    await n.say('rules');
+    await b.answered();
+
+    // the assistant's proposal: a new flow (no base revision), valid, then saved by voice mode
+    const items = await b.proposalItems();
+    const p = items.filter((x) => x.kind === 'flow').at(-1);
+    expect(p, 'the assistant proposed a flow').toBeTruthy();
+    expect(before.has(p.name), `the proposal is a new flow, not an edit of ${p.name}`).toBe(false);
+    expect(p.base_rev, 'a new flow has no base revision').toBeNull();
+    expect(p.issues, 'the proposal has no problems').toEqual([]);
+    saveFlow(p.name);
+    console.log(`flow: ${p.name}`);
+    const card = b.proposal(p.name);
+    await n.point('proposal', card, { hold: 1500, pad: 4 });
+    await expect(card, 'voice mode saved the proposal').toContainText('Saved as draft', { timeout: 30000 });
+    await n.point('saved', card.getByText('Saved as draft').first(), { hold: 1200, pad: 6 });
+
+    const review = card.getByRole('button', { name: 'Review draft' });
+    await n.show('review', review, async () => { await clearPointer(page); await review.click(); }, { actAt: 1500, hold: 600 });
+    const draft = page.getByRole('region', { name: `Draft ${p.name}` });
+    await expect(draft.getByLabel('The whole draft'), 'the whole draft is shown').toContainText(p.name);
+    await n.point('whole', draft, { hold: 1800, pad: 4 });
+
+    // Workflows: Test draft runs the code checks and the flow walk (the assistant's own sandbox tool is not wired in this build)
+    const w = workflow(page, p.name);
+    const open = card.getByRole('link', { name: 'Open in Workflows' }).first();
+    await n.show('workflows', open, async () => { await clearPointer(page); await open.click(); }, { actAt: 1800, hold: 600 }); // a router link: no reload, the mixer keeps recording
+    await expect(page.getByRole('heading', { level: 1 }), 'the flow page').toContainText(p.name);
+    const testBtn = page.getByRole('button', { name: 'Test draft' });
+    await n.show('test', testBtn, async () => { await clearPointer(page); await testBtn.click(); }, { actAt: 2000, hold: 600 });
+    const result = page.getByText('No problems found.');
+    await expect(result, 'Test draft found no problems').toBeVisible({ timeout: 30000 });
+    await n.point('tested', result, { hold: 1200, pad: 6 });
+    await expect(page.getByText(/^No versions yet/), 'nothing is published').toBeVisible();
+    await n.say('close');
+    await pause(page, 800);
+  } finally {
+    await saveCallAudio(page, kase.dir, 'call-audio-admin').catch(() => 0);
+    writeCueLog(kase.dir, log);
+  }
+});

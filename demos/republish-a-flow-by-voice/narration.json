@@ -1,0 +1,19 @@
+[
+  {"id": "open", "text": "The flow built by voice goes live. Then a spoken change becomes a new version, and the admin rolls it back.", "caption": "Republish a flow by voice"},
+  {"id": "data", "text": "The bank and its customers are made up, and the admin's voice is synthetic. No phone line points at this flow.", "caption": "Demo data. No line bound"},
+  {"id": "publish", "text": "Test draft runs the checks, then Publish makes version one. A version can never change.", "caption": "Test, then publish"},
+  {"id": "v1", "text": "Version one is a candidate. It is not live yet.", "caption": "v1, a candidate"},
+  {"id": "gate", "text": "The gate runs the code checks against the whole studio. It passes, and version one goes to test.", "caption": "Gate, then test"},
+  {"id": "live", "text": "Promote to live asks for the admin's password first. It is typed, never spoken, by design.", "caption": "Password before live"},
+  {"id": "v1-live", "text": "Version one is live in the studio.", "caption": "v1 is live"},
+  {"id": "to-builder", "text": "Back in the builder, with voice on, the admin asks for a change.", "caption": "A spoken change"},
+  {"id": "working", "text": "The assistant reads the saved draft, then proposes the change.", "caption": "The assistant is working"},
+  {"id": "saved", "text": "Voice mode saves the proposal into the draft. Live has not changed.", "caption": "Saved as draft"},
+  {"id": "v2", "text": "The same path again: test, publish version two, gate, then test.", "caption": "v2: test, publish, gate"},
+  {"id": "v2-live", "text": "Going live needs the password again. Each promotion is checked on its own.", "caption": "Password again"},
+  {"id": "retired", "text": "Version two is live, and version one is retired.", "caption": "v1 retired"},
+  {"id": "rollback", "text": "To go back, the admin rolls back to version one. That is a click, not a voice command.", "caption": "Roll back by click"},
+  {"id": "v3", "text": "A rollback makes version three, a copy of version one. It takes the same gate, test, and password to go live.", "caption": "v3, a copy of v1"},
+  {"id": "v3-live", "text": "Version three is live, and version two is retired.", "caption": "v3 is live"},
+  {"id": "close", "text": "Voice describes the change. People test it, gate it, and approve going live with a password.", "caption": "Republish a flow by voice"}
+]

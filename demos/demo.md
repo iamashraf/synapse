@@ -133,10 +133,10 @@ All rows need a supervisor login.
 | D5 Team | Presence counts per team | Change an agent's status | `/team` | [supervisor-shift](supervisor-shift/GUIDE.md) | `features/team/` |
 | D6 Queue | Waiting calls, ready agents, counts | Queue a chat while nobody is Ready | `/queue` | [supervisor-shift](supervisor-shift/GUIDE.md) | `features/queue/` |
 | D7 Alerts | "Long wait" past the queue's target | Wait, then Open call | `/alerts` | [supervisor-shift](supervisor-shift/GUIDE.md) | `callstate/staff_monitor.py` |
-| D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | [supervisor-shift](supervisor-shift/GUIDE.md) | `features/quality/` |
+| D8 Quality score | A person scores five items; no AI verdict | Score an unreviewed call (permanent: dry-run first) | `/quality` | [supervisor-shift](supervisor-shift/GUIDE.md), [no-scoring-your-own-call](no-scoring-your-own-call/GUIDE.md) | `features/quality/` |
 | D9 Customer locks | Lift a PIN or birth-date lock | Type the id twice, Unlock | `/customers/locks` | None yet | `features/customers/`, ADR 0081 |
 | D10 LLM cost | Cost per call and per role (not per agent) | Open the page | `/cost` | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | `features/cost/`, ADR 0057 |
-| D11 Routing mode | Switch call routing after a confirm (`routing.mode`: supervisor or admin; Settings is in both navs) | Settings, Call routing, switch and back | `/settings` | None yet | `features/settings/RoutingPanel.tsx` |
+| D11 Routing mode | Switch call routing after a confirm (`routing.mode`: supervisor or admin; Settings is in both navs) | Settings, Call routing, switch and back | `/settings` | [switch-call-routing](switch-call-routing/GUIDE.md) | `features/settings/RoutingPanel.tsx` |
 
 ### E. Knowledge
 
@@ -230,6 +230,10 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [decline-an-offer](decline-an-offer/GUIDE.md) | One agent declines an offer; the next lets it run out and is set Away | Two desks, customer | tbd |
 | [after-hours](after-hours/GUIDE.md) | Outside queue hours the customer is told the team is not available (needs an owner step) | Customer, desk | tbd |
 | [my-calls](my-calls/GUIDE.md) | An agent sees only the calls they handled, newest first | Desk | tbd |
+| [talk-like-a-person](talk-like-a-person/GUIDE.md) | A caller pauses, talks over an answer, asks two things, changes topic; the call page marks the cut answer | Customer, supervisor | About 2.5 min |
+| [one-unscripted-call](one-unscripted-call/GUIDE.md) | One live call nobody scripted, real microphone, no cuts inside the call (protocol, no spec) | Caller, supervisor | tbd |
+| [no-scoring-your-own-call](no-scoring-your-own-call/GUIDE.md) | A supervisor cannot score a call they handled: the score panel is read only | Supervisor | About 45 s |
+| [switch-call-routing](switch-call-routing/GUIDE.md) | Routing changes only after a confirm, then is switched back | Supervisor | About 1 min |
 | [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code; [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) shows what main does today) | Supervisor, Langfuse | About 1:15 |
 | [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) | A calm chat raises no alert; an upset chat raises "Needs attention" while live and stays live; afterwards no signals are shown (needs the observer service running) | Supervisor | About 3 min |
 

@@ -1,0 +1,9 @@
+[
+  {"id": "title", "text": "This is the Changes view of a flow. It compares any two versions.", "caption": "Compare two versions"},
+  {"id": "open", "text": "We open the newest version, and switch to Changes.", "caption": "Open the Changes view"},
+  {"id": "latest", "text": "It starts against the version before. One step changed.", "caption": "Against the previous version"},
+  {"id": "pick", "text": "Now we compare with the first version instead.", "caption": "Compare with the first version"},
+  {"id": "result", "text": "A step was added, a step changed, and two connections moved.", "caption": "What changed, in numbers"},
+  {"id": "card", "text": "Each change is a card. Click one to find that step on the canvas.", "caption": "Find it on the canvas"},
+  {"id": "close", "text": "Comparing changes nothing. No version was saved or published.", "caption": "Nothing was changed"}
+]

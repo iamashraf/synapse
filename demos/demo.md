@@ -157,10 +157,10 @@ All rows need a supervisor login.
 |---|---|---|---|---|---|---|
 | F1 Stranger refused | "That didn't match", with no hint the account exists | Try made-up id C9876 three times | Customer chat | [safety-in-the-conversation](safety-in-the-conversation/GUIDE.md) | None | `workers/lines.py` |
 | F2 Masked values | Transcripts and the call page show PINs and card numbers, last 4 included, as `[number withheld]` and customer ids as `[customer]`; the chat shows typed secrets as `[customer ID withheld]`, `[date of birth withheld]`, `[code withheld]`. The assistant's speech keeps a card's last 4 as words ("ending one two three four") | Read any transcript | `/wall/:cid` | [chat-becomes-a-call](chat-becomes-a-call/GUIDE.md), [freeze-a-card-in-chat](freeze-a-card-in-chat/GUIDE.md), [it-remembers-you](it-remembers-you/GUIDE.md), [safety-in-the-conversation](safety-in-the-conversation/GUIDE.md) | Supervisor | `guard/__init__.py`: `mask_display` (transcripts, call page), `mask_speech` (the voice); `mask_output` stars digits for storage (`****1234`); `console/masking.py` |
-| F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | None yet | Admin | `features/agents/` |
-| F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | None yet | Admin | `features/tools/ToolsScreen.tsx` |
-| F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | None yet | Admin | spec 21 |
-| F6 Tool lifecycle | Draft, approve, canary, active; no delete. No author check: promotion is gated, the canary stage is the control (ADR 0154, supersedes 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
+| F3 Specialist agents | Read-only roster with tools and a "Changes data" tag | Open one | `/agents` | [specialist-roster](specialist-roster/GUIDE.md) | Admin | `features/agents/` |
+| F4 Tool ground check | A policy check; a pass is not an approval | Fail one, pass one | `/tools` | [tool-ground-check](tool-ground-check/GUIDE.md) | Admin | `features/tools/ToolsScreen.tsx` |
+| F5 Connector hosts | Only the owner adds hosts; refusals are audited | Add a host | `/tools` | [connector-hosts](connector-hosts/GUIDE.md) | Admin | spec 21 |
+| F6 Tool lifecycle | Draft, approve, canary, active; no delete. No author check: promotion is gated, the canary stage is the control (ADR 0154, supersedes 0140) | Move a throwaway tool another admin drafted | `/tools` | [two-people-per-tool](two-people-per-tool/GUIDE.md), [canary-then-live-tool](canary-then-live-tool/GUIDE.md) | Admin | `features/tools/ToolDetail.tsx` |
 | F7 Users and teams | Each role creates the one below; disabling keeps history | Add a user, set a team, disable | `/users`, `/activate` | None yet | Admin | `features/users/`, ADR 0050 |
 | F8 Erase a customer | Deletes memory, voiceprint, consent and call tries. Unverified live | Type the id twice, Erase | `/admin/privacy` | [prove-the-record](prove-the-record/GUIDE.md) | Superuser (the owner only) | `features/privacy/PrivacyScreen.tsx`, ADR 0100 |
 | F9 Audit and Verify chain | Who did what; checks the signed tool-call chain. Unverified live | Filter, then Verify chain | `/audit` | [prove-the-record](prove-the-record/GUIDE.md), [who-froze-the-card](who-froze-the-card/GUIDE.md) | Supervisor or superuser, one registered connector tool call first | `features/audit/AuditScreen.tsx`, ADR 0077 |
@@ -174,12 +174,12 @@ All rows need an admin login. Restore line bindings after a take.
 | Feature | Gist | Steps | Entry | Demo (not recorded yet) | Source |
 |---|---|---|---|---|---|
 | G1 Flows and versions | State and SHA-256 per version | Open a flow | `/flows` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | spec 04 |
-| G2 Flow editor | A canvas; the live check blocks a broken flow | Edit a step, break an edge, undo | `/flows/:name` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | `features/flows/FlowEditorScreen.tsx` |
-| G3 Compare versions | Diff two versions | Compare with | `/flows/:name` | None yet | spec 09 |
-| G4 Publish or reject | Publish runs the checks; a reject needs a reason | Publish one draft, reject another | `/flows/:name` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | ADR NNNN-flow-publishing |
-| G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | `features/lines/` |
+| G2 Flow editor | A canvas; the live check blocks a broken flow | Edit a step, break an edge, undo | `/flows/:name` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [flow-steps](flow-steps/GUIDE.md) | `features/flows/FlowEditorScreen.tsx` |
+| G3 Compare versions | Diff two versions | Compare with | `/flows/:name` | [compare-two-versions](compare-two-versions/GUIDE.md) | spec 09 |
+| G4 Publish or reject | Publish runs the checks; a reject needs a reason | Publish one draft, reject another | `/flows/:name` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [reject-a-draft](reject-a-draft/GUIDE.md) | ADR NNNN-flow-publishing |
+| G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [point-a-line-and-roll-back](point-a-line-and-roll-back/GUIDE.md) | `features/lines/` |
 | G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | `features/simulator/` |
-| G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | None yet | `features/builder/` |
+| G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md), [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md) | `features/builder/` |
 | G8 Overview | One card per area, recent audit rows | Open it | `/overview` | None yet | spec 43 |
 
 ### H. Operations
@@ -192,7 +192,7 @@ All rows run from a terminal as the operator.
 | H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | None yet | None | tutorial 10 |
 | H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | None yet | Owner GO: rotation restarts services | ADR 0052 |
 | H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | Spends model credit | ADR 0026 |
-| H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | None yet | None | tutorial 08 |
+| H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | [flow-cli](flow-cli/GUIDE.md) | None | tutorial 08 |
 | H6 States screen | Every UI state on one screen | `/states` | None yet | Fixture build | `app/routes.ts` |
 
 ## Demos
@@ -236,6 +236,17 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [switch-call-routing](switch-call-routing/GUIDE.md) | Routing changes only after a confirm, then is switched back | Supervisor | About 1 min |
 | [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code; [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) shows what main does today) | Supervisor, Langfuse | About 1:15 |
 | [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) | A calm chat raises no alert; an upset chat raises "Needs attention" while live and stays live; afterwards no signals are shown (needs the observer service running) | Supervisor | About 3 min |
+| [compare-two-versions](compare-two-versions/GUIDE.md) | Compare two versions of a flow and read what changed | Admin | About 1.5 min |
+| [reject-a-draft](reject-a-draft/GUIDE.md) | A draft rejected with a reason; an empty reason refused | Admin | About 1.5 min |
+| [point-a-line-and-roll-back](point-a-line-and-roll-back/GUIDE.md) | A phone line pointed at another version, then rolled back | Admin with supervisor rights | About 2 min |
+| [flow-steps](flow-steps/GUIDE.md) | An AI step, a confirm, an action and a hand to a person; the live check and the gate | Admin | About 1.5 min |
+| [flow-cli](flow-cli/GUIDE.md) | Validate, publish and bind a flow from the command line | Operator terminal | About 2 min |
+| [specialist-roster](specialist-roster/GUIDE.md) | The read-only specialist agents with their tools | Admin | About 1 min |
+| [tool-ground-check](tool-ground-check/GUIDE.md) | A ground check fails with a reason, then passes; a pass is not an approval | Admin | About 1.5 min |
+| [connector-hosts](connector-hosts/GUIDE.md) | Adding a connector host is refused for an admin and audited | Admin | About 1.5 min |
+| [canary-then-live-tool](canary-then-live-tool/GUIDE.md) | A tool goes draft, approved, canary, active; the allow-list and the audit trail | Admin, two callers off screen | About 2.5 min |
+| [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md) | Describe a flow in chat, review the proposal, save it as a draft | Admin | About 2 min |
+| [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md) | A guardrail drafted in chat; one looser than the floor is refused by its validator | Admin | About 3 min |
 
 ## Recordings
 

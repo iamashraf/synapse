@@ -10,7 +10,7 @@ import json
 import os
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import httpx
@@ -49,6 +49,7 @@ class CallRecord:
     cards_after: dict[str, str]
     audit: list[dict]
     usage: Usage  # what this call's model requests cost, the agent's and the caller's
+    tool_calls: list[str] = field(default_factory=list)  # the agent's tool calls by name, in order (audit rows show only the service's side)
 
 
 def compose_prompt(agent: str, raw: str, root: Path = PROMPTS_ROOT) -> str:
@@ -149,6 +150,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None
             deps = CallDeps(call_id, csc, None, evidence=evidence)
             session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=deps)
+            tool_calls: list[str] = []  # from the event: a text session's history does not keep function calls
+            session.on("function_tools_executed", lambda ev: tool_calls.extend(c.name for c in ev.function_calls))
             await session.start(agent=resolve(scenario.agent)(instructions=instructions))
             await _settle(session)  # the greeting is spoken by code
             transcript = [("agent", t) for t in _assistant_texts(session)]
@@ -177,7 +180,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                         "active": rec.get("active"), "hops": rec.get("hops")}
             return CallRecord(call_id, transcript, replies, snapshot, cards_before, _cards(app),
                               [json.loads(line) for line in audit_path.read_text().splitlines()],
-                              _delta(spent_before, _spent(client, scenario.id)))
+                              _delta(spent_before, _spent(client, scenario.id)),
+                              tool_calls)
     finally:
         if session is not None:
             try:

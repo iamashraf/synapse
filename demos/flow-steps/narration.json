@@ -1,0 +1,12 @@
+[
+  {"id": "title", "text": "This flow uses three kinds of step: an AI step that searches knowledge, a confirm, and a hand to a person.", "caption": "Flow steps"},
+  {"id": "ai", "text": "The first is an AI step. Its tool list includes the knowledge search.", "caption": "An AI step, with knowledge search"},
+  {"id": "confirm", "text": "A confirm step asks the caller before anything changes. This one confirms a card freeze.", "caption": "A confirm step"},
+  {"id": "action", "text": "Only a yes leads on to the action step, which freezes the card.", "caption": "Only a yes reaches the action"},
+  {"id": "guard", "text": "Now we try to reach the action without a yes.", "caption": "Try to skip the confirm"},
+  {"id": "blocked", "text": "The live check refuses it: the action is reachable without a confirmed yes. Save is off.", "caption": "Refused by the live check"},
+  {"id": "undo", "text": "Undo puts the flow back, and the check is clean again.", "caption": "Undo: no problems"},
+  {"id": "human", "text": "A hand to a person sends the caller to a queue. Here it is general.", "caption": "Hand to a person: queue general"},
+  {"id": "publish", "text": "Publish runs the gate. It walks every route, and every route passes.", "caption": "The gate walks every route"},
+  {"id": "close", "text": "Each step is proven before it reaches a caller: first by the live check, then by the gate.", "caption": "Proven before it goes live"}
+]

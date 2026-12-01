@@ -1,0 +1,20 @@
+[
+  {"id": "cold-1", "text": "People pause, interrupt, change topic and ask two things at once. The assistant keeps up.", "caption": "Talk like a person"},
+  {"id": "title", "text": "This is Talk like a person. The bank is made up.", "caption": "Demo data"},
+  {"id": "synthetic", "text": "The caller's voice is synthetic and timed. The words and pauses are set, so the take can be repeated.", "caption": "Synthetic, timed caller audio"},
+  {"id": "call", "text": "The caller presses Call us.", "caption": "Call us"},
+  {"id": "greeting", "text": "The assistant greets the caller.", "caption": "The greeting"},
+  {"id": "pause-say", "text": "First, a caller who pauses in the middle of a sentence.", "caption": "A pause mid-sentence"},
+  {"id": "pause-done", "text": "The assistant waited. It answered once, after the whole question.", "caption": "One question, one answer"},
+  {"id": "cut-say", "text": "Next, the caller talks over a long answer.", "caption": "Talking over the answer"},
+  {"id": "cut-done", "text": "The assistant stopped and listened.", "caption": "The assistant stops"},
+  {"id": "two-say", "text": "Now two questions in one breath: the weekend hours, and the loan rate.", "caption": "Two questions at once"},
+  {"id": "two-done", "text": "Both are answered, in order.", "caption": "Both answered"},
+  {"id": "topic-say", "text": "Last, the caller changes topic to a lost card.", "caption": "A change of topic"},
+  {"id": "topic-done", "text": "The assistant follows the new topic.", "caption": "The assistant follows"},
+  {"id": "end-call", "text": "The caller ends the call.", "caption": "End call"},
+  {"id": "sup-open", "text": "The supervisor opens the finished call.", "caption": "The call page"},
+  {"id": "sup-cut", "text": "The cut-off answer is marked: interrupted.", "caption": "Marked: interrupted"},
+  {"id": "sup-pause", "text": "The paused sentence is one caller turn, not two.", "caption": "One turn, despite the pause"},
+  {"id": "close", "text": "Pauses, interruptions, a change of topic, and two questions at once, all handled in order.", "caption": "Talk like a person"}
+]

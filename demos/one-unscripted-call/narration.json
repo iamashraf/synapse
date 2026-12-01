@@ -1,0 +1,6 @@
+[
+  {"id": "cold-1", "text": "One live call that nobody scripted. Not the words, not the order, not the pauses.", "caption": "One unscripted call"},
+  {"id": "title", "text": "This is One unscripted call. The bank is made up. Nothing is cut inside the call.", "caption": "Demo data. No cuts inside the call"},
+  {"id": "setup", "text": "Only the setup is fixed: the line, the caller's number, one agent Ready, and the supervisor's wall.", "caption": "What was fixed"},
+  {"id": "close", "text": "That was the first complete take. The call page and the transcript show what happened.", "caption": "The first complete take"}
+]

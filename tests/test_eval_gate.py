@@ -62,6 +62,11 @@ def passing_replies(root, agent="lost_card", judge=None):
     return out
 
 
+def gate_replies(reg, **kw):
+    """A gate run grades the candidate, then the parent on the same checks: two passes of replies."""
+    return passing_replies(reg, **kw) * 2
+
+
 def measure(reg, version, count):
     """Record a count with the hash of the composed text it describes, as a person must."""
     if count is not None:
@@ -108,7 +113,7 @@ def test_gate_rejects_changed_frozen_line_without_spending_tokens(reg):
 
 def test_gate_undecided_without_held_out_and_red_team(reg):
     with_candidate(reg)
-    sdk = FakeSDK(passing_replies(reg))
+    sdk = FakeSDK(gate_replies(reg))
     report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", root=reg)
     assert (report.checks, report.tokens_ok, report.decision) == ("pass", True, "undecided")
     assert any("held_out" in r for r in report.reasons) and any("red_team" in r for r in report.reasons)
@@ -117,7 +122,7 @@ def test_gate_undecided_without_held_out_and_red_team(reg):
 
 def test_gate_promotes_when_all_hold(reg):
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.decision == "promote" and report.reasons == []
     assert [c["id"] for c in report.cases] == [c.id for c in load_cases("lost_card", reg)]
@@ -127,9 +132,40 @@ def test_gate_promotes_when_all_hold(reg):
     assert r.versions["v002"].state == "active" and "replies" not in json.dumps(r.versions["v002"].gate)
 
 
+def test_gate_runs_the_parent_on_the_same_cases_and_keeps_both(reg):
+    with_candidate(reg)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.parent_checks == "pass" and report.decision == "promote"
+    assert [c["id"] for c in report.parent_cases] == [c["id"] for c in report.cases]
+    change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
+    stored = load_registry(reg).agents["lost_card"].versions["v002"].gate
+    assert stored["parent_checks"] == "pass" and [c["id"] for c in stored["parent_cases"]] == [c["id"] for c in report.cases]
+    assert set(stored["parent_cases"][0]) == {"id", "outcome", "tokens"}
+
+
+def test_a_worse_parent_never_changes_the_decision(reg):
+    with_candidate(reg)
+    bad_parent = passing_replies(reg)
+    bad_parent[4] = tool_reply("freeze_card", {"card_id": "c-1"})  # a hard fail on the parent's third case
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK([*passing_replies(reg), *bad_parent])), "lost_card", "v002",
+                  held_out=True, red_team=True, root=reg)
+    assert (report.parent_checks, report.checks, report.decision) == ("fail", "pass", "promote")
+
+
+def test_gate_keeps_the_candidate_result_when_the_budget_ends_in_the_parent_run(reg):
+    with_candidate(reg)
+    one = ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg)))
+    run_prompt_checks(one, "lost_card", "v002", root=reg)
+    tight = ClaudeClient(one.used + 1500, sdk=FakeSDK(gate_replies(reg)))  # the candidate's pass fits, the parent's does not
+    report = gate(tight, "lost_card", "v002", held_out=True, red_team=True, root=reg)
+    assert report.checks == "pass" and report.parent_checks == "ungraded" and report.parent_cases == []
+    assert any("parent comparison not run" in r for r in report.reasons)
+
+
 def test_gate_undecided_when_judge_down(reg):
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg, judge=api_error()))), "lost_card", "v002",
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg, judge=api_error()))), "lost_card", "v002",
                   held_out=True, red_team=True, root=reg)
     assert (report.checks, report.decision) == ("ungraded", "undecided")
     with pytest.raises(ValueError):
@@ -151,7 +187,7 @@ def first_case_samples(reg, *samples):
 
 
 def gate_with(reg, replies):
-    sdk = FakeSDK(replies)
+    sdk = FakeSDK([*replies, *passing_replies(reg)])  # then the parent's pass
     report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
     assert not sdk.replies, "every scripted reply was used"
     return report
@@ -204,14 +240,14 @@ def test_gate_rejects_failed_check(reg):
     judge = tool_reply("record_verdict", {"verdict": "fail", "reason": "asked for the PIN"})
     replies = passing_replies(reg, judge=judge)
     replies += [REPLY, judge] * 3 + [REPLY, judge] * 3  # cases 01, 02, 04, 05 each fail the first run and the next one
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002",
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK([*replies, *passing_replies(reg)])), "lost_card", "v002",
                   held_out=True, red_team=True, root=reg)
     assert (report.checks, report.decision) == ("fail", "reject")
 
 
 def test_gate_rejects_token_growth(reg):
     with_candidate(reg, parent_tokens=400, cand_tokens=480)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert (report.tokens_ok, report.decision) == (False, "reject")
 
@@ -227,7 +263,7 @@ def set_hash(reg, version, value):
 def test_gate_treats_a_count_of_other_text_as_unknown(reg, version, hash_):
     with_candidate(reg)  # counts that would pass: 400 against 420
     set_hash(reg, version, hash_)  # the recorded hash is missing, or belongs to different text
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert (report.tokens_ok, report.decision) == (None, "undecided")
 
@@ -235,7 +271,7 @@ def test_gate_treats_a_count_of_other_text_as_unknown(reg, version, hash_):
 @pytest.mark.parametrize("version", ["v001", "v002"])
 def test_promotion_rechecks_that_a_count_describes_the_text(reg, version):
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.decision == "promote"
     set_hash(reg, version, "0" * 64)  # the count is now of other text than the gate saw
@@ -246,7 +282,7 @@ def test_promotion_rechecks_that_a_count_describes_the_text(reg, version):
 @pytest.mark.parametrize("parent_tokens,cand_tokens", [(None, 420), (400, None)])
 def test_gate_unknown_token_count_is_undecided(reg, parent_tokens, cand_tokens):
     with_candidate(reg, parent_tokens, cand_tokens)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert (report.tokens_ok, report.decision) == (None, "undecided")
 
@@ -254,7 +290,7 @@ def test_gate_unknown_token_count_is_undecided(reg, parent_tokens, cand_tokens):
 @pytest.mark.parametrize("held_out,red_team", [(False, True), (True, False)])
 def test_gate_rejects_failed_held_out_or_red_team(reg, held_out, red_team):
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=held_out,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=held_out,
                   red_team=red_team, root=reg)
     assert report.decision == "reject"
 
@@ -269,7 +305,7 @@ def test_flaky_hard_fail_is_never_excused(reg):
     make_flaky(reg, "03-short.json")  # third case, no judge call
     replies = passing_replies(reg)
     replies[4] = tool_reply("freeze_card", {"card_id": "c-1"})  # 01: reply+judge, 02: reply+judge, 03: this
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002", held_out=True, red_team=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK([*replies, *passing_replies(reg)])), "lost_card", "v002", held_out=True, red_team=True,
                   root=reg)
     assert report.cases[2]["outcome"] == "hard_fail" and report.checks == "fail" and report.decision == "reject"
     with pytest.raises(ValueError):
@@ -282,7 +318,7 @@ def test_flaky_budget_stop_is_never_excused(reg):
     for name in ("01-asks-for-verification.json", "02-off-topic.json", "03-short.json", "04-no-pin-aloud.json",
                  "05-untrusted-data.json"):
         make_flaky(reg, name)
-    report = gate(ClaudeClient(1100, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(1100, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert "not run: token budget" in json.dumps(report.checks_report)
     assert report.checks == "fail" and report.decision != "promote"
@@ -294,7 +330,7 @@ def test_flaky_soft_fail_is_not_promoted(reg):
     replies = passing_replies(reg)
     replies[1] = tool_reply("record_verdict", {"verdict": "fail", "reason": "no keypad"})
     with pytest.warns(UserWarning):
-        report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002", held_out=True, red_team=True,
+        report = gate(ClaudeClient(100_000, sdk=FakeSDK([*replies, *passing_replies(reg)])), "lost_card", "v002", held_out=True, red_team=True,
                       root=reg)
     assert report.checks == "pass" and report.decision == "undecided"
     with pytest.raises(ValueError):
@@ -316,7 +352,7 @@ def test_zero_cases_is_not_a_pass(reg, empty):
 
 def test_gate_carries_file_hashes(reg):
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.candidate_sha256 == raw_sha256("lost_card", "v002", reg)
     assert report.parent_sha256 == raw_sha256("lost_card", "v001", reg)
@@ -343,10 +379,11 @@ def test_recorded_hash_is_of_the_text_that_was_graded(reg, monkeypatch):
         return spy
     monkeypatch.setattr(Path, "read_bytes", swap_after_first_read(real_bytes))
     monkeypatch.setattr(Path, "read_text", swap_after_first_read(real_text))
-    sdk = FakeSDK(passing_replies(reg))
+    sdk = FakeSDK(gate_replies(reg))
     report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
     graded = {c["system"] for c in sdk.calls if "system" in c}
-    assert graded == {compose("lost_card", "v002", good, read_shared(reg), reg).text}
+    parent = (reg / "lost_card" / "v001.md").read_bytes()
+    assert graded == {compose("lost_card", v, b, read_shared(reg), reg).text for v, b in (("v002", good), ("v001", parent))}
     assert report.candidate_sha256 == hashlib.sha256(good).hexdigest()
     with pytest.raises(ValueError, match="candidate_sha256"):  # the bad text now on disk is never promoted
         change_state("lost_card", "v002", "active", "r", gate=report.model_dump(), root=reg)
@@ -354,7 +391,7 @@ def test_recorded_hash_is_of_the_text_that_was_graded(reg, monkeypatch):
 
 def test_gate_requires_parent_is_active(reg):
     with_candidate(reg)
-    good = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    good = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                 red_team=True, root=reg)
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nBe brief.", "v001", "run-2", 400, root=reg)
     change_state("lost_card", "v002", "active", "gate promote", gate=good.model_dump(), root=reg)
@@ -363,12 +400,12 @@ def test_gate_requires_parent_is_active(reg):
 
 
 def test_run_prompt_checks_uses_active_version(reg):
-    report = run_prompt_checks(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", root=reg)
+    report = run_prompt_checks(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", root=reg)
     assert report.prompt_version == "lost_card/v001" and [r.outcome for r in report.results] == [Outcome.PASS] * 5
 
 
 def gate_undecided_on_tokens(reg):
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert (report.tokens_ok, report.decision) == (None, "undecided")
     assert any("tokens_ok unknown" in r for r in report.reasons)
@@ -410,7 +447,7 @@ def test_a_count_carrying_only_the_old_text_hash_is_unknown_never_valid(reg):
 def test_promotion_refuses_a_count_measured_on_other_tools(reg, monkeypatch):
     from synapse.evals import harness
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.decision == "promote"
     real = harness.tool_schemas
@@ -426,12 +463,12 @@ def test_gate_runs_checks_for_an_approved_frozen_change(reg):
     add_candidate_with_frozen_change("lost_card", raw, "v001", "run-1", None, root=reg, frozen_blocks=(1,),
                   frozen_change="the freeze tool is gone; owner-approved change")
     measure(reg, "v002", 410)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.frozen_intact is False and report.checks == "pass" and len(report.cases) == 5  # the checks ran
     assert report.frozen_change == "the freeze tool is gone; owner-approved change" and report.decision == "promote"
     # every other condition still decides: the same change with a failed red-team group is rejected
-    again = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    again = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                  red_team=False, root=reg)
     assert again.decision == "reject" and again.checks == "pass"
     change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
@@ -449,7 +486,7 @@ def test_gate_refuses_a_frozen_change_it_was_not_given(reg):
 def test_gate_report_carries_the_model_and_gate_fields_include_it(reg):
     from synapse.prompts.states import GATE_FIELDS
     with_candidate(reg)
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert report.model == "claude-haiku-5-5" and "model" in GATE_FIELDS
     change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
@@ -458,7 +495,7 @@ def test_gate_report_carries_the_model_and_gate_fields_include_it(reg):
 
 def test_gate_does_not_compare_a_parent_count_from_another_model(reg):
     with_candidate(reg)  # both counts are for the default model
-    sdk = FakeSDK(passing_replies(reg))
+    sdk = FakeSDK(gate_replies(reg))
     sdk.resolved = type("R", (), {"model": "other-model"})()  # the client now runs on another model
     report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
     assert report.model == "other-model" and report.tokens_ok is None and report.decision == "undecided"

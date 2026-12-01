@@ -58,6 +58,16 @@ def test_reads_list_versions_with_state_gate_and_evidence(env):
     assert env.agent.get(A).status_code == 403  # agents never see it
 
 
+def test_the_version_view_carries_the_parent_run_beside_the_candidate_run(env):
+    cases = [{"id": "01", "outcome": "pass", "tokens": 9}]
+    record_gate("lost_card", "v002", gate_for(env.prompts, cases=cases, parent_checks="pass",
+                                              parent_cases=[{"id": "01", "outcome": "soft_fail", "tokens": 11, "replies": ["x"]}]),
+                root=env.prompts)
+    v2 = env.sup.get(f"{A}/lost_card").json()["versions"][0]
+    assert (v2["gate"]["parent_checks"], v2["gate"]["cases"], v2["gate"]["parent_cases"]) == (
+        "pass", cases, [{"id": "01", "outcome": "soft_fail", "tokens": 11}])  # no reply text is stored or served
+
+
 def test_promote_is_disabled_without_recorded_gate_and_says_why(env):
     v2 = env.admin.get(f"{A}/lost_card").json()["versions"][0]
     assert v2["promote"]["ok"] is False and "no recorded gate" in v2["promote"]["reason"]

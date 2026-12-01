@@ -143,13 +143,13 @@ All rows need a supervisor login.
 | Feature | Gist | Steps | Entry | Demo (not recorded yet) | Needs | Source |
 |---|---|---|---|---|---|---|
 | E1 Upload and approve | The AI sees no draft until approved | Upload Markdown, type the name, Approve | `/knowledge/documents` | [approved-documents-only](approved-documents-only/GUIDE.md) | Admin | `features/documents/`, ADR 0073 |
-| E2 Withdraw | Remove an approved document from search, for good | Open it, Withdraw, confirm | `/knowledge/documents/:doc` | None yet | Admin | ADR 0078 |
-| E3 Search settings | Passages read per answer; bad values refused | Change top-k, restore | `/policies` | None yet | Admin | `features/policies/`, ADR 0029 |
+| E2 Withdraw | Remove an approved document from search, for good | Open it, Withdraw, confirm | `/knowledge/documents/:doc` | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | Admin | ADR 0078 |
+| E3 Search settings | Passages read per answer; bad values refused | Change top-k, restore | `/policies` | [answer-settings](answer-settings/GUIDE.md) | Admin | `features/policies/`, ADR 0029 |
 | E4 Answer with sources | The reply names its source | Ask it on the general line | Customer page | [approved-documents-only](approved-documents-only/GUIDE.md), [everyday-requests](everyday-requests/GUIDE.md) | None | `knowledge/answers.py` |
 | E5 Answers page | Outcome, citation check, passage | Open a row | `/knowledge/answers/:aid` | [approved-documents-only](approved-documents-only/GUIDE.md), [everyday-requests](everyday-requests/GUIDE.md) | Supervisor | `features/answers/AnswerDetailScreen.tsx` |
 | E6 Review an answer | Mark it correct or incorrect | Choose in the review panel, save | `/knowledge/answers/:aid` | [approved-documents-only](approved-documents-only/GUIDE.md) | Supervisor | `features/answers/ReviewPanel.tsx` |
-| E7 Document editions | Approve a draft with "Replaces": the old one is withdrawn and reads "Replaced by" | Approve, pick Replaces, type the name | `/knowledge/documents/:doc` | None yet | Admin | ADR 0112 |
-| E8 Upload topics | Tick topics on upload; Products and loans finds only lending, mortgages, savings or cards | Tick a topic, Upload as draft | `/knowledge/documents` | None yet | Admin | ADR 0111 |
+| E7 Document editions | Approve a draft with "Replaces": the old one is withdrawn and reads "Replaced by" | Approve, pick Replaces, type the name | `/knowledge/documents/:doc` | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | Admin | ADR 0112 |
+| E8 Upload topics | Tick topics on upload; Products and loans finds only lending, mortgages, savings or cards | Tick a topic, Upload as draft | `/knowledge/documents` | [pdf-word-and-topics](pdf-word-and-topics/GUIDE.md) | Admin | ADR 0111 |
 
 ### F. Safety, people and the record
 
@@ -191,7 +191,7 @@ All rows run from a terminal as the operator.
 | H1 Trace one call | One masked trace per call | Place a call, find its session | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | Langfuse login. Shared: never reset it | ADR 0012 |
 | H2 Stack health | Container health | `scripts/stack.sh status`, `/api/health` | None yet | None | tutorial 10 |
 | H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | None yet | Owner GO: rotation restarts services | ADR 0052 |
-| H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | Spends model credit | ADR 0026 |
+| H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md), [eval-gate-and-loop](eval-gate-and-loop/GUIDE.md), [regate-on-another-model](regate-on-another-model/GUIDE.md), [call-checks-without-a-model](call-checks-without-a-model/GUIDE.md), [speech-benchmarks](speech-benchmarks/GUIDE.md), [retrieval-eval](retrieval-eval/GUIDE.md), [two-flow-engines](two-flow-engines/GUIDE.md) | Spends model credit | ADR 0026 |
 | H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | [flow-cli](flow-cli/GUIDE.md) | None | tutorial 08 |
 | H6 States screen | Every UI state on one screen | `/states` | None yet | Fixture build | `app/routes.ts` |
 
@@ -216,6 +216,15 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [who-froze-the-card](who-froze-the-card/GUIDE.md) | A frozen card traced back to its act, approval, agent, model and the audit and trace records | Console, Langfuse | About 3 min |
 | [prove-the-record](prove-the-record/GUIDE.md) | Erase a customer, the audit rows, Verify chain | Staff, superuser | About 2.5 min |
 | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | A candidate prompt held by frozen sections, held-out and red-team checks | Operator | About 2.5 min |
+| [eval-gate-and-loop](eval-gate-and-loop/GUIDE.md) | Judged answers (a judge outage is ungraded, never a pass); GEPA writes a candidate and never activates it | Operator | About 2 min |
+| [regate-on-another-model](regate-on-another-model/GUIDE.md) | The active prompt graded again on a new model before it may serve; the verdict kept under the model | Operator | About 1.25 min |
+| [call-checks-without-a-model](call-checks-without-a-model/GUIDE.md) | Naturalness and transfer-speech checks on a transcript, free | Operator | About 45 s |
+| [speech-benchmarks](speech-benchmarks/GUIDE.md) | Word error rate of two local speech models, and when the first words of a live transcript appear | Operator | About 1 min |
+| [retrieval-eval](retrieval-eval/GUIDE.md) | Five retrieval variants compared, then held-out thresholds | Operator | About 1 min |
+| [two-flow-engines](two-flow-engines/GUIDE.md) | The same five calls on the direct and langgraph engines, parity checked | Operator | About 1.25 min |
+| [pdf-word-and-topics](pdf-word-and-topics/GUIDE.md) | PDF, Word and text uploads as drafts with topics; the same question on two lines | Admin, customer | About 1.75 min |
+| [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | A new edition replaces and withdraws the old one; a withdrawn document is gone | Admin, customer, admin again, customer again | About 3 min |
+| [answer-settings](answer-settings/GUIDE.md) | Passages per answer and temperature changed, bad values refused, citations locked, restored | Admin | About 1.75 min |
 | [replace-a-card](replace-a-card/GUIDE.md) | A replacement card ordered only after a yes; asking again gets "already ordered" | Customer, supervisor | tbd |
 | [typed-secret-refused](typed-secret-refused/GUIDE.md) | A card number typed in the chat box is refused before it is stored | Customer, supervisor | tbd |
 | [rate-the-call](rate-the-call/GUIDE.md) | After a call the customer rates it 1 to 5 with a note | Customer | tbd |

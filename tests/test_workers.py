@@ -945,3 +945,9 @@ def test_shutdown_logs_the_calls_cost_summary_once_with_the_service(monkeypatch,
         asyncio.run(go())
     rows = [json.loads(r.getMessage()) for r in caplog.records if '"usage_summary"' in r.getMessage()]
     assert len(rows) == 1 and rows[0]["service"] == "agent" and rows[0]["call_id"]
+
+
+def test_job_process_init_timeout_outlasts_a_slow_import():
+    # LiveKit's default (10s) failed forever where `import livekit.agents` takes 37-65s; the worker must pass its own bound
+    assert agent.PROCESS_INIT_TIMEOUT >= 65
+    assert agent.server._initialize_process_timeout == agent.PROCESS_INIT_TIMEOUT

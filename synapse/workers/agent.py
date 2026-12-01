@@ -253,8 +253,12 @@ def fixed_frames():
     return _frames
 
 
+# LiveKit's own default is 10s and it respawns a timed-out job process at once, so a host where `import livekit.agents` takes
+# 37-65s (memory-starved) failed every start forever. A longer bound lets the slow start finish; the library has no back-off hook.
+PROCESS_INIT_TIMEOUT = env_setting("WORKER_INIT_TIMEOUT", "120", float, 10, 600)  # seconds a job process may take to start
+
 server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
-                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
+                     num_idle_processes=1, initialize_process_timeout=PROCESS_INIT_TIMEOUT, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
                      drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
 
 

@@ -382,3 +382,11 @@ def test_stack_otel_up_and_recreate_refuse_before_any_other_step(tmp_path):
         r = run(root, env, *args, MANIFEST=str(m), STACK_OTEL="1")
         assert r.returncode == 1 and r.stderr.startswith("otel: telemetry needs"), (args, r.stderr)
     assert not log.exists() and not (root / ".env").exists() and not (root / "results").exists()
+
+
+def test_status_lists_the_stt_relay_under_stack_mtls_only(tmp_path):
+    # builder voice input needs stt-relay (compose.mtls.yaml); status must show it missing instead of reporting a healthy stack
+    root, env, _ = make_root(tmp_path)
+    with_mtls = run(root, env, "status", STACK_MTLS="1").stdout
+    assert any(line.split()[:1] == ["stt-relay"] for line in with_mtls.splitlines()), with_mtls
+    assert "stt-relay" not in run(root, env, "status").stdout

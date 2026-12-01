@@ -7,6 +7,7 @@ import threading
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from functools import partial
+from typing import NamedTuple
 from urllib.parse import urlparse
 
 from livekit import rtc
@@ -44,6 +45,16 @@ from synapse.workers.waiting import DirectivePump, on_pump_done, person_held, se
 log = logging.getLogger(__name__)
 
 TRANSCRIPT_QUEUE = 100  # lines waiting to be posted; past this a line is dropped (logged), never waited for
+
+
+class QueuedLine(NamedTuple):
+    """One transcript line waiting to be posted, with what was fixed when it was queued. Named fields: a producer that
+    has no grounding or timings leaves them out, and a new field never breaks one that does not know it."""
+    who: str
+    text: str
+    origin: str
+    grounding: dict | None = None
+    timings: dict | None = None  # an agent line's turn timings (turn_timings)
 TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
@@ -320,13 +331,13 @@ async def entrypoint(ctx: JobContext):
 
     # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
     # them in order; the call never waits for it (the client is bounded and returns False on failure).
-    transcript: asyncio.Queue[tuple[str, str, str, dict | None, dict | None]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+    transcript: asyncio.Queue[QueuedLine] = asyncio.Queue(TRANSCRIPT_QUEUE)
 
     async def post_transcript() -> None:
         while True:
-            who, text, origin, grounding, timings = await transcript.get()  # all fixed when the line was queued
+            line = await transcript.get()
             try:
-                await client.transcript(who, text, origin=origin, grounding=grounding, timings=timings)
+                await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings)
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
@@ -485,8 +496,8 @@ async def entrypoint(ctx: JobContext):
                     grounding, deps.grounding = deps.grounding, None
                 if item.role == "user":  # a flagged turn is quoted for the model only: people read the (masked) words
                     text = unquote_caller(text)
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding,
-                                       turn_timings(timed) if timed is not None else None))
+                transcript.put_nowait(QueuedLine("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding,
+                                                 turn_timings(timed) if timed is not None else None))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
@@ -569,7 +580,7 @@ async def entrypoint(ctx: JobContext):
     if channel != "voice":  # typed caller text is read for chat and chat+voice only
         def post(who: str, text: str) -> bool:
             try:
-                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat", None))
+                transcript.put_nowait(QueuedLine(who, text[:TRANSCRIPT_CHARS], "chat"))
                 return True
             except asyncio.QueueFull:
                 return False

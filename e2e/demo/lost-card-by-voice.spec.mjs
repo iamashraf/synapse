@@ -84,7 +84,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
     await test.step('1 call and prove who you are', async () => {
       await chapterCard(page, nc, { num: ++ch, title: 'Call and prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
       await expect(lineRadio, 'the lost card line is offered').toBeVisible();
-      await nc.show('line', page.locator('label', { has: lineRadio }), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
       await expect(lineRadio).toBeChecked();
       const before = await liveIds(apiCtx, CONSOLE);
       const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });
@@ -146,7 +146,9 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       }, [b64, Date.now() - 300]);
       expect(early, 'the read-back started').not.toBeNull();
       console.log(`early yes ${early.start - early.rose} to ${early.end - early.rose} ms after the read-back began; assistant still speaking at its end: ${early.talking}`);
-      expect(early.talking, 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe(true);
+      // the read-back pauses between its sentences: the yes may end in a pause, so the read-back must also go on speaking after it
+      const resumed = early.talking || await page.evaluate((end) => new Promise((res) => { const t0 = Date.now(); const id = setInterval(() => { if (window.__mix.lastLoud > end) { clearInterval(id); res(true); } else if (Date.now() - t0 > 2500) { clearInterval(id); res(false); } }, 50); }), early.end);
+      expect(resumed, 'the early yes came inside the read-back (it went on speaking after it; otherwise it proves nothing)').toBe(true);
       await page.waitForFunction(() => window.__mix.quietMs() >= 1200, null, { timeout: 30000, polling: 100 });
       const rbEnd = Date.now() - 1200; // the read-back ended when the quiet began
       await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now
@@ -194,7 +196,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       const shown = (loc) => loc.waitFor({ timeout: 30000 }).then(() => true, () => false); // a beat whose target is missing is skipped, the take goes on
       const ver = fact(s, 'Verification');
-      await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('voice_verified', { timeout: 30000 });
+      await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('Verified by voice', { timeout: 30000 });
       if (await shown(ver.dd)) await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
       const flat = squash((await turns.allInnerTexts()).join(' '));
       const words = squash([...persona.last4].map((d) => DIGIT_WORDS[Number(d)]).join(' '));

@@ -93,7 +93,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
     const pickLine = async (id) => {
       const radio = page.getByRole('radio', { name: /^Balance and recent activity/ });
       await expect(radio, 'the balance line is offered').toBeVisible({ timeout: 30000 });
-      await n.show(id, page.locator('label', { has: radio }), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
+      await n.show(id, radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
     };
     const ask = (id) => typed(id, composer, '#msg', ASK);

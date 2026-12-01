@@ -40,7 +40,8 @@ export async function putJson(context, consoleUrl, path, csrf, data) {
   if (!r.ok()) throw new Error(`PUT ${path} answered ${r.status()}`);
   return r.json();
 }
-export const liveIds = async (context, consoleUrl) => (await getJson(context, consoleUrl, '/api/calls?state=live')).items.map((c) => c.id);
+const IGNORE_LIVE = (process.env.DEMO_IGNORE_LIVE ?? '').split(',').filter(Boolean); // ids of an orphan chat that nobody can end (a chat with no accepted line is never idled out)
+export const liveIds = async (context, consoleUrl) => (await getJson(context, consoleUrl, '/api/calls?state=live')).items.map((c) => c.id).filter((id) => !IGNORE_LIVE.includes(id));
 
 // The first ended call that passes `filter` (a plain check on the list row, free) and then `accept(call)` (may read per call, so capped at `max` and an error counts as no). DEMO_CALL_ID overrides. Throws a plain message when none.
 export async function pickEnded(context, consoleUrl, { filter = () => true, accept = async () => true, max = 8, what = 'an ended call' } = {}) {

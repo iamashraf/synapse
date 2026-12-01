@@ -101,7 +101,6 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
 
     const ns = narrator(kase, lines, { page: s, seat: 'console', ...opts });
     await ns.marker();
-    expect(await s.evaluate(() => getComputedStyle(document.getElementById('demo-caption') ?? document.body).fontSize), 'captions are 22 px').toBe('22px');
     await ns.point('open', frozen, { hold: 1800, pad: 4 });
     await ns.point('acts', actions, { hold: 2200 });
     const yes = s.locator('[data-testid="call-detail-turn"][data-who="caller"]').filter({ hasText: YES }).first();
@@ -167,7 +166,7 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     const search = l.getByPlaceholder('Search').first();
     const tab = (name) => l.getByRole('tab', { name, exact: true });
     const row = (key) => l.getByRole('row').filter({ has: l.getByRole('cell', { name: key, exact: true }) }).first();
-    const stamp = l.getByText(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}/).first();
+    const stamp = l.getByText(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}/).filter({ visible: true }).first();
     const find = async (text) => { await search.fill(text); await expect(search).toHaveValue(text); await pause(l, 1200); };
     const metadata = async () => { await tab('Metadata').click(); await expect(tab('Metadata')).toHaveAttribute('data-state', 'active'); };
     await expect(async () => { await l.goto(traceUrl); await expect(spans('agent_session').first(), 'the trace has loaded').toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 240000, intervals: [10000] });

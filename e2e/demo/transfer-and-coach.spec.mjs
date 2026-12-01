@@ -253,7 +253,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       const take = takePanel.getByRole('button', { name: 'Take over' });
       await ns.show('takeover-press', take, async () => { await clearPointer(s); await take.click(); }, { actAt: 3000, hold: 600 });
       const dialog = s.getByRole('dialog', { name: 'Take over this call' }).or(s.getByRole('alertdialog', { name: 'Take over this call' }));
-      await expect(dialog.getByText('The agent on this call goes to wrap-up and you take the call on your desk.', { exact: false })).toBeVisible();
+      await expect(dialog.getByText('they go to wrap-up', { exact: false })).toBeVisible();
       await ns.show('takeover-confirm', dialog, async () => { await clearPointer(s); await btn(dialog, 'Take over').click(); }, { actAt: 4200, hold: 600 }); // read first, then confirm
       await expect(s).toHaveURL(new RegExp(`/desk/call/${callId}$`), { timeout: 30000 }); // a router navigation: the page is not reloaded
       expect(await s.evaluate(() => window.__mix?.t0 ?? 0), 'the mixer still runs (no reload)').toBeGreaterThan(0);

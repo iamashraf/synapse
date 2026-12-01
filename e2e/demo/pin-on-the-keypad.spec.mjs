@@ -77,7 +77,7 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
     await test.step('1 the voice check fails', async () => {
       await chapterCard(page, nc, { num: ++ch, title: 'The voice check fails', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
       await expect(lineRadio, 'the balance line is offered').toBeVisible();
-      await nc.show('line', page.locator('label', { has: lineRadio }), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
       const before = await liveIds(apiCtx, CONSOLE);
       const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });
       await nc.show('call', callBtn, async () => { await callBtn.click(); await clearPointer(page); }, { actAt: 1200, hold: 300 });
@@ -160,7 +160,7 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       const ver = fact(s, 'Verification');
-      await expect(ver.dd, 'the call page shows the keypad tier').toContainText('strong_verified', { timeout: 30000 });
+      await expect(ver.dd, 'the call page shows the keypad tier').toContainText('Verified', { timeout: 30000 });
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
       const refusals = s.getByTestId('call-refusals');
       await expect(refusals, 'the refused attempts panel is shown').toBeVisible({ timeout: 30000 });

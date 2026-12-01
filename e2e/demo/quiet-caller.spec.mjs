@@ -79,7 +79,7 @@ test(`${ID} a caller who says nothing hears a fixed goodbye, never silence`, asy
     await test.step('1 a silent call', async () => {
       await chapterCard(page, nc, { num: 1, title: 'A silent call', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
       await expect(lineRadio, `the line ${label} is offered`).toBeVisible();
-      await nc.show('line', page.locator('label', { has: lineRadio }), () => lineRadio.check(), { actAt: 1200, hold: 800, pad: 4 });
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1200, hold: 800, pad: 4 });
       const before = await liveIds(apiCtx, CONSOLE);
       const callBtn = callPanel.getByRole('button', { name: 'Call us', exact: true });
       await nc.show('call', callBtn, async () => { await callBtn.click(); await clearPointer(page); }, { actAt: 1000, hold: 300 });

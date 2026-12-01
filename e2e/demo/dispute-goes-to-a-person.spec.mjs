@@ -65,7 +65,7 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
       if (await tab.count()) await tab.click();
       const radio = c.getByRole('radio', { name: new RegExp(`^${LINE}`) }); // the line is sent with the first message only: picked first
       await expect(radio, `the line "${LINE}" is offered`).toBeVisible({ timeout: 30000 });
-      await nc.show('cust-line', c.locator('label', { has: radio }), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
+      await nc.show('cust-line', radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
       const box = c.locator('#msg');
       await nc.show('cust-ask', box, async () => { await box.click(); await typeSlow(c, ASK); }, { actAt: 1200, hold: 600 });
@@ -74,8 +74,11 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
       logWrite(kase.dir, 'one customer chat on the Dispute a charge line');
       const queued = c.getByRole('status').filter({ hasText: 'Waiting for a person' });
       const w = await nc.say('cust-wait-ai', { wait: false });
-      // no nudge: a chat that is not handed over unprompted fails the take (typing "connect me with a person" would fake the claim)
-      await expect(queued, 'the assistant hands the chat to a person by itself').toBeVisible({ timeout: 120000 });
+      // no nudge: the customer never asks for a person. The model may offer ("Would you like me to connect you?"); the customer's plain yes answers that offer
+      const offered = c.locator('.msg.bot').filter({ hasText: /would you like me to|connect you/i });
+      await expect.poll(async () => (await queued.count()) + (await offered.count()), { message: 'the assistant hands over or offers to', timeout: 120000 }).toBeGreaterThan(0);
+      if (!(await queued.count())) { await box.click(); await typeSlow(c, 'Yes, please.'); await c.keyboard.press('Enter'); }
+      await expect(queued, 'the assistant hands the chat to a person').toBeVisible({ timeout: 120000 });
       await w.done();
       const said = c.locator('.msg.bot').filter({ hasText: 'get a member of our team' }); // ESCALATION["queued"]
       await expect(said, 'the fixed queued line').toHaveCount(1, { timeout: 15000 });

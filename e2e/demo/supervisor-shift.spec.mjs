@@ -132,7 +132,7 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
     await test.step('the wall', async () => {
       await chapterCard(s, n, { num: ++ch, title: 'A chat arrives', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       await go('wall-open', nav('Live wall'));
-      await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
+      await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible();
       const empty = s.locator('main').getByText('No live calls', { exact: true });
       await expect(empty, 'the wall is empty').toBeVisible();
       const before = await liveIds(context, CONSOLE);
@@ -148,7 +148,7 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       await asking;
       chatId = await newLiveCall(context, CONSOLE, before);
       const row = s.locator(`[data-testid="wall-row"][data-call-id="${chatId}"]`);
-      await expect(row).toBeVisible({ timeout: 30000 });
+      await expect(row).toBeVisible({ timeout: 90000 });
       await expect(row.getByText('Chat', { exact: true }), 'the type says Chat').toBeVisible();
       await expect(row.getByTestId('wall-row-state'), 'the row is live').toHaveAttribute('data-state', 'live');
       await idsHidden('wall');

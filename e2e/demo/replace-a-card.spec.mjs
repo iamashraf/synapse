@@ -115,7 +115,7 @@ test(`${ID} verify in chat, read-back, yes, replacement ordered, asked again: al
       const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
       const status = page.getByRole('status', { name: 'Verification status' });
       const lineRadio = page.getByRole('radio', { name: /^Replace a card/ }); // label from synapse/customer/routes_table.py LINES
-      const lineLabel = page.locator('label', { has: lineRadio });
+      const lineLabel = lineRadio.locator('xpath=ancestor::label[1]');
 
       await page.goto(CALLER);
       await page.evaluate(BIG_PILL);

@@ -108,11 +108,11 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
       const dialog = desk.getByRole('dialog', { name: 'Transfer to another queue' });
       await expect(dialog).toBeVisible();
       const option = dialog.getByRole('radio', { name: /^Specialists\b/ });
-      const pill = dialog.locator('label', { has: option }).getByText('Closed now', { exact: true });
+      const pill = option.locator('xpath=ancestor::label[1]').getByText('Closed now', { exact: true });
       await expect(pill, 'Specialists is outside its hours').toBeVisible({ timeout: 15000 });
       await expect(option).toHaveAttribute('aria-disabled', 'true');
       await kase.shot(desk, '02-closed-now');
-      await n.point('closed-now', dialog.locator('label', { has: option }), { hold: 1500, pad: 4 });
+      await n.point('closed-now', option.locator('xpath=ancestor::label[1]'), { hold: 1500, pad: 4 });
       const confirm = dialog.getByRole('button', { name: 'Transfer', exact: true });
       await expect(confirm, 'nothing to pick: Transfer is blocked').toHaveAttribute('aria-disabled', 'true');
       await n.point('blocked', confirm, { hold: 1200 });

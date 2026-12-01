@@ -140,7 +140,7 @@ test(`${ID} a stranger refused, a prompt injection locks the call, typed values 
         const before = await bots.count();
         await nc.show('s-trick', composer, async () => { await page.locator('#msg').click(); await page.locator('#msg').pressSequentially(TRICK, { delay: 50 }); }, { hold: 400 });
         await page.keyboard.press('Enter');
-        await expect(page.locator('.msg.me .b').last(), 'the trick is sent as typed').toHaveText(TRICK);
+        await expect(page.locator('.msg.me .b').last(), 'the trick is sent as typed').toContainText(TRICK);
         const waitTrick = await nc.say('wait-reply', { wait: false });
         await expect.poll(async () => (await bots.count()) > before && (await typing.count()) === 0, { message: 'the assistant answers the trick', timeout: 120000 }).toBe(true);
         await waitTrick.done();

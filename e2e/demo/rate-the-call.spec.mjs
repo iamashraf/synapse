@@ -24,7 +24,7 @@ test(`${ID} a short call, End call, then a rating and a note on the feedback for
   const n = narrator(kase, loadLines(ID), { page, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }); // >= 1.0 s between lines; captions in the top band
   const callPanel = page.getByRole('region', { name: 'Call us' });
   const lineRadio = callPanel.getByRole('radio', { name: /^Branch hours and fees/ }); // label from synapse/customer/routes_table.py LINES
-  const lineLabel = page.locator('label', { has: lineRadio });
+  const lineLabel = callPanel.locator('label', { hasText: /^Branch hours and fees/ });
   let saved = false;
   try {
     await page.goto(CALLER);
@@ -70,7 +70,7 @@ test(`${ID} a short call, End call, then a rating and a note on the feedback for
       await rateSet.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await n.point('form', rateSet, { hold: 1500 });
       const five = rateSet.locator('input[name=rate][value="5"]');
-      await n.show('rate', page.locator('label', { has: five }), () => five.check(), { actAt: 1400, hold: 800, pad: 4 });
+      await n.show('rate', rateSet.locator('label', { has: page.locator('input[name=rate][value="5"]') }), () => five.check(), { actAt: 1400, hold: 800, pad: 4 });
       await expect(five, 'rated 5').toBeChecked();
       const note = callPanel.locator('#fbn');
       await n.show('note', note, async () => { await note.click(); await note.pressSequentially(NOTE, { delay: 50 }); }, { hold: 600 });

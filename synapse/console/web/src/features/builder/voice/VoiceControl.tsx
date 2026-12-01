@@ -8,6 +8,9 @@ import { MicError, openMic, type Mic } from './mic';
 const m = messages.voice;
 type State = 'off' | 'asking' | 'listening';
 type Notice = 'denied' | 'unsupported' | 'failed' | 'unconfigured' | 'down' | 'busy' | 'missed';
+// past the console's 45 s Whisper deadline (transcribe_api.DEADLINE) with room for a console stalled by host load (30 s seen live):
+// the console always answers first, so a slow Whisper is never shown as "missed"
+const TRANSCRIBE_TIMEOUT_MS = 90_000;
 
 /** The mic toggle in the builder composer. Each utterance becomes text for `onText`; nothing else leaves here.
  * The parent remounts it (key) when the chat closes, and unmounting releases the microphone. */
@@ -38,14 +41,16 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
   const heard = (wav: Uint8Array) => { setBusy((n) => n + 1); order.current = order.current.then(() => transcribe(wav)); };
   const transcribe = async (wav: Uint8Array) => {
     try {
-      const { text } = await request(endpoints.assistantTranscribe, { body: { audio: base64(wav) } });
+      const { text } = await request(endpoints.assistantTranscribe, { body: { audio: base64(wav) }, timeoutMs: TRANSCRIBE_TIMEOUT_MS });
       if (!live.current) return;
       if (text.trim() === '') setNotice('missed'); // silence or noise: the server dropped it
       else { setNotice(null); said.current(text.trim()); }
     } catch (e) {
       if (!live.current) return;
       if (isApiError(e) && e.code === 'not_configured') { stop(); setNotice('unconfigured'); }
-      else setNotice(isApiError(e) && e.status === 503 ? 'down' : isApiError(e) && e.status === 429 ? 'busy' : 'missed');
+      // a request that got no answer is the server's trouble, not silence: never "missed"
+      else if (isApiError(e) && (e.status === 503 || e.kind === 'timeout' || e.kind === 'network')) setNotice('down');
+      else setNotice(isApiError(e) && e.status === 429 ? 'busy' : 'missed');
     } finally {
       if (live.current) setBusy((n) => n - 1);
     }

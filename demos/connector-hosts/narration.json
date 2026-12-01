@@ -1,0 +1,8 @@
+[
+  {"id": "title", "text": "This is the connector registry on the Tools page: the hosts a tool may reach.", "caption": "Connector registry"},
+  {"id": "owner", "text": "Only the owner registers a host, from the shell. The console only reads the list.", "caption": "The owner registers hosts"},
+  {"id": "ask", "text": "An admin tries to add a host anyway.", "caption": "An admin asks to add a host"},
+  {"id": "refused", "text": "It is refused: only the owner can register hosts.", "caption": "Refused: owner only"},
+  {"id": "same", "text": "The registry is unchanged.", "caption": "The registry is unchanged"},
+  {"id": "audit", "text": "The Audit log holds the refusal: who asked, when, and the outcome.", "caption": "The refusal is in the Audit log"}
+]

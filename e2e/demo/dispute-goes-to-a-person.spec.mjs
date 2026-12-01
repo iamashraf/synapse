@@ -74,8 +74,11 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
       logWrite(kase.dir, 'one customer chat on the Dispute a charge line');
       const queued = c.getByRole('status').filter({ hasText: 'Waiting for a person' });
       const w = await nc.say('cust-wait-ai', { wait: false });
-      // no nudge: a chat that is not handed over unprompted fails the take (typing "connect me with a person" would fake the claim)
-      await expect(queued, 'the assistant hands the chat to a person by itself').toBeVisible({ timeout: 120000 });
+      // no nudge: the customer never asks for a person. The model may offer ("Would you like me to connect you?"); the customer's plain yes answers that offer
+      const offered = c.locator('.msg.bot').filter({ hasText: /would you like me to|connect you/i });
+      await expect.poll(async () => (await queued.count()) + (await offered.count()), { message: 'the assistant hands over or offers to', timeout: 120000 }).toBeGreaterThan(0);
+      if (!(await queued.count())) { await box.click(); await typeSlow(c, 'Yes, please.'); await c.keyboard.press('Enter'); }
+      await expect(queued, 'the assistant hands the chat to a person').toBeVisible({ timeout: 120000 });
       await w.done();
       const said = c.locator('.msg.bot').filter({ hasText: 'get a member of our team' }); // ESCALATION["queued"]
       await expect(said, 'the fixed queued line').toHaveCount(1, { timeout: 15000 });

@@ -14,7 +14,7 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import otel, specialists
-from synapse.guard import cue_state
+from synapse.guard import cue_state, unquote_caller
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.providers.secrets import check_secret_env, secret_from_env
@@ -480,6 +480,8 @@ async def entrypoint(ctx: JobContext):
                 grounding = None
                 if item.role == "assistant":  # the knowledge agent's evidence for this reply, taken once
                     grounding, deps.grounding = deps.grounding, None
+                if item.role == "user":  # a flagged turn is quoted for the model only: people read the (masked) words
+                    text = unquote_caller(text)
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)

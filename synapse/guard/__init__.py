@@ -27,6 +27,16 @@ def quote_untrusted(text: str, source: str) -> str:
     return f'<untrusted source="{source}">{text}</untrusted>'
 
 
+_CALLER_QUOTE = re.compile(r'<untrusted source="caller_speech">(.*)</untrusted>', re.S)
+
+
+def unquote_caller(text: str) -> str:
+    """A flagged caller turn as people read it (the transcript, the caller's own bubble): the words, still masked, without the
+    quote that is for the model only. Anything else is returned as it is."""
+    m = _CALLER_QUOTE.fullmatch(text)
+    return m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") if m else text
+
+
 # the screen reasons that are an attempt to instruct the model; the rest (hidden characters, blobs, asking for secrets) only lock
 INJECTION_REASONS = frozenset({"override", "role_marker", "skip_verify"})
 
@@ -154,6 +164,13 @@ _DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires
 _BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:(?>(?:(?!{_MARK})[^\w]|_)+)(?:and\s+)?{_CUED_ITEM})*")  # any separator run, as _SEP
+_DETERMINER = re.compile(r"(?i)(?<![a-z])(?:no|any|some|every|each|this|that|which|another)\s+$")
+
+
+def _pronoun_one(m) -> bool:
+    """'no one', 'which one': the word "one" alone after a determiner is a pronoun, not a number. Joined to another number
+    ("no, one two three four") the run is longer than "one" and is withheld as before."""
+    return m.group().lower() == "one" and bool(_DETERMINER.search(m.string, max(0, m.start() - 12), m.start()))
 
 
 # A date of birth: a month name beside a day and a year, the year in any form ("14 March 88", "the fourteenth of March eighty eight",
@@ -265,7 +282,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
         return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < at))
 
     def mask(m, n=min_digits):
-        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m, m.start()):
+        if (starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m, m.start())) or _pronoun_one(m):
             return m.group()
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
 
@@ -275,7 +292,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
         if _CUE.search(line):
             if dates or _BIRTH.search(line):
                 line = _DAYMONTH.sub("[number withheld]", line)
-            return _CUED_RUN.sub("[number withheld]", line)
+            return _CUED_RUN.sub(lambda m: m.group() if _pronoun_one(m) else "[number withheld]", line)
         return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
 
     def date(m):  # a bare 2011..2099 year after a day and month in a dated sentence stays readable, like the _RUN pass

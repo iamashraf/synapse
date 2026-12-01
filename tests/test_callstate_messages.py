@@ -200,6 +200,24 @@ def test_idle_10_minutes_ends_the_chat(env):
     assert c.app.state.calls[call["call_id"]]["ended_reason"] == "expired"
 
 
+def test_a_chat_with_no_accepted_line_is_ended_when_idle_too(env):
+    """The idle clock starts when the chat opens: a chat nobody ever wrote an accepted line to stayed live for good."""
+    c, clk, call, _ = env
+    clk.t += 601
+    c.post("/calls", json={"channel": "chat"})  # any new call reaps
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended" and c.app.state.calls[call["call_id"]]["ended_reason"] == "expired"
+
+
+def test_a_chat_with_no_accepted_line_is_ended_when_idle_after_a_restart(env, monkeypatch):
+    c, clk, call, tmp = env
+    opened = c.app.state.calls[call["call_id"]]["created_at"]
+    monkeypatch.setattr(cs_app.time, "time", lambda: opened + 601)
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp / "audit.jsonl"), clock=clk, state_db=str(tmp / "state.db"))
+    c2 = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    c2.post("/calls", json={"channel": "chat"})
+    assert app.state.calls[call["call_id"]]["state"] == "ended"
+
+
 def test_two_hour_maximum_ends_the_chat(env):
     c, clk, call, _ = env
     say(c, call, "hi")

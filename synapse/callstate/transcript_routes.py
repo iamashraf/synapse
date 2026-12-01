@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
 from synapse.guard import screen
-from synapse.specialists import meets_tier, min_tier
+from synapse.specialists import tier_ok
 
 from .ctx import Ctx
 from .transcript import add_line, mark_truncated, mask, update_line
@@ -205,7 +205,7 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             if call.get("summary_off"):  # forgotten on this call: the same fence as the summary
                 raise HTTPException(409, "summary off")
-            if call.get("guard_locked") or not meets_tier(call["record"].tier, min_tier("memory.recall")):
+            if call.get("guard_locked") or not tier_ok(call["record"].tier, "memory.recall"):
                 raise HTTPException(403, "caller not verified")
             secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
             lines = [mask(x[:4 * RECALL_ITEM_MAX], secrets, call_id=call_id)[:RECALL_ITEM_MAX] for x in body.items]

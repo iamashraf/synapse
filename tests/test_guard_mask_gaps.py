@@ -31,3 +31,23 @@ def test_code_and_digits_on_the_back_cue_a_short_number(said):
 @pytest.mark.parametrize("said", READABLE)
 def test_ordinary_speech_stays_readable(said):
     assert redact_keypad(said) == said and mask_display(said) == said
+
+
+@pytest.mark.parametrize("line", ["I can't share a PIN. There's no one on the team free right now.",
+                                  "For your PIN, there is no one free", "Which one is your PIN card?"])
+def test_the_pronoun_one_stays_readable_on_a_line_that_names_a_secret(line):
+    """'no one', 'which one': the word on its own after a determiner is not a number (the safety demo read 'no [number withheld]')."""
+    assert mask_display(line) == line
+
+
+def test_the_pronoun_one_stays_readable_while_a_cue_is_live():
+    from synapse.guard import cue_state
+    cue_state.end("c" * 32)
+    mask_display("Please say your PIN.", "c" * 32)  # the cue opens for this call
+    assert mask_display("There's no one on the team free right now.", "c" * 32) == "There's no one on the team free right now."
+
+
+@pytest.mark.parametrize("line", ["my PIN is no one two three four", "PIN: no, one two three four", "my pin is one"])
+def test_a_one_that_is_part_of_a_number_is_still_withheld(line):
+    out = mask_display(line)
+    assert "two" not in out and "[number withheld]" in out and not out.lower().endswith(" one")

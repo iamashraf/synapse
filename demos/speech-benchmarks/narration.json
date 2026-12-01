@@ -3,7 +3,7 @@
   {"id": "cold-2", "text": "So both local models are measured here, on this machine.", "caption": "Measured on this machine"},
   {"id": "title", "text": "This is Speech benchmarks. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
   {"id": "k-run", "text": "First, the test clips. Fixed phrases, spoken by synthetic voices.", "caption": "Fixed phrases, synthetic voices"},
-  {"id": "k-tiers", "text": "Each tier is a different condition: clean, phone band, noisy.", "caption": "Clean, phone band, noisy"},
+  {"id": "k-tiers", "text": "Each tier is a different condition: clean speech, a degraded phone line, and clips cut from a call.", "caption": "Clean, degraded, cut from a call"},
   {"id": "m-parakeet", "text": "Parakeet decodes every clip, offline.", "caption": "Parakeet, offline"},
   {"id": "m-whisper", "text": "Whisper decodes the same clips.", "caption": "Whisper, the same clips"},
   {"id": "r-run", "text": "The report scores both against the written phrases.", "caption": "Scored against the phrases"},

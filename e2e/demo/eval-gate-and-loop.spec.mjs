@@ -6,7 +6,7 @@
 // WRITES DEMO_GATE_REPO/prompts/ (a candidate version and a registry entry) only if GEPA finds an improvement. DEMO_GATE_REPO must be a linked git worktree. Nothing is committed.
 // Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
 // If GEPA stops with "no failures" (the active prompt passes every check) or proposes nothing, the spec fails after the spend: README, Risks. UNVERIFIED until a live take.
-import { terminalDemo, expect, PY, keep, tail, gateWorktree } from './term.mjs';
+import { terminalDemo, expect, PY, keep, tail, head, gateWorktree } from './term.mjs';
 
 const GATE = process.env.DEMO_GATE_REPO ?? '';
 const AGENT = process.env.DEMO_GEPA_AGENT ?? 'lost_card';
@@ -56,7 +56,7 @@ terminalDemo({
     expect(states.out.match(/ active$/gm), 'exactly one version is active, still the same one').toHaveLength(1);
     expect(status.out, 'only prompts/ changed').toMatch(/prompts\//);
     return {
-      estimate: { ...estimate, out: tail(estimate.out.trimEnd(), 3) },
+      estimate: { ...estimate, out: head(estimate.out.trimEnd(), 3) },
       gate: { ...gate, out: tail(gate.out.trimEnd(), 14), code: gate.code },
       outage: { ...outage, out: testLines(outage.out) },
       gepaTests: { ...gepaTests, out: testLines(gepaTests.out) },

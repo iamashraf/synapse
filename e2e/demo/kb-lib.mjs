@@ -65,7 +65,7 @@ export async function customerSeat(kase, lines, log, label, { zoomCss = '.msg .s
       await n.show(id, msg, async () => { await msg.click(); await typeSlow(page, text); }, { actAt: 1500, hold: 0 });
       await page.keyboard.press('Enter');
       open = true;
-      const sources = page.locator('.msg.bot').last().getByRole('list', { name: 'Sources' }), nosrc = page.locator('.msg .nosrc');
+      const sources = page.locator('.msg.bot').last().getByRole('list', { name: 'Sources' }), nosrc = page.locator('.msg.bot').last().locator('.nosrc'); // the last reply only: an earlier chat's tag must not count
       const state = async () => ((await bots.count()) <= before ? 'wait' : (await nosrc.count()) ? 'none' : (await sources.count()) && !(await typing.count()) ? 'sourced' : 'wait');
       let seen = 'wait';
       await expect.poll(async () => (seen = await state()), { timeout: 120000, intervals: [500] }).not.toBe('wait').catch(() => {});

@@ -34,6 +34,10 @@ export function gateWorktree(gate) {
   const gitDir = at('git rev-parse --absolute-git-dir').out.trim(), common = at('cd "$(git rev-parse --git-common-dir)" && pwd -P').out.trim();
   if (!gitDir || gitDir === common) throw new Error(`refused: ${gate} is the main checkout. Use a throwaway linked worktree (README)`);
   if (at('git status --short prompts/').out.trim()) throw new Error(`refused: prompts/ in ${gate} has local changes`);
+  // the writes land where python imports synapse from (PROMPTS_ROOT is set from __file__): it must be this worktree's prompts/
+  const root = at(`${PY} -c "from synapse.prompts.registry import PROMPTS_ROOT; print(PROMPTS_ROOT.resolve())"`, { timeout: 60000 }).out.trim();
+  const want = at('cd prompts && pwd -P').out.trim();
+  if (!root || root !== want) throw new Error(`refused: ${PY} in ${gate} imports synapse with PROMPTS_ROOT ${root || '(none)'}, not ${want}. Nothing was run`);
   return at;
 }
 

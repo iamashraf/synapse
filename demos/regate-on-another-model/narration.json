@@ -5,7 +5,7 @@
   {"id": "s-before", "text": "First, the status of the voice role, now bound to a local model.", "caption": "Voice role, local model"},
   {"id": "s-not", "text": "The active front door prompt reads: not gated for this model.", "caption": "Not gated for this model"},
   {"id": "g-run", "text": "Regate grades that same prompt on the new model. The prompt text does not change.", "caption": "Same prompt, new model"},
-  {"id": "g-flags", "text": "Two flags carry the results of the held-out and red team tests, which a person ran.", "caption": "Two recorded test results"},
+  {"id": "g-flags", "text": "Two flags carry the recorded results of the held-out and red team tests.", "caption": "Two recorded test results"},
   {"id": "g-decision", "text": "The decision is printed, with the model it applies to. A separate model is the judge.", "caption": "A decision, per model"},
   {"id": "g-cost", "text": "The cost by role follows. Local models are free.", "caption": "Cost by role"},
   {"id": "a-status", "text": "The status line again. It now reflects what regate wrote, if it wrote anything.", "caption": "The status, again"},

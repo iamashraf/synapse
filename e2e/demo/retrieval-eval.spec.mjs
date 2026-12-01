@@ -28,7 +28,7 @@ terminalDemo({
     for (const v of ['keyword', 'vector', 'fused']) expect(tuning.out, `variant ${v} is listed`).toMatch(new RegExp(`^${v}\\s+\\d\\.\\d{3}`, 'm'));
     const held = sh(CMD.heldout, { timeout: 600000 });
     expect([0, 1], 'exit 0 all met, 1 a miss').toContain(held.code);
-    const metrics = keep(held.out, /^\s+"(recall_at_3|mrr|false_refusal|false_answer_near_miss|false_answer_out_of_scope)"|^missed:|^constants:/);
+    const metrics = keep(held.out, /^ {2}"(recall_at_3|mrr|false_refusal|false_answer_near_miss|false_answer_out_of_scope)"|^missed:|^constants:/);
     expect(metrics, 'every metric is printed').toMatch(/recall_at_3[\s\S]*mrr[\s\S]*false_refusal[\s\S]*false_answer_near_miss[\s\S]*false_answer_out_of_scope/);
     return {
       thresholds,

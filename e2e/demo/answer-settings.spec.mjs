@@ -98,6 +98,7 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
       await save.click();
       await expect(a.getByText('General help settings saved.').last()).toBeVisible({ timeout: 15000 });
       await a.reload();
+      if (FIXTURES) await useRole(a, 'admin'); // the fixture user lives in memory: a reload drops it (and the fixture's saved values)
       await expect(topk).toHaveValue(was.topk, { timeout: 30000 });
       await expect(temp).toHaveValue(was.temp);
       await expect(topp).toHaveValue(was.topp);

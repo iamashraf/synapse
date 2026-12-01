@@ -752,3 +752,44 @@ def test_chain_route_missing_root_with_a_bad_key_folder_is_unreadable(tmp_path, 
     (tmp_path / "keys" / "junk").write_text("x")
     r = env.admin.get("/api/tools/lookup_crm/audit")
     assert r.status_code == 503 and "audit_chain_unreadable" in r.text
+
+
+def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_when_cleared(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary")
+    result = safe_tool_result(mask_display(BODY))
+    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
+                                                     say("three", "ok")])
+    h.run("one")
+    assert "lookup_crm" not in h.llm.tools[-1]  # the call opened before the tool was allowed for it
+    assert put_canary(env, calls=[h.call_id]).status_code == 200
+    h.run("two")
+    assert "lookup_crm" in h.llm.tools[-2] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
+    assert put_canary(env).status_code == 200  # revoked
+    h.run("three")
+    assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "ok"
+
+
+def test_an_unchanged_tool_set_keeps_the_same_tool_objects(tmp_path, monkeypatch):  # the tool list is in the cached prompt prefix
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), say("two", "ok")])
+    h.run("one")
+    before = h.session.current_agent.tools
+    h.run("two")
+    after = h.session.current_agent.tools
+    assert "lookup_crm" in h.llm.tools[-1] and [t.id for t in before] == [t.id for t in after]
+    assert all(a is b for a, b in zip(before, after))
+
+
+def test_a_stale_export_mid_call_withdraws_the_tool_next_turn_and_the_turn_completes(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), say("two", "still here")])
+    h.run("one")
+    assert "lookup_crm" in h.llm.tools[-1]
+    d = json.loads(export_file(tmp_path).read_text())
+    export_file(tmp_path).write_text(json.dumps(d | {"exported_at": d["exported_at"] - 3600}))
+    h.run("two")
+    assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "still here"
+    assert audit_rows(tmp_path)[-1]["reason"] == "tool_state_unreadable"

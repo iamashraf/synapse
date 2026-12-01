@@ -1,0 +1,11 @@
+[
+  {"id": "cold-1", "text": "A supervisor can score a call for quality. But never a call they handled themselves.", "caption": "No scoring your own call"},
+  {"id": "title", "text": "This is No scoring your own call. The bank and its staff are made up.", "caption": "Demo data"},
+  {"id": "nav", "text": "The supervisor opens Quality.", "caption": "Quality"},
+  {"id": "list", "text": "The list shows finished calls. The filter All includes calls already scored.", "caption": "Filter: All"},
+  {"id": "row", "text": "This is a call the supervisor took over earlier. They open it.", "caption": "A call the supervisor handled"},
+  {"id": "readonly", "text": "The score panel is read only.", "caption": "Score: read only"},
+  {"id": "reason", "text": "It says why: you handled this call, so someone else must score it.", "caption": "Someone else must score it"},
+  {"id": "noform", "text": "There are no score buttons and no Save. The server applies the same rule.", "caption": "No score buttons, no Save"},
+  {"id": "close", "text": "A person does not mark their own work. Someone else scores it.", "caption": "No scoring your own call"}
+]

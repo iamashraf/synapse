@@ -5,6 +5,7 @@
 # The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
 # DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam; the j4 supervisor's whisper in SUP_VOICE, default bf_emma); it needs no persona.
+# DEMO_SET=turns makes the lines of talk-like-a-person (pause-a, pause-b, long, cut, two, topic); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
 # DEMO_SET=upset makes the three escalating lines of an-upset-caller-is-coached (upset-fee, upset-fed-up, upset-why); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
@@ -15,7 +16,7 @@ CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO
 PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_michael}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
 SET="${DEMO_SET:-lost-card}"
-case "$SET" in person|upset) NEEDID=;; *) NEEDID=1;; esac
+case "$SET" in person|upset|turns) NEEDID=;; *) NEEDID=1;; esac
 [ -z "$NEEDID" ] || ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
 [ -z "$NEEDID" ] || [ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -40,6 +41,15 @@ if [ "$SET" = person ]; then # the lines of 03-talk-to-person.spec.mjs
    printf '%s' "You are welcome. Have a good day." | speak staff-bye)
   (VOICE="${SUP_VOICE:-bf_emma}"
    printf '%s' "Remember to ask which date the charge was on." | speak sup-whisper) # j4: heard by the agent only
+  exit 0
+fi
+if [ "$SET" = turns ]; then # the lines of talk-like-a-person.spec.mjs: pause-a and pause-b are one sentence the spec plays 0.6 s apart
+  printf '%s' "Hi, I would like to ask about" | speak pause-a
+  printf '%s' "your branch opening hours." | speak pause-b
+  printf '%s' "Please explain in detail how your personal loans work." | speak long
+  printf '%s' "Sorry, stop there. I have another question." | speak cut
+  printf '%s' "What are your weekend hours, and what is the current loan rate?" | speak two
+  printf '%s' "Actually, I have lost my debit card." | speak topic
   exit 0
 fi
 if [ "$SET" = upset ]; then # the lines of an-upset-caller-is-coached.spec.mjs: they escalate on purpose (the observer needs angry, distressed or a worsening frustrated)

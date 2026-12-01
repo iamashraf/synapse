@@ -69,3 +69,16 @@ def test_recall_keeps_counts_only_for_the_call_page(env):
     assert (rec["recalled_facts"], rec["recalled_open"]) == (2, 1)
     assert memory_counts(CallMemory(**{k: rec[k] for k in ("recalled_facts", "recalled_open")})) == {"facts": 2, "open_items": 1}
     assert memory_counts(CallMemory()) is None  # nothing recalled: no line on the page
+
+
+def test_recall_takes_a_voice_match_where_the_demo_switch_lets_it_stand_for_strong(env, monkeypatch):
+    """The worker, memory and the policy read the tier with tier_ok (SYNAPSE_VOICE_AS_STRONG lets voice_verified stand for
+    strong_verified); this route read it raw, so memory answered the recall and the write here was refused with 403
+    (it-remembers-you: the preference never reached the second chat)."""
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    c.app.state.calls[call["call_id"]]["record"].tier = "voice_verified"
+    assert put(c, call, ["Prefers email"]).status_code == 403  # no switch: a voice match alone recalls nothing
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
+    assert put(c, call, ["Prefers email"]).status_code == 204

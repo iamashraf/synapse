@@ -202,13 +202,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+  studio-assistant:
+    environment:
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "2000000"  # demo recordings drive the builder chat all day; the shipped default stays 200000
+
 volumes:
   tools-export:
   tools-audit:
   customer_data: {}
   usage_summary:
   retrieval_cfg:
-
-  studio-assistant:
-    environment:
-      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "2000000"  # demo recordings drive the builder chat all day; the shipped default stays 200000

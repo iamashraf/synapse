@@ -1,0 +1,13 @@
+[
+  {"id": "cold", "text": "A backup should prove that it ran. It should never show what it saved.", "caption": "Proof, never content"},
+  {"id": "title", "text": "This is the nightly backup. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
+  {"id": "run", "text": "One command takes it. It reads each store in a throwaway container with no network.", "caption": "One command, read only"},
+  {"id": "stores", "text": "One line per store: ok, missing or failed. Here, every store reads ok.", "caption": "One line per store"},
+  {"id": "audit", "text": "The two audit logs are checked with their keys, on the host. Both read ok.", "caption": "Audit chains checked"},
+  {"id": "done", "text": "The last line names the new folder. Nothing on the stack was stopped.", "caption": "Stack untouched"},
+  {"id": "manifest", "text": "The manifest says the same: a time, a status for each store, and Langfuse skipped.", "caption": "The manifest"},
+  {"id": "counts", "text": "Counted by folder, the files are there. We count them. We never open them.", "caption": "File counts, no content"},
+  {"id": "private", "text": "The folder is private to this user. No password, key or certificate went in.", "caption": "Private, and no credentials"},
+  {"id": "limits", "text": "Not shown: a restore, the Langfuse dump, and the nightly schedule.", "caption": "What this does not show"},
+  {"id": "close", "text": "A backup you can check, and no data on screen.", "caption": "Backup, counts only"}
+]

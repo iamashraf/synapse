@@ -134,7 +134,7 @@ def test_tool_results_are_rendered_never_raw(env, monkeypatch):
     real = worker.render_tool_result
     monkeypatch.setattr(worker, "render_tool_result", lambda t, d: seen.append(t) or real(t, d))
     env.turn(Model([read(), say()]))
-    assert seen == ["catalogue.read"]
+    assert seen == ["catalogue.read", "catalogue.read"]  # the preloaded read, then the model's own
 
 
 @pytest.mark.parametrize("cap", ["tool_calls", "turns", "session_tokens", "mid_turn_tokens", "daily", "wall"])
@@ -154,6 +154,33 @@ def test_loop_stops_at_each_cap(env, cap):
     if cap == "wall":  # the clock ran out during the model call: its tool call is not made
         assert [m for m in env.assistant.messages(env.session.id).items if m["role"] == "tool"] == []
     assert len(m.inputs) == {"tool_calls": 8, "mid_turn_tokens": 1, "wall": 1}.get(cap, 0)
+
+
+def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
+    """The live failure: a create spent all its calls on reads. The catalogue (block index, flow agents and an example) is
+    read for the model before its first call, so a flow is proposed on the first call, against the real validators."""
+    from synapse.studio.service import make_validators
+    from test_studio_activeset import full
+    env.studio = Studio(env.store, StudioAudit(env.chain), make_validators(env.store), lambda: frozenset(), full,
+                        owner_os_user="user", clock=lambda: 10_000.0)
+    env.staging = Staging(env.studio, env.assistant, env.chain, roles=env.roles.get)
+    env.port = LocalPort(env.studio, env.assistant, env.chain, env.staging, roles=env.roles.get)
+
+    def propose(n):  # a model that builds only from what the first call shows
+        result = json.loads(m.inputs[0][1][-1]["content"][0]["content"])
+        flow = result.get("result", result)["flow"]
+        body = json.loads(json.dumps(flow["example"]))
+        for step in body["steps"].values():
+            if step["type"] == "agent":
+                step["agent"] = flow["agents"][0]
+        return ModelReply("draft.propose", {"kind": "flow", "name": "new_line", "body": body}, 10)
+
+    m = Model([propose, say("I proposed the flow.")])
+    r = env.turn(m, env.ask("create a flow that sends callers to the card agent"))
+    assert (r.status, r.tool_calls, len(m.inputs)) == ("said", 1, 2)
+    assert not {"bindings_read", "tags_read", "sandbox_run"} & set(m.inputs[0][2])
+    rows = env.store._db.execute("SELECT status, issues FROM assistant_proposals").fetchall()
+    assert rows == [("staged", "[]")]
 
 
 def test_cap_message_is_code_owned(env):
@@ -234,7 +261,7 @@ def test_session_isolation_one_session_per_job(env):
     m = Model([say()])
     env.turn(m)
     assert "SECRET-OTHER-SESSION" not in json.dumps(m.inputs)
-    assert len(m.inputs[0][1]) == 1  # this session's one message
+    assert len(m.inputs[0][1]) == 3  # this session's one message, then the preloaded catalogue read
 
 
 def test_assistant_text_stored_separately_from_proposals(env):

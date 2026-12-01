@@ -11,7 +11,7 @@ from synapse.studio.assistant import tools
 
 DIR = PROMPTS_ROOT / "studio_assistant"
 RAW = (DIR / "v001.md").read_text() if (DIR / "v001.md").exists() else ""
-WIRE = {tools.wire_name(n) for n in tools.TOOL_NAMES}
+WIRE = {tools.wire_name(n) for n in tools.OFFERED}
 
 
 def test_prompt_file_parses_and_frozen_sections_are_present():

@@ -202,6 +202,14 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         return stop("limit", CAP_MESSAGE, "limit")
     port.add_usage(sid, 0, 1)
     system, messages, schemas = system_preamble(prompt), port.history(sid), tools.wire_schemas()
+    # the catalogue is read for the model, as the admin, before its first call: a create no longer spends its calls on reads
+    pre = port.call_tool(sid, "catalogue.read", {})
+    if pre.ok and messages and messages[-1]["role"] == "user":
+        use_id = f"toolu_{job.id}_0"
+        messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": use_id, "name": tools.wire_name("catalogue.read"),
+                                                           "input": {}}]})
+        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": use_id,
+                                                      "content": render_tool_result("catalogue.read", pre.data)}]})
     while True:
         s = port.session(sid)
         if s.status != "open":

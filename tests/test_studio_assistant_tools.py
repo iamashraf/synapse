@@ -160,6 +160,23 @@ def test_catalogue_read_hides_factory_and_frozen_text(env):
     assert "synapse.workers" not in text and "freeze_flow" not in text and "request_freeze" in text
 
 
+def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env):
+    """One read holds what a create needs: the names that exist (no bodies) and the flow shape, so no per-kind reads."""
+    from synapse.flow.loader import load_text
+    env.store.create_draft("agent", "mine", {"title": "x"}, actor="alice")
+    env.store.create_draft("agent", "theirs", {"title": "x"}, actor="bob")
+    data = call_tool(env.ctx(), "catalogue.read", {}).data
+    assert data["blocks"]["agent"] == [{"name": "mine", "draft_rev": 1}]  # another author's draft is not listed
+    assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
+    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example"} and "general_help" in data["flow"]["agents"]
+    load_text(json.dumps(data["flow"]["example"]), fmt="json")
+
+
+def test_only_wired_tools_are_offered():
+    offered = {t["name"] for t in tools.wire_schemas()}
+    assert offered == {tools.wire_name(n) for n in TOOL_NAMES} - {"bindings_read", "tags_read", "sandbox_run"}
+
+
 def test_results_read_has_scores_only(env):
     env.store.add_version("agent", "a", {"title": "x"}, parent=None, locks=None, compiled_sha256=None, actor="alice")
     env.store.put_gate("agent", "a", "v001", status="passed", version_sha="0" * 64, report_sha="1" * 64,

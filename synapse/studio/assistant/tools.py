@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol
 from pydantic import Field, ValidationError
 
 from synapse.audit.chain import AuditUnavailable
+from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
 from synapse.flow.graphview import graph_view
@@ -83,6 +84,9 @@ _MODELS: dict[str, type[Strict]] = {
     "results.read": _Version, "say": _Say,
 }
 TOOL_NAMES: tuple[str, ...] = tuple(_MODELS)
+# shortcut: the studio wires no knowledge, bindings or sandbox-job consumer (service.py), so the model is not offered those
+# three; they stay callable and refuse with `state`. Offer them again once the studio passes a real backing.
+OFFERED: tuple[str, ...] = tuple(n for n in TOOL_NAMES if n not in {"bindings.read", "tags.read", "sandbox.run"})
 SCHEMAS: Mapping[str, dict] = {n: m.model_json_schema() for n, m in _MODELS.items()}
 ACTION_OF: Mapping[str, str | None] = {
     "catalogue.read": "studio.read", "blocks.read": "studio.read", "flows.read": "studio.read",
@@ -92,7 +96,8 @@ ACTION_OF: Mapping[str, str | None] = {
 
 
 _DOC = {
-    "catalogue.read": "Read the tools, limits and guardrail floor you may build with.",
+    "catalogue.read": ("Read the tools, limits and guardrail floor you may build with, the names of every block, and the flow "
+                       "agents, lines and an example flow. It is read for you at the start of each turn."),
     "blocks.read": "Read the active blocks of one kind and your own drafts.",
     "flows.read": "Read a flow as a graph with its validator issues.",
     "bindings.read": "Read the lines, numbers and exposure.",
@@ -114,8 +119,8 @@ def from_wire(name: str) -> str:
 
 
 def wire_schemas() -> list[dict]:
-    """The tool list in the API's form, for the model call and for the eval harness."""
-    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in TOOL_NAMES]
+    """The offered tool list in the API's form, for the model call and for the eval harness."""
+    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in OFFERED]
 
 
 class Stager(Protocol):
@@ -234,7 +239,33 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
             "floor": {"screen": floor.FLOOR.screen, "verdict_gate": floor.FLOOR.verdict_gate,
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
-                      "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)}}
+                      "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)},
+            "blocks": _index(ctx), "flow": _flow_context(ctx)}
+
+
+# A minimal flow the model can copy: one agent step, then the end. The agent is a placeholder: use one of flow.agents.
+FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start": "help", "steps": {
+    "help": {"type": "agent", "agent": "general_help", "tools": [], "max_turns": 200, "timeout_s": 1800,
+             "on": {"timeout": "bye", "max_turns": "bye"}},
+    "bye": {"type": "end"}}}
+
+
+def _index(ctx: ToolContext) -> dict:
+    """Every kind's block names (active version, or the session admin's own draft rev); no bodies, so it stays small."""
+    out: dict[str, list] = {k: [] for k in KINDS}
+    for v in ctx.store.all_active():
+        out[v.kind].append({"name": v.name, "version": v.version})
+    for k in KINDS:
+        out[k] += [{"name": d.name, "draft_rev": d.rev} for d in ctx.store.list_drafts(k, after=None, limit=100).items
+                   if ctx.subject.user in d.editors]
+    return out
+
+
+def _flow_context(ctx: ToolContext) -> dict:
+    fc = ctx.studio.activeset().to_flow_catalogue()
+    agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents  # the names flow validate accepts
+    return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
+            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE}
 
 
 def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:

@@ -121,16 +121,20 @@ export default function WallScreen() {
 
   // The app shell's main area is the one vertical scroll container.
   const scroller = () => body.current?.closest<HTMLElement>('.main') ?? null;
-  const isScrolled = useCallback(() => (scroller()?.scrollTop ?? 0) > 0, []);
+  // Scrolled into the list, not just down the page: on the Floor the panels above the wall scroll the page too.
+  const isScrolled = useCallback(() => {
+    const main = scroller(), wall = body.current;
+    return main !== null && wall !== null && wall.getBoundingClientRect().top < main.getBoundingClientRect().top;
+  }, []);
   const { rows, heldCount, fresh, release, announcement } = useWallRows(query.data?.items, isScrolled);
 
   useEffect(() => {
     const main = scroller();
     if (!main || heldCount === 0) return;
-    const onScroll = () => { if (main.scrollTop === 0) release(); };
+    const onScroll = () => { if (!isScrolled()) release(); };
     main.addEventListener('scroll', onScroll);
     return () => { main.removeEventListener('scroll', onScroll); };
-  }, [heldCount, release]);
+  }, [heldCount, release, isScrolled]);
 
   const shown = rows?.filter((call) => filter === 'all' || call.state === filter);
   const stale = live.status === 'reconnecting';

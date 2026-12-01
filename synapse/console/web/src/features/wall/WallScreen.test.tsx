@@ -161,10 +161,19 @@ describe('live wall', () => {
     expect(row?.getAttribute('aria-current')).toBe('true');
   });
 
+  /** The wall's top edge `top` px below the top of the scroll area (negative: the user scrolled into the list). */
+  const wallAt = (top: number) => {
+    const wall = table().closest<HTMLElement>('.wall');
+    if (!wall) throw new Error('no .wall');
+    vi.spyOn(wall, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 800, 400));
+    vi.spyOn(main(), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 700));
+  };
+
   it('holds new calls behind a "N new" chip while the user is scrolled down', async () => {
     await openWall();
     const scroller = main();
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
+    wallAt(-50);
     started('n1');
     started('n2');
     const chip = await screen.findByRole('button', { name: 'Show 2 new calls' });
@@ -172,6 +181,16 @@ describe('live wall', () => {
     expect(rowIds()).not.toContain('n1');
     await userEvent.click(chip);
     expect(rowIds().slice(0, 2)).toEqual(['n2', 'n1']);
+    expect(screen.queryByRole('button', { name: /new call/ })).toBeNull();
+  });
+
+  it('shows a new call at once when the page is scrolled only as far as the wall (the Floor panels above it)', async () => {
+    await openWall();
+    Object.defineProperty(main(), 'scrollTop', { configurable: true, writable: true, value: 400 });
+    wallAt(120); // the wall's top is in view: nothing the user reads moves
+    started('n1');
+    await screen.findByText('n1');
+    expect(rowIds()[0]).toBe('n1');
     expect(screen.queryByRole('button', { name: /new call/ })).toBeNull();
   });
 

@@ -179,8 +179,9 @@ All rows need an admin login. Restore line bindings after a take.
 | G4 Publish or reject | Publish runs the checks; a reject needs a reason | Publish one draft, reject another | `/flows/:name` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [reject-a-draft](reject-a-draft/GUIDE.md) | ADR NNNN-flow-publishing |
 | G5 Lines and roll back | Point a line at another version, then back | Change a line's version | `/lines` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md), [point-a-line-and-roll-back](point-a-line-and-roll-back/GUIDE.md) | `features/lines/` |
 | G6 Simulator | Test calls as C2001 to C2003 | Chat, read the path | `/simulator` | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | `features/simulator/` |
-| G7 Builder chat | Describe an agent or flow; nothing goes live from chat. Needs the `studio-assistant` profile. Unverified live | Start a chat | `/builder` | [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md), [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md) | `features/builder/` |
+| G7 Builder chat | Describe an agent or flow, typed or by voice (local Whisper); nothing goes live from chat. Needs the `studio-assistant` profile and, for voice, `stt-relay`. Live 2026-11-30: a typed read turn answered; a typed create turn was refused at the 8-tool-call turn cap; voice blocked (no `stt-relay`) | Start a chat, Start voice input | `/builder` | [builder-chat-drafts-a-flow](builder-chat-drafts-a-flow/GUIDE.md), [builder-chat-drafts-a-block](builder-chat-drafts-a-block/GUIDE.md), [build-a-flow-by-voice](build-a-flow-by-voice/GUIDE.md), [edit-a-flow-by-voice](edit-a-flow-by-voice/GUIDE.md), [republish-a-flow-by-voice](republish-a-flow-by-voice/GUIDE.md) | `features/builder/`, `console/transcribe_api.py` |
 | G8 Overview | One card per area, recent audit rows | Open it | `/overview` | [overview](overview/GUIDE.md) | spec 43 |
+| G9 Workflows | A studio draft tested, published, gated, promoted (password before live) and rolled back | Open a flow, Test draft, the version Actions menu | `/workflows/flow/:name` | [build-a-flow-by-voice](build-a-flow-by-voice/GUIDE.md), [republish-a-flow-by-voice](republish-a-flow-by-voice/GUIDE.md) | `features/workflows/` |
 
 ### H. Operations
 
@@ -217,6 +218,9 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [approved-documents-only](approved-documents-only/GUIDE.md) | A draft is not used; once approved, the answer cites it and is reviewed | Admin, customer, approver, customer again, supervisor | tbd |
 | [supervisor-shift](supervisor-shift/GUIDE.md) | Wall, queue, long-wait alert, team metrics, a quality score | Supervisor | About 2.5 to 3 min |
 | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | Edit a flow, the live check, publish with its SHA-256, a test chat | Admin | tbd |
+| [build-a-flow-by-voice](build-a-flow-by-voice/GUIDE.md) | One spoken request becomes a new flow draft, saved by voice mode and checked by Test draft | Admin | About 2 min |
+| [edit-a-flow-by-voice](edit-a-flow-by-voice/GUIDE.md) | A spoken change to that draft shows only what changes; "Undo that." takes it back | Admin | About 2 min |
+| [republish-a-flow-by-voice](republish-a-flow-by-voice/GUIDE.md) | v1 live by clicks and a password; a spoken change becomes v2; a rollback to v1 goes live as v3 | Admin | About 3.5 min |
 | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Out of date: it shows the author refusal that ADR 0154 removed (studio is gated promotion, no four-eyes). Rework or drop before recording | Admin, second admin | tbd |
 | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call across its agents: Path, handoffs as tool calls in the Langfuse trace and session, tokens, cost by role, memory traces | Customer, console, Langfuse | About 3 min |
 | [who-froze-the-card](who-froze-the-card/GUIDE.md) | A frozen card traced back to its act, approval, agent, model and the audit and trace records | Console, Langfuse | About 3 min |

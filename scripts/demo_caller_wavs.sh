@@ -6,6 +6,7 @@
 # Leave PKI_DIR empty and set TTS_URL=http://... for a plain-http tts.
 # DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam; the j4 supervisor's whisper in SUP_VOICE, default bf_emma); it needs no persona.
 # DEMO_SET=turns makes the lines of talk-like-a-person (pause-a, pause-b, long, cut, two, topic); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
+# DEMO_SET=builder makes the admin's spoken requests of the voice builder demos (bd16-create, bd17-edit, bd17-undo, bd18-update; voice VOICE_BUILDER, default am_adam; BUILDER_FLOW_WORDS names the flow); it needs no persona.
 # DEMO_SET=upset makes the three escalating lines of an-upset-caller-is-coached (upset-fee, upset-fed-up, upset-why); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
@@ -16,7 +17,7 @@ CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO
 PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_michael}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
 SET="${DEMO_SET:-lost-card}"
-case "$SET" in person|upset|turns) NEEDID=;; *) NEEDID=1;; esac
+case "$SET" in person|upset|turns|builder) NEEDID=;; *) NEEDID=1;; esac
 [ -z "$NEEDID" ] || ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
 [ -z "$NEEDID" ] || [ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -24,9 +25,9 @@ PY='import sys,json,ssl,urllib.request as u
 x=ssl.create_default_context(cafile="/tls/ca.crt") if sys.argv[1].startswith("https") else None
 if x: x.load_cert_chain("/tls/tls.crt","/tls/tls.key")
 b=json.dumps({"model":"kokoro","input":sys.stdin.read(),"voice":sys.argv[2],"response_format":"wav"}).encode()
-sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json"}),timeout=60,context=x).read())'
+sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json"}),timeout=240,context=x).read())'
 speak() { # name, text on stdin
-  podman run --rm -i --timeout 120 ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
+  podman run --rm -i --timeout 300 ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
     --entrypoint python "$IMAGE" -c "$PY" "$URL" "$VOICE" > "$OUT/$1.raw"
   ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
   echo "wrote $1.wav"
@@ -50,6 +51,18 @@ if [ "$SET" = turns ]; then # the lines of talk-like-a-person.spec.mjs: pause-a 
   printf '%s' "Sorry, stop there. I have another question." | speak cut
   printf '%s' "What are your weekend hours, and what is the current loan rate?" | speak two
   printf '%s' "Actually, I have lost my debit card." | speak topic
+  exit 0
+fi
+if [ "$SET" = builder ]; then # the admin's spoken requests in the builder chat (BD16 to BD18, e2e/demo/console-voice.mjs); 1.2 s of silence after each so the builder's segmenter closes the utterance
+  VOICE="${VOICE_BUILDER:-am_adam}"
+  pad() { ffmpeg -nostdin -y -loglevel error -i "$OUT/$1.wav" -af apad=pad_dur=1.2 "$OUT/$1.pad.wav" && mv "$OUT/$1.pad.wav" "$OUT/$1.wav"; }
+  F="${BUILDER_FLOW_WORDS:-hours line}" # a retake names a new flow (the studio keeps every flow): set it and DEMO_BUILDER_FLOW to match
+  while IFS='|' read -r name text; do printf '%s' "$text" | speak "$name"; pad "$name"; done <<EOF
+bd16-create|Make a new flow called $F. It greets the caller, answers branch opening hours from the approved documents, and hands the caller to a person if they ask for one.
+bd17-edit|Change the $F flow. If the caller is still not helped after two turns, hand them to a person.
+bd17-undo|Undo that.
+bd18-update|Change the $F flow. If the caller is still not helped after three turns, hand them to a person.
+EOF
   exit 0
 fi
 if [ "$SET" = upset ]; then # the lines of an-upset-caller-is-coached.spec.mjs: they escalate on purpose (the observer needs angry, distressed or a worsening frustrated)

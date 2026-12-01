@@ -12,7 +12,7 @@ Written against the current product: `scripts/eval_gate.py` (exit 0 met, 1 misse
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 The answer gate | `scripts/eval_gate.py --estimate`, then `--set tune --sample 8`; the note "Exit N: 0 all targets met, 1 a target missed, 2 something ungraded" | KN11, EV1 |
+| 1 The answer gate | `scripts/eval_gate.py --estimate`, then `--set tune --sample 8`; the note "Exit N: 0 all targets met, 1 a target missed, 2 something ungraded" | EV1 |
 | 2 An outage is not a pass | `pytest -v` on six fake-judge tests: judge down, resample outage, partial and total outage, CLI exit 2, harness outage | EV2 |
 | 3 The improvement loop | The GEPA tests (never activates, hard cap, denylist, frozen lines); `python -m synapse.evals.gepa lost_card --budget-usd 2 --rounds 2 --live`; the registry states; `git status --short prompts/` | EV3 |
 
@@ -30,6 +30,16 @@ The spec asserts before the marker: the estimate line, the outage tests pass, th
 |---|---|---|
 | A GEPA candidate version and a registry entry in `DEMO_GATE_REPO/prompts/` | Until discarded | `git -C $DEMO_GATE_REPO checkout -- prompts && git -C $DEMO_GATE_REPO clean -fd prompts` |
 | Model credit: the gate run (8 questions, about 5 requests each, judge on sonnet) and GEPA (hard cap 2 USD; the code limit is 20) | Spent | Book it in the demo spend ledger. `e2e/demo/spend_gate.py` covers chat and voice only |
+
+## Cost
+
+The gate uses the worker's model for answers and `claude-judge` (sonnet) for grading; GEPA uses the agent's entry and the optimiser role. Dollar prices are not restated here: the rows are in `synapse/usage.py`.
+
+| Step | Requests and tokens | Cost |
+|---|---|---|
+| 1 estimate, outage and GEPA tests | none | $0 |
+| 2 gate, `--sample 8` | the tool estimates 1.2 requests and 2,540 tokens per question for answers only, 5.0 requests and 8,000 tokens with the judge: about 40 requests and 64,000 tokens | book it |
+| 3 GEPA, `--budget-usd 2 --rounds 2` | a base score, up to two rewrites and their scores; stops before a step that would pass the budget | at most 2 USD (the code limit is 20) |
 
 ## Prerequisites
 

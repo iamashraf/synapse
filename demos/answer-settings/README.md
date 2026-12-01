@@ -12,10 +12,10 @@ Written against the current product (`/policies`, ADR 0029). The refusals shown 
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 The settings | One panel per specialist; Passages per answer (1 to 6), Temperature (0 to 1); Products and loans: "Always required here" | E3, KB04 |
-| 2 Change and save | Passages and temperature changed on General help; "General help settings saved." | E3 |
-| 3 Bad values | Nine passages: "must be a whole number from 1 to 6"; top-p with temperature: "Set temperature or top-p, not both." | E3 |
-| 4 Restore | The originals typed back and saved; after a reload the panel shows them; the stack reports them again | E3 |
+| 1 The settings | One panel per specialist; Passages per answer (1 to 6), Temperature (0 to 1); Products and loans: "Always required here" | KN9, KN10 |
+| 2 Change and save | Passages and temperature changed on General help; "General help settings saved." | KN9 |
+| 3 Bad values | Nine passages: "must be a whole number from 1 to 6"; top-p with temperature: "Set temperature or top-p, not both." | KN9 |
+| 4 Restore | The originals typed back and saved; after a reload the panel shows them; the stack reports them again | KN9 |
 
 The spec asserts each save toast, both refusal texts, the reloaded values, and, live, that the stack's General help settings equal what they were before. `finally` restores them through the API when a take stops half way.
 
@@ -31,6 +31,12 @@ The spec asserts each save toast, both refusal texts, the reloaded values, and, 
 |---|---|---|
 | General help top-k and temperature, then restored (two saves, both in the audit log) | Minutes | Restored by the spec; `finally` restores through the API |
 | Nothing else | - | - |
+
+## Seats and logins
+
+| Seat | Login (from `secrets/demo-roster.md`) | Window |
+|---|---|---|
+| Admin | The admin login | Console `/policies` |
 
 ## Prerequisites
 
@@ -49,3 +55,7 @@ cd .. && node scripts/demo_narrated_mux.mjs $D demos/answer-settings/answer-sett
 python3 scripts/check_demo_assets.py
 # dry run offline, from e2e/: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test -c demo/playwright.config.mjs demo/answer-settings.spec.mjs
 ```
+
+## Demo data
+
+Synapse Bank is fictional. A "Demo data" tag stays on screen. The spec reads the original values from the stack at run time and nothing is hard-coded.

@@ -2,7 +2,7 @@
 
 > Status: not recorded. Authored 2026-11-30 and never run: no live take, no fixture dry run. The spec and the narration are written against the current product. Times are filled in after the first accepted take.
 
-Two local speech-to-text models, Parakeet and Whisper, decode the same synthetic test clips offline. A report scores them on errors that matter, word error rate and decode time. A last run streams one clip to a local server and shows when the first words appear. Each screen is one real command and its real output, drawn on a plain page (the pattern of [prompt-promotion-gate](../prompt-promotion-gate/README.md)). Not a live terminal. The spec runs every command off camera first. One seat: the operator's terminal. About 1 minutes, 14 narrated lines (144 words).
+Two local speech-to-text models, Parakeet and Whisper, decode the same synthetic test clips offline. A report scores them on errors that matter, word error rate and decode time. A last run streams one clip to a local server and shows when the first words appear. Each screen is one real command and its real output, drawn on a plain page (the pattern of [prompt-promotion-gate](../prompt-promotion-gate/README.md)). Not a live terminal. The spec runs every command off camera first. One seat: the operator's terminal. About 1 minutes, 14 narrated lines (152 words).
 
 ## Current product
 

@@ -2,7 +2,7 @@
 
 > Status: not recorded. Authored 2026-11-30 and never run: no live take, no fixture dry run. The spec and the narration are written against the current product. Times are filled in after the first accepted take.
 
-A prompt is approved for the model it was tested on. Before another model may serve the same agent, `regate` grades the active prompt on that model, with a different model as judge, and records the verdict under the model. The active version never changes. Each screen is one real command and its real output, drawn on a plain page (the pattern of [prompt-promotion-gate](../prompt-promotion-gate/README.md)). Not a live terminal. The spec runs every command off camera first. One seat: the operator's terminal. About 1.25 minutes, 13 narrated lines (163 words).
+A prompt is approved for the model it was tested on. Before another model may serve the same agent, `regate` grades the active prompt on that model, with a different model as judge, and records the verdict under the model. The active version never changes. Each screen is one real command and its real output, drawn on a plain page (the pattern of [prompt-promotion-gate](../prompt-promotion-gate/README.md)). Not a live terminal. The spec runs every command off camera first. One seat: the operator's terminal. About 1.25 minutes, 13 narrated lines (160 words).
 
 ## Current product
 
@@ -49,7 +49,7 @@ The spec asserts before the marker: Ollama has every profile model (`scripts/oll
 ```sh
 export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/regate-on-another-model
 scripts/demo_narration.sh regate-on-another-model
-cd e2e && DEMO_CONFIRM=1 DEMO_REPO=$HOME/synapse-run/gate-demo DEMO_GATE_REPO=$HOME/synapse-run/gate-demo DEMO_HELD_OUT=pass DEMO_RED_TEAM=pass npx playwright test -c demo/playwright.config.mjs --headed demo/regate-on-another-model.spec.mjs
+cd e2e && DEMO_CONFIRM=1 DEMO_REPO=$HOME/synapse-run/gate-demo DEMO_GATE_REPO=$HOME/synapse-run/gate-demo DEMO_HELD_OUT=<pass|fail> DEMO_RED_TEAM=<pass|fail> npx playwright test -c demo/playwright.config.mjs --headed demo/regate-on-another-model.spec.mjs
 cd .. && node scripts/demo_narrated_mux.mjs $D demos/regate-on-another-model/regate-on-another-model-demo.mp4 --seat operator=$D/operator.webm
 python3 scripts/check_demo_assets.py
 # dry run offline (no command runs), from e2e/: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test ... (fixture console up: cd synapse/console/web && npm run dev:shots)

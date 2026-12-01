@@ -2,7 +2,7 @@
 
 > Status: not recorded. Authored 2026-11-30 and never run: no live take, no fixture dry run. The spec and the narration are written against the current product. Times are filled in after the first accepted take.
 
-An admin uploads a PDF, a Word file and a text file as drafts, ticking the topics that decide which lines may find each one. The parser keeps their text. A customer then asks the same question on two lines, and only the line whose topics fit finds the answer. Two seats: admin, customer. About 1.75 minutes, 25 narrated lines (236 words).
+An admin uploads a PDF, a Word file and a text file as drafts, ticking the topics that decide which lines may find each one. The parser keeps their text. A customer then asks the same question on two lines, and only the line whose topics fit finds the answer. Two seats: admin, customer. About 1.75 minutes, 25 narrated lines (233 words).
 
 ## Current product
 
@@ -12,10 +12,10 @@ Written against the current product (ADR 0073 drafts, ADR 0111 topics, `docparse
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 Upload three files | The File field hint (PDF, Word, Markdown or text); the PDF with Lending, the Word file with Mortgages, the text file with no topic; each "is waiting for approval" | E1, E8, KB02 |
-| 2 The list | Three Draft rows; the Topics column | E8 |
-| 3 Read one | The Word file page: Sections, Characters, the preview with numbers hidden; Reject, "Rejected. The draft is deleted." | E1 |
-| 4 Topics at work | Customer: line Loans and rates, "When is a branch open on Saturday?" gives "Not in my sources"; line Branch hours and fees gives an answer with Sources | E8, CU9 |
+| 1 Upload three files | The File field hint (PDF, Word, Markdown or text); the PDF with Lending, the Word file with Mortgages, the text file with no topic; each "is waiting for approval" | KN2, KN3 |
+| 2 The list | Three Draft rows; the Topics column | KN2 |
+| 3 Read one | The Word file page: Sections, Characters, the preview with numbers hidden; Reject, "Rejected. The draft is deleted." | KN2 |
+| 4 Topics at work | Customer: line Loans and rates, "When is a branch open on Saturday?" gives "Not in my sources"; line Branch hours and fees gives an answer with Sources | KN3 |
 
 The spec asserts before the marker that the guide is approved for Everyone with no lending topic and that no draft of an earlier take is left. During the take it asserts every stored draft is a draft with its topic and has text, the Loans and rates reply has no sources, and the Branch hours and fees reply lists Sources. The office files are built in the spec (`e2e/demo/kb-files.mjs`): no binary is committed, and a test (`e2e/tests/demo-kb-files.test.mjs`) reads them back through the product's own parser.
 
@@ -31,6 +31,13 @@ The spec asserts before the marker that the guide is approved for Everyone with 
 |---|---|---|
 | Three drafts (`rate-sheet-<word>`, `mortgage-note-<word>`, `branch-note-<word>`), each deleted: one on camera, two by `finally` | Minutes | None. A take stopped early is cleaned by `finally`; a draft left by a crash is deleted on its Documents page and the next take refuses until then |
 | Two chat answers (model calls) and two chat records | For good | None |
+
+## Seats and logins
+
+| Seat | Login (from `secrets/demo-roster.md`) | Window |
+|---|---|---|
+| Admin | The admin login | Console `/knowledge/documents` |
+| Customer | None (anonymous chat) | Customer page |
 
 ## Prerequisites
 
@@ -49,3 +56,7 @@ cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwrig
 cd .. && node scripts/demo_narrated_mux.mjs $D demos/pdf-word-and-topics/pdf-word-and-topics-demo.mp4 --seat admin=$D/admin.webm --seat customer=$D/customer.webm
 python3 scripts/check_demo_assets.py
 ```
+
+## Demo data
+
+Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen. Call and trace ids on the console are cut to dots plus their last 4 characters. The three uploads are made-up notes with no digits in their text.

@@ -12,12 +12,12 @@ Written against the current product (ADR 0112 editions, ADR 0078 withdraw). The 
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 A new edition | Edition one reads Approved; edition two uploaded for Everyone as a draft | E2, E7, KB03 |
-| 2 Replaces | Open the draft, Approve, pick edition one in Replaces; the dialog says edition one "is withdrawn for good"; type the name; "Approved. ... is withdrawn and the knowledge agent now finds this edition." | E7 |
-| 3 The old edition | Edition one: "The agent cannot find this document. It was withdrawn." and the "Replaced by" fact | E2, E7 |
-| 4 The customer asks | Customer: "Which branch has safe deposit boxes?" The reply names Riverside, not Harbour, with Sources | E4 |
-| 5 Withdraw | Admin: Withdraw, the dialog says it cannot be undone here, type the name, "Withdrawn. The knowledge agent can no longer find it." | E2 |
-| 6 Asked again | A new customer, the same question: "Not in my sources" | E2, CU9 |
+| 1 A new edition | Edition one reads Approved; edition two uploaded for Everyone as a draft | KN4, KN5 |
+| 2 Replaces | Open the draft, Approve, pick edition one in Replaces; the dialog says edition one "is withdrawn for good"; type the name; "Approved. ... is withdrawn and the knowledge agent now finds this edition." | KN5 |
+| 3 The old edition | Edition one: "The agent cannot find this document. It was withdrawn." and the "Replaced by" fact | KN4, KN5 |
+| 4 The customer asks | Customer: "Which branch has safe deposit boxes?" The reply names Riverside, not Harbour, with Sources | KN5 |
+| 5 Withdraw | Admin: Withdraw, the dialog says it cannot be undone here, type the name, "Withdrawn. The knowledge agent can no longer find it." | KN4 |
+| 6 Asked again | A new customer, the same question: "Not in my sources" | KN4 |
 
 The spec asserts before the marker that no approved document about safe deposit boxes exists and no draft of the series is left. During the take it asserts edition two is a draft, then approved, with edition one withdrawn; the customer reply lists Sources, names Riverside and not Harbour; edition two is withdrawn; and the last reply has no sources.
 
@@ -33,6 +33,15 @@ The spec asserts before the marker that no approved document about safe deposit 
 |---|---|---|
 | Edition one approved, then withdrawn; edition two approved, then withdrawn. Names are never reused | For good | None. The next take uses the next free word (`safe-deposit-<word>-first` and `-second`) |
 | Two chat answers (model calls) and two chat records | For good | None |
+
+## Seats and logins
+
+| Seat | Login (from `secrets/demo-roster.md`) | Window |
+|---|---|---|
+| Admin | The admin login | Console `/knowledge/documents` |
+| Customer | None (anonymous chat) | Customer page |
+| Closer | The admin login again (a second session) | Console |
+| Customer2 | None | Customer page, a new browser |
 
 ## Prerequisites
 
@@ -55,3 +64,7 @@ cd e2e && DEMO_CONFIRM=1 DEMO_PERMANENT=1 DEMO_ROSTER=$PWD/../secrets/demo-roste
 cd .. && node scripts/demo_narrated_mux.mjs $D demos/withdraw-and-replace/withdraw-and-replace-demo.mp4 --seat admin=$D/admin.webm --seat customer=$D/customer.webm --seat closer=$D/closer.webm --seat customer2=$D/customer2.webm
 python3 scripts/check_demo_assets.py
 ```
+
+## Demo data
+
+Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen. The two editions are made-up notes with no digits in their text. Call and trace ids on the console are cut to dots plus their last 4 characters.

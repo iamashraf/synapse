@@ -12,9 +12,9 @@ Written against the current product (`e2e/parity-live.mjs`; `e2e/README.md`, "En
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 Offline first | `pytest -q` on the parity, conformance and langgraph engine tests; the summary line | AG5, CU14 |
-| 2 The same five calls | One line per scenario from `results/parity/direct.json` and `langgraph.json`: flow steps and tool calls, side by side | AG5, CU14 |
-| 3 The parity report | `node e2e/parity-live.mjs --report ...`: `Overall`, one row per scenario, `Reply delay` | AG5, CU14 |
+| 1 Offline first | `pytest -q` on the parity, conformance and langgraph engine tests; the summary line | AG5 |
+| 2 The same five calls | One line per scenario from `results/parity/direct.json` and `langgraph.json`: flow steps and tool calls, side by side | AG5 |
+| 3 The parity report | `node e2e/parity-live.mjs --report ...`: `Overall`, one row per scenario, `Reply delay` | AG5 |
 
 The spec refuses unless both files are complete live runs for their own engine (not a dry run, not aborted). It asserts the offline tests pass, five scenarios print, and the report names `Overall: **pass**` or `**fail**`. The narration names no result: a mismatch can be model variance.
 
@@ -30,6 +30,16 @@ The spec refuses unless both files are complete live runs for their own engine (
 |---|---|---|
 | Owner passes: 10 live calls, about 2 USD of Claude requests, and `agent` recreated once (additive only) | Spent | Put `FLOW_ENGINE` back to `direct` |
 | The spec writes `results/parity/report-<time>.md` in `DEMO_REPO` (untracked) | Until deleted | `rm results/parity/report-*.md` |
+
+## Cost
+
+The spec itself spends nothing. The two owner passes make live Claude requests: 5 scripted calls per engine, 11 spoken turns per pass.
+
+| Step | Requests and tokens | Cost |
+|---|---|---|
+| Direct pass, 5 calls | 11 spoken turns | part of the 2 USD cap |
+| Langgraph pass, 5 calls | 11 spoken turns; the guard reads the direct pass spend and stops before the cap | part of the 2 USD cap |
+| The spec: offline tests and `--report` | none | $0 |
 
 ## Prerequisites
 

@@ -168,8 +168,18 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     data = call_tool(env.ctx(), "catalogue.read", {}).data
     assert data["blocks"]["agent"] == [{"name": "mine", "draft_rev": 1}]  # another author's draft is not listed
     assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
-    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example"} and "general_help" in data["flow"]["agents"]
+    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "step_types"} and "general_help" in data["flow"]["agents"]
     load_text(json.dumps(data["flow"]["example"]), fmt="json")
+
+
+def test_catalogue_read_lists_every_flow_step_type_so_a_handover_is_buildable(env):
+    """The live check: asked to hand over to a person, the model saw only agent and end steps and asked instead of proposing."""
+    from typing import get_args
+    from synapse.flow.model import Step
+    types = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]["step_types"]
+    assert set(types) == {get_args(c.model_fields["type"].annotation)[0] for c in get_args(get_args(Step)[0])}
+    assert types["escalate"]["required"] == ["queue"] and "line" in types["escalate"]["optional"]
+    assert "type" not in types["agent"]["required"] and {"agent", "max_turns", "timeout_s"} <= set(types["agent"]["required"])
 
 
 def test_only_wired_tools_are_offered():

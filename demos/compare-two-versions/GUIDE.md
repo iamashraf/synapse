@@ -1,6 +1,6 @@
 # Compare two versions: do it by hand
 
-Two steps are only possible with a seeded flow: the repeat needs the throwaway flow `bd02_compare` with three versions, which the spec makes by API. By hand, use any flow with three versions. Addresses are from [demo.md](../demo.md#addresses).
+Use any flow with three or more versions. The spec seeds the throwaway flow `bd02_compare` by API to have one. Addresses are from [demo.md](../demo.md#addresses).
 
 ## Steps
 

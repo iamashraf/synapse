@@ -144,7 +144,7 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
       await asking;
       calmId = await newLiveCall(context, CONSOLE, before);
       await go('wall-open', nav('Live wall'));
-      await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
+      await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible();
       const row = s.locator(`[data-testid="wall-row"][data-call-id="${calmId}"]`);
       await expect(row).toBeVisible({ timeout: 30000 });
       await expect(row.getByTestId('wall-row-state'), 'the row is live').toHaveAttribute('data-state', 'live');

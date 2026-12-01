@@ -256,7 +256,7 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       s.setDefaultTimeout(30000);
       await signIn(sup.context, 'supervisor');
       await s.goto(`${CONSOLE}/wall`); // the only load of this seat; the call page is reached by a click
-      await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
+      await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible();
       await s.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.panel:has(.monitor-actions) .xs { zoom: 1.25 }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });
       await mark(s);
       await s.bringToFront();
@@ -271,7 +271,7 @@ test(`${ID} a chat becomes a call: chat, Call instead, voice check, desk offer w
       await expect(s).toHaveURL(new RegExp(`/wall/${callId}$`));
       const fact = (label) => { const dt = s.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
       const ver = fact('Verification');
-      await expect(ver.dd, 'the call page shows the voice tier').toContainText('voice_verified', { timeout: 30000 });
+      await expect(ver.dd, 'the call page shows the voice tier').toContainText('Verified by voice', { timeout: 30000 });
       await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
       const turns = s.getByTestId('call-detail-turn');
       const typed = turns.filter({ hasText: ASK }).first();

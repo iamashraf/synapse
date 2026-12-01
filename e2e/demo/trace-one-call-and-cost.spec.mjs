@@ -67,7 +67,7 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
     await signIn(con.context, 'supervisor');
     const api = (path) => getJson(con.context, CONSOLE, path);
     await s.goto(`${CONSOLE}/wall`);
-    await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible();
+    await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible();
     await mark(s);
     expect(await liveIds(con.context, CONSOLE), 'no live call on the stack: the new one is found by diffing').toEqual([]);
     const callsBefore = callsIn(await api('/api/cost?days=1'));

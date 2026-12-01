@@ -20,7 +20,7 @@
   {"id": "join", "text": "Then Join audio, to talk to the caller.", "caption": "Join audio"},
   {"id": "desk-talk", "text": "The agent and the caller talk.", "caption": "The agent and the caller"},
   {"id": "wall-row", "text": "The Live wall lists the call as Chat and call. The supervisor opens it.", "caption": "Type: Chat and call"},
-  {"id": "sup-verified", "text": "On the call page, Verification reads voice verified.", "caption": "Verification: voice_verified"},
+  {"id": "sup-verified", "text": "On the call page, Verification reads Verified by voice.", "caption": "Verification: Verified by voice"},
   {"id": "sup-transcript", "text": "The transcript keeps the typed chat. The call follows in the same record.", "caption": "Chat first, then the call"},
   {"id": "listen", "text": "The supervisor presses Listen in.", "caption": "Listen in"},
   {"id": "listening", "text": "The status reads: You are listening. Nobody can hear you.", "caption": "Listening"},

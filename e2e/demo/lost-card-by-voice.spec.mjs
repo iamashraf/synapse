@@ -194,7 +194,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
       const shown = (loc) => loc.waitFor({ timeout: 30000 }).then(() => true, () => false); // a beat whose target is missing is skipped, the take goes on
       const ver = fact(s, 'Verification');
-      await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('voice_verified', { timeout: 30000 });
+      await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('Verified by voice', { timeout: 30000 });
       if (await shown(ver.dd)) await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
       const flat = squash((await turns.allInnerTexts()).join(' '));
       const words = squash([...persona.last4].map((d) => DIGIT_WORDS[Number(d)]).join(' '));

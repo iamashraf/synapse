@@ -168,7 +168,7 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     data = call_tool(env.ctx(), "catalogue.read", {}).data
     assert data["blocks"]["agent"] == [{"name": "mine", "draft_rev": 1}]  # another author's draft is not listed
     assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
-    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "step_types"} and "general_help" in data["flow"]["agents"]
+    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "step_types", "note"} and "general_help" in data["flow"]["agents"]
     load_text(json.dumps(data["flow"]["example"]), fmt="json")
 
 
@@ -180,6 +180,16 @@ def test_catalogue_read_lists_every_flow_step_type_so_a_handover_is_buildable(en
     assert set(types) == {get_args(c.model_fields["type"].annotation)[0] for c in get_args(get_args(Step)[0])}
     assert types["escalate"]["required"] == ["queue"] and "line" in types["escalate"]["optional"]
     assert "type" not in types["agent"]["required"] and {"agent", "max_turns", "timeout_s"} <= set(types["agent"]["required"])
+    assert types["agent"]["events"] == ["max_turns", "timeout"] and types["agent"]["event_prefixes"] == ["confirm_", "handoff_"]
+
+
+def test_the_flow_example_hands_over_to_a_person_and_passes_the_validator(env):
+    """The second live check: the model knew escalate but not how a step reaches it (handoff_human), and asked again."""
+    from synapse.flow.loader import load_text
+    from synapse.flow.validate import validate
+    ex = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]["example"]
+    assert ex["steps"][ex["steps"]["help"]["on"]["handoff_human"]]["type"] == "escalate"
+    assert validate(load_text(json.dumps(ex), fmt="json")).ok
 
 
 def test_only_wired_tools_are_offered():

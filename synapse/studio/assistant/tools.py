@@ -243,22 +243,28 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
             "blocks": _index(ctx), "flow": _flow_context(ctx)}
 
 
-# A minimal flow the model can copy: one agent step, then the end. The agent is a placeholder: use one of flow.agents.
+# A minimal flow the model can copy: one agent step that can hand the caller to a person (handoff_human -> escalate), then the
+# end. The agent is a placeholder: any name in flow.agents goes in an agent step as is, with no agent block.
 FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start": "help", "steps": {
     "help": {"type": "agent", "agent": "general_help", "tools": [], "max_turns": 200, "timeout_s": 1800,
-             "on": {"timeout": "bye", "max_turns": "bye"}},
+             "on": {"timeout": "bye", "max_turns": "bye", "handoff_human": "person"}},
+    "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}
+FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
+             "an escalate step hands the caller to a person.")
 
 
 def _step_types() -> dict:
-    """Every flow step type with its required and optional fields, read from the flow model (escalate hands over to a person)."""
+    """Every flow step type with its fields and the events its `on` must (events) or may (event_prefixes) map, read from the
+    flow model and validator. An agent step's handoff_human edge to an escalate step hands the caller to a person."""
     from typing import get_args
     from synapse.flow.model import Step
     out = {}
     for cls in get_args(get_args(Step)[0]):
+        t = get_args(cls.model_fields["type"].annotation)[0]
         fields = {n: f for n, f in cls.model_fields.items() if n != "type"}
-        out[get_args(cls.model_fields["type"].annotation)[0]] = {
-            "required": [n for n, f in fields.items() if f.is_required()], "optional": [n for n, f in fields.items() if not f.is_required()]}
+        out[t] = {"required": [n for n, f in fields.items() if f.is_required()], "optional": [n for n, f in fields.items() if not f.is_required()],
+                  "events": sorted(flow_validate.EVENTS_BY_TYPE[t]), "event_prefixes": sorted(flow_validate.PREFIXES_BY_TYPE.get(t, ()))}
     return out
 
 
@@ -280,7 +286,7 @@ def _flow_context(ctx: ToolContext) -> dict:
     fc = ctx.studio.activeset().to_flow_catalogue()
     agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents  # the names flow validate accepts
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
-            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "step_types": STEP_TYPES}
+            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "step_types": STEP_TYPES, "note": FLOW_NOTE}
 
 
 def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:

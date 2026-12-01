@@ -4,7 +4,7 @@
 // The admin's voice is a Kokoro WAV played as the microphone (console-voice.mjs); it is recorded into call-audio-admin.webm for the mux.
 // Writes $DEMO_OUT/voice-builder-flow.json (the flow name the assistant chose) for edit-a-flow-by-voice and republish-a-flow-by-voice.
 // Leaves: one studio chat (about 40k model tokens), one proposal, one flow draft. Live only; refuses without DEMO_CONFIRM=1.
-import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow } from './console-voice.mjs';
@@ -21,6 +21,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
   const { context, page } = await kase.open('admin', { initScript: MIXER_INIT });
+  const chats = chatCloser(context);
   page.setDefaultTimeout(30000);
   try {
     await signIn(context, SEAT);
@@ -79,6 +80,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     await n.say('close');
     await pause(page, 800);
   } finally {
+    await chats.closeAll();
     await saveCallAudio(page, kase.dir, 'call-audio-admin').catch(() => 0);
     writeCueLog(kase.dir, log);
   }

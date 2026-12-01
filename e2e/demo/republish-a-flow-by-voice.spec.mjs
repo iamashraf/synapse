@@ -5,7 +5,7 @@
 // Needs $DEMO_OUT/voice-builder-flow.json (or DEMO_BUILDER_FLOW) and a flow with no versions yet. The password is the seat's roster
 // password, typed into the password dialog (dots), never printed. No line is bound to the flow; going live writes the studio bundle call-state reads (owner GO, README).
 // Leaves: versions v1 (retired), v2 (retired), v3 (live) in the studio and the signed bundle; one studio chat. Live only; DEMO_CONFIRM=1.
-import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
+import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, loadFlow, rosterPassword } from './console-voice.mjs';
@@ -23,6 +23,7 @@ test(`${ID} go live, change by voice, go live again, roll back`, async ({ kase }
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
   const { context, page } = await kase.open('admin', { initScript: MIXER_INIT });
+  const chats = chatCloser(context);
   page.setDefaultTimeout(30000);
   const w = workflow(page, flow);
   const done = (text) => expect(page.getByText(text, { exact: true }), text).toBeVisible({ timeout: 30000 });
@@ -105,6 +106,7 @@ test(`${ID} go live, change by voice, go live again, roll back`, async ({ kase }
     await n.say('close');
     await pause(page, 800);
   } finally {
+    await chats.closeAll();
     await saveCallAudio(page, kase.dir, 'call-audio-admin').catch(() => 0);
     writeCueLog(kase.dir, log);
   }

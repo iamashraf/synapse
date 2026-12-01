@@ -69,6 +69,33 @@ export async function signIn(context, role) {
   return (await (await context.request.get(`${CONSOLE}/api/me`)).json()).csrf;
 }
 
+// Builder chats a take opens, ended through DELETE /api/studio/chat/sessions/{s}: the studio holds three open chats per admin, idle ones
+// expire only after 8 hours. The context's pages are watched; a chat opened with context.request is passed to add(). closeAll() never
+// throws, so a failed close cannot hide the take's own error.
+export function chatCloser(context) {
+  const sids = new Set(), seen = [];
+  context.on('response', (r) => {
+    if (r.request().method() === 'POST' && r.url().endsWith('/api/studio/chat/sessions') && r.ok()) seen.push(r.json().then((j) => sids.add(j.id), () => 0));
+  });
+  return {
+    add: (sid) => { sids.add(sid); },
+    async closeAll() {
+      if (FIXTURES) return;
+      try {
+        await Promise.all(seen);
+        const csrf = (await (await context.request.get(`${CONSOLE}/api/me`)).json()).csrf;
+        for (const s of [...sids]) {
+          const r = await context.request.delete(`${CONSOLE}/api/studio/chat/sessions/${s}`, { headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
+          console.log(`builder chat ${s}: ${r.ok() ? (await r.json()).status : `not closed (${r.status()})`}`);
+          sids.delete(s);
+        }
+      } catch (e) {
+        console.log(`builder chats not closed: ${e.message}`);
+      }
+    },
+  };
+}
+
 // `kase` -> { id, dir, open(label), shot(page, name) }: open() gives a fresh signed-out browser context with video on (no trace: traces embed session cookies) and a page;
 // at teardown each label gets <label>.webm in $DEMO_OUT/<case-id>/ (the case id is the title's first word).
 export const test = base.extend({

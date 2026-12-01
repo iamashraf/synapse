@@ -5,7 +5,10 @@ scripted `say` steps, masked again here, and the same steps are run twice in the
 in-process call-state app and bank per run): once for the active version, once for the candidate. The diff compares those
 two sandbox runs, never the live call (which ran on live data and carries no tool calls, cost or first-token times). Reply
 wording is not diffed: it varies between takes. The replay is open loop: later caller turns do not adapt to a candidate
-that asks different questions. The report holds masked text, action names and numbers; the prompt only by its hash."""
+that asks different questions. Every turn goes to the one specialist the record names (the call's current agent), even a
+turn the caller said to the front door before the hand-off. Each variant spends from its own client's budget, so the
+candidate is not the one starved by the active run. The report holds masked text, action names and numbers; the prompt
+only by its hash, the seeded customer not at all."""
 import asyncio
 import hashlib
 import json
@@ -22,6 +25,7 @@ from livekit.agents.metrics import LLMMetrics
 
 from synapse.callstate.refusals import GUARD_LOCK
 from synapse.callstate.transcript import mask
+from synapse import specialists
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.sim import runner as sim_runner
 from synapse.sim.scenario import Expect, Keypad, Say, Scenario
@@ -41,7 +45,7 @@ class Source:
     turns: list[str]
     cut: list[int] = field(default_factory=list)  # turn indexes cut to MAX_TURN_CHARS
     dropped: int = 0  # turns past the step cap, not replayed
-    verify: str | None = None  # "customer:card" of the sandbox's seeded bank, when the replay verifies first
+    verify: str | None = None  # the card kind verified on the seeded keypad first, if any (never the customer id)
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,7 @@ class Variant:
     name: str
     raw: str | None  # a version's raw prompt text; None runs the active version
     llm_factory: Callable[[], llm.LLM]
+    client: ClaudeClient  # this variant's budget
     entry: str | None = None  # the providers entry the model comes from, for the report; None is the role's own
 
 
@@ -68,6 +73,8 @@ def source_from(call: dict, agent: str | None = None) -> Source:
     agent = agent or call.get("agent")
     if not agent:
         raise ValueError("the record names no agent: pass one")
+    if agent not in specialists.names():  # the sandbox hands the call from the front door to this agent
+        raise ValueError(f"replay runs a specialist ({', '.join(sorted(specialists.names()))}), not {agent!r}")
     turns, cut = [], []
     for line in call.get("transcript") or []:
         if line.get("who") != "caller" or not line.get("final", True):
@@ -91,7 +98,7 @@ def scenario_for(src: Source, verify: Keypad | None = None) -> tuple[Scenario, S
     steps: list = [verify] if verify else []
     steps += [Say(text=t) for t in src.turns[:room]]
     src.dropped = max(0, len(src.turns) - room)
-    src.verify = f"{verify.customer}:{verify.card}" if verify else None
+    src.verify = verify.card if verify else None
     sc = Scenario(id="replay", agent=src.agent, persona="replayed caller", steps=steps, expect=Expect())
     return sc, src
 
@@ -129,10 +136,10 @@ def _cost(ledger: UsageLedger) -> float | None:
         return None
 
 
-def run_variant(client: ClaudeClient, scenario: Scenario, v: Variant, audit_dir: Path) -> Reading:
+def run_variant(scenario: Scenario, v: Variant, audit_dir: Path) -> Reading:
     ledger, ttft = UsageLedger(), []
     try:
-        rec = asyncio.run(sim_runner.run_call(client, scenario, v.raw, audit_dir / v.name,
+        rec = asyncio.run(sim_runner.run_call(v.client, scenario, v.raw, audit_dir / v.name,
                                               llm_factory=_metered(v.llm_factory, ledger, ttft)))
     except (ClaudeUnavailable, BudgetExceeded, TimeoutError) as e:  # an outage or the budget: no reading, never a diff
         return Reading([], [], _cost(ledger), ttft, [], type(e).__name__)
@@ -171,14 +178,18 @@ def _variant_report(v: Variant, r: Reading) -> dict:
     return {"prompt_sha256": sha, "entry": v.entry, **asdict(r)}
 
 
-def replay(client: ClaudeClient, src: Source, active: Variant, candidate: Variant, *, verify: Keypad | None = None,
+def replay(src: Source, active: Variant, candidate: Variant, *, verify: Keypad | None = None,
            results_dir: Path = RESULTS, replay_id: str | None = None) -> dict:
-    """Run both variants on the same turns, write results_dir/<id>/report.json (mode 0600) and return the report."""
+    """Run both variants on the same turns, write results_dir/<id>/report.json (mode 0600) and return the report.
+    A candidate prompt that does not compose raises ValueError before any run spends a token."""
+    for v in (active, candidate):
+        if v.raw is not None:
+            sim_runner.compose_prompt(src.agent, v.raw)
     replay_id = replay_id or new_replay_id()
     run_dir = results_dir / replay_id
     scenario, src = scenario_for(src, verify)
-    a = run_variant(client, scenario, active, run_dir / "audit")
-    c = run_variant(client, scenario, candidate, run_dir / "audit")
+    a = run_variant(scenario, active, run_dir / "audit")
+    c = run_variant(scenario, candidate, run_dir / "audit")
     report = {"replay_id": replay_id, "source": asdict(src), "active": _variant_report(active, a),
               "candidate": _variant_report(candidate, c), "diff": None if a.error or c.error else diff(a, c)}
     _write_private(run_dir / "report.json", json.dumps(report, indent=2))

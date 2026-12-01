@@ -55,6 +55,8 @@ def test_a_call_with_no_caller_turns_or_no_agent_is_refused():
         replay.source_from(recorded(("agent", "Hello")))
     with pytest.raises(ValueError, match="agent"):
         replay.source_from(recorded(("caller", "hi"), agent=None))
+    with pytest.raises(ValueError, match="specialist"):  # the sandbox hands the call from the front door to it
+        replay.source_from(recorded(("caller", "hi"), agent="front_door"))
 
 
 def test_the_agent_can_be_named_when_the_record_has_none():
@@ -85,11 +87,10 @@ def test_an_unpriced_run_has_no_cost_delta_and_no_output_requests_have_no_first_
 # ---------- end to end in the sandbox ----------
 
 def run_replay(tmp_path, active_llm, cand_llm, lines=(("caller", "Freeze my debit card."),)):
-    client = ClaudeClient(100_000, sdk=FakeSDK([]))
     src = replay.source_from(recorded(*lines))
-    active = replay.Variant("active", None, lambda: active_llm)
-    cand = replay.Variant("candidate", "candidate prompt text", lambda: cand_llm, entry=None)
-    return replay.replay(client, src, active, cand, verify=Keypad(customer="C1001", card="debit"),
+    active = replay.Variant("active", None, lambda: active_llm, ClaudeClient(100_000, sdk=FakeSDK([])))
+    cand = replay.Variant("candidate", "candidate prompt text", lambda: cand_llm, ClaudeClient(100_000, sdk=FakeSDK([])))
+    return replay.replay(src, active, cand, verify=Keypad(customer="C1001", card="debit"),
                          results_dir=tmp_path, replay_id="r-test")
 
 
@@ -102,7 +103,7 @@ def test_replay_diffs_tool_calls_cost_and_first_token(tmp_path, monkeypatch):
     assert report["diff"]["tool_calls"] == {"added": [], "removed": ["request_freeze"]}
     assert report["active"]["cost_usd"] > 0 and report["candidate"]["cost_usd"] > 0
     assert report["diff"]["first_token_s"]["active"]["requests"] >= 1
-    assert report["candidate"]["error"] is None and report["source"]["verify"] == "C1001:debit"
+    assert report["candidate"]["error"] is None and report["source"]["verify"] == "debit"
     assert "candidate prompt text" not in json.dumps(report)  # the prompt is named by its hash, never quoted
     assert len(report["candidate"]["prompt_sha256"]) == 64 and report["active"]["prompt_sha256"] is None
 
@@ -114,7 +115,7 @@ def test_the_report_file_is_private_and_masked(tmp_path, monkeypatch):
     path = tmp_path / "r-test" / "report.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     text = path.read_text()
-    assert "4111" not in text and "1111 1111" not in text
+    assert "4111" not in text and "1111 1111" not in text and "C1001" not in text
     assert report["active"]["replies"] and report["source"]["call_id_tail"] == "abc123"
 
 
@@ -162,3 +163,24 @@ def test_script_needs_a_candidate(tmp_path, capsys):
     f.write_text(json.dumps(recorded(("caller", "hi"))))
     assert cli.main(["--call", str(f)]) == 2
     assert "candidate" in capsys.readouterr().err
+
+
+def test_a_candidate_prompt_that_does_not_compose_is_refused_before_any_run(tmp_path, monkeypatch):
+    def bad(agent, raw):
+        raise ValueError("frozen section changed")
+    monkeypatch.setattr(replay.sim_runner, "compose_prompt", bad)
+    active = Priced([])
+    with pytest.raises(ValueError, match="frozen"):
+        run_replay(tmp_path, active, Priced([]))
+    assert active.requests == [] and not (tmp_path / "r-test").exists()
+
+
+def test_script_refuses_an_unknown_entry_before_any_run(tmp_path, monkeypatch, capsys):
+    from scripts import replay as cli
+    cfg = ProvidersConfig.model_validate({"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"}}})
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    monkeypatch.setattr(cli, "replay", lambda *a, **k: pytest.fail("a run started"))
+    f = tmp_path / "call.json"
+    f.write_text(json.dumps(recorded(("caller", "hi"))))
+    assert cli.main(["--call", str(f), "--candidate-entry", "nope"]) == 2
+    assert "unknown entry" in capsys.readouterr().err

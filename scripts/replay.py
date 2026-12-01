@@ -2,11 +2,11 @@
 """Replay a recorded call's caller turns against a candidate prompt or model in the sandbox, and diff with the active version.
 
     python scripts/replay.py --call call.json (--candidate-prompt v004.md | --candidate-entry NAME) \
-        [--agent lost_card] [--verify C1001:debit] [--budget 20000]
+        [--agent lost_card] [--verify C1001:debit] [--budget 10000]
 
 call.json is the staff detail record of one call (GET /staff/calls/{id}); only its masked transcript is used. --verify
-verifies on the sandbox's seeded keypad first (the recorded verification is not in the transcript). Both runs spend
-model tokens from one budget. Prints the report path (results/replay/<id>/report.json) and the diff counts, never text.
+verifies on the sandbox's seeded keypad first (the recorded verification is not in the transcript). Each run has its own
+--budget of model tokens. The candidate entry and prompt are checked before either run spends a token. Prints the report path (results/replay/<id>/report.json) and the diff counts, never text.
 Exit 0 diffed, 2 refused or a run did not finish."""
 import argparse
 import json
@@ -18,11 +18,15 @@ if __package__ in (None, ""):  # run as a file: the repo root on the path, as py
 
 from synapse.evals.client import ClaudeClient
 from synapse.loop.replay import RESULTS, Variant, replay, source_from
-from synapse.providers.config import ConfigError
+from pydantic import ValidationError
+
+from synapse.providers.config import ConfigError, load_config
+from synapse.providers.registry import Providers
 from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Keypad
+from synapse.specialists import FRONT_DOOR
 
-DEFAULT_BUDGET = 20_000  # two runs of a 12-step call; the reserve stops a run before it passes this
+DEFAULT_BUDGET = 10_000  # per run, unmeasured: about 3 scenarios' worth (SCENARIO_TOKENS_EST); the reserve stops a run before it passes this
 
 
 def parse_verify(text: str) -> Keypad:
@@ -59,14 +63,17 @@ def main(argv: list[str] | None = None) -> int:
         src = source_from(json.loads(a.call.read_text()), a.agent)
         verify = parse_verify(a.verify) if a.verify else None
         raw = a.candidate_prompt.read_text() if a.candidate_prompt else None
-        client = ClaudeClient(a.budget, role="voice")  # the budget holder; every caller turn is scripted, so it sends nothing
-    except (OSError, ValueError, ConfigError) as e:  # ValidationError and JSONDecodeError are ValueErrors
-        print(f"refused: {e}", file=sys.stderr)
+        if a.candidate_entry:
+            Providers(load_config()).resolve("voice", FRONT_DOOR, entry=a.candidate_entry)  # an unknown entry: refused before any run
+        # the budget holders; every caller turn is scripted, so they send nothing themselves
+        clients = {n: ClaudeClient(a.budget, role="voice") for n in ("active", "candidate")}
+        active = Variant("active", None, lambda: BudgetedLLM(clients["active"], "replay"), clients["active"])
+        candidate = Variant("candidate", raw, lambda: BudgetedLLM(clients["candidate"], "replay", entry=a.candidate_entry),
+                            clients["candidate"], entry=a.candidate_entry)
+        report = replay(src, active, candidate, verify=verify)  # composes the candidate prompt before any run
+    except (OSError, ValueError, ConfigError) as e:  # JSONDecodeError and ValidationError are ValueErrors
+        print(f"refused: {'invalid fields' if isinstance(e, ValidationError) else e}", file=sys.stderr)  # pydantic echoes input
         return 2
-    active = Variant("active", None, lambda: BudgetedLLM(client, "replay-active"))
-    candidate = Variant("candidate", raw, lambda: BudgetedLLM(client, "replay-candidate", entry=a.candidate_entry),
-                        entry=a.candidate_entry)
-    report = replay(client, src, active, candidate, verify=verify)
     print(RESULTS / report["replay_id"] / "report.json")
     print(_summary(report))
     return 0 if report["diff"] is not None else 2

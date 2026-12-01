@@ -95,6 +95,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/calls/{call_id}/cost", "calls.watch"),
     ("GET", "/api/calls/{call_id}/actions", "calls.watch"),
     ("GET", "/api/calls/{call_id}/refusals", "calls.watch"),
+    ("GET", "/api/calls/{call_id}/turns", "calls.watch"),
     ("GET", "/api/cost", "cost.read"),
     ("GET", "/api/audit", "audit.read"),
     ("GET", "/api/audit/verify", "audit.read"),

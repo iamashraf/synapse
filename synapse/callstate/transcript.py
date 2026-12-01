@@ -28,8 +28,9 @@ def mask_grounding(g: dict, secrets: Sequence[str] = ()) -> dict:
 
 
 def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None,
-             grounding: dict | None = None) -> dict | None:
-    """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
+             grounding: dict | None = None, timings: dict | None = None) -> dict | None:
+    """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes.
+    `timings` (seconds only, checked by the route) is kept on a final agent line: the turn that line answered."""
     if who not in _WHO:
         raise ValueError("who must be caller, agent or person")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
@@ -39,6 +40,8 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final, call_id)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
     if grounding and who == "agent":  # only an agent line is grounded
         line["grounding"] = mask_grounding(grounding, secrets)
+    if timings and who == "agent" and final:
+        line["timings"] = timings
     lines.append(line)
     del lines[:-MAX_LINES]
     return line
@@ -72,3 +75,12 @@ def mark_truncated(lines: list[dict], seq: int) -> str | None:
 
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
     return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]
+
+
+TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")
+
+
+def turns(lines: list[dict]) -> list[dict]:
+    """Each timed agent line's turn, oldest first: its seq, time and timings. Numbers only, never the line's text."""
+    return [{"seq": l["seq"], "at": l["at"], "first_audio_s": l["timings"].get("first_audio_s"),
+             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}} for l in lines if l.get("timings")]

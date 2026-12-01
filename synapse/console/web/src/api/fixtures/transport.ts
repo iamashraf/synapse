@@ -133,6 +133,13 @@ const routes: readonly Route[] = [
       { at: '2026-11-22T10:01:40Z', action: 'guard_lock', outcome: 'refused' },
     ] },
   }), 'calls.watch'),
+  route('GET', '/api/calls/{id}/turns', ({ params, empty }) => ({
+    status: 200,
+    body: { call_id: params['id'], items: empty ? [] : [
+      { seq: 1, at: '2026-11-22T10:00:08Z', first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
+      { seq: 3, at: '2026-11-22T10:00:31Z', first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12] },
+    ] },
+  }), 'calls.watch'),
   route('GET', '/api/audit', ({ empty, scenario }) => {
     const items = empty ? [] : [
       { ts: '2026-11-22T10:01:05.000000Z', actor: 'callstate', action: 'voice_verify', resource: 'call:~a1b2c3', outcome: 'refused', reason: null },

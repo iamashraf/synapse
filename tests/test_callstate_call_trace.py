@@ -47,12 +47,26 @@ def test_every_request_of_a_call_shares_its_creation_trace(env):
     assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     assert c.post(f"/calls/{cid}/closed", headers=wk).status_code == 200
     spans = exp.get_finished_spans()
-    assert len(spans) == 6 and {format(s.context.trace_id, "032x") for s in spans} == {tid}
-    for s in spans:
-        if "end" in s.name or "closed" in s.name or "transcript" in s.name or "staff" in s.name:
+    members = [s for s in spans if "staff" not in s.name]
+    assert len(spans) == 6 and {format(s.context.trace_id, "032x") for s in members} == {tid}
+    for s in members:
+        if "end" in s.name or "closed" in s.name or "transcript" in s.name:
             assert format(s.parent.span_id, "016x") == sid
-    roots = [s for s in spans if s.parent is None]
+    roots = [s for s in members if s.parent is None]
     assert [s.name for s in roots] == ["callstate POST /calls"] and format(roots[0].context.span_id, "016x") == sid
+
+
+def test_a_staff_read_is_a_linked_root_never_a_member_of_the_call_trace(env):
+    """D2: a console view, hours after the call, must not stretch the call's trace. It is its own trace that links back."""
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    cid, stored = call["call_id"], app.state.calls[call["call_id"]]
+    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).status_code == 200
+    s = [s for s in exp.get_finished_spans() if "staff" in s.name][0]
+    assert s.parent is None and format(s.context.trace_id, "032x") != stored["trace_id"]
+    assert [(format(l.context.trace_id, "032x"), format(l.context.span_id, "016x")) for l in s.links] == [
+        (stored["trace_id"], stored["trace_span"])]
+    assert s.attributes["langfuse.session.id"] == cid  # still found by call, in the session view
 
 
 def test_dispatch_metadata_carries_the_call_trace(env):
@@ -147,7 +161,8 @@ def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypat
     assert call["call_id"] not in app2.state.calls
     c2.get(f"/staff/calls/{call['call_id']}", headers={"X-Staff-Token": STAFF})
     s = [s for s in exp.get_finished_spans() if "staff" in s.name][-1]
-    assert format(s.context.trace_id, "032x") == tid
+    assert format(s.context.trace_id, "032x") != tid  # a late read is not a member of the ended call's trace (D2) ...
+    assert [format(l.context.trace_id, "032x") for l in s.links] == [tid]  # ... it links to it, after a restart too
 
 
 def test_an_unknown_call_id_costs_no_row_decode(env, monkeypatch):

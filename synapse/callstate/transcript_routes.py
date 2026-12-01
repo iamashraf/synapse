@@ -1,6 +1,6 @@
 import threading
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +29,19 @@ class Grounding(BaseModel):
     sources: list[Source] = Field(default_factory=list, max_length=6)
 
 
+Seconds = Annotated[float, Field(ge=0, le=86400)]
+Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worker keeps no more per list
+
+
+class Timings(BaseModel):
+    """One agent turn's timings (workers/common.py turn_timings): numbers only, so nothing here needs masking."""
+    model_config = ConfigDict(extra="forbid")
+    first_audio_s: Seconds | None = None  # the end of the caller's turn to the first audio frame of the answer
+    stt_s: list[Seconds] = Timed
+    llm_ttft_s: list[Seconds] = Timed  # one per model request of the turn
+    tts_ttfb_s: list[Seconds] = Timed
+
+
 class LineBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     who: Literal["caller", "agent", "person"]
@@ -38,6 +51,7 @@ class LineBody(BaseModel):
     channel: Literal["voice", "chat"] | None = None  # the turn's own channel, for chat+voice calls; absent: the call's
     grounding: Grounding | None = None  # an agent line's retrieval evidence; masked like the text
     directive: int | None = Field(None, ge=0, le=2**62)  # a person line: the person_say directive it delivers, taken in the same step
+    timings: Timings | None = None  # an agent line's turn timings
 
 
 class UpdateBody(BaseModel):
@@ -115,7 +129,8 @@ def router(ctx: Ctx) -> APIRouter:
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
-                            grounding=body.grounding.model_dump() if body.grounding else None)
+                            grounding=body.grounding.model_dump() if body.grounding else None,
+                            timings=body.timings.model_dump(exclude_none=True) if body.timings else None)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
                 line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
             if body.directive is not None:

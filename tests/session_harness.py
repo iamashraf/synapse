@@ -484,6 +484,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     ctx = FakeJobCtx(participant)
     ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
+    ctx.timings = []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -550,8 +551,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if aclose_raises:
                 raise RuntimeError("close failed")
 
-        async def transcript(self, who, text, final=True, origin=None):
+        async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None):
             ctx.lines.append((who, text, origin or self.origin))
+            ctx.timings.append((who, timings))
 
         def seed_seq(self, rec):
             ctx.seeded.append(rec.get("transcript_next_seq"))

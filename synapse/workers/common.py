@@ -192,6 +192,17 @@ class TurnEvidence:
         return out
 
 
+def turn_timings(evidence: dict) -> dict:
+    """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
+    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only; a request
+    with no output (-1.0) and a missing or negative gap are left out."""
+    out = {"stt_s": evidence.get("stt_s", []), "llm_ttft_s": [t for t in evidence.get("model_ttft", []) if t >= 0],
+           "tts_ttfb_s": evidence.get("tts_ttfb_s", [])}
+    if (gap := evidence.get("first_audio_s")) is not None and gap >= 0:
+        out["first_audio_s"] = gap
+    return out
+
+
 async def _timer_start(request: httpx.Request) -> None:
     request.extensions["synapse_started"] = time.perf_counter()
 
@@ -348,13 +359,14 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None, grounding=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {})},
+                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {}),
+                                            **({"timings": timings} if timings else {})},
                                       headers=self._sid())
         except Exception:
             return None

@@ -100,7 +100,7 @@ def session_get(call):
 def session_end(call):
     from synapse.studio.routes import Reply
     s = _mine(call, call.path["sid"])
-    return Reply(_view(_svc(call).store.set_status(s.id, "closed")))
+    return Reply(_view(_svc(call).store.close(s.id)))
 
 
 def message_post(call):

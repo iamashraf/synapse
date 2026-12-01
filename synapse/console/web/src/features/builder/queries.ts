@@ -12,6 +12,9 @@ const retryUnlessClient = (count: number, error: unknown) => count < 2 && !(isAp
 
 export const useStartChat = () => useMutation({ mutationFn: () => request(endpoints.assistantSessionCreate) });
 
+/** Ends the chat on the server, which frees one of the studio's three open chats per admin. */
+export const useEndChat = (sid: string) => useMutation({ mutationFn: () => request(endpoints.assistantSessionEnd, { params: { s: sid } }) });
+
 export const useMessages = (sid: string) =>
   useQuery({ ...apiQuery(endpoints.assistantMessages, { params: { s: sid } }), refetchInterval: POLL_MS, retry: retryUnlessClient });
 

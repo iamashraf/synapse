@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 
 import pytest
+from livekit.agents.llm import ChatMessage
 
 from console_fixtures import PW, Env
 from fake_llm import call, say
@@ -766,6 +767,10 @@ def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_
     h.run("two")
     assert "lookup_crm" in h.llm.tools[-2] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
     assert put_canary(env).status_code == 200  # revoked
+    agent, turn_ctx = h.session.current_agent, h.session.history.copy()  # the framework builds the request from this copy
+    assert any(i.type == "function_call" and i.name == "lookup_crm" for i in turn_ctx.items)
+    h.runner.run(agent.on_user_turn_completed(turn_ctx, ChatMessage(role="user", content=["three"])))
+    assert not any(i.type in ("function_call", "function_call_output") and i.name == "lookup_crm" for i in turn_ctx.items)
     h.run("three")
     assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "ok"
 

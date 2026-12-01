@@ -488,9 +488,11 @@ def test_failed_model_attempts_are_counted_and_cleared_by_the_next_assistant_lin
     f.add(llm_error(APIStatusError("x", status_code=503), False))  # the last attempt: failed, not retried
     f.add(SimpleNamespace(error=SimpleNamespace()))  # not a model error
     out = f.take()
-    assert out == {"llm_retries": 2, "llm_errors": ["503", "TimeoutError", "503"], "llm_errors_more": 0, "llm_deadline": 0}
+    assert out == {"llm_retries": 2, "llm_errors": ["503", "TimeoutError", "503"], "llm_errors_more": 0, "llm_deadline": 0,
+                   "output_filtered": 0}
     assert "4821" not in repr(out)
-    assert f.take() == {"llm_retries": 0, "llm_errors": [], "llm_errors_more": 0, "llm_deadline": 0}
+    assert f.take() == {"llm_retries": 0, "llm_errors": [], "llm_errors_more": 0, "llm_deadline": 0,
+                   "output_filtered": 0}
 
 
 def test_the_stored_error_codes_are_capped_and_the_rest_counted():

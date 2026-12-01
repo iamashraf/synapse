@@ -304,7 +304,7 @@ class SynapseAgent(Agent):
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
         node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
-        it = checked_text(node, checks).__aiter__()
+        it = checked_text(node, checks, failures.filtered_reply).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:

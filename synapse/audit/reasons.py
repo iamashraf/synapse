@@ -76,6 +76,8 @@ _TEMPLATES = [
     # connector tool calls (synapse/workers/connector_tools.py)
     "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
     "tool_config_invalid",
+    # a voice turn the caller did not hear as the model meant it (synapse/workers/common.py turn_faults)
+    "output_filtered", "first_token_deadline", "model_failed",
     # studio job queue (synapse/studio/jobs.py): one row per transition
     "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]

@@ -119,7 +119,7 @@ def test_result_writes_facts_once_with_provenance(env):
     assert result(c, job, [{"op": "add", "text": "Prefers email over phone"}]).json() == {"applied": 1, "dropped": 0}
     assert result(c, job, [{"op": "add", "text": "Prefers email over phone"}]).status_code == 409  # job done: idempotent
     (f,) = facts(c)
-    assert f["text"] == "Prefers email over phone" and f["tier"] == "strong_verified" and set(f) == {"ts", "tier", "text"}
+    assert f["text"] == "Prefers email over phone" and f["tier"] == "strong_verified" and set(f) == {"id", "ts", "tier", "text"}
     ((cust, tier, call, ts, expires),) = fact_map(data).values()
     assert (cust, tier, call) == ("C1001", "strong_verified", "e") and expires.startswith("2026-04-01")  # 90 days on
 

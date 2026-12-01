@@ -1,0 +1,109 @@
+"""S6: a turn the caller did not hear as the model meant it (an output check failed, the first token missed its
+deadline, the model call failed) writes a worker audit row with a closed reason; the memory ids a turn fetched ride on
+its metrics line. Ids and codes only: never the reply, a fact's text or an error message."""
+import asyncio
+import json
+import logging
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from synapse.audit.keys import KeyRing, keygen
+from synapse.audit.verify import chain_dirs, segments, verify_dir
+from synapse.workers.common import LlmFailures, MemoryClient, TurnEvidence, log_turn_metrics
+
+CALL = uuid.uuid4().hex
+ITEM = SimpleNamespace(role="assistant", metrics={})
+
+
+@pytest.fixture
+def jsonl(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOOLS_AUDIT_JSONL", "1")
+    monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "tools-audit.jsonl"))
+    return tmp_path / "tools-audit.jsonl"
+
+
+def rows(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+
+def turn(**counts) -> dict:
+    f = LlmFailures()
+    for _ in range(counts.get("filtered", 0)):
+        f.filtered_reply()
+    f.deadlines = counts.get("deadlines", 0)
+    f.codes, f.retries = counts.get("codes", []), counts.get("retries", 0)
+    return f.take()
+
+
+def test_a_clean_turn_writes_no_row(jsonl):
+    log_turn_metrics(ITEM, CALL, "lost_card", turn(), {})
+    assert rows(jsonl) == []
+
+
+def test_a_filtered_reply_writes_one_refused_row(jsonl):
+    log_turn_metrics(ITEM, CALL, "lost_card", turn(filtered=1), {})
+    assert [(r["action"], r["resource"], r["outcome"], r["reason"], r["call_id"]) for r in rows(jsonl)] == [
+        ("turn.output", "agent:lost_card", "refused", "output_filtered", CALL)]
+
+
+def test_a_missed_deadline_and_a_failed_call_each_write_an_error_row(jsonl):
+    log_turn_metrics(ITEM, CALL, "front_door", turn(deadlines=1, codes=["APIConnectionError"]), {})
+    assert [(r["action"], r["outcome"], r["reason"]) for r in rows(jsonl)] == [
+        ("turn.model", "error", "first_token_deadline"), ("turn.model", "error", "model_failed")]
+
+
+def test_a_retry_that_then_answered_is_not_a_failure(jsonl):
+    log_turn_metrics(ITEM, CALL, "front_door", turn(codes=["529"], retries=1), {})
+    assert rows(jsonl) == []
+
+
+def test_a_user_line_writes_no_row(jsonl):
+    log_turn_metrics(SimpleNamespace(role="user", metrics={}), CALL, "front_door", None, None)
+    assert rows(jsonl) == []
+
+
+def test_no_audit_sink_never_stops_the_turn(monkeypatch, caplog):
+    monkeypatch.delenv("TOOLS_AUDIT_JSONL", raising=False)
+    monkeypatch.delenv("TOOLS_AUDIT_KEY_DIR", raising=False)
+    with caplog.at_level(logging.INFO):
+        log_turn_metrics(ITEM, CALL, "lost_card", turn(filtered=1), {})
+    assert '"turn_metrics"' in caplog.text and "turn audit unavailable: ValueError" in caplog.text
+
+
+def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkeypatch):
+    keygen(tmp_path / "keys")
+    monkeypatch.delenv("TOOLS_AUDIT_JSONL", raising=False)
+    monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
+    monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
+    log_turn_metrics(ITEM, CALL, "lost_card", turn(deadlines=1), {})
+    (d,) = [d for d in chain_dirs(tmp_path / "chain") if segments(d)]
+    assert verify_dir(d, KeyRing(tmp_path / "keys")).ok
+    (row,) = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if '"turn.model"' in x]
+    assert (row["rule_id"], row["decision"], row["reason"], row["resource"]) == ("P-TURN", "error", "first_token_deadline", "agent:lost_card")
+
+
+def memory_client(evidence, body: dict) -> MemoryClient:
+    return MemoryClient(CALL, "t", agent="lost_card", evidence=evidence,
+                        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=body)))
+
+
+def test_recalled_ids_ride_on_the_next_metrics_line_and_never_the_text():
+    e = TurnEvidence()
+    asyncio.run(memory_client(e, {"entries": [{"id": 7, "kind": "summary", "ts": "x", "text": "Prefers email"},
+                                              {"id": 3, "kind": "checkpoint", "ts": "x", "text": "freeze"}]}).recall("card"))
+    asyncio.run(memory_client(e, {"episodes": [], "facts": [{"id": "f-1a2b", "ts": "x", "tier": "t", "text": "Lives in Leeds"}]})
+                .recall_pack("card"))
+    out = e.take(ITEM)
+    assert out["memory_ids"] == ["summary:7", "checkpoint:3", "fact:f-1a2b"]
+    assert "Leeds" not in json.dumps(out) and "email" not in json.dumps(out)
+    assert e.take(ITEM)["memory_ids"] == []  # per turn: taken once
+
+
+def test_a_pack_without_ids_records_nothing():  # a memory service from before the id field
+    e = TurnEvidence()
+    asyncio.run(memory_client(e, {"episodes": [], "facts": [{"ts": "x", "tier": "t", "text": "Lives in Leeds"}]}).recall_pack())
+    assert e.take(ITEM)["memory_ids"] == []

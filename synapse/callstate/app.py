@@ -988,8 +988,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
-        if c.get("last_message_at"):  # a chat keeps the time since its last accepted line across a restart
-            c["chat_ok"] = clock() - max(0.0, time.time() - c["last_message_at"])
+        if c.get("channel") == "chat":  # a chat keeps the time since its last accepted line (or since it opened) across a restart
+            c["chat_ok"] = clock() - max(0.0, time.time() - (c.get("last_message_at") or c["created_at"]))
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -1766,7 +1766,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
                 "client": client, "created_at": time.time(),
-                "channel": body.channel if body else "voice", "chat_consumed": 0,
+                "channel": body.channel if body else "voice", "chat_consumed": 0, "chat_ok": clock(),  # a chat's idle clock starts when it opens
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():

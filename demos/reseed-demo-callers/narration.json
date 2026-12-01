@@ -1,0 +1,12 @@
+[
+  {"id": "cold", "text": "Demo callers get used up. A frozen card stays frozen, so the callers need a reset.", "caption": "Callers get used up"},
+  {"id": "title", "text": "This is the demo caller reseed. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
+  {"id": "run", "text": "One command resets the three callers that calls consume. It runs in throwaway containers.", "caption": "One command"},
+  {"id": "steps", "text": "Six steps run in order: backup, seed, write the file, voice, consent, and verify.", "caption": "Six steps"},
+  {"id": "verify", "text": "The last step prints counts only: each card's status, and the replacement orders.", "caption": "Verify: counts only"},
+  {"id": "nosecrets", "text": "No password, date of birth or PIN appears anywhere in that output.", "caption": "No credential on screen"},
+  {"id": "kinds", "text": "The new credentials went to a file. Here we count what it holds by kind, not the values.", "caption": "The file, counted by kind"},
+  {"id": "mode", "text": "The file is private to this user, and its time shows it was just rewritten.", "caption": "Private, and just rewritten"},
+  {"id": "limits", "text": "Not shown: the erase on the privacy page, which comes first.", "caption": "What this does not show"},
+  {"id": "close", "text": "Callers reset, and not one credential on screen.", "caption": "Demo callers reseeded"}
+]

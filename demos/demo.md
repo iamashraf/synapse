@@ -193,7 +193,13 @@ All rows run from a terminal as the operator.
 | H3 Certificates and mTLS | Local CA and mTLS on every hop | `.venv/bin/python scripts/pki.py status` (read only); `scripts/synapse rotate leaf`, `scripts/prove_mtls_compose.py` | [certificates-and-mtls](certificates-and-mtls/GUIDE.md), [setup-cli-and-preflight](setup-cli-and-preflight/GUIDE.md), [rotate-a-secret-plan](rotate-a-secret-plan/GUIDE.md) | Owner GO: rotation restarts services | ADR 0052 |
 | H4 Evals and red team | Evals, prompt loop, attacks | `scripts/eval_gate.py`, `python -m synapse.loop`, `synapse/redteam/` | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md), [eval-gate-and-loop](eval-gate-and-loop/GUIDE.md), [regate-on-another-model](regate-on-another-model/GUIDE.md), [call-checks-without-a-model](call-checks-without-a-model/GUIDE.md), [speech-benchmarks](speech-benchmarks/GUIDE.md), [retrieval-eval](retrieval-eval/GUIDE.md), [two-flow-engines](two-flow-engines/GUIDE.md) | Spends model credit | ADR 0026 |
 | H5 Flow CLI | Validate and publish flows without the console | `python -m synapse.flow` | [flow-cli](flow-cli/GUIDE.md) | None | tutorial 08 |
-| H6 States screen | Every UI state on one screen | `/states` | None yet | Fixture build | `app/routes.ts` |
+| H6 States screen | Every UI state on one screen | `/states` | [every-screen-state](every-screen-state/GUIDE.md) | Fixture build | `app/routes.ts` |
+| H7 Backup | Every store copied, names and counts printed, no content | `scripts/backup.sh` | [backup-counts-only](backup-counts-only/GUIDE.md) | None. No Langfuse dump | ADR 0120 |
+| H8 Reseed demo callers | C2001 to C2003 reset, credentials never printed | `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh` | [reseed-demo-callers](reseed-demo-callers/GUIDE.md) | Erase them first (superuser). Rewrites the seed file | [reseed-demo-callers.md](reseed-demo-callers.md) |
+| H9 One-machine stack | Every service plus Langfuse in one compose stack, with overlays and profiles | `scripts/stack.sh status`, `deploy/compose*.yaml` | [one-machine-stack](one-machine-stack/GUIDE.md) | None | `deploy/compose.yaml` |
+| H10 Operator telemetry | Spans in Jaeger and metrics, with identifying keys dropped | `scripts/stack.sh otel`, then Jaeger on 16687 | [operator-telemetry](operator-telemetry/GUIDE.md) | Owner approves the two images first | ADR 0130 |
+| H11 Prompt cache tools | Prefix token counts per call site, and a simulated cache replay | `scripts/cache_count_tokens.py`, `scripts/cache_replay.py --simulate` | [prompt-cache-tools](prompt-cache-tools/GUIDE.md) | Free count requests through the `ant` login | `scripts/cache_count_tokens.py` |
+| H12 Memory retention | Facts expire after 90 days, at most 50 per customer, one audit row per sweep | `grep memory.retention results/stack/memory/audit.jsonl` | [memory-retention-sweep](memory-retention-sweep/GUIDE.md) | Read only | ADR 0102, [memory runbook](../docs/runbooks/memory.md) |
 
 ## Demos
 
@@ -225,6 +231,13 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [pdf-word-and-topics](pdf-word-and-topics/GUIDE.md) | PDF, Word and text uploads as drafts with topics; the same question on two lines | Admin, customer | About 1.75 min |
 | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | A new edition replaces and withdraws the old one; a withdrawn document is gone | Admin, customer, admin again, customer again | About 3 min |
 | [answer-settings](answer-settings/GUIDE.md) | Passages per answer and temperature changed, bad values refused, citations locked, restored | Admin | About 1.75 min |
+| [backup-counts-only](backup-counts-only/GUIDE.md) | A backup of every store that prints names and counts, never data | Operator | About 45 s |
+| [reseed-demo-callers](reseed-demo-callers/GUIDE.md) | Demo callers reset, credentials never printed | Operator | About 45 s |
+| [one-machine-stack](one-machine-stack/GUIDE.md) | Every service plus Langfuse in one compose stack; overlays and profiles | Operator | About 1 min |
+| [operator-telemetry](operator-telemetry/GUIDE.md) | Spans in Jaeger and metrics for operators, with no identifying keys (needs the owner's image approval) | Operator | About 1 min |
+| [every-screen-state](every-screen-state/GUIDE.md) | Every UI state on the fixture console's Panel states page | Fixture console | About 1.5 min |
+| [prompt-cache-tools](prompt-cache-tools/GUIDE.md) | Token count per call site and a simulated cache replay | Operator | About 45 s |
+| [memory-retention-sweep](memory-retention-sweep/GUIDE.md) | Facts expire after 90 days, at most 50 per customer, shown in the audit rows | Operator | About 1 min |
 | [replace-a-card](replace-a-card/GUIDE.md) | A replacement card ordered only after a yes; asking again gets "already ordered" | Customer, supervisor | tbd |
 | [typed-secret-refused](typed-secret-refused/GUIDE.md) | A card number typed in the chat box is refused before it is stored | Customer, supervisor | tbd |
 | [rate-the-call](rate-the-call/GUIDE.md) | After a call the customer rates it 1 to 5 with a note | Customer | tbd |

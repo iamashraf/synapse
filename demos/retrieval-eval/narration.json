@@ -1,0 +1,15 @@
+[
+  {"id": "cold-1", "text": "Finding the right passage is the first step of every answer.", "caption": "Finding the right passage"},
+  {"id": "cold-2", "text": "So it is measured, on questions the tuning never saw.", "caption": "Measured on held-out questions"},
+  {"id": "title", "text": "This is Retrieval eval. Each screen is a command and its real output.", "caption": "Real output, from a terminal"},
+  {"id": "b-bar", "text": "First, the bar. Five thresholds, written in the code before any run.", "caption": "Five fixed thresholds"},
+  {"id": "b-floors", "text": "Recall and rank must stay above their floor. The false answer rates must stay under their ceiling.", "caption": "Floors and ceilings"},
+  {"id": "t-run", "text": "Now five retrieval variants, compared on the tuning questions.", "caption": "Five variants, tuning questions"},
+  {"id": "t-table", "text": "Each row is a variant, with recall at three and mean reciprocal rank.", "caption": "Recall at 3 and MRR"},
+  {"id": "t-pick", "text": "The run recommends the constants the search will use. The tuning questions have done their job.", "caption": "The recommended constants"},
+  {"id": "h-run", "text": "Now the held-out questions. They are scored once, on a clean commit.", "caption": "Held-out, on a clean commit"},
+  {"id": "h-metrics", "text": "Each metric is printed as a number,.", "caption": "Each metric, as a number"},
+  {"id": "h-verdict", "text": "The last line is the verdict. It names any metric that missed.", "caption": "The verdict names any miss"},
+  {"id": "limits", "text": "No model was called. The only model here is the local embedder.", "caption": "No model credit spent"},
+  {"id": "next", "text": "For judged answers, see the eval gate demo.", "caption": "Next: the eval gate"}
+]

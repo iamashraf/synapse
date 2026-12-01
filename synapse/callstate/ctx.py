@@ -9,6 +9,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from .scores import DropSink
+
 
 @dataclass(frozen=True)
 class Ctx:
@@ -53,3 +55,4 @@ class Ctx:
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock
     # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap (ADR 0097)
     escalation_gate: Callable[[str], bool] | None = None
+    scores: Any = field(default_factory=DropSink)  # scores.ScoreSink: each observer signal, forwarded to Langfuse

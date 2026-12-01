@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ctx import Ctx
+from .scores import Score
 from .transcript import mask
 
 VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak"),
@@ -42,6 +43,8 @@ def router(ctx: Ctx) -> APIRouter:
         reason = mask(body.reason, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)
         ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
                                "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason}}])
+        # the Langfuse score targets call-state's own record of the call, never an id the observer sends
+        ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
         return Response(status_code=204)
 
     return r

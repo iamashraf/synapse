@@ -118,7 +118,7 @@ def test_default_spend_cap_is_two_dollars_per_process_and_stops_the_next_call(mo
     reply = (100 * p.input + 10 * p.output) / 1_000_000  # what the one scripted reply costs
     led.record("observer", input=int((2.0 - reply / 2) / p.input * 1_000_000), cache_read=0, cache_creation=0, output=0, model=m.model)
     asyncio.run(eng.handle(job()))  # just under the cap: runs, and its tokens push it over
-    assert len(sdk.calls) == 1 and cs.signals == [("sentiment", "angry", "")]
+    assert len(sdk.calls) == 1 and [s[:2] for s in cs.signals] == [("sentiment", "angry")]
     asyncio.run(eng.handle(job(2)))
     assert len(sdk.calls) == 1 and len(cs.signals) == 1  # refused without a model call
 

@@ -228,7 +228,7 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       l.setDefaultTimeout(30000);
       // off camera, before this seat's marker: sign in with the password read from its file into a password field; nothing is printed
       await signInLangfuse(l, expect, { base: LANGFUSE, user: LF_USER, passwordFile: LF_PASSWORD_FILE });
-      const row = (name) => l.getByRole('button', { name: new RegExp(`^${name}\\d`) }); // a tree row's name ends with its duration
+      const row = (name) => l.getByText(name, { exact: true }); // Langfuse 4.79: a tree row is plain text, not a named button
       const search = () => l.getByPlaceholder('Search').first();
       const bodyHas = async (v) => (await l.locator('body').innerText()).includes(v);
       // off camera: spans are exported when the session closes; reload until the trace shows them. Then read the transfers, so only what is on the page is narrated
@@ -246,12 +246,12 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       }
       expect(accepted, 'a transfer to lost_card that was not refused').toBeGreaterThan(-1);
       await search().fill('handoff');
-      await expect(row('callstate POST /calls/\\{call_id\\}/handoff').first(), 'the call-state handoff step on the trace').toBeVisible({ timeout: 15000 });
+      await expect(row('callstate POST /calls/{call_id}/handoff').first(), 'the call-state handoff step on the trace').toBeVisible({ timeout: 15000 });
       await l.goto(sessionUrl); // the session: memory traces are written at the end of the call, so reload until they show
       await expect(async () => { await l.reload(); await expect(l.getByText(/^memory (GET|POST|PUT) /).first(), 'a memory trace in the session').toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 120000, intervals: [10000] });
-      await expect(l.getByText(/^Tool: transfer/).first(), 'the session lists the transfer tool').toBeVisible();
-      await expect(l.getByText(/^\d+ traces?$/).first()).toBeVisible();
-      await expect(l.getByText(/^\$\d/).first(), 'the session shows a cost').toBeVisible();
+      await expect(l.getByText('callstate POST /calls', { exact: true }).first(), 'the session lists the call-state trace').toBeVisible();
+      await expect(l.getByText(/^\d+ traces?$/).filter({ visible: true }).first()).toBeVisible();
+      await expect(l.getByText(/^\$\d/).filter({ visible: true }).first(), 'the session shows a cost').toBeVisible();
       for (const v of [persona.id, persona.dob]) expect(await bodyHas(v), 'no typed secret on the session page').toBe(false);
       await l.goto(traceUrl); // back to the start for the take
       await expect(row('agent_session').first()).toBeVisible({ timeout: 30000 });
@@ -273,15 +273,15 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       await nl.show('l-target', ok, async () => { await clearPointer(l); await ok.click(); }, { actAt: 2500, hold: 2500 });
       await expect(l.getByText(TARGET, { exact: true }).first(), 'the opened transfer names its target').toBeVisible();
       await kase.shot(l, '04-transfer');
-      const hs = row('callstate POST /calls/\\{call_id\\}/handoff').first();
+      const hs = row('callstate POST /calls/{call_id}/handoff').first();
       await nl.show('l-handoff', box, async () => { await box.fill(''); await box.pressSequentially('handoff', { delay: 80 }); await expect(hs).toBeVisible(); }, { actAt: 1200, hold: 2000 });
       const sessLink = l.getByRole('link', { name: /^session$/ });
       await nl.show('l-session', sessLink, async () => { await clearPointer(l); await sessLink.click(); await expect(l).toHaveURL(/\/sessions\//); }, { actAt: 3500, hold: 1200, pad: 6 });
-      const traces = l.getByText(/^\d+ traces?$/).first(), tokens = l.getByText(/tokens$/).first(), usd = l.getByText(/^\$\d/).first();
+      const traces = l.getByText(/^\d+ traces?$/).filter({ visible: true }).first(), tokens = l.getByText(/tokens$/).filter({ visible: true }).first(), usd = l.getByText(/^\$\d/).filter({ visible: true }).first();
       await expect(tokens).toBeVisible({ timeout: 30000 });
       await kase.shot(l, '05-session');
       await nl.point('l-stats', together(traces, tokens, usd), { hold: 2500, pad: 6 });
-      await nl.point('l-tools', l.getByText(/^Tool: /).first(), { hold: 2500, pad: 6 });
+      await nl.point('l-tools', l.getByText('callstate POST /calls', { exact: true }).first(), { hold: 2500, pad: 6 });
       await nl.point('l-memory', l.getByText(/^memory (GET|POST|PUT) /).first(), { hold: 2500, pad: 6 });
       const tail = { title: 'What this does not show', subtitle: 'Cost for each agent: the console splits cost by role. The observer\'s scores. A voice call\'s turn spans. Jaeger. The other tenant on this Langfuse.', tag: 'Demo data' };
       await card(l, tail, { n: nl, say: ['close', 'next'], keep: true }); // the video ends on it

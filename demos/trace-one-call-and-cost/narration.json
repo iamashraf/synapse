@@ -25,7 +25,7 @@
   {"id": "l-handoff", "text": "The call state service records the same handoff as its own step.", "caption": "The handoff, recorded"},
   {"id": "l-session", "text": "The session link groups everything for this call. The session id is the call id.", "caption": "The session"},
   {"id": "l-stats", "text": "The session shows its traces, length, tokens and cost.", "caption": "Traces, tokens, cost"},
-  {"id": "l-tools", "text": "The list on the left shows the tools called, in order.", "caption": "Tools called, in order"},
+  {"id": "l-tools", "text": "The list on the left shows each trace in this session, in order.", "caption": "The traces, in order"},
   {"id": "l-memory", "text": "The memory service has its own traces in this session.", "caption": "Memory traces"},
 
   {"id": "close", "text": "So: one call, its agents, its handoffs and its cost, from the caller to the trace.", "caption": "One call, start to trace"},

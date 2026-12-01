@@ -40,14 +40,15 @@ class LedgerModel(ObserverModel):
 
 
 class SignalOnly:
-    """Read-only toward calls: only a signal with its value (a fixed enum) goes out; no reason text, no intervention, no verdict."""
+    """Read-only toward calls: only a signal goes out, a fixed enum value with the engine's masked reason (call-state masks it
+    again on write); no intervention, no verdict."""
 
     def __init__(self, cs):
         self._cs = cs
         self._told: set[tuple[str, str]] = set()  # (call, kind) already logged: one line each, a bounded set
 
     async def post_signal(self, call_id, turn, name, value, reason="") -> bool:
-        return await self._cs.post_signal(call_id, turn, name, value, "")
+        return await self._cs.post_signal(call_id, turn, name, value, reason)
 
     async def post_intervention(self, call_id, iv, *a, **kw) -> bool:
         """Dropped by design in this profile, and said so: a decided intervention never vanishes without a line."""
@@ -60,17 +61,6 @@ class SignalOnly:
 
     async def post_verdict(self, *a, **kw) -> bool:
         return False
-
-
-class NoTextSink:
-    """Scores are kept without any comment text."""
-
-    def __init__(self, out: list | None = None):
-        self.out = out if out is not None else []
-
-    def put(self, score) -> None:
-        self.out.append(score.__class__(score.name, score.value, score.call_id, score.turn, score.trace_id,
-                                        score.observation_id, ""))
 
 
 class ObserverService:

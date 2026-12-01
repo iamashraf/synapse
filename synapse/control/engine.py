@@ -41,7 +41,7 @@ class TurnJob:
 
 
 class Engine:
-    def __init__(self, model: ObserverModel, cs: CallStateControl, sink: Any, tracer: Any, prompts: dict[str, str], guard: bool = True):
+    def __init__(self, model: ObserverModel, cs: CallStateControl, sink: sc.ScoreSink, tracer: Any, prompts: dict[str, str], guard: bool = True):
         self.guard = guard  # the observer service scores only: no verdict, so it can never gate a call
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
         self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()

@@ -214,9 +214,11 @@ class Store:
         return items, items[-1]["seq"] if items else seq, gap
 
     def latest_signals(self) -> list[tuple[str, str, str, str]]:
-        """(call_id, name, value, at) of the observer's newest signal per call and name (an older one is replaced on write)."""
-        return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
-                                 "WHERE kind='call.signal'").fetchall()
+        """(call_id, name, value, at) of the observer's newest signal per call and name; the older rows are the call's history."""
+        return self.conn.execute(
+            "SELECT call_id, name, value, at FROM (SELECT call_id, json_extract(data, '$.name') AS name, "
+            "json_extract(data, '$.value') AS value, at, ROW_NUMBER() OVER (PARTITION BY call_id, json_extract(data, '$.name') "
+            "ORDER BY seq DESC) AS n FROM call_events WHERE kind='call.signal') WHERE n=1").fetchall()
 
     def latest_interventions(self) -> list[tuple[str, str, str, str]]:
         """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag, redirect)."""

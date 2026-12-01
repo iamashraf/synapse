@@ -19,11 +19,12 @@ def overlay() -> dict:
     return yaml.safe_load(OVERLAY.read_text())["services"]
 
 
-def test_overlay_mounts_the_login_read_only_on_the_assistant_only():
-    assert list(overlay()) == ["studio-assistant"]
+def test_overlay_mounts_the_login_read_only_on_the_assistant_and_the_observer_only():
+    assert list(overlay()) == ["studio-assistant", "observer"]
     d = overlay()["studio-assistant"]
     assert d["volumes"] == [LOGIN_MOUNT]  # mutant: :rw
     assert d["environment"] == {"STUDIO_USE_ANT_LOGIN": "1"}  # nothing else: no tools, no permissions, no cap change
+    assert overlay()["observer"] == {"volumes": [LOGIN_MOUNT]}  # the same read-only mount, nothing else
 
 
 def test_base_stack_and_the_demo_overlay_never_mount_the_login_for_the_assistant():

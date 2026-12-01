@@ -10,3 +10,6 @@ services:
       STUDIO_USE_ANT_LOGIN: "1"
     volumes:
       - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro
+  observer:
+    volumes:
+      - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro

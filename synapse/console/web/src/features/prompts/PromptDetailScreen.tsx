@@ -4,7 +4,7 @@ import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
 import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, useParams, type Column } from '@/ui';
 import { ReleaseDialog, type ReleaseKind } from './actions';
 import { messages } from './messages';
-import { AboutPanel, DiffPanel, EvidencePanel, FeedbackPanel, GateChips, ReleasesPanel, when } from './panels';
+import { AboutPanel, BeforeAfterPanel, DiffPanel, EvidencePanel, FeedbackPanel, GateChips, ReleasesPanel, when } from './panels';
 import { Flags } from './PromptsScreen';
 import { useAgent, type Detail, type Version } from './queries';
 import './prompts.css';
@@ -56,6 +56,7 @@ function DetailBody({ agent }: { readonly agent: string }) {
             <PanelErrorBoundary what="the feedback"><FeedbackPanel agent={d.agent} version={selected} /></PanelErrorBoundary>
           </div>
         )}
+        {selected && <PanelErrorBoundary what="the before and after"><BeforeAfterPanel version={selected} /></PanelErrorBoundary>}
         {selected && <ApprovalNote agent={d.agent} version={selected} justAsked={awaiting === selected.version} />}
         {selected && <PanelErrorBoundary what="the comparison"><DiffPanel key={selected.version} agent={d.agent} versions={d.versions} selected={selected} /></PanelErrorBoundary>}
         <PanelErrorBoundary what="the release history"><ReleasesPanel releases={d.releases} /></PanelErrorBoundary>

@@ -9,9 +9,10 @@ from synapse.specialists import FRONT_DOOR
 # a turn also makes one GET /v1/models warm-up that uses no tokens and is not counted against the budget
 
 
-def BudgetedLLM(client: ClaudeClient, case_id: str):
-    """The worker's LLM with every generation reserved against, and recorded in, the run's budget."""
-    model = make_livekit_llm("voice", agent=FRONT_DOOR)
+def BudgetedLLM(client: ClaudeClient, case_id: str, entry: str | None = None):
+    """The worker's LLM with every generation reserved against, and recorded in, the run's budget. `entry`: a providers
+    entry other than the voice role's own (a candidate model)."""
+    model = make_livekit_llm("voice", agent=FRONT_DOOR, entry=entry)
     model.stopped = None  # BudgetExceeded: the framework may swallow the raise below; the runner reads this
 
     def record(m) -> None:

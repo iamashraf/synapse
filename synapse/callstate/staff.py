@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
-from synapse.callstate.transcript import view
+from synapse.callstate.transcript import turns, view
 from synapse.sqlsafe import ident
 
 PATH_LAST = 50
@@ -110,6 +110,7 @@ def router(ctx: Ctx) -> APIRouter:
         flow, fv = call.get("flow"), ctx.flow_view(call)
         secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), auth.token) if t]
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
+                "turns": turns(call.get("transcript") or []),  # per-turn timings, numbers only
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
                 "memory": memory_counts(call["record"]),

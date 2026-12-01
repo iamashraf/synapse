@@ -26,3 +26,5 @@
 .prompts-diff .prompts-add { background: var(--verified-bg); color: var(--verified); }
 .prompts-diff .prompts-del { background: var(--danger-bg); color: var(--danger); }
 .prompts-mark { flex: none; width: 1ch; user-select: none; }
+
+.prompts-ba-note { margin: 0; padding: var(--s-2) var(--s-3); }

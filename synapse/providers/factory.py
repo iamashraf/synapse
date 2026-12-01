@@ -355,13 +355,14 @@ def _livekit_one(r: Resolved, caching: bool | str):
 
 
 def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool | str | None = None,
-                     pinned: Callable[[], bool] = lambda: False):
-    """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback."""
+                     pinned: Callable[[], bool] = lambda: False, entry: str | None = None):
+    """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback. `entry` names an entry
+    other than the role's own (a replay grades a candidate model alone, so it gets no fallback)."""
     reg = _registry(registry)
-    r = _resolve(reg, role, agent)
+    r = _resolve(reg, role, agent, entry)
     caching = r.caching if caching is None else caching  # the role's setting unless the caller says
     primary = _livekit_one(r, caching)
-    if not r.fallback:
+    if entry is not None or not r.fallback:
         return primary
     from synapse.providers.fallback import GuardedFallback
     others = [_resolve(reg, role, agent, n) for n in r.fallback]

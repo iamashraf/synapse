@@ -283,8 +283,11 @@ def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
 
 log = logging.getLogger(__name__)
 # livekit opens three spans per model request; Langfuse prices any span with a model, so only `llm_request` keeps the
-# model and the usage (llm_node and the retry attempt are plain spans), or each request is counted twice
-_NOT_GENERATIONS = frozenset({"llm_node", "llm_request_run"})
+# model and the usage (llm_node and the retry attempt are plain spans), or each request is counted twice. A model that
+# wraps another (the step guard, livekit's fallback adapter) opens its own span: it names itself with a name from here, so
+# the one request the inner model makes stays the only generation.
+DELEGATING_LLM_SPAN = "llm_step_guard"
+_NOT_GENERATIONS = frozenset({"llm_node", "llm_request_run", "llm_fallback_adapter", DELEGATING_LLM_SPAN})
 _GENERATION_ONLY = ("gen_ai.usage.", "gen_ai.response.", "gen_ai.request.", "gen_ai.provider.", "gen_ai.operation.", "gen_ai.output.")
 
 
@@ -487,14 +490,21 @@ class _TraceRequests:
                 try:  # tracing must never fail a request or replace the handler's own exception
                     self._finish(span, scope, status, failed)
                     if stored:
-                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1) or (  # staff reads have no call-bound credential: success only
-                            path.startswith("/staff/") and status < 400 and not failed)
-                        self._export_scratch(span, parent if joined else otel_context.Context(), started)
+                        # a staff read is an observer of the call, not a part of it: it may come hours after the call
+                        # ended, and as a member it would stretch the call's trace. It is its own trace, linked to the call.
+                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1)
+                        link = [] if joined or not path.startswith("/staff/") else self._call_link(parent)
+                        self._export_scratch(span, parent if joined else otel_context.Context(), started, link)
                 except Exception:
                     pass
 
-    def _export_scratch(self, scratch, context, started: int) -> None:
-        real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context, links=scratch.links,
+    @staticmethod
+    def _call_link(parent: otel_context.Context) -> list[Link]:
+        return [Link(trace.get_current_span(parent).get_span_context())]
+
+    def _export_scratch(self, scratch, context, started: int, extra_links: Sequence[Link] = ()) -> None:
+        real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context,
+                                      links=[*scratch.links, *extra_links],
                                       attributes=dict(scratch.attributes), start_time=started)
         real.set_status(scratch.status)
         real.end()

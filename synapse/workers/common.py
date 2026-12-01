@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -192,6 +193,26 @@ class TurnEvidence:
         return out
 
 
+TIMING_MAX_S = 86400.0  # call-state's bound on one timing; a value past it, or not finite, is left out
+
+
+def _seconds(v) -> bool:
+    return isinstance(v, int | float) and math.isfinite(v) and 0 <= v <= TIMING_MAX_S
+
+
+def turn_timings(evidence: dict) -> dict:
+    """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
+    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only. Total: any
+    value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
+    cost the line its post."""
+    def kept(key: str) -> list[float]:
+        return [v for v in evidence.get(key, []) if _seconds(v)][:TurnEvidence.MAX]
+    out = {"stt_s": kept("stt_s"), "llm_ttft_s": kept("model_ttft"), "tts_ttfb_s": kept("tts_ttfb_s")}
+    if _seconds(gap := evidence.get("first_audio_s")):
+        out["first_audio_s"] = gap
+    return out
+
+
 async def _timer_start(request: httpx.Request) -> None:
     request.extensions["synapse_started"] = time.perf_counter()
 
@@ -348,13 +369,14 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None, grounding=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {})},
+                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {}),
+                                            **({"timings": timings} if timings else {})},
                                       headers=self._sid())
         except Exception:
             return None

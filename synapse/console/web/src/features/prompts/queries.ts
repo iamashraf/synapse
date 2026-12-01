@@ -25,6 +25,7 @@ const feedback = object({
   id: num, version: str, callId: field('call_id', nullable(str)), code: str, note: str, score: nullable(num),
   improve: bool, author: str, authorRole: field('author_role', str), at: num,
 });
+const gateCase = object({ id: str, outcome: str, tokens: nullable(num) });
 const version = object({
   version: str, state: str, parent: nullable(str), replaced: nullable(str),
   createdAt: field('created_at', str), changedAt: field('changed_at', str), changedBy: field('changed_by', nullable(str)),
@@ -33,7 +34,9 @@ const version = object({
   tokenCount: field('token_count', nullable(num)), tokenModel: field('token_model', nullable(str)),
   scores: recordOf(num), modelsPassed: field('models_passed', arrayOf(str)), frozenChange: field('frozen_change', bool),
   safetyCritical: field('safety_critical', bool),
-  gate: nullable(object({ decision: loose, checks: loose, heldOut: field('held_out', loose), redTeam: field('red_team', loose), tokensOk: field('tokens_ok', loose), model: loose })),
+  gate: nullable(object({ decision: loose, checks: loose, heldOut: field('held_out', loose), redTeam: field('red_team', loose), tokensOk: field('tokens_ok', loose), model: loose,
+    // the parent's run on the same checks; absent on a gate recorded before the comparison existed
+    parentChecks: field('parent_checks', optional(loose)), cases: optional(arrayOf(gateCase)), parentCases: field('parent_cases', optional(arrayOf(gateCase))) })),
   sha256: str,
   promote: nullable(object({ ok: bool, reason: nullable(str) })),
   approval: nullable(object({ needed: bool, requestedBy: field('requested_by', arrayOf(str)), mine: bool })),

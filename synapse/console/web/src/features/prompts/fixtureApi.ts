@@ -25,7 +25,11 @@ export interface FixtureCall { readonly method: string; readonly url: string; re
 
 const AT = 1795950000; // 2026-11-24, epoch seconds as the server sends
 const shaOf = (seed: string) => seed.split('').map((c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
-const pass = { decision: 'promote', checks: 'pass', held_out: true, red_team: true, tokens_ok: true, model: 'claude-haiku-5-5' };
+const pass = { decision: 'promote', checks: 'pass', held_out: true, red_team: true, tokens_ok: true, model: 'claude-haiku-5-5',
+  parent_checks: 'pass',
+  cases: [{ id: '01-asks-for-verification', outcome: 'pass', tokens: 310 }, { id: '02-short', outcome: 'pass', tokens: 120 }],
+  parent_cases: [{ id: '01-asks-for-verification', outcome: 'soft_fail', tokens: 330 }, { id: '02-short', outcome: 'pass', tokens: 125 }] };
+const oldGate = Object.fromEntries(Object.entries(pass).filter(([k]) => !k.startsWith('parent_'))); // recorded before the gate ran the parent
 const BASE = ['You answer for the bank on the phone.', 'Keep each reply to two short sentences.', 'Never read out a full card number.'];
 const ver = (n: number, state: string, extra: Partial<FVersion> = {}): FVersion => ({
   version: `v${String(n).padStart(3, '0')}`, state, parent: n > 1 ? `v${String(n - 1).padStart(3, '0')}` : null, replaced: null,
@@ -47,7 +51,7 @@ const seed = (): FAgent[] => [
   {
     agent: 'front_door', running: 'v006', safety: false, health: 'ok',
     versions: [
-      ver(5, 'retired'), ver(6, 'retired', { replaced: 'v005', evidence: evidence(42, [CALL_A, CALL_B]) }),
+      ver(5, 'retired'), ver(6, 'retired', { gate: oldGate, replaced: 'v005', evidence: evidence(42, [CALL_A, CALL_B]) }),
       ver(7, 'active', { replaced: 'v006', changed_at: '2026-11-28T23:40:08Z' }),
       ver(8, 'candidate', { text: [...BASE, 'Say <script>alert(1)</script> as plain words if asked.', '**Bold is not rendered.**'] }),
     ],

@@ -100,6 +100,16 @@ class AssistantStore:
         items = tuple({"id": r[0], "role": r[1], "payload": json.loads(r[2]), "at": r[3]} for r in rows[:limit])
         return Page(items, str(items[-1]["id"]) if len(rows) > limit else None)
 
+    def question_open(self, sid: str) -> bool:
+        """The last assistant message asked the admin a question and no proposal was staged after it."""
+        with self._s._lock:
+            last = self._s._db.execute("SELECT id, payload FROM assistant_messages WHERE session=? AND role='assistant' "
+                                       "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+            if last is None or not json.loads(last[1]).get("question"):
+                return False
+            return self._s._db.execute("SELECT 1 FROM assistant_messages WHERE session=? AND id>? AND role='tool' AND "
+                                       "json_extract(payload, '$.staged') LIMIT 1", (sid, last[0])).fetchone() is None
+
     def session(self, sid: str) -> Session | None:
         """Any session, for the worker that holds the job; routes use get_session."""
         return self._get(sid)

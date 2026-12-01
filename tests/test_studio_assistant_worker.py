@@ -16,7 +16,7 @@ from synapse.studio.activeset import builtin_activeset
 from synapse.studio.assistant import tools, worker
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
+from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, NO_DRAFT_MESSAGE, NO_KEY_MESSAGE, NoKeyError, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
                                              Job, LocalPort, ModelReply, run_turn)
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
@@ -159,12 +159,7 @@ def test_loop_stops_at_each_cap(env, cap):
 def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
     """The live failure: a create spent all its calls on reads. The catalogue (block index, flow agents and an example) is
     read for the model before its first call, so a flow is proposed on the first call, against the real validators."""
-    from synapse.studio.service import make_validators
-    from test_studio_activeset import full
-    env.studio = Studio(env.store, StudioAudit(env.chain), make_validators(env.store), lambda: frozenset(), full,
-                        owner_os_user="user", clock=lambda: 10_000.0)
-    env.staging = Staging(env.studio, env.assistant, env.chain, roles=env.roles.get)
-    env.port = LocalPort(env.studio, env.assistant, env.chain, env.staging, roles=env.roles.get)
+    _real_validators(env)
 
     def propose(n):  # a model that builds only from what the first call shows
         result = json.loads(m.inputs[0][1][-1]["content"][0]["content"])
@@ -181,6 +176,79 @@ def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
     assert not {"bindings_read", "tags_read", "sandbox_run"} & set(m.inputs[0][2])
     rows = env.store._db.execute("SELECT status, issues FROM assistant_proposals").fetchall()
     assert rows == [("staged", "[]")]
+
+
+def ask_q(text="Which agent should it hand over to?", tokens=100):
+    return ModelReply("say", {"text": text, "question": True}, tokens)
+
+
+def _real_validators(env):
+    from synapse.studio.service import make_validators
+    from test_studio_activeset import full
+    env.studio = Studio(env.store, StudioAudit(env.chain), make_validators(env.store), lambda: frozenset(), full,
+                        owner_os_user="user", clock=lambda: 10_000.0)
+    env.staging = Staging(env.studio, env.assistant, env.chain, roles=env.roles.get)
+    env.port = LocalPort(env.studio, env.assistant, env.chain, env.staging, roles=env.roles.get)
+
+
+GREET_AND_HAND_OVER = {"schema": 1, "flow": "greet_line", "description": "", "start": "help", "steps": {
+    "help": {"type": "agent", "agent": "front_door", "tools": [], "max_turns": 200, "timeout_s": 1800,
+             "on": {"timeout": "bye", "max_turns": "bye", "handoff_human": "person"}},
+    "person": {"type": "escalate", "queue": "general"},
+    "bye": {"type": "end"}}}
+
+
+def _staged(env):
+    return env.store._db.execute("SELECT kind, name, status FROM assistant_proposals").fetchall()
+
+
+def test_a_vague_create_stages_a_draft_and_says_the_assumptions(env):
+    """'greets the caller and hands over to a person' names no agent, queue or flow: the defaults go in the draft (a built-in
+    agent, the example's limits) and the reply lists them; the turn is not a question."""
+    _real_validators(env)
+    said = "I drafted greet_line. I assumed: front_door greets, the general queue takes the hand-over. Change any of these?"
+    m = Model([ModelReply("draft.propose", {"kind": "flow", "name": "greet_line", "body": GREET_AND_HAND_OVER}, 10), say(said)])
+    r = env.turn(m, env.ask("create a flow that greets the caller and hands over to a person"))
+    assert r.status == "said" and _staged(env) == [("flow", "greet_line", "staged")]
+    assert env.says() == [{"say": said}]  # not marked a question: the draft is there to react to
+
+
+def test_one_question_is_allowed_and_marked_when_a_fact_has_no_safe_default(env):
+    r = env.turn(Model([ask_q("What should the agent do?")]), env.ask("Make me an agent."))
+    assert r.status == "said" and env.says() == [{"say": "What should the agent do?", "question": True}]
+    assert _staged(env) == []
+
+
+def test_a_second_question_before_any_proposal_is_refused_so_the_model_proposes(env):
+    """At most one question: once one is open, the next must come with a draft. Code enforces it, not the prompt."""
+    _real_validators(env)
+    env.turn(Model([ask_q()]), env.ask("create a flow that greets the caller and hands over to a person"))
+    m = Model([ask_q("And where does the caller's name come from?"),
+               ModelReply("draft.propose", {"kind": "flow", "name": "greet_line", "body": GREET_AND_HAND_OVER}, 10),
+               say("I drafted greet_line with the general queue.")])
+    r = env.turn(m, env.ask("the general queue"))
+    assert r.status == "said" and _staged(env) == [("flow", "greet_line", "staged")]
+    assert [s["say"] for s in env.says()] == ["Which agent should it hand over to?", "I drafted greet_line with the general queue."]
+    sent = m.inputs[1][1][-1]["content"][0]  # the refusal went back to the model as the say call's result
+    assert sent["type"] == "tool_result" and json.loads(sent["content"]) == {"error": "propose_first"}
+    assert env.status() == "open"  # a refused question is not misuse
+
+
+def test_a_model_that_keeps_asking_is_nudged_once_then_code_ends_the_turn_and_the_chat_stays_open(env):
+    env.turn(Model([ask_q()]), env.ask())
+    m = Model([lambda n: ask_q("Again?")])
+    r = env.turn(m, env.ask("not sure"))
+    assert r.status == "said" and len(m.inputs) == 2 and env.status() == "open"
+    assert env.says()[-1] == {"say": NO_DRAFT_MESSAGE, "code": "propose_first"}
+
+
+def test_a_staged_proposal_closes_the_question_and_plain_messages_are_never_refused(env):
+    env.turn(Model([ask_q()]), env.ask())
+    env.turn(Model([say("A flow joins agents; an agent answers callers.")]), env.ask("what is the difference?"))
+    env.turn(Model([ModelReply("draft.propose", {"kind": "template", "name": "t_one", "body": {"title": "x"}}, 10), say()]),
+             env.ask("ok, a template then"))
+    r = env.turn(Model([ask_q("Which wording do you want?")]), env.ask("change it"))
+    assert r.status == "said" and env.says()[-1] == {"say": "Which wording do you want?", "question": True}
 
 
 def test_cap_message_is_code_owned(env):

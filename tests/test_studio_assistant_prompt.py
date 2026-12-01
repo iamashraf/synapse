@@ -8,9 +8,10 @@ from synapse.guard import screen
 from synapse.prompts import PROMPTS_ROOT, states
 from synapse.prompts.render import frozen_sections, render
 from synapse.studio.assistant import tools
+from synapse.studio.assistant.__main__ import PROMPT_VERSION, _prompt
 
 DIR = PROMPTS_ROOT / "studio_assistant"
-RAW = (DIR / "v001.md").read_text() if (DIR / "v001.md").exists() else ""
+RAW = (DIR / PROMPT_VERSION).read_text()  # the version the container serves
 WIRE = {tools.wire_name(n) for n in tools.OFFERED}
 
 
@@ -26,6 +27,18 @@ def test_prompt_says_to_build_on_the_saved_draft_revision():
     """Voice mode saves each proposal, so the next change must name that revision or the save is refused as stale."""
     body = render(RAW).lower()
     assert "base_rev" in body and "draft_rev" in body and "blocks_read" in body
+
+
+def test_served_version_proposes_first_and_keeps_v001s_frozen_rules():
+    """A flow designer wants a draft to react to: defaults and stated assumptions, not a question, unless a fact has no safe
+    default. The rules v001 froze stay byte-identical; v001 stays on disk unchanged."""
+    assert PROMPT_VERSION != "v001.md" and _prompt() == render(RAW)
+    assert frozen_sections(RAW) == frozen_sections((DIR / "v001.md").read_text())
+    body = render(RAW).lower()
+    assert "ask one question before you propose" not in body
+    for needle in ("propose a complete draft in this turn", "safe default", "what you assumed", "fix them and propose again",
+                   "set question to true"):
+        assert needle in body, needle
 
 
 def test_checks_validate_as_5a_cases():

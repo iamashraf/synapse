@@ -76,6 +76,7 @@ class _Version(Strict):
 
 class _Say(Strict):
     text: str = Field(max_length=1200)
+    question: bool = False  # the message asks the admin something; at most one is open before a proposal
 
 
 _MODELS: dict[str, type[Strict]] = {
@@ -106,7 +107,8 @@ _DOC = {
     "sandbox.run": "Run one sandbox turn on a draft or version.",
     "gate.request": "Ask the admin to submit a draft for the gate. Only the admin can confirm it.",
     "results.read": "Read the scores and issue codes of a gate run.",
-    "say": "Say one short message to the admin. This ends your turn.",
+    "say": ("Say one short message to the admin. This ends your turn. Set question to true when it asks the admin something; "
+            "a second question before any proposal is refused with propose_first."),
 }
 
 
@@ -370,7 +372,10 @@ def _results(ctx: ToolContext, a: _Version) -> dict:
 
 
 def _say(ctx: ToolContext, a: _Say) -> dict:
-    return {"id": ctx.assistant.add_message(ctx.session.id, "assistant", {"say": a.text}), "end_turn": True}
+    if a.question and ctx.assistant.question_open(ctx.session.id):
+        raise StoreError("propose_first", "a question is already open")  # the model proposes with its assumptions instead
+    payload = {"say": a.text, "question": True} if a.question else {"say": a.text}
+    return {"id": ctx.assistant.add_message(ctx.session.id, "assistant", payload), "end_turn": True}
 
 
 _HANDLERS: dict[str, Callable[[ToolContext, Any], dict]] = {

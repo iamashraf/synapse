@@ -208,3 +208,7 @@ volumes:
   customer_data: {}
   usage_summary:
   retrieval_cfg:
+
+  studio-assistant:
+    environment:
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN: "2000000"  # demo recordings drive the builder chat all day; the shipped default stays 200000

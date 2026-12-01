@@ -55,7 +55,7 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     studio = build_studio(env)
     port = HttpPort(studio)
     model = build_model(env, kept=port)
-    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits(),
+    worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits.from_env(env),
                              clock=time.monotonic)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
     run(worker, stop)

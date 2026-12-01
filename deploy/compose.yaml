@@ -432,6 +432,7 @@ services:
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
       STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
       STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
+      ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # per admin per UTC day; the demo stack raises it
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro
       # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml

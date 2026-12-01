@@ -461,3 +461,11 @@ def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env):
     assert r.status == "unavailable" and time.monotonic() - t0 < 5
     assert env.says() == [{"say": DOWN_MESSAGE, "code": "unavailable"}] and not env.assistant.has_pending_turn(env.session.id)
     assert AssistantLimits().model_timeout_s == 60
+
+
+def test_daily_cap_is_an_env_setting():
+    assert AssistantLimits.from_env({}).daily_tokens_per_admin == 200_000
+    assert AssistantLimits.from_env({"ASSISTANT_DAILY_TOKENS_PER_ADMIN": "2000000"}).daily_tokens_per_admin == 2_000_000
+    for bad in ("0", "-5", "lots", ""):
+        with pytest.raises(ValueError):
+            AssistantLimits.from_env({"ASSISTANT_DAILY_TOKENS_PER_ADMIN": bad})

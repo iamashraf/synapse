@@ -226,6 +226,7 @@ export function Player({ manifest, demo, startAt, tab: tabFromRoute, embedded = 
           ))}
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="panel" tabIndex={0}>
+          {tab === 'chapters' && <p className="chapters-hint">One video. Pick a section to jump to that point in it.</p>}
           {tab === 'chapters' && (
             <ol className="chapters">
               {demo.chapters.map((c, i) => (

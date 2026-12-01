@@ -2,7 +2,7 @@
 
 > Status: not recorded (PL01). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
 
-One console serves several roles. Each role sees only its own pages, and any other page says "Not available" and names the role it needs. This video signs in as an agent, a supervisor, an admin, and one person who is both admin and supervisor. About 1:15, 11 lines (141 words), 4 seats.
+One console serves four kinds of staff. Each role sees only its own pages, and any other page says "Not available" and names the role it needs. This video signs in as an agent, a supervisor, a flow designer and an admin, then as one person who is both admin and supervisor. About 1:15, 13 lines (172 words), 5 seats.
 
 ## Seats
 
@@ -10,6 +10,7 @@ One console serves several roles. Each role sees only its own pages, and any oth
 |---|---|---|
 | agent | `demo-agent-1` | Nav: Desk, My calls, Approvals. `/flows` says Not available |
 | supervisor | `demo-sup-1` | Floor home, team, queue, alerts, quality. `/tools` says Not available |
+| designer | a fresh made-up flow designer | Workflows home, flows, lines, tools, simulator. `/users` says Not available |
 | admin | `demo-admin-1` | Overview home, flows, lines, policies, tools, users. `/wall` says Not available |
 | stacked | `demo-admin-sup` | Both sets of pages: roles stack (ADR 0157) |
 
@@ -24,19 +25,18 @@ The spec asserts every narrated claim: the nav links of each role (from `synapse
 
 ## What it does not show
 
-- A flow designer. The demo roster has no flow-designer login, so the fourth seat is a stacked persona instead. BLOCKED-PRODUCT, smallest build: seed `demo-flow-1` (role flow_designer) in `stack.sh seed` and the roster.
 - The superuser (the owner only).
 - Server refusals on the API: the gate shown is the console page.
+- A seeded flow-designer login: the roster has none, so `demo-admin-1` makes one for the take (ADR 0157). Seeding `demo-flow-1` in `stack.sh seed` would drop that step.
 
 ## Owner steps before each take
 
 1. Stack up with the demo roster (`STACK_DEMO=1`).
-2. Nothing else: read only, four sign-ins.
-3. Clips made (see Reproduce).
+2. Clips made (see Reproduce).
 
 ## What a take changes
 
-Four sign-ins (each is an audit row). No data changes.
+Five sign-ins (each is an audit row). One made-up flow designer `one-console-xxxxxx`, created by `demo-admin-1`, activated off camera and disabled by the spec at the end. Users are never deleted, so the row stays.
 
 ## Takes
 
@@ -66,6 +66,6 @@ cd e2e && DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test
 
 ## Before recording: UNVERIFIED
 
-- The whole spec: it passes `node --check`, tsc and eslint, but has not run live.
-- Selectors and texts come from the console source (`synapse/console/web/src`), not from a run.
-
+- Checked: `node --check` and eslint (recommended rules) on the spec, the narration ids against the spec, `check_demo_assets.py`, and a fixture dry run (cards, pacing, no command run).
+- Not generated: the narration clips (`scripts/demo_narration.sh` needs the live tts service). The first take also checks the line lengths against the real clips.
+- Never run live: the spec itself. Selectors and texts come from the console source (`synapse/console/web/src`), not from a run. The "Not available" status and nav hrefs are the least certain.

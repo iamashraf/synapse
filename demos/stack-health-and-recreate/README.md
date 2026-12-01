@@ -64,6 +64,6 @@ cd e2e && DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test
 
 ## Before recording: UNVERIFIED
 
-- The whole spec: it passes `node --check`, tsc and eslint, but has not run live.
-- Selectors and texts come from the console source (`synapse/console/web/src`), not from a run.
-- The commands in the spec were run by hand for this authoring except where the README says otherwise.
+- Checked: `node --check` and eslint (recommended rules) on the spec, the narration ids against the spec, `check_demo_assets.py`, and a fixture dry run (cards, pacing, no command run).
+- Not generated: the narration clips (`scripts/demo_narration.sh` needs the live tts service). The first take also checks the line lengths against the real clips.
+- Never run live: the spec itself. `stack.sh status`, `/api/health` and `precheck knowledge` were run by hand. `recreate` was NOT run.

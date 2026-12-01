@@ -62,6 +62,6 @@ No fixture dry run: this take needs real sign-ins and activation.
 
 ## Before recording: UNVERIFIED
 
-- The whole spec: it passes `node --check`, tsc and eslint, but has not run live or against fixtures.
-- Selectors and texts come from the console source (`synapse/console/web/src`), not from a run.
-
+- Checked: `node --check` and eslint (recommended rules) on the spec, the narration ids against the spec, `check_demo_assets.py`.
+- Not generated: the narration clips (`scripts/demo_narration.sh` needs the live tts service). The first take also checks the line lengths against the real clips.
+- Never run live: the spec itself. Selectors and texts come from the console source, not from a run: the Add dialog, the team dialog, the activation form and the sign-in form. The team Select is picked by its label "Team".

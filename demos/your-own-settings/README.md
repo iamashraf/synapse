@@ -58,6 +58,6 @@ No fixture dry run: this take needs real sign-ins and activation.
 
 ## Before recording: UNVERIFIED
 
-- The whole spec: it passes `node --check`, tsc and eslint, but has not run live or against fixtures.
-- Selectors and texts come from the console source (`synapse/console/web/src`), not from a run.
-
+- Checked: `node --check` and eslint (recommended rules) on the spec, the narration ids against the spec, `check_demo_assets.py`.
+- Not generated: the narration clips (`scripts/demo_narration.sh` needs the live tts service). The first take also checks the line lengths against the real clips.
+- Never run live: the spec itself. Selectors and texts come from the console source, not from a run. The lock is read from `throttle.py` (5 failures, then a locked sixth try) and `PasswordForm.tsx` (fields stay after a wrong current password).

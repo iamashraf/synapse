@@ -29,7 +29,7 @@ The spec asserts every narrated claim: OK lines in doctor, `running healthy` in 
 ## Owner steps before each take
 
 1. DEMO_REPO has `.venv`, `.secrets`, `.pki` and the console web build (`synapse/console/web/dist`).
-2. `flows/` in DEMO_REPO has no local changes: preflight FAILs "repo flows/ untouched" otherwise (the spec refuses). Do not record while another demo is publishing flows.
+2. `DEMO_PREFLIGHT_REPO`: a clean linked worktree of main with `.venv` linked (`git worktree add --detach ~/synapse-run/preflight-clean main; ln -s $HOME/github_space/synapse/.venv ~/synapse-run/preflight-clean/.venv`). Preflight FAILs "repo flows/ untouched" when `git status flows/` shows any change, and the main checkout's `flows/` changes whenever a demo publishes a flow (it does today). The spec refuses otherwise.
 3. Ports 18901 and 18902 free.
 4. Clips made (see Reproduce).
 
@@ -48,7 +48,7 @@ Temp folders and loopback listeners for the length of the run. Scratch file `$DE
 ```sh
 export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/setup-cli-and-preflight
 scripts/demo_narration.sh setup-cli-and-preflight
-cd e2e && DEMO_CONFIRM=1 DEMO_REPO=$HOME/github_space/synapse perl -e 'alarm 1200; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/setup-cli-and-preflight.spec.mjs
+cd e2e && DEMO_CONFIRM=1 DEMO_PREFLIGHT_REPO=$HOME/synapse-run/preflight-clean DEMO_REPO=$HOME/github_space/synapse perl -e 'alarm 1200; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/setup-cli-and-preflight.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $D
 node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/setup-cli-and-preflight-demo.mp4
 python3 scripts/check_demo_assets.py
@@ -65,6 +65,6 @@ cd e2e && DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test
 
 ## Before recording: UNVERIFIED
 
-- The whole spec: it passes `node --check`, tsc and eslint, but has not run live.
-- Selectors and texts come from the console source (`synapse/console/web/src`), not from a run.
-- The commands in the spec were run by hand for this authoring except where the README says otherwise.
+- Checked: `node --check` and eslint (recommended rules) on the spec, the narration ids against the spec, `check_demo_assets.py`, and a fixture dry run (cards, pacing, no command run).
+- Not generated: the narration clips (`scripts/demo_narration.sh` needs the live tts service). The first take also checks the line lengths against the real clips.
+- Never run live: the spec itself. `synapse doctor` and `status` were run by hand. `preflight.py` was run once in the main checkout (PASS lines, and the expected FAIL on a dirty `flows/`), never in a clean worktree, so the totals and NOT YET lines of the screen are unverified.

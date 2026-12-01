@@ -75,6 +75,7 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
     // seat 2: the new supervisor, no session, no roster login
     const b = await kase.open('supervisor', { initScript: COVER + BLUR });
     b.page.setDefaultTimeout(30000);
+    await b.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(CONSOLE).origin });
     const nb = narrator(kase, lines, { page: b.page, seat: 'supervisor', ...opts });
     await test.step('2 the invite becomes a login', async () => {
       await b.page.goto(`${CONSOLE}/activate`);
@@ -92,7 +93,7 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
       await typeSlow(b.page, PASSWORD);
       await b.page.getByLabel('Repeat new password').click();
       await typeSlow(b.page, PASSWORD);
-      await expect(b.page.getByRole('group', { name: 'Password rules' }).or(b.page.getByText('Your new password must have'))).toBeVisible();
+      await expect(b.page.getByText('Your new password must have')).toBeVisible();
       await b.page.getByRole('button', { name: 'Activate account' }).click();
       await expect(b.page.getByText('Your account is ready')).toBeVisible();
       await nb.point('ready', b.page.getByText('Your account is ready'), { hold: 1200 });

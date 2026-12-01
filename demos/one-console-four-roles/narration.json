@@ -1,13 +1,15 @@
 [
-  {"id": "cold-1", "text": "One console serves different people. Each role sees only its own work, and every other page says not available.", "caption": "Each role sees its own work"},
+  {"id": "cold-1", "text": "One console serves four kinds of staff. Each role sees only its own work, and every other page says not available.", "caption": "Each role sees its own work"},
   {"id": "title", "text": "This is the console by role. The staff and the bank are made up.", "caption": "Demo data"},
   {"id": "agent-nav", "text": "An agent sees three pages: the desk, their own calls, and approvals.", "caption": "An agent"},
   {"id": "agent-gate", "text": "Ask for flows, and the page says not available, and names the role it needs.", "caption": "Not available"},
   {"id": "sup-nav", "text": "A supervisor lands on the floor, with the team, the queue, alerts and quality.", "caption": "A supervisor"},
   {"id": "sup-gate", "text": "The tools page is not available to a supervisor.", "caption": "Not available"},
+  {"id": "fd-nav", "text": "A flow designer lands on workflows, with flows, lines, tools and the simulator. No people, and no calls.", "caption": "A flow designer"},
+  {"id": "fd-gate", "text": "The Users page is not available to a flow designer.", "caption": "Not available"},
   {"id": "admin-nav", "text": "An admin lands on the overview, with flows, lines, policies, tools and users.", "caption": "An admin"},
   {"id": "admin-gate", "text": "And the live floor is not available to an admin.", "caption": "Not available"},
-  {"id": "both-nav", "text": "Roles can stack. This person is an admin and a supervisor, so both sets of pages show.", "caption": "Roles stack"},
+  {"id": "both-nav", "text": "Roles can stack. This one person is an admin and a supervisor, so both sets of pages show.", "caption": "Roles stack"},
   {"id": "both-end", "text": "The role decides which pages show. Nothing else does.", "caption": "The role decides"},
   {"id": "limits", "text": "One console, one list of pages for each role.", "caption": "One console, four roles"}
 ]

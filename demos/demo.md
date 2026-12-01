@@ -232,7 +232,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [my-calls](my-calls/GUIDE.md) | An agent sees only the calls they handled, newest first | Desk | tbd |
 | [an-upset-caller-is-coached](an-upset-caller-is-coached/GUIDE.md) | An upset caller scored by the observer, a coach note, shown in Langfuse (conditional, blocked by code; [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) shows what main does today) | Supervisor, Langfuse | About 1:15 |
 | [the-observer-reads-the-call](the-observer-reads-the-call/GUIDE.md) | A calm chat raises no alert; an upset chat raises "Needs attention" while live and stays live; afterwards no signals are shown (needs the observer service running) | Supervisor | About 3 min |
-| [one-console-four-roles](one-console-four-roles/GUIDE.md) | Each role sees only its own pages; any other page says "Not available" | Agent, supervisor, admin, admin and supervisor | About 1:15 |
+| [one-console-four-roles](one-console-four-roles/GUIDE.md) | Each role sees only its own pages; any other page says "Not available" | Agent, supervisor, flow designer, admin, admin and supervisor | About 1:30 |
 | [users-and-invites](users-and-invites/GUIDE.md) | Each role creates the one below; an invite becomes a login; disabling keeps the history | Admin, new supervisor | About 2 min |
 | [your-own-settings](your-own-settings/GUIDE.md) | Theme, density, password rules; too many wrong tries are refused | Supervisor (made up) | About 1 min |
 | [overview](overview/GUIDE.md) | One card per area, the seven-day cost included | Admin and supervisor | About 1 min |

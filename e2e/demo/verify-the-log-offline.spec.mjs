@@ -27,7 +27,7 @@ test(`${ID} a signed audit log checked on another machine`, async ({ kase }) => 
     close: { title: 'Check a signed log offline', subtitle: 'Intact, or broken at a named row. The key is never printed.', say: ['limits'] },
     screens: [
       { cmd: 'ls machine-b/log machine-b/keys', run: `cd "${S}" && ls machine-b/log machine-b/keys`, beats: [['copy', '#term-cmd'], ['files', '#term-out']],
-        check: (r) => { expect(r.out, 'one segment, the chain head, one key').toMatch(/audit-000001\.jsonl[\s\S]*chain\.head[\s\S]*k0001\.key/); } },
+        check: (r) => { for (const f of ['audit-000001.jsonl', 'chain.head', 'k0001.key']) expect(r.out, `${f} is listed`).toContain(f); } },
       { ...verify('machine-b'), beats: [['run', '#term-cmd'], ['ok', '#term-out']],
         check: (r) => { expect(r.out, 'clean chain, exit 0').toMatch(/^ok rows=9 segments=1\nexit 0$/m); } },
       { cmd: `perl -pi -e 's/"decision":"deny"/"decision":"allow"/ if $. == 2' machine-c/log/audit-000001.jsonl`,

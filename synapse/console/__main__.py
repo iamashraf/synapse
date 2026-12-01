@@ -144,7 +144,9 @@ def transcribe_config(env=os.environ) -> TranscribeConfig:
         return TranscribeConfig()
     import httpx
     from synapse.tls.clients import async_transport
-    return TranscribeConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(20.0, connect=2.0)),
+
+    from .transcribe_api import CONNECT, DEADLINE
+    return TranscribeConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(DEADLINE, connect=CONNECT)),
                             model=env.get("STT_MODEL") or TranscribeConfig.model, server_name=env.get("CONSOLE_STT_SERVER_NAME") or None)
 
 

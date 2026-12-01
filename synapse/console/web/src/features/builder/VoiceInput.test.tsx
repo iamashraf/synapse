@@ -83,6 +83,19 @@ describe('builder voice input', () => {
     expect(screen.getByText('No messages yet')).toBeTruthy();
   });
 
+  it('waits past the console deadline, and says voice input is down (not missed) when no answer comes', async () => {
+    const timeouts = vi.spyOn(AbortSignal, 'timeout');
+    setTransport(async (req) => {
+      if (req.url.endsWith('/api/studio/chat/transcribe')) throw new TypeError('Failed to fetch');
+      return fixtureTransport(req);
+    });
+    await start();
+    await speak('anything');
+    expect(await screen.findByText(/voice input is not available right now/)).toBeTruthy();
+    expect(timeouts).toHaveBeenLastCalledWith(90_000); // the console gives Whisper 45 s: the browser must not give up first
+    timeouts.mockRestore();
+  });
+
   it('stops and releases the microphone on click and on leaving the page', async () => {
     await start();
     await userEvent.click(await screen.findByRole('button', { name: 'Stop voice input' }));

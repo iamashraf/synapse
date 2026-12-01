@@ -276,3 +276,49 @@ def test_one_transcription_at_a_time_across_the_console_so_live_calls_keep_whisp
         gate.set()
         return (await first).status_code, second.status_code
     assert asyncio.run(run()) == (200, 429)
+
+
+def test_a_slow_whisper_within_the_deadline_still_answers(tmp_path):
+    """A paged-out model took 23 s live: the console waits up to its deadline instead of a shorter per-read timeout."""
+    async def slow(request):
+        await asyncio.sleep(0.3)
+        return httpx.Response(200, json={"text": "add a step"})
+    w = World(tmp_path)
+    w.app = create_app(data_dir=tmp_path / "c2", clock=Clock(), audit=w.audit, transcribe=TranscribeConfig(
+        httpx.AsyncClient(base_url="http://stt:8711/v1", transport=httpx.MockTransport(slow)), deadline=2.0))
+    w.app.state.ctx.users.add_user("alice", PW, "admin")
+    c = w.login()
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": "add a step"}
+
+
+def test_past_the_deadline_is_a_503_and_frees_whisper_for_the_next_utterance(tmp_path):
+    calls = []
+
+    async def stuck_once(request):
+        calls.append(1)
+        if len(calls) == 1:
+            await asyncio.sleep(5)
+        return httpx.Response(200, json={"text": "add a step"})
+    w = World(tmp_path)
+    w.app = create_app(data_dir=tmp_path / "c2", clock=Clock(), audit=w.audit, transcribe=TranscribeConfig(
+        httpx.AsyncClient(base_url="http://stt:8711/v1", transport=httpx.MockTransport(stuck_once)), deadline=0.2))
+    w.app.state.ctx.users.add_user("alice", PW, "admin")
+    c = w.login()
+    r = c.post(URL, headers=c.h, json={"audio": b64(wav())})
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "dependency_down")
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": "add a step"}  # not 429: the lock was released
+
+
+def test_each_transcription_opens_its_own_connection(world):
+    """Whisper closes an idle connection after 5 s and the relay passes that on late: a pooled one could die mid-request."""
+    c = world.login()
+    c.post(URL, headers=c.h, json={"audio": b64(wav())})
+    assert world.seen[0].headers["connection"] == "close"
+
+
+def test_the_whisper_client_waits_for_a_slow_handshake_and_a_cold_model():
+    from synapse.console.__main__ import transcribe_config
+    from synapse.console.transcribe_api import CONNECT, DEADLINE
+    t = transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1"}).client.timeout
+    assert (t.connect, t.read) == (CONNECT, DEADLINE)
+    assert CONNECT >= 10 and DEADLINE >= 45  # live: a 2 s connect budget and a 20 s read both failed under host load

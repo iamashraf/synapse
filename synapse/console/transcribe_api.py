@@ -40,6 +40,10 @@ FRAME, LOUD, MIN_VOICED = 480, 500, 10  # 30 ms frames; RMS 500 of 32768 is quie
 FILLER = frozenset({"you", "thank you", "thanks", "thank you very much", "thanks for watching", "thank you for watching", "bye",
                     "okay", "ok", "so", "uh", "um", "hmm", "please subscribe", "subtitles by the amara org community"})
 GLOBAL_PER_MIN = 40  # across every admin: Whisper is shared with live calls
+# One Whisper call, end to end. Measured live under host load: Whisper took up to 23 s when its paged-out model came back, and
+# the TLS handshake through the 0.25-CPU stt-relay passed 2 s. The browser waits longer than this (VoiceControl), so it always
+# gets the console's answer instead of giving up first while Whisper still works.
+DEADLINE, CONNECT = 45.0, 10.0
 
 
 def voiced(wav: bytes) -> int:
@@ -67,6 +71,7 @@ class TranscribeConfig:
     client: httpx.AsyncClient | None = None  # base URL is Whisper's /v1; None: not configured, the route answers 503
     model: str = STT_MODEL_DEFAULT
     server_name: str | None = None  # TLS name to check when the URL names a relay (stt-relay forwards to Whisper, whose certificate says egress)
+    deadline: float = DEADLINE
 
 
 class AudioIn(BaseModel):
@@ -130,15 +135,20 @@ async def _run(cfg: TranscribeConfig, limiter: RateLimit, shared: RateLimit, bus
 
 
 async def _whisper(cfg: TranscribeConfig, wav: bytes) -> str:
+    start = time.monotonic()
     try:
-        res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
-                                    data={"model": cfg.model, "response_format": "json", "language": "en"},
-                                    extensions={"sni_hostname": cfg.server_name} if cfg.server_name else None)
+        async with asyncio.timeout(cfg.deadline):
+            # Connection: close, a new connection each time: Whisper drops an idle one after 5 s and the relay passes that on
+            # late, so a reused one could be gone mid-request (RemoteProtocolError, seen live)
+            res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
+                                        data={"model": cfg.model, "response_format": "json", "language": "en"},
+                                        headers={"Connection": "close"},
+                                        extensions={"sni_hostname": cfg.server_name} if cfg.server_name else None)
         res.raise_for_status()
         text = res.json()["text"]
         if not isinstance(text, str):
             raise ValueError("text is not a string")
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
-        log.error(json.dumps({"event": "transcribe_failed", "error_type": type(e).__name__}))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, TimeoutError) as e:
+        log.error(json.dumps({"event": "transcribe_failed", "error_type": type(e).__name__, "ms": round((time.monotonic() - start) * 1000)}))
         raise ApiError(503, "dependency_down", "Voice input is not available right now.") from None
     return text

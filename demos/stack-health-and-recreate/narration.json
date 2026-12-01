@@ -1,0 +1,12 @@
+[
+  {"id": "cold-1", "text": "One command shows the health of every service. Another rebuilds a single service and leaves the rest running.", "caption": "Health, then one recreate"},
+  {"id": "title", "text": "Only one service restarts in this video, and it comes back healthy.", "caption": "Demo data"},
+  {"id": "status", "text": "Status lists every service, whether it runs, and whether it is healthy.", "caption": "Stack status"},
+  {"id": "status-out", "text": "Each row is one container.", "caption": "Every service"},
+  {"id": "health", "text": "The console API answers its own health check too.", "caption": "Console API health"},
+  {"id": "precheck", "text": "Before a recreate, precheck runs the same refusals and changes nothing.", "caption": "Precheck"},
+  {"id": "precheck-ok", "text": "It says the recreate would not be refused.", "caption": "Would not be refused"},
+  {"id": "recreate", "text": "Now recreate one service, and only that one.", "caption": "Recreate one service"},
+  {"id": "after", "text": "The service comes back, and reports healthy.", "caption": "Back, and healthy"},
+  {"id": "limits", "text": "Health, a dry check, and a recreate of one service.", "caption": "Health and recreate"}
+]

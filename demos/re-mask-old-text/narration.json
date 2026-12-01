@@ -1,0 +1,15 @@
+[
+  {"id": "cold-1", "text": "Text stored before a masking fix can still hold a short PIN. One script masks it again, and it is safe to run twice.", "caption": "Re-mask old text"},
+  {"id": "title", "text": "These are scratch copies of the stores, with made-up text. The real stores are never touched.", "caption": "Demo data"},
+  {"id": "before", "text": "First, read what a stored line says.", "caption": "A stored line"},
+  {"id": "clear", "text": "A short PIN sits in clear. The old masker let it through.", "caption": "A PIN in clear"},
+  {"id": "dry", "text": "The dry run is the default. It counts what would change.", "caption": "Dry run"},
+  {"id": "dry-n", "text": "Four rows would change. It prints counts, never a value.", "caption": "Counts only"},
+  {"id": "apply", "text": "Apply takes a backup folder first, then rewrites each store in one transaction.", "caption": "Apply, with a backup"},
+  {"id": "ports", "text": "It refuses while call-state or memory answers. On scratch copies, the check looks at two unused ports.", "caption": "The live check"},
+  {"id": "apply-n", "text": "Four rows changed.", "caption": "Four rows changed"},
+  {"id": "after", "text": "The same line now reads number withheld.", "caption": "Masked"},
+  {"id": "again", "text": "Run it again.", "caption": "Run it again"},
+  {"id": "again-n", "text": "Nothing changes the second time.", "caption": "Nothing to change"},
+  {"id": "limits", "text": "Counts first, a backup before any write, and a second run changes nothing.", "caption": "Re-mask old text"}
+]

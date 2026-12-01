@@ -1,0 +1,11 @@
+[
+  {"id": "cold-1", "text": "Rotating a secret starts as a plan. Nothing changes until you add one flag.", "caption": "Plan first"},
+  {"id": "title", "text": "This is the rotation plan. It prints classes and paths, never a value.", "caption": "Demo data"},
+  {"id": "list", "text": "The list names each secret class, how safe a roll is, and which services use it.", "caption": "Secret classes"},
+  {"id": "list-out", "text": "Roll safe means a service picks up the new value without an outage.", "caption": "Roll safe"},
+  {"id": "plan", "text": "Now plan one rotation: the staff token.", "caption": "Plan one rotation"},
+  {"id": "plan-out", "text": "The plan says what would change, and which services it would recreate.", "caption": "What would change"},
+  {"id": "nothing", "text": "It ends with nothing changed, and the flag that would apply it.", "caption": "Nothing changed"},
+  {"id": "files", "text": "A file count confirms it. No secret file changed in the last two minutes.", "caption": "Zero files changed"},
+  {"id": "limits", "text": "Without the yes flag, a rotation is only a plan.", "caption": "Plan only"}
+]

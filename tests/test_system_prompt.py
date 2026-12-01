@@ -2,7 +2,7 @@ import json
 
 import pytest
 from fake_claude import FakeSDK, count_reply
-from test_eval_gate import passing_replies, with_candidate  # a v002 candidate copied from v001, and its replies
+from test_eval_gate import gate_replies, with_candidate  # a v002 candidate copied from v001, and its replies
 
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate, measure_tokens
@@ -16,7 +16,7 @@ from test_prompts import hand_activate, good_gate, reg  # noqa: F401  (reg is a 
 
 
 def fake_client(reg):
-    return ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg)))
+    return ClaudeClient(100_000, sdk=FakeSDK(gate_replies(reg)))
 
 
 def promote_v002(reg):
@@ -50,9 +50,10 @@ def test_gate_hashes_the_composed_text(reg):
 
 def test_gate_grades_the_composed_text(reg):
     with_candidate(reg)
-    sdk = FakeSDK(passing_replies(reg))
+    sdk = FakeSDK(gate_replies(reg))
     gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
-    assert {c["system"] for c in sdk.calls if "system" in c} == {system_prompt("lost_card", "v002", root=reg).text}
+    texts = {system_prompt("lost_card", v, root=reg).text for v in ("v001", "v002")}  # the candidate, then the parent
+    assert {c["system"] for c in sdk.calls if "system" in c} == texts
 
 
 def test_editing_shared_rules_unloads_a_gated_active_version(reg):

@@ -111,7 +111,7 @@ def _metered(factory: Callable[[], llm.LLM], ledger: UsageLedger, ttft: list[flo
     """The variant's model, with each request's cost (cache split kept) and first-token time recorded."""
     def on_metrics(m) -> None:
         if isinstance(m, LLMMetrics):
-            ledger.record_llm_metrics(_LEDGER_LABEL, m, model=m.metadata.model_name if m.metadata else "unknown")
+            ledger.record_llm_metrics(_LEDGER_LABEL, m, model="unknown")  # the request's own model name wins; unknown is unpriced
             if m.ttft >= 0:  # -1: the request produced no output; never counted as instant
                 ttft.append(m.ttft)
 

@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.flow.catalogue import Catalogue, Tool
-from synapse.flow.graphview import from_graph_view, graph_view
+from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import masking, stepup as grants
@@ -369,7 +369,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(422, "invalid_request", "The graph is not a flow the loader accepts.") from None
         if doc.flow != name:
             raise ApiError(422, "invalid_request", "The graph is for a different flow than the address.")
-        raw = json.dumps({"body": doc.model_dump(mode="json")}).encode()
+        raw = json.dumps({"body": body_of(doc)}).encode()
         status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
         return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
 

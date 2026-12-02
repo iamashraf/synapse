@@ -77,7 +77,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
       <>
         <header className="flows-inspector-head">
           <Icon name={kindOf(n.type).icon} />
-          <div><h3 className="flows-inspector-title">{n.id}</h3><p className="flows-inspector-sub">{stepTypeLabel(n.type)}{isStart ? ` (${m.isStart})` : ''}</p></div>
+          <div><p className="flows-inspector-title">{n.id}</p><p className="flows-inspector-sub">{stepTypeLabel(n.type)}{isStart ? ` (${m.isStart})` : ''}</p></div>
           {mine && <Validity issues={mine} />}
           <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>

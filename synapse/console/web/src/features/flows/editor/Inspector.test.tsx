@@ -339,7 +339,7 @@ describe('Inspector header and tabs', () => {
   it('shows icon, step id, type and validity, a Step actions menu, and no bottom action row', async () => {
     render(<Harness graph={lostCardV5} start={{ kind: 'node', id: 'freeze_confirm' }} />);
     const p = within(panel());
-    expect(p.getByRole('heading', { name: 'freeze_confirm' })).toBeTruthy();
+    expect(p.getByText('freeze_confirm', { selector: '.flows-inspector-title' })).toBeTruthy();
     expect(p.getByText('Confirm')).toBeTruthy();
     expect(p.queryByRole('button', { name: 'Make start step' })).toBeNull();
     await userEvent.click(p.getByRole('button', { name: 'Step actions' }));

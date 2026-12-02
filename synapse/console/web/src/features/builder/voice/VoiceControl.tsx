@@ -14,7 +14,9 @@ const TRANSCRIBE_TIMEOUT_MS = 90_000;
 
 /** The mic toggle in the builder composer. Each utterance becomes text for `onText`; nothing else leaves here.
  * The parent remounts it (key) when the chat closes, and unmounting releases the microphone. */
-export function VoiceControl({ disabledReason, waiting, onText, onActive, escapeScope }: {
+export function VoiceControl({ disabledReason, waiting, onText, onActive, escapeScope, short = false }: {
+  /** Short visible words (Voice, Stop voice) for a tight row; the accessible name stays the full one. */
+  readonly short?: boolean;
   readonly disabledReason?: string | undefined;
   readonly waiting: number;
   readonly onText: (text: string) => void;
@@ -96,11 +98,12 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive, escape
       <Button
         icon={on ? 'mic-off' : 'mic'}
         aria-pressed={on}
+        {...(short ? { 'aria-label': on ? m.stop : m.start, reasonAs: 'tooltip' as const } : {})}
         loading={state === 'asking'}
         onClick={() => { if (on) stop(); else void begin(); }}
         {...(disabledReason !== undefined ? { disabledReason } : {})}
       >
-        {on ? m.stop : m.start}
+        {short ? (on ? m.stopShort : m.startShort) : on ? m.stop : m.start}
       </Button>
       <div role="status" aria-label={m.label} className="sm builder-voice-status" data-speaking={speaking || undefined}>
         {status}{waiting > 0 && <> {m.waiting(waiting)}</>}

@@ -10,7 +10,7 @@ from flow_fixtures import doc_from, example_data
 
 from console_fixtures import PW
 from synapse.console import flows_api
-from synapse.flow.graphview import graph_view
+from synapse.flow.graphview import body_of, graph_view
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.studio import activeset as A
 from synapse.studio.blocks.common import sha256_of
@@ -51,9 +51,9 @@ def test_a_graph_saved_by_hand_comes_back_as_the_same_graph_and_the_doc_body(ws)
     env, store, a = ws
     r = put(env, a)
     assert r.status_code == 201 and r.headers["etag"] == '"1"' and r.json()["rev"] == 1, r.text
-    assert store.get_draft("flow", "lost_card_line").body == DOC.model_dump(mode="json")
+    assert store.get_draft("flow", "lost_card_line").body == body_of(DOC)
     got = a.get(D).json()
-    assert got["rev"] == 1 and canon(got["graph"]) == canon(GRAPH) and got["body"] == DOC.model_dump(mode="json")
+    assert got["rev"] == 1 and canon(got["graph"]) == canon(GRAPH) and got["body"] == body_of(DOC)
 
 
 def test_a_second_save_needs_the_current_rev(ws):
@@ -72,7 +72,7 @@ def test_no_precondition_is_428_and_create_on_an_existing_draft_is_412(ws):
 
 
 def _with(fn):
-    d = copy.deepcopy(DOC.model_dump(mode="json"))
+    d = copy.deepcopy(body_of(DOC))
     fn(d)
     return d
 
@@ -82,7 +82,7 @@ def test_the_graph_keeps_numbers_in_a_description_and_in_step_ids_the_body_displ
     text = "Refund up to 2500 dollars, card 4111111111111111 " + "x" * 120
 
     start = DOC.start
-    body = json.loads(json.dumps(DOC.model_dump(mode="json")).replace(f'"{start}"', '"s1234"'))
+    body = json.loads(json.dumps(body_of(DOC)).replace(f'"{start}"', '"s1234"'))
     body["description"] = text
     store.create_draft("flow", "lost_card_line", body, actor="alice")
     got = a.get(D).json()
@@ -159,7 +159,7 @@ def test_an_active_flow_version_comes_back_with_its_graph(ws):
     pub = env.send(a, "POST", "/api/studio/blocks/flow/lost_card_line/publish", headers={"If-Match": '"1"'})
     assert pub.status_code == 201, pub.text
     v = a.get("/api/studio/blocks/flow/lost_card_line/versions/v001").json()
-    assert canon(v["graph"]) == canon(GRAPH) and v["body"] == DOC.model_dump(mode="json")
+    assert canon(v["graph"]) == canon(GRAPH) and v["body"] == body_of(DOC)
     assert "graph" not in a.get("/api/studio/blocks/flow/lost_card_line").json()
 
 
@@ -196,7 +196,7 @@ def test_a_check_is_quiet_reads_the_catalogue_once_and_has_its_own_rate_bucket(w
 def test_a_hand_save_round_trips_a_description_with_markup_and_never_gains_an_untrusted_wrapper(ws):
     env, store, a = ws
     text = "Say <b>hello</b> & ask which card"
-    store.create_draft("flow", "lost_card_line", {**DOC.model_dump(mode="json"), "description": text}, actor="alice")
+    store.create_draft("flow", "lost_card_line", {**body_of(DOC), "description": text}, actor="alice")
     got = a.get(D).json()
     assert got["graph"]["description"] == text and "<untrusted" not in json.dumps(got)
     assert env.send(a, "PUT", D, {"graph": got["graph"]}, headers={"If-Match": '"1"'}).status_code == 200

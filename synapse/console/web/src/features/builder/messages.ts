@@ -34,6 +34,8 @@ export const messages = {
   composerPlaceholder: 'Describe a change',
   composerHint: 'Do not paste card numbers, PINs or keys. The message is refused if it holds one.',
   send: 'Send message',
+  sendShort: 'Send',
+  composerSafety: 'AI, can make mistakes. Do not paste card numbers, PINs or keys.',
   sending: 'Sending',
   closedReason: 'This chat has ended. Start a new one.',
   busyError: 'The assistant is still answering your last message, or this chat has ended.',
@@ -89,6 +91,8 @@ export const messages = {
   voice: {
     label: 'Voice input',
     start: 'Start voice input',
+    startShort: 'Voice',
+    stopShort: 'Stop voice',
     stop: 'Stop voice input',
     asking: 'Waiting for microphone permission',
     listening: 'Listening. Pause to send what you said. Esc stops.',

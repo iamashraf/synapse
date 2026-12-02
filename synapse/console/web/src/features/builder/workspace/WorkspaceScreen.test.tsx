@@ -64,6 +64,19 @@ describe('the flow workspace', () => {
     expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
   });
 
+  it('has one canvas toolbar (undo, redo, Add step, Tidy, outline, zoom) and one composer row with a single safety line', async () => {
+    await open();
+    await startChat();
+    const tools = screen.getByRole('group', { name: 'Canvas tools' });
+    for (const name of [/^Undo/, /^Redo/, 'Add step', /^Tidy/, 'List', 'Zoom in']) expect(within(tools).getByRole('button', { name })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Return paths' })).toBeNull();
+    expect(screen.getByText('Write a message first').className).toBe('sr'); // described for assistive tech, not shown
+    expect(screen.queryByText(/The message is refused/)).toBeNull();
+    expect(screen.getAllByText(/can make mistakes/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Send message' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Start voice input' }).textContent).toBe('Voice');
+  });
+
   it('saves a typed proposal as a draft and the canvas redraws on the new revision', { timeout: 15000 }, async () => {
     await open();
     const before = nodes();

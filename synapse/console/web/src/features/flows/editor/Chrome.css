@@ -31,8 +31,10 @@
 .flows-dock { flex: none; position: relative; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--bg-surface); border-left: var(--bw) solid var(--line); }
 .flows-dock-sep { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--s-1)); width: var(--s-2); z-index: 1; cursor: col-resize; }
 .flows-dock-sep:hover, .flows-dock-sep:focus-visible { background: color-mix(in srgb, var(--accent) 30%, transparent); outline: none; }
-.flows-dock-head { flex: none; display: flex; justify-content: flex-end; padding: var(--s-1) var(--s-2) 0; }
-.flows-dock-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-3); }
+.flows-dock-head { position: absolute; top: var(--s-1); right: var(--s-2); z-index: 1; }
+.flows-dock-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-3) var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-3); }
+/* the close button floats on the first row's right end */
+.flows-dock-body .flows-inspector > :first-child, .flows-dock-body > :not(.flows-inspector):first-child { padding-right: var(--s-6); box-sizing: border-box; }
 .flows-dock-body .flows-inspector { width: auto; flex: none; padding: 0; border: 0; overflow: visible; }
 .flows-dock-body h3 { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .flows-pill-button { padding: 0; background: none; border: 0; border-radius: var(--r-pill); font: inherit; cursor: pointer; }

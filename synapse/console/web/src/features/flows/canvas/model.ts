@@ -135,18 +135,18 @@ export interface FitView { readonly x: number; readonly y: number; readonly zoom
 
 /**
  * The viewport that fits the scene bounds in a width x height canvas, at most 100 percent, centred.
- * When that needs less than FIT.minZoom it opens at FIT.minZoom on the start step instead (floored):
+ * When that needs less than `floor` (FIT.minZoom unless a host lowers it) it opens at `floor` on the start step instead (floored):
  * the scene's left edge if the start card still fits, else the start card, at the left; the start card's middle
  * at the view's middle, kept inside the scene's top and bottom.
  */
-export function startWindow(bounds: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, start: { readonly x: number; readonly y: number } | undefined, width: number, height: number): FitView {
+export function startWindow(bounds: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, start: { readonly x: number; readonly y: number } | undefined, width: number, height: number, floor: number = FIT.minZoom): FitView {
   const pad = FIT.padding;
   const fit = Math.min(FIT.maxZoom, (width - 2 * pad) / Math.max(bounds.w, 1), (height - 2 * pad) / Math.max(bounds.h, 1));
-  if (fit >= FIT.minZoom || !start) {
+  if (fit >= floor || !start) {
     const zoom = Math.max(fit, 0);
     return { x: width / 2 - (bounds.x + bounds.w / 2) * zoom, y: height / 2 - (bounds.y + bounds.h / 2) * zoom, zoom, floored: false };
   }
-  const zoom = FIT.minZoom;
+  const zoom = floor;
   const [viewW, viewH, edge] = [width / zoom, height / zoom, pad / zoom];
   const left = start.x + NODE_W - bounds.x <= viewW - 2 * edge ? bounds.x - edge : start.x - edge;
   const centred = start.y + NODE_H / 2 - viewH / 2;

@@ -27,6 +27,13 @@ describe('flow picker', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'card-lost' })).toBeTruthy();
   });
 
+  it('says what the chat covers and links to Builder chat for other blocks', async () => {
+    renderApp('/builder/flows');
+    const side = (await screen.findByText('Pick a flow to chat about it')).closest('aside');
+    if (side === null) throw new Error('no side pane');
+    expect(within(side).getByRole('link', { name: 'Builder chat' }).getAttribute('href')).toBe('/builder');
+  });
+
   it('filters by name and says when nothing matches', async () => {
     renderApp('/builder/flows');
     await userEvent.type(await screen.findByRole('searchbox', { name: 'Find a flow by name' }), 'hours');

@@ -41,7 +41,8 @@ export const messages = {
   chatNeeded: { title: 'No chat open', body: 'Start a chat to change this flow.' },
   picker: {
     title: 'Flows',
-    intro: 'Open a flow to change it by chat or by hand. The chat edits only the flow you open.',
+    pickTitle: 'Pick a flow to chat about it',
+    pickBody: 'The chat changes only the flow you pick. For other blocks use',
     find: 'Find a flow by name',
     columns: { flow: 'Flow', state: 'State', live: 'Live' },
     draft: (rev: number) => `Draft rev ${String(rev)}`,

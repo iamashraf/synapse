@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type ChatMessages } from '@/api';
 import { Banner, Button, EmptyState, ErrorState, Field, Panel, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { messages as m } from '../messages';
+import '../builder.css';
 import { isDown, useSend } from '../queries';
 import { VoiceControl } from '../voice/VoiceControl';
 
@@ -19,7 +20,10 @@ function sendError(error: unknown): string {
 export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refused' | 'unavailable' | 'unconfigured' | 'failed' | null {
   const last = items[items.length - 1];
   if (last === undefined) return null;
-  if (last.role === 'admin' || last.role === 'tool') return 'working';
+  if (last.role === 'admin') return 'working';
+  // the studio can end a turn with no words once a proposal is staged (a retry finds it staged), so a staged proposal after the last message ends the wait
+  const staged = items.some((i) => i.role === 'tool' && i.ok !== false && i.text === 'draft.propose' && i.id > (items.findLast((a) => a.role === 'admin')?.id ?? 0));
+  if (last.role === 'tool') return staged ? null : 'working';
   const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused: a later step that worked means it recovered
   return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
 }
@@ -120,11 +124,12 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
           key={closed ? 'closed' : 'open'}
           disabledReason={closed ? m.closedReason : voiceBlocked}
           escapeScope={escapeScope}
+          short={bare}
           waiting={waiting}
           onText={(t) => { spoken.current.push(t); setWaiting(spoken.current.length); }}
           onActive={onVoice}
         />
-        <Field label={m.composerLabel} hint={m.composerHint} {...(send.isError ? { error: sendError(send.error) } : {})}>
+        <Field label={m.composerLabel} {...(bare ? {} : { hint: m.composerHint })} {...(send.isError ? { error: sendError(send.error) } : {})}>
           {(control) => (
             <textarea {...control} ref={box} className="in" rows={3} {...(bare ? { placeholder: m.composerPlaceholder } : {})} maxLength={MAX_CHARS} value={text} disabled={closed} onChange={(e) => { setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           )}
@@ -133,12 +138,13 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
           type="submit"
           variant="primary"
           loading={send.isPending}
+          {...(bare ? { 'aria-label': m.send, reasonAs: 'tooltip' as const } : {})}
           {...(closed ? { disabledReason: m.closedReason } : empty ? { disabledReason: m.emptyReason } : {})}
         >
-          {send.isPending ? m.sending : m.send}
+          {send.isPending ? m.sending : bare ? m.sendShort : m.send}
         </Button>
       </form>
-      {bare && <p className="xs muted builder-ws-ai">{m.aiPill}</p>}
+      {bare && <p className="xs muted builder-ws-ai">{m.composerSafety}</p>}
     </>
   );
   return bare ? body : <Panel title={m.chatTitle} actions={<Pill tone="ai">{m.aiPill}</Pill>}>{body}</Panel>;

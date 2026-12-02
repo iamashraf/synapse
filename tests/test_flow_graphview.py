@@ -89,3 +89,21 @@ def test_from_graph_view_refuses_malformed_views():
     broken(lambda v: v["nodes"][0].update(tools=object()))
     with pytest.raises(FlowFormatError):
         from_graph_view("not a dict")  # type: ignore[arg-type]
+
+
+def test_body_of_round_trip_keeps_the_original_body():
+    from flow_fixtures import example_data
+    from synapse.flow.graphview import body_of
+    data = example_data()
+    del data["steps"]["freeze_confirm"]["timeout_s"]  # a default the author left out
+    data["steps"]["lost_card"]["on"].pop("timeout")
+    doc = mutate(lambda d: d.update(data))
+    assert body_of(from_graph_view(graph_view(doc))) == data
+
+
+def test_body_of_omits_unset_optionals_and_loads_back_equal():
+    from synapse.flow.graphview import body_of
+    doc = mutate()
+    body = body_of(doc)
+    assert "line" not in body["steps"]["bye"] and "on" not in body["steps"]["bye"]
+    assert sha256(from_graph_view(graph_view(doc))) == sha256(doc)

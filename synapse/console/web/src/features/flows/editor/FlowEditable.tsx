@@ -64,6 +64,10 @@ export interface EditorShell {
   readonly dockSlot?: HTMLElement | null;
   readonly onDockOpen?: (open: boolean) => void;
   readonly saveLabel?: string;
+  /** One toolbar on the canvas: undo and redo, Add step, Tidy, an icon for the step list and the zoom. No Return paths. The bar keeps the rest. */
+  readonly oneToolbar?: boolean;
+  /** The lowest zoom a fit may pick before it crops (default 75 percent). */
+  readonly fitFloor?: number;
   /** Why Save waits while one of the host's strips needs an answer first. */
   readonly saveBlocked?: string;
 }
@@ -284,10 +288,21 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
 
   const { setStart } = editor;
   const makeStart = useCallback(() => { if (selection.kind === 'node' && selection.id !== null) setStart(selection.id); }, [selection, setStart]);
+  const one = shell?.oneToolbar === true;
+  const listButton = one
+    ? <IconButton icon="list" label={messages.editor.list.list} pressed={asList} onClick={() => { setAsList((on) => !on); }} />
+    : <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>;
+  const undoRedo = (
+    <>
+      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undoAsk} />
+      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redoAsk} />
+    </>
+  );
   const tools = (
     <>
+      {one && undoRedo}
       {!locked && <Button ref={addButton} icon="plus" aria-expanded={flyout} onClick={togglePalette}>{messages.editor.palette.button}</Button>}
-      <Button icon="list" aria-pressed={asList} onClick={() => { setAsList((on) => !on); }}>{messages.editor.list.list}</Button>
+      {!one && listButton}
     </>
   );
   const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge: editor.removeEdge };
@@ -298,8 +313,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   const search = <IconButton icon="search" label={messages.editor.search.button} onClick={() => { setSearching(true); }} />;
   const middle = (
     <>
-      <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={inChanges || !editor.canUndo} onClick={undoAsk} />
-      <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={inChanges || !editor.canRedo} onClick={redoAsk} />
+      {!one && undoRedo}
       {search}
       {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
@@ -361,7 +375,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
               <div className="flows-stage-list">
                 <StepList graph={state.graph} selection={state.selection} onSelect={select} onDelete={readOnly ? undefined : remove} issues={readOnly ? undefined : placed.byId} />
               </div>
-              <div className="flows-stage-tools" role="group" aria-label={messages.editor.tools.label}>{tools}</div>
+              <div className="flows-stage-tools" role="group" aria-label={messages.editor.tools.label}>{tools}{one && listButton}</div>
             </>
           ) : (
             <div className="flows-stage-canvas">
@@ -386,8 +400,10 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
                 // Read only, Tidy changes only this view: nothing can be saved.
                 onTidy={inChanges ? undefined : () => { editor.tidy(layoutFlow(state.graph, catalogue).positions); }}
                 showReturns={showReturns}
-                onToggleReturns={() => { setShowReturns((on) => !on); }}
+                {...(one ? {} : { onToggleReturns: () => { setShowReturns((on) => !on); } })}
                 tools={inChanges ? (changesClosed ? <Button icon="list" onClick={() => { setChangesClosed(false); }}>{messages.diff.show}</Button> : undefined) : tools}
+                {...(one && !inChanges ? { toolsEnd: listButton } : {})}
+                fitFloor={shell?.fitFloor}
               />
             </div>
           )}

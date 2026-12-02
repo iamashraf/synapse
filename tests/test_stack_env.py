@@ -3,9 +3,21 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 STACK = Path(__file__).resolve().parents[1] / "scripts" / "stack.sh"
+
+
+def repo_root(tmp_path):
+    """The repo's files plus a .venv link: a git worktree has no .venv of its own, and the script runs $ROOT/.venv/bin/python."""
+    root = tmp_path / "repo_root"
+    root.mkdir()
+    for e in STACK.parents[1].iterdir():
+        if e.name != ".venv":
+            (root / e.name).symlink_to(e)
+    (root / ".venv").symlink_to(sys.prefix)
+    return root
 
 
 def stub_podman(tmp_path, volumes: str) -> str:
@@ -189,7 +201,7 @@ def warm_script(tmp_path, base: str) -> str:
     text = STACK.read_text()
     body = text[text.index("STT_BASE="):text.index("warm_stt() {")]
     fn = text[text.index("warm_stt() {"):text.index("\n}\n", text.index("warm_stt() {")) + 3]
-    root = STACK.parents[1]
+    root = repo_root(tmp_path)
     return f'ROOT="{root}"\nOUT="{tmp_path}"\nSTT_BASE="{base}"\n{body.split(chr(10), 1)[1]}\n{fn}\nwarm_stt\n'
 
 
@@ -263,8 +275,8 @@ def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_
     from synapse.audit.keys import KeyRing
     text = STACK.read_text()
     body = text[text.index("ensure_audit_key() {"):text.index("# down, reset and logs only")]
-    script = f'ROOT="{STACK.parents[1]}"\nAUDIT_KEYS="{tmp_path}/.secrets/audit/callstate"\n{body}\nensure_audit_key\n'
-    run_ = lambda: subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": f"{STACK.parents[1]}/.venv/bin:{os.environ['PATH']}"})
+    script = f'ROOT="{repo_root(tmp_path)}"\nAUDIT_KEYS="{tmp_path}/.secrets/audit/callstate"\n{body}\nensure_audit_key\n'
+    run_ = lambda: subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": f"{sys.prefix}/bin:{os.environ['PATH']}"})
     r = run_()
     d = tmp_path / ".secrets" / "audit" / "callstate"
     assert r.returncode == 0, r.stderr
@@ -287,7 +299,7 @@ def test_secrets_check_prints_names_modes_and_states_and_fails_on_a_difference(t
     env = tmp_path / ".env"
     env.write_text("LIVEKIT_API_KEY=APIabc\nLANGFUSE_SALT=dummy-salt-a\n")
     assert run(tmp_path).returncode == 0
-    check = f'ROOT="{STACK.parents[1]}"; secrets_check'
+    check = f'ROOT="{repo_root(tmp_path)}"; secrets_check'
     r = run(tmp_path, fn=check)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "langfuse/salt" in r.stdout and "same as .env" in r.stdout and "compose inline credentials: PASS" in r.stdout
@@ -321,14 +333,14 @@ def test_secrets_check_fails_on_a_wide_folder(tmp_path):
     (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
     assert run(tmp_path).returncode == 0
     (tmp_path / ".secrets" / "langfuse").chmod(0o755)
-    r = run(tmp_path, fn=f'ROOT="{STACK.parents[1]}"; secrets_check')
+    r = run(tmp_path, fn=f'ROOT="{repo_root(tmp_path)}"; secrets_check')
     assert r.returncode == 1 and re.search(r"^langfuse +folder mode 755", r.stdout, re.M)
 
 
 def test_secrets_check_reports_the_demo_peer_token_mode_and_fails_when_wide(tmp_path):
     (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
     assert run(tmp_path).returncode == 0
-    check = f'ROOT="{STACK.parents[1]}"; secrets_check'
+    check = f'ROOT="{repo_root(tmp_path)}"; secrets_check'
     assert "customer_peer_token" not in run(tmp_path, fn=check).stdout  # absent outside the demo: nothing to report
     t = tmp_path / ".secrets" / "demo" / "customer_peer_token"
     t.parent.mkdir(mode=0o700)

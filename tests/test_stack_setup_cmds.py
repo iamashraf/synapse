@@ -4,6 +4,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,7 +21,7 @@ def make_root(tmp_path):
     app_id = root / "scripts" / "app_src_id.sh"  # the real one needs a git tree; the fake podman's label matches this id
     app_id.write_text("#!/bin/sh\necho src1\n")
     app_id.chmod(0o755)
-    for name, target in ((".venv", REPO / ".venv"), ("synapse", REPO / "synapse"), ("scripts/audit_verify.py", REPO / "scripts" / "audit_verify.py")):
+    for name, target in ((".venv", Path(sys.prefix)), ("synapse", REPO / "synapse"), ("scripts/audit_verify.py", REPO / "scripts" / "audit_verify.py")):
         (root / name).symlink_to(target)
     (root / "flows").mkdir()
     b = tmp_path / "bin"

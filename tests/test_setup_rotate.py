@@ -1,6 +1,7 @@
 import re
 import stat
 from datetime import datetime, timedelta, timezone
+import sys
 from pathlib import Path
 
 import pytest
@@ -186,11 +187,11 @@ class Hybrid(EnvRunner):
 
 
 def test_audit_rotate_adds_a_key_and_keeps_the_old_kid(tmp_path):
-    (tmp_path / ".venv").symlink_to(REPO / ".venv")
+    (tmp_path / ".venv").symlink_to(Path(sys.prefix))
     (tmp_path / "scripts").symlink_to(REPO / "scripts")
     ctx, paths = make_ctx(tmp_path, run=Hybrid())
     kdir = paths.secrets_dir / "audit/callstate"
-    first = real_runner([str(REPO / ".venv/bin/python"), str(REPO / "scripts/audit_verify.py"), "keygen", "--key-dir", str(kdir)])
+    first = real_runner([sys.executable, str(REPO / "scripts/audit_verify.py"), "keygen", "--key-dir", str(kdir)])
     assert first.stdout.strip() == "k0001"
     old = (kdir / "k0001.key").read_bytes()
     assert go(ctx, "audit-callstate") == 3 and sorted(p.name for p in kdir.iterdir()) == ["k0001.key"]

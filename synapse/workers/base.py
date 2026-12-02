@@ -498,9 +498,14 @@ class SynapseAgent(Agent):
         # starts (the library drains it), so a line spoken there delayed this agent's first model request by the
         # length of the line. Here the request starts while the line plays; the reply is queued behind it. The line
         # is also never spoken for a move that did not happen (the join comes first).
+        pending = self._turn_unanswered()  # read before the transfer line joins the history
         line = self.session.say(lines.transfer_line(self.label))
-        if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
-            self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
+        if self.label == specialists.FRONT_DOOR:  # a hand-back
+            if pending:  # the specialist handed the caller's question back: answer it, as after a forward handoff
+                await self._tell_verification(llm.ChatContext.empty())
+                self.session.generate_reply(instructions=lines.CONTINUE)
+            else:  # nothing pending: code asks what else is needed and the model answers the next turn only
+                self.session.say(lines.BACK_AT_MENU)
             return
         if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the tier was read before the old agent's speech drained and before this line plays (seconds): the caller
@@ -519,6 +524,11 @@ class SynapseAgent(Agent):
             # the model's first reply here is the one that acts: it must carry what the services know (the cards) too
             await self._tell_verification(llm.ChatContext.empty())
             self.session.generate_reply(instructions=lines.CONTINUE)
+
+    def _turn_unanswered(self) -> bool:
+        """The handoff context ends with a caller line nobody answered: the old agent transferred without a word."""
+        spoken = [i for i in self.chat_ctx.items if i.type == "message" and i.role in ("user", "assistant")]
+        return bool(spoken) and spoken[-1].role == "user"
 
     async def _tier_now(self, deps: CallDeps) -> str | None:
         """The tier in call-state's record now: one bounded call on loopback; the earlier value when it cannot be read."""

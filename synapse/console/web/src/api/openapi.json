@@ -82,14 +82,29 @@
         "type": "object"
       },
       "Alert": {
+        "description": "A call alert, or a service alert (call_id, caller_label and line all null): a problem with the service itself.",
         "properties": {
           "call_id": {
-            "title": "Call Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
           },
           "caller_label": {
-            "title": "Caller Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caller Label"
           },
           "detail_code": {
             "anyOf": [
@@ -111,8 +126,15 @@
             "type": "string"
           },
           "line": {
-            "title": "Line",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
           },
           "raised_at": {
             "anyOf": [
@@ -140,9 +162,6 @@
         "required": [
           "id",
           "kind",
-          "call_id",
-          "caller_label",
-          "line",
           "raised_at"
         ],
         "title": "Alert",

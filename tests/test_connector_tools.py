@@ -12,7 +12,8 @@ from livekit.agents.llm import ChatMessage
 
 from console_fixtures import PW, Env
 from fake_llm import call, say
-from session_harness import lost_card_harness
+from session_harness import harness, lost_card_harness
+from synapse.workers.lines import CONTINUE
 from synapse.audit.keys import keygen
 from synapse.console import audit as audit_module
 from synapse.console.audit import JsonlAudit
@@ -798,3 +799,23 @@ def test_a_stale_export_mid_call_withdraws_the_tool_next_turn_and_the_turn_compl
     h.run("two")
     assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "still here"
     assert audit_rows(tmp_path)[-1]["reason"] == "tool_state_unreadable"
+
+
+def test_a_question_handed_back_is_answered_with_the_tools_refreshed_each_turn(tmp_path, monkeypatch):
+    # wave 3 interaction: recall + hand-back (answer replaces the "what else" line) with the per-turn connector tool offer
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary")
+    ask = "Do you have a note of how I like my letters sent?"
+    h = harness(tmp_path / "h", verified=True, channel="chat", responses=[
+        call("one", "transfer", target="lost_card"), say(CONTINUE, "ok"), call(ask, "transfer", target="front_door"),
+        say(CONTINUE, "You prefer large-print letters."), say("three", "fine")])
+    h.app.state.calls[h.call_id]["record"].recall = ["Fact: Prefers large-print letters"]
+    h.run("one")
+    assert "lookup_crm" not in h.llm.tools[-1]
+    assert put_canary(env, calls=[h.call_id]).status_code == 200  # allowed mid-call
+    h.run(ask)
+    assert h.assistant_texts()[-1] == "You prefer large-print letters."  # answered by the front door, not the menu line
+    assert "lookup_crm" in h.llm.tools[-1]  # the new agent offers it on its first request
+    assert put_canary(env).status_code == 200  # revoked
+    h.run("three")
+    assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "fine"

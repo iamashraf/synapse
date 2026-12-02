@@ -72,7 +72,7 @@ def test_admin_chat_to_a_stored_draft_through_the_real_gateway(stack):
     assert r.status_code == 202, r.text
     assert stack.worker(Scripted(PROPOSE, SAY)).run_once() is True  # the worker's tool call is judged by the role the gateway asserted
     msgs = stack.alice.get(f"{API}/sessions/{sid}/messages").json()["items"]
-    assert [m["role"] for m in msgs] == ["admin", "assistant"]
+    assert [m["role"] for m in msgs] == ["admin", "tool", "assistant"]  # the staged step is an ok row
     (prop,) = stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"]
     assert (prop["kind"], prop["name"], prop["status"]) == ("guardrail", "strict_bank", "staged")
     acc = stack.alice.post(f"{API}/sessions/{sid}/proposals/{prop['id']}/accept", headers=stack.alice.h,
@@ -306,3 +306,4 @@ def test_closing_a_chat_frees_a_slot_owner_only_and_audited(stack):  # the studi
     assert r.status_code == 200 and r.json()["status"] == "closed"
     assert [(x["action"], x["outcome"]) for x in stack.audit.rows] == [("studio.chat.close", "attempt"), ("studio.chat.close", "ok")]
     assert c.post(f"{API}/sessions", headers=c.h).status_code == 201
+

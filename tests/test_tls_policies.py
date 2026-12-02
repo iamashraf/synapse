@@ -52,6 +52,7 @@ CALLSTATE = {
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/actions": C,
+    "GET /staff/calls/{call_id}/explain": C,
     "GET /staff/calls/{call_id}/refusals": C,
     "GET /staff/refusals": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},

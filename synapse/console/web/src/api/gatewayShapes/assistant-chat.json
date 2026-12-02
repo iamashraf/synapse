@@ -17,6 +17,13 @@
       },
       {
         "code": null,
+        "id": 2,
+        "ok": true,
+        "role": "tool",
+        "text": "draft.propose"
+      },
+      {
+        "code": null,
         "id": 3,
         "role": "assistant",
         "text": "I staged a guardrail for you to review."

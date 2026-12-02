@@ -76,14 +76,15 @@ def test_a_record_that_takes_too_long_does_not_stop_the_turn(tmp_path, monkeypat
 
 # --- the hand-back is spoken by code
 
-def test_after_a_hand_back_code_speaks_a_line_and_the_model_waits_for_the_caller(tmp_path):
-    h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door"), say("what now", "Tell me more.")])
+def test_after_a_hand_back_the_front_door_answers_the_question_left_unanswered(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door"), say(CONTINUE, "Back with me."),
+                                               say("what now", "Tell me more.")])
     h.app.state.calls[h.call_id]["record"].done.append("debit card ending 1111 frozen")
     h.run("back")
-    assert h.assistant_texts()[-1] == BACK_AT_MENU and h.session.current_agent.label == "front_door"
-    assert len(h.llm.requests) == 1  # the turn that asked for the transfer: no model call on entry
+    assert h.assistant_texts()[-1] == "Back with me." and h.session.current_agent.label == "front_door"
+    assert len(h.llm.requests) == 2  # the transfer, then the front door's answer instead of the fixed line
     h.run("what now")
-    assert len(h.llm.requests) == 2
+    assert len(h.llm.requests) == 3
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message"]
     assert any(t.startswith("Handoff note") and "Done: " in t and "debit card ending 1111 frozen" in t and SYSTEM_LINES_NOTE in t for t in seen)
 
@@ -101,7 +102,7 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
     import anthropic
     h = lost_card_harness(tmp_path, responses=[
         call("freeze my debit card", "request_freeze", card="card-1"),
-        call("back", "transfer", target="front_door")])
+        call("back", "transfer", target="front_door"), say(CONTINUE, "Back with me.")])
     h.run("freeze my debit card")
     h.run("Yes please")
     h.run("back")
@@ -118,9 +119,9 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
             saved.append(text)
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: SimpleNamespace(messages=SimpleNamespace(create=create)))
     h.runner.run(save_call_memory(h.session, Memory()))
-    assert "Your debit card ending [number withheld] is now frozen." in saved[0] and BACK_AT_MENU in saved[0]
+    assert "Your debit card ending [number withheld] is now frozen." in saved[0] and "Back with me." in saved[0]
     assert not RETRACTION.search(saved[0]) and not RETRACTION.search(sent[0])
-    assert h.assistant_texts()[-1] == BACK_AT_MENU  # the last thing said is the code's line, not a model reply
+    assert h.assistant_texts()[-1] == "Back with me."
 
 
 # --- the worker reads every agent's prompt at start
@@ -167,13 +168,13 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
 
 def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call(tmp_path):
     h = lost_card_harness(tmp_path, responses=[say("hello", "Your debit card is frozen."), call("back", "transfer", target="front_door"),
-                                               say("next", "Anything else?")])
+                                               say(CONTINUE, "Back with me."), say("next", "Anything else?")])
     h.run("hello")
     h.run("back")
     h.run("next")
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message" and i.role == "assistant"]
     assert "[lost_card team] Your debit card is frozen." in seen
-    assert BACK_AT_MENU in seen  # the front door's own line is not tagged
+    assert "Back with me." in seen  # the front door's own line is not tagged
 
 
 # --- the fact is in the request's system text, and a reply made before the hook ran is never the one spoken

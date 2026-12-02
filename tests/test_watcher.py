@@ -501,3 +501,22 @@ def test_a_failed_token_restore_warns_with_the_call_and_the_error_type_and_no_to
     assert len(warns) == 1 and r.cid in warns[0] and "HTTPException" in warns[0]  # mutate wraps the database error as its 503
     for secret in (old, old_hash, new, "secret disk text"):
         assert secret not in caplog.text
+
+
+# --- the service alert's call-start signal ---
+
+def test_a_failed_start_and_a_call_ended_for_want_of_an_agent_feed_the_streak_and_an_agent_resets_it(tmp_path):
+    r = Rig(tmp_path)
+    starts = r.app.state.service.starts
+    r.d.fail = 99  # every dispatch fails from here
+    assert r.c.post("/calls").status_code == 502
+    assert (starts.misses, starts.reason) == (1, "dispatch_failing")
+    r.lister.set(r.cid, agent=False)
+    t = 0
+    for _ in range(4):
+        r.tick(t); t += 10.1; r.tick(t); t += 0.1
+    assert r.ended() and (starts.misses, starts.reason) == (2, "agent_not_joining")
+    r.d.fail = 0
+    cid = r.c.post("/calls").json()["call_id"]
+    r.lister.set(cid); r.tick(t)
+    assert (starts.misses, starts.reason) == (0, None)

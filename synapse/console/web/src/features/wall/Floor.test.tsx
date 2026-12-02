@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
@@ -18,13 +19,23 @@ describe('the Floor', () => {
     expect(kpis.at(1)?.textContent).toContain('General · target 00:30 · over target');
   });
 
-  it('merges alerts and a queue over target in one list, the guard lock first, each with one next action', async () => {
+  it('merges alerts and a queue over target in one list, the guard lock first after the service, each with one next action', async () => {
     await openFloor('supervisor');
     const list = await screen.findByRole('list', { name: 'Needs attention' });
     const rows = within(list).getAllByTestId('floor-attention-row');
-    expect(rows[0]?.textContent).toContain('Locked by the guard');
+    expect(rows[1]?.textContent).toContain('Locked by the guard');
     expect(rows.map((r) => r.textContent).join('|')).toContain('General queue over target');
     for (const row of rows) expect(within(row).getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('puts a service alert first, with the alerts page as its next action', async () => {
+    await openFloor('supervisor');
+    const list = await screen.findByRole('list', { name: 'Needs attention' });
+    const first = within(list).getAllByTestId('floor-attention-row')[0];
+    expect(first?.textContent).toContain('Agents not answering');
+    if (!first) throw new Error('no row');
+    await userEvent.click(within(first).getByRole('button', { name: 'Open alerts' }));
+    expect(window.location.pathname).toBe('/alerts');
   });
 
   it('counts the team by presence', async () => {

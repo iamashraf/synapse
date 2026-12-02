@@ -14,7 +14,7 @@ import { messages } from './messages';
 import { parseAlerts } from './queries';
 import css from './AlertsScreen.css?raw';
 
-const { longWait, guardLock, unknownKind } = wireAlerts;
+const { longWait, guardLock, unknownKind, service } = wireAlerts;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -154,6 +154,45 @@ describe('alerts screen', () => {
   });
 });
 
+describe('service alerts', () => {
+  it('shows a service alert first with its cause, and no call to open or coach', async () => {
+    setFixtureAlerts([service, longWait]);
+    await open();
+    const row = at(rows(), 0);
+    expect(within(row).getByText('Agents not answering').closest('.pill')?.querySelector('svg')).toBeTruthy();
+    expect(within(row).getByText('Service')).toBeTruthy();
+    expect(within(row).getByText('New calls are not getting an agent. Check that the agent workers are running.')).toBeTruthy();
+    expect(row.className).toContain('service');
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(row).queryByRole('combobox')).toBeNull();
+  });
+
+  it('keeps the roving tabindex on the rows that have a call', async () => {
+    setFixtureAlerts([service, longWait, guardLock]);
+    await open();
+    const buttons = screen.getAllByRole('button', { name: /^Open call/ });
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1]);
+    at(buttons, 0).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(at(buttons, 1));
+  });
+
+  it('announces a service alert in the assertive region', async () => {
+    setFixtureAlerts([longWait]);
+    await open();
+    const urgent = screen.getByRole('status', { name: 'Urgent alerts' });
+    setFixtureAlerts([longWait, service]);
+    await poll();
+    await waitFor(() => { expect(urgent.textContent).toBe('New alert: Agents not answering, Service'); });
+    expect(screen.getByRole('status', { name: 'Alert updates' }).textContent).toBe('');
+  });
+
+  it('names every service kind and cause the server sends', () => {
+    for (const kind of ['agent_unavailable', 'slow_answers', 'queue_backlog', 'observer_quiet']) expect(messages.kinds[kind]).toBeTruthy();
+    for (const code of ['dispatch_failing', 'agent_not_joining', 'slow_first_audio', 'queue_backed_up', 'observer_silent']) expect(messages.details[code]).toBeTruthy();
+  });
+});
+
 describe('alerts live events and staleness', () => {
   it('asks again when an alert is raised, without waiting for the 10 s poll', async () => {
     await open();
@@ -209,7 +248,7 @@ describe('alerts live events and staleness', () => {
     setFixtureAlerts([longWait]);
     await open();
     const polite = screen.getByRole('status', { name: 'Alert updates' });
-    const urgent = screen.getByRole('status', { name: 'Guard lock alerts' });
+    const urgent = screen.getByRole('status', { name: 'Urgent alerts' });
     expect(urgent.getAttribute('aria-live')).toBe('assertive');
     setFixtureAlerts([longWait, guardLock]);
     await poll();
@@ -278,6 +317,11 @@ describe('alert parser and fixtures', () => {
   it('drops a bad row, keeps an unknown kind, ignores unknown fields', () => {
     const parsed = parseAlerts({ alerts: [{ id: 'x' }, { ...unknownKind, extra: 1 }], truncated: false, server_time: 't' });
     expect(parsed.alerts.map((a) => a.id)).toEqual(['a3']);
+  });
+
+  it('keeps a service row with no call, and drops a call row missing its label', () => {
+    const parsed = parseAlerts({ alerts: [service, { ...longWait, caller_label: null }], truncated: false, server_time: 't' });
+    expect(parsed.alerts.map((a) => [a.id, a.call])).toEqual([['a4', null]]);
   });
 
   it('holds no run of 6 or more digits in any fixture string', () => {

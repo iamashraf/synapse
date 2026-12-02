@@ -86,11 +86,12 @@ class QueueView(BaseModel):
 
 
 class Alert(BaseModel):
+    """A call alert, or a service alert (call_id, caller_label and line all null): a problem with the service itself."""
     id: Id
     kind: Code
-    call_id: Id
-    caller_label: Masked
-    line: Masked
+    call_id: Id | None = None
+    caller_label: Masked | None = None
+    line: Masked | None = None
     detail_code: safe(r"[a-z_]{1,32}", lenient=True) = None
     raised_at: Stamp
     waited_seconds: int | None = None

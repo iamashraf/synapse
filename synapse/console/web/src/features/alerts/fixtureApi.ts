@@ -11,6 +11,7 @@ export const wireAlerts = {
   longWait: { id: 'a1', kind: 'long_wait', call_id: 'c1', caller_label: 'Caller ending 6042', line: 'Cards line', detail_code: 'waited_for_person', raised_at: '2026-11-14T10:02:00Z', waited_seconds: 108 },
   guardLock: { id: 'a2', kind: 'guard_lock', call_id: 'c2', caller_label: 'Caller ending 9150', line: 'Cards line', detail_code: 'injection_suspected', raised_at: '2026-11-14T10:03:10Z', waited_seconds: null },
   unknownKind: { id: 'a3', kind: 'fraud_hold', call_id: 'c3', caller_label: 'Caller ending 3317', line: 'Loans line', detail_code: 'something_new', raised_at: '2026-11-14T10:03:30Z', waited_seconds: null },
+  service: { id: 'a4', kind: 'agent_unavailable', call_id: null, caller_label: null, line: null, detail_code: 'agent_not_joining', raised_at: '2026-11-14T10:04:00Z', waited_seconds: null },
 } as const;
 
 const initial = (): unknown[] => [wireAlerts.longWait, wireAlerts.guardLock];

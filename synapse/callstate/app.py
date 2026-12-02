@@ -44,6 +44,7 @@ from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.prompt_usage import read_prompt_usage
 from synapse.callstate.staff_auth import read_token
+from synapse.callstate.service_alerts import ServiceAlerts, Settings as AlertSettings
 from synapse.providers.config import ConfigError
 from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
@@ -798,6 +799,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     elif hop_limit < 1:
         raise ValueError("hop_limit must be at least 1")
     handoff_timeout = env_setting("HANDOFF_TIMEOUT", "10", float, 0)  # seconds a requested handoff may wait for its join
+    service = ServiceAlerts.create(AlertSettings.from_env(), clock)  # whether call starts get an agent, for the staff alerts
 
     if dob_pepper is not None and len(dob_pepper) < 32:
         raise ValueError("DOB_PEPPER must be at least 32 characters")  # the value is never echoed
@@ -1795,6 +1797,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         store.delete_call(cid)
                 except sqlite3.Error:
                     pass  # the row stays and the reaper ends it after token_ttl
+            service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
             raise HTTPException(502, "dispatch failed")
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
@@ -3241,9 +3244,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
               person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
-              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None, scores=scores)
+              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None, scores=scores, service=service)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
-    app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
+    app.state.ctx, app.state.chat_raw, app.state.service = ctx, chat_raw, service  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
     for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
@@ -3383,6 +3386,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if (call := calls.get(call_id)) and call["state"] != "ended":
             # MERGE-QUESTION: the watcher's end (caller left, no agent) is recorded with ended_reason "expired" (no request ended it) and its text as the audit reason
             finish(call, "end", "expired", detail)
+            if detail == "no agent":
+                service.starts.no_agent(call_id)
             call_ended(call_id)
 
     def watcher_error(call_id, error_type):
@@ -3390,7 +3395,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 audit(call, "watcher", "refused", f"error {error_type}")
 
-    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock)
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts)
 
 
     sdk = os.environ.get("SDK_DIST")

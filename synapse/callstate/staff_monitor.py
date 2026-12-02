@@ -103,8 +103,9 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
             alerts.append({"id": _id(e.eid, "lock"), "kind": "guard_lock", "call_id": e.call_id, "caller_label": label,
                            "line": line or _line(ctx, e.call_id), "detail_code": LOCK_REASONS[e.reason],
                            "raised_at": _iso(e.queued_at), "waited_seconds": None})
-    live = {c["id"] for c in ctx.fresh_all() if c["state"] != "ended"}
-    for call_id, name, value, at in ctx.store.latest_signals():  # the observer's newest signal per call and name
+    snapshots, signals = ctx.fresh_all(), ctx.store.latest_signals()
+    live = {c["id"] for c in snapshots if c["state"] != "ended"}
+    for call_id, name, value, at in signals:  # the observer's newest signal per call and name
         if call_id in live and (name, value) in OBSERVER_ALERTS:
             kind = "observer_weak_quality" if name == "quality" else "observer_frustrated"
             alerts.append({"id": _id(call_id, kind), "kind": kind, "call_id": call_id, "caller_label": _label(call_id),
@@ -114,7 +115,9 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
             alerts.append({"id": _id(call_id, "observer_flag"), "kind": "observer_flag", "call_id": call_id, "caller_label": _label(call_id),
                            "line": _line(ctx, call_id), "detail_code": "flag", "raised_at": at, "waited_seconds": None})
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
+    # a service alert has no call; it comes first and is never cut by the cap on call alerts
+    service = ctx.service.alerts(snapshots, [q["waiting"] for q in counts], signals, now) if ctx.service else []
     return {"server_time": _iso(now), "members": members, "queues": counts, "metrics": metrics,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,
                          "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": _iso(e.queued_at)} for e in waiting],
-            "alerts": alerts[:MAX_ALERTS], "truncated": len(alerts) > MAX_ALERTS}
+            "alerts": service + alerts[:MAX_ALERTS], "truncated": len(alerts) > MAX_ALERTS}

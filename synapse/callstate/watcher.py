@@ -13,6 +13,7 @@ from typing import Callable, Protocol
 from livekit import api
 from livekit.protocol import models
 
+from synapse.callstate.service_alerts import AgentStarts
 from synapse.tls.clients import livekit_session
 
 log = logging.getLogger(__name__)
@@ -69,17 +70,21 @@ class _Seen:
 
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
-                 *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2):
+                 *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
+                 starts: AgentStarts | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
         self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
+        self.starts = starts  # told what each look found, so a fleet that never takes a job raises a service alert
         self._seen: dict[str, _Seen] = {}
 
     async def tick(self) -> None:
         with self.state.lock:
             live = [c for c in list(self.state.calls.values()) if c["state"] != "ended"]
         self._seen = {c["id"]: self._seen.get(c["id"]) or _Seen(c) for c in live}
+        if self.starts:
+            self.starts.keep(self._seen)
         for call in live:
             s = self._seen[call["id"]]
             try:
@@ -101,6 +106,8 @@ class AgentWatcher:
         now = self.clock()
         caller = any(p.identity == f"caller-{call['id']}" for p in parts)
         agent = any(p.is_agent for p in parts)
+        if self.starts:
+            self.starts.seen(call["id"], agent)
         if agent:
             s.agent_seen, s.agent_missing, s.awaiting = True, None, False
         if caller:

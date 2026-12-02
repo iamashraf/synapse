@@ -57,3 +57,4 @@ class Ctx:
     # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap (ADR 0097)
     escalation_gate: Callable[[str], bool] | None = None
     scores: Any = field(default_factory=DropSink)  # scores.ScoreSink: each observer signal, forwarded to Langfuse
+    service: Any = None  # synapse.callstate.service_alerts.ServiceAlerts: the staff alerts' service checks; None: none shown

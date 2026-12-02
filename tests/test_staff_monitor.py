@@ -1,9 +1,12 @@
 """GET /staff/monitor: the supervisor wall's one read (presence, queues, waiting callers, alerts)."""
+import asyncio
 import re
 
 from synapse.callstate import staff_monitor
+from synapse.console.monitor_api import AlertView
 
 from test_staff_escalation import CALL, World, err, w  # noqa: F401 (w is the fixture)
+from test_watcher import FakeLister
 
 CALL2 = "d" * 31 + "7"
 
@@ -72,8 +75,11 @@ def test_alerts_are_capped_at_50_newest_first(w):
         queue_one(w, f"{i:032x}", "account_locked", "account_locked")
         w.t += 1
     out = mon(w)
-    assert len(out["alerts"]) == 50 and out["truncated"] is True
-    assert out["alerts"][0]["raised_at"] >= out["alerts"][-1]["raised_at"]
+    calls = [a for a in out["alerts"] if a["call_id"]]
+    assert len(calls) == 50 and out["truncated"] is True
+    assert calls[0]["raised_at"] >= calls[-1]["raised_at"]
+    # 52 callers in one queue is a backlog: the service alert comes first and is never cut by the call cap
+    assert [a["kind"] for a in out["alerts"] if not a["call_id"]] == ["queue_backlog"] and out["alerts"][0]["kind"] == "queue_backlog"
 
 
 # ---- the team tiles' windows (CC-13, ADR 0093) ----------------------------------------------------------------------
@@ -133,3 +139,29 @@ def test_the_window_read_is_bounded_by_time(w):
     store = w.app.state.escalation.store
     plan = " ".join(str(r[3]) for r in store.conn.execute("EXPLAIN QUERY PLAN SELECT * FROM escalations WHERE queued_at >= 0"))
     assert "esc_queued_at" in plan and isinstance(store, EscalationStore)
+
+
+def test_call_starts_that_get_no_agent_raise_one_service_alert_and_a_working_start_resolves_it(tmp_path, monkeypatch):
+    """The 2026-11-30 incident: job processes never started, every customer start answered 503, and no alert was raised."""
+    lister = FakeLister()
+    w = World(tmp_path, monkeypatch, lister=lister, watch=False, dispatch_sleep=lambda s: None)
+    works = w.lk.dispatch
+
+    def down(*a):
+        raise RuntimeError("no agent takes the job")
+    w.lk.dispatch = down
+    for _ in range(3):
+        assert w.c.post("/calls").status_code == 502  # the call row is gone: no call alert can carry this
+    out = mon(w)
+    a = out["alerts"]
+    assert [(x["kind"], x["detail_code"], x["call_id"], x["caller_label"], x["line"]) for x in a] == [
+        ("agent_unavailable", "dispatch_failing", None, None, None)]
+    AlertView.model_validate({"alerts": a, "truncated": out["truncated"], "server_time": out["server_time"]})  # the console takes it
+    w.lk.dispatch = works
+    cid = w.c.post("/calls").json()["call_id"]
+    lister.set(cid)
+    asyncio.run(w.app.state.watcher.tick())
+    assert mon(w)["alerts"] == a  # recovered, held for the clear time: still one alert
+    w.t += 60
+    assert mon(w)["alerts"] == []
+

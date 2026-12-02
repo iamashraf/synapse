@@ -15,31 +15,43 @@ import './AlertsScreen.css';
 
 const STALE_MS = 30_000;
 
+/** Who or what an alert is about, for announcements: the caller and line, or the service itself. */
+const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabel}, ${alert.call.line}` : messages.service);
+/** A guard lock or a service problem interrupts; everything else waits its turn. */
+const urgent = (alert: Alert): boolean => alert.kind === 'guard_lock' || alert.call === null;
+
 function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, onOpen }: {
   readonly alert: Alert; readonly resolved: boolean; readonly receivedAt: number; readonly stale: boolean; readonly tabIndex: number; readonly coach: boolean; readonly onOpen: () => void;
 }) {
   const locked = alert.kind === 'guard_lock';
-  const known = alert.kind in messages.kinds;
+  const call = alert.call;
+  const kind = messages.kinds[alert.kind] ?? messages.unknownKind;
   const detail = (alert.detailCode === null ? undefined : (messages.details as Record<string, string>)[alert.detailCode]) ?? messages.unknownDetail;
   return (
-    <li className={cx('alerts-row', locked && 'locked', resolved && 'resolved')} data-testid={alertsTestIds.row} data-alert-id={alert.id}>
+    <li className={cx('alerts-row', locked && 'locked', !call && 'service', resolved && 'resolved')} data-testid={alertsTestIds.row} data-alert-id={alert.id}>
       <div className="alerts-body">
         <div className="alerts-head">
-          {locked ? <Pill tone="locked">{messages.kinds['guard_lock']}</Pill> : <Pill tone="warning">{known ? messages.kinds[alert.kind] : messages.unknownKind}</Pill>}
+          {locked ? <Pill tone="locked">{kind}</Pill> : <Pill tone={call ? 'warning' : 'danger'}>{kind}</Pill>}
           {resolved && <Pill tone="verified" icon="check">{messages.resolved}</Pill>}
-          <b><UntrustedText text={alert.callerLabel} /></b>
-          <span className="muted"><UntrustedText text={alert.line} /></span>
+          {call ? (
+            <>
+              <b><UntrustedText text={call.callerLabel} /></b>
+              <span className="muted"><UntrustedText text={call.line} /></span>
+            </>
+          ) : <b>{messages.service}</b>}
         </div>
         <span className="sm">{detail}</span>
         <span className="xs muted">
           {formatClock(alert.raisedAt)}
           {alert.waitedSeconds !== null && <> · {messages.waited} <Timer since={receivedAt - alert.waitedSeconds * 1000} frozen={stale || resolved} /></>}
         </span>
-        {coach && !resolved && <CoachControl callId={alert.callId} caller={alert.callerLabel} />}
+        {call && coach && !resolved && <CoachControl callId={call.id} caller={call.callerLabel} />}
       </div>
-      <Button size="sm" tabIndex={tabIndex} aria-label={messages.openCallLabel(alert.callerLabel, alert.line)} data-alert-open onClick={onOpen}>
-        {messages.openCall}
-      </Button>
+      {call && (
+        <Button size="sm" tabIndex={tabIndex} aria-label={messages.openCallLabel(call.callerLabel, call.line)} data-alert-open onClick={onOpen}>
+          {messages.openCall}
+        </Button>
+      )}
     </li>
   );
 }
@@ -77,21 +89,22 @@ export default function AlertsScreen() {
     }
     const fresh = data.alerts.filter((a) => !announced.current?.has(a.id));
     fresh.forEach((a) => announced.current?.add(a.id));
-    // A guard lock interrupts (assertive region); everything else waits its turn (polite).
     const say = (list: readonly Alert[], set: (text: string) => void) => {
       const first = list[0];
       if (!first) return;
       const kind = messages.kinds[first.kind] ?? messages.unknownKind;
-      set(list.length === 1 ? messages.announce(kind, first.callerLabel, first.line) : messages.announceMany(list.length, kind, first.callerLabel, first.line));
+      set(list.length === 1 ? messages.announce(kind, whereOf(first)) : messages.announceMany(list.length, kind, whereOf(first)));
     };
-    say(fresh.filter((a) => a.kind !== 'guard_lock'), setAnnouncement);
-    say(fresh.filter((a) => a.kind === 'guard_lock'), setUrgentAnnouncement);
+    say(fresh.filter((a) => !urgent(a)), setAnnouncement);
+    say(fresh.filter(urgent), setUrgentAnnouncement);
   }, [data]);
 
   const latest = new Map((data?.alerts ?? []).map((a) => [a.id, a] as const));
   const shownIds = new Set(shown?.map((a) => a.id));
   const held = data?.alerts.filter((a) => !shownIds.has(a.id)).length ?? 0;
   const show = () => { if (data) { setPinned(data.alerts); setActive(0); } };
+  // A service alert has no Open call button, so the roving tabindex counts only the rows that have one.
+  const openable = shown?.filter((a) => a.call !== null) ?? [];
 
   const stale = query.dataUpdatedAt > 0 && (now - query.dataUpdatedAt > STALE_MS || live.status === 'reconnecting' || query.isError);
   const forbidden = isApiError(query.error) && query.error.forbidden;
@@ -117,16 +130,16 @@ export default function AlertsScreen() {
       <EmptyState title={messages.empty.title} action={toWall}>{messages.empty.body}</EmptyState>
     ) : (
       <ul className="alerts-list" aria-label={messages.listLabel} ref={list} onKeyDown={onKeyDown}>
-        {shown.map((alert, i) => (
+        {shown.map((alert) => (
           <Row
             key={alert.id}
             alert={latest.get(alert.id) ?? alert}
             resolved={!latest.has(alert.id)}
             receivedAt={query.dataUpdatedAt}
             stale={stale}
-            tabIndex={i === Math.min(active, shown.length - 1) ? 0 : -1}
+            tabIndex={openable.indexOf(alert) === Math.min(active, openable.length - 1) ? 0 : -1}
             coach={canCoach}
-            onOpen={() => { navigate(href('/wall/:cid', { cid: alert.callId })); }}
+            onOpen={() => { if (alert.call) navigate(href('/wall/:cid', { cid: alert.call.id })); }}
           />
         ))}
       </ul>
@@ -149,7 +162,7 @@ export default function AlertsScreen() {
     <>
       <PageHeader title={messages.title}>{shown ? messages.count(shown.length) : undefined}</PageHeader>
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
-      <div className="sr" role="status" aria-live="assertive" aria-label={messages.guardLockUpdates}>{urgentAnnouncement}</div>
+      <div className="sr" role="status" aria-live="assertive" aria-label={messages.urgentUpdates}>{urgentAnnouncement}</div>
       {stale && (
         <div className="alerts-banner">
           <Banner tone="warning" title={messages.stale.title} {...(query.isError ? { action: <Button size="sm" onClick={() => { void query.refetch(); }}>{messages.retry}</Button> } : {})}>

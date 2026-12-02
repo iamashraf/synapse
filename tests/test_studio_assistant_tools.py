@@ -246,3 +246,16 @@ def test_tool_error_returns_code_not_exception_text(env):
     assert (r.ok, r.code) == (False, "tool_error") and "boom" not in repr(r)
     env.chain.down = True
     assert call_tool(env.ctx(), "catalogue.read", {}).code == "unavailable"
+
+
+def test_name_rule_is_told_to_the_model():
+    """A name with a digit (bd12_hours_x) is refused as off_list by every store call, so the model must be told the rule up front."""
+    for tool in ("draft.propose", "blocks.read", "flows.read"):
+        desc = SCHEMAS[tool]["properties"]["name"].get("description", "")
+        assert "no digits" in desc, tool
+    assert SCHEMAS["draft.propose"]["properties"]["name"]["pattern"] == "^[a-z][a-z_]{0,31}$"
+
+
+def test_digit_name_is_off_list(env):
+    r = call_tool(env.ctx(), "draft.propose", {"kind": "flow", "name": "bd12_hours", "body": {}})
+    assert (r.ok, r.code) == (False, "off_list") and env.stager.calls == []

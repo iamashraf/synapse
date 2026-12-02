@@ -127,17 +127,17 @@ def test_messages_page_returns_assistant_text_and_proposals_separately(env):
     env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True})
     env.assistant.add_message(sid, "assistant", {"say": "Proposed a template."})
     items = env.call("GET", f"/sessions/{sid}/messages").json()["items"]
-    assert [(i["role"], i["text"]) for i in items] == [("admin", "hi"), ("assistant", "Proposed a template.")]
+    assert [(i["role"], i["text"]) for i in items] == [("admin", "hi"), ("tool", "catalogue.read"), ("assistant", "Proposed a template.")]
     assert env.call("GET", f"/sessions/{sid}/proposals").json()["items"] == []
 
 
-def test_messages_page_returns_failed_tool_rows_only(env):
+def test_messages_page_returns_tool_rows_with_ok(env):
     sid = env.session()
     env.assistant.add_message(sid, "admin", {"text": "hi", "attachments": []})
     env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True, "code": None})
     env.assistant.add_message(sid, "tool", {"tool": "draft.propose", "ok": False, "code": "invalid"})
     items = env.call("GET", f"/sessions/{sid}/messages").json()["items"]
-    assert [(i["role"], i["text"], i.get("code")) for i in items[1:]] == [("tool", "draft.propose", "invalid")]
+    assert [(i["text"], i["ok"]) for i in items[1:]] == [("catalogue.read", True), ("draft.propose", False)]
 
 
 def staged(env, sid, body=None, name="t_new", kind="template", base=None):

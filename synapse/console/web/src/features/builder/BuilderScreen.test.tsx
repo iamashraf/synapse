@@ -147,6 +147,16 @@ describe('builder chat', () => {
     expect(within(status).getByText(/Nothing was changed/)).toBeTruthy();
   });
 
+  it('shows the job as done when a step succeeded after the refused one', async () => {
+    await open();
+    await say('change nothing then recover');
+    const log = await screen.findByRole('log', { name: 'Conversation' });
+    expect(within(log).getByText(/draft\.propose was refused/)).toBeTruthy();
+    expect(within(log).queryByText(/catalogue\.read/)).toBeNull();
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Done')).toBeTruthy();
+  });
+
   it('says the assistant is not set up when its key is missing', async () => {  // mutant: no_key mapping removed => generic Unavailable
     await open();
     await say('no key');

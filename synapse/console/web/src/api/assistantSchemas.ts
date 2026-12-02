@@ -24,6 +24,7 @@ export const parseChatMessages = object({
       text: str,
       attachments: optional(arrayOf(str)),
       code: optional(nullable(str)),
+      ok: optional(bool),
     }),
   ),
   next: nullable(num),

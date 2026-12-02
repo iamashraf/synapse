@@ -140,8 +140,8 @@ def messages(call):
                           "attachments": [a["name"] for a in p.get("attachments", [])]})
         elif m["role"] == "assistant":
             items.append({"id": m["id"], "role": "assistant", "text": p.get("say", ""), "code": p.get("code")})
-        elif m["role"] == "tool" and not p.get("ok", True):  # a refused tool call is shown; the ones that worked stay in the store
-            items.append({"id": m["id"], "role": "tool", "text": p.get("tool", ""), "code": p.get("code")})
+        elif m["role"] == "tool":  # the console shows the refused ones; it reads `ok` to tell a recovered turn from a failed one
+            items.append({"id": m["id"], "role": "tool", "text": p.get("tool", ""), "code": p.get("code"), "ok": p.get("ok", True)})
     return Reply({"items": items, "next": page.next})
 
 

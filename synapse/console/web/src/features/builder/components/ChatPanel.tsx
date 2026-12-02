@@ -20,7 +20,8 @@ export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refus
   const last = items[items.length - 1];
   if (last === undefined) return null;
   if (last.role === 'admin' || last.role === 'tool') return 'working';
-  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : items[items.length - 2]?.role === 'tool' ? 'failed' : 'done';
+  const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused: a later step that worked means it recovered
+  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
 }
 
 function Job({ items }: { readonly items: ChatMessages['items'] }) {
@@ -80,7 +81,7 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
         ) : (
           <div role="log" aria-live="polite" aria-label={m.logLabel} tabIndex={0} className="builder-log">
             <ol className="builder-turns">
-              {thread.data.items.map((item) => (
+              {thread.data.items.filter((i) => i.role !== 'tool' || i.ok === false).map((item) => (
                 <li key={item.id} data-who={item.role} className="builder-turn">
                   <b>{item.role === 'admin' ? m.you : m.assistant}</b>
                   <UntrustedText text={item.role === 'tool' ? m.toolRefused(item.text) : item.text} />

@@ -5,12 +5,20 @@ import yaml
 
 from synapse.control.engine import Engine, TurnJob
 from synapse.control.observers import ObserverModel
-from synapse.control.service import (LedgerModel, NoTextSink, ObserverService, SignalOnly, jobs_from_events)
+from synapse.control.service import (LedgerModel, ObserverService, SignalOnly, jobs_from_events)
 from synapse.usage import UsageLedger
 from tests.fake_claude import AsyncFakeSDK, tool_reply
 
 PROMPTS = {n: f"{n} prompt" for n in ("sentiment", "guardrail", "quality", "supervisor")}
-SECRET = "my pin is 4821 sk-ant-SECRETSECRET"
+SECRET = "my pin is 4821 sk-ant-api03-SECRET9SECRET"  # a real key shape: the masker wants a digit in it
+
+
+class Sink:
+    def __init__(self):
+        self.out = []
+
+    def put(self, score):
+        self.out.append(score)
 
 
 def job(turn=1, text="hello"):
@@ -37,7 +45,7 @@ def build(replies, cap=2.0, cs=None):  # cap=None: the module default
     sdk = AsyncFakeSDK(replies)
     led = UsageLedger()
     m = LedgerModel(sdk, PROMPTS, ledger=led, **({} if cap is None else {"cap_usd": cap}))
-    sink = NoTextSink()
+    sink = Sink()
     return Engine(m, SignalOnly(cs), sink, __import__("opentelemetry.trace", fromlist=["x"]).get_tracer("t"), PROMPTS, guard=False), cs, led, sdk, sink
 
 
@@ -45,13 +53,16 @@ def sent(label="angry"):
     return tool_reply("SentimentOut", {"label": label, "reason": SECRET}, inp=100, out=10)
 
 
-def test_ledger_records_observer_and_signal_has_no_text_no_writes():
+def test_ledger_records_observer_and_signal_keeps_the_masked_reason_no_other_writes():
     eng, cs, led, sdk, sink = build([sent()])
     asyncio.run(eng.handle(job()))
     assert led.agents()["observer"].requests == 1
-    assert cs.signals == [("sentiment", "angry", "")]  # fixed code, no reason text
+    [(name, value, reason)] = cs.signals
+    assert (name, value) == ("sentiment", "angry") and reason  # the reason is kept, masked
     assert cs.other == [] and len(sdk.calls) == 1  # no guard call, no intervention, no verdict
-    assert all(s.comment == "" and SECRET not in repr(s) for s in sink.out)
+    assert [s.comment for s in sink.out if s.name == "observer.sentiment"] == [reason]
+    for secret in ("4821", "sk-ant-", "SECRET9SECRET"):
+        assert secret not in reason and secret not in repr(sink.out)
 
 
 def test_spend_cap_refuses_without_model_call():
@@ -107,7 +118,7 @@ def test_default_spend_cap_is_two_dollars_per_process_and_stops_the_next_call(mo
     reply = (100 * p.input + 10 * p.output) / 1_000_000  # what the one scripted reply costs
     led.record("observer", input=int((2.0 - reply / 2) / p.input * 1_000_000), cache_read=0, cache_creation=0, output=0, model=m.model)
     asyncio.run(eng.handle(job()))  # just under the cap: runs, and its tokens push it over
-    assert len(sdk.calls) == 1 and cs.signals == [("sentiment", "angry", "")]
+    assert len(sdk.calls) == 1 and [s[:2] for s in cs.signals] == [("sentiment", "angry")]
     asyncio.run(eng.handle(job(2)))
     assert len(sdk.calls) == 1 and len(cs.signals) == 1  # refused without a model call
 

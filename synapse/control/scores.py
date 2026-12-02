@@ -1,5 +1,9 @@
-"""Langfuse scores the engine emits. Task 4 adds the queue that sends them (ScoreSink); here only the data."""
+"""The scores the engine emits and the sink interface it puts them into.
+
+The observer service does not send these anywhere: it holds no Langfuse key. Its signals carry the same readings to call-state, which
+forwards them to Langfuse (synapse/callstate/scores.py)."""
 from dataclasses import dataclass
+from typing import Protocol
 
 SENTIMENT = "observer.sentiment"
 GUARD_RISK = "observer.guard_risk"
@@ -19,3 +23,15 @@ class Score:
     trace_id: str | None
     observation_id: str | None
     comment: str = ""
+
+
+class ScoreSink(Protocol):
+    def put(self, score: Score) -> None:
+        """Never blocks and never raises: it runs on the turn path."""
+
+
+class DropSink:
+    """The observer service's sink: its readings reach Langfuse as signals through call-state, so the scores are dropped here."""
+
+    def put(self, score: Score) -> None:
+        pass

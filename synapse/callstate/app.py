@@ -66,6 +66,7 @@ from .flowsnap import Flows
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
+from .scores import ScoreSink, score_sink as langfuse_score_sink
 from .store import Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
@@ -778,7 +779,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
                guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
-               otp_sender: CodeSender | None = None, studio_snapshot: "StudioSnapshot | None" = None) -> FastAPI:
+               otp_sender: CodeSender | None = None, studio_snapshot: "StudioSnapshot | None" = None,
+               score_sink: ScoreSink | None = None) -> FastAPI:
     lk_key = os.environ.get("LIVEKIT_API_KEY")  # the key id: config, not a credential
     lk_secret = (lk := secret_from_env("LIVEKIT_API_SECRET", required=False)) and lk.reveal()
     if not lk_key or not lk_secret:
@@ -900,10 +902,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
             app.state.stop_ticker = staff_escalation.start_ticker(eng)
         purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
+        drain = asyncio.create_task(scores.run()) if hasattr(scores, "run") else None
         try:
             yield
         finally:
             purge.cancel()
+            if drain:
+                drain.cancel()
+                await scores.aclose()
             if hasattr(app.state, "stop_ticker"):  # a lifespan replaces on_startup/on_shutdown handlers, so the ticker lives here
                 app.state.stop_ticker()
             if task:
@@ -946,6 +952,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY,
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/chat/voice"): CHAT_VOICE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
+    scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
         use_moments(provider)  # escalation.move / escalation.route run in this process
@@ -3233,7 +3240,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
               person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
-              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None)
+              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None, scores=scores)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

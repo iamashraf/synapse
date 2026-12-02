@@ -1,4 +1,5 @@
-"""POST /calls/{call_id}/signals: the observer service's one write. A fixed (name, value) pair per turn; no text is accepted into the store.
+"""POST /calls/{call_id}/signals: the observer service's one write. A fixed (name, value) pair per turn and the observer's reason,
+masked here as a transcript line is. Each post is its own row, so the call keeps its reading history; the alert reads the newest per name.
 
 The route policy (P36) names the observer identity alone, so the route itself holds no credential."""
 from datetime import datetime, timezone
@@ -8,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ctx import Ctx
+from .scores import Score
+from .transcript import mask
 
 VALUES = {"sentiment": ("calm", "frustrated", "angry", "distressed"), "quality": ("ok", "weak"),
           "guard": ("none", "low", "medium", "high", "error")}
@@ -18,7 +21,7 @@ class SignalBody(BaseModel):
     turn: int = Field(ge=0)
     name: Literal["sentiment", "quality", "guard"]
     value: str
-    reason: str = Field("", max_length=200)  # accepted so the client's field is not a 422; never stored
+    reason: str = Field("", max_length=200)
 
     @model_validator(mode="after")
     def _enum(self):
@@ -36,8 +39,12 @@ def router(ctx: Ctx) -> APIRouter:
         if call["state"] == "ended":
             raise HTTPException(409, "call ended")
         at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # final=False: every number run is withheld (a reason needs none), and the call's transcript cue window is not stepped
+        reason = mask(body.reason, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)
         ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
-                               "data": {"name": body.name, "value": body.value, "turn": body.turn}, "replaces": "name"}])
+                               "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason}}])
+        # the Langfuse score targets call-state's own record of the call, never an id the observer sends
+        ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
         return Response(status_code=204)
 
     return r

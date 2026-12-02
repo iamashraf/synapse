@@ -1,5 +1,6 @@
-"""The observer's write path into call-state: POST /calls/{id}/signals (observer identity only, fixed enums) and the
-two supervisor alerts it feeds (observer_frustrated, observer_weak_quality)."""
+"""The observer's write path into call-state: POST /calls/{id}/signals (observer identity only, fixed enums, a masked reason,
+one history row per turn) and the two supervisor alerts it feeds from the newest row per name (observer_frustrated,
+observer_weak_quality)."""
 import pytest
 
 from test_callstate_staff_wiring import H, build, new, peer_client
@@ -34,11 +35,31 @@ def test_only_the_observer_identity_posts_signals(world, peer):
     assert not [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
 
 
-def test_the_observer_signal_lands_in_the_feed_without_reason_text(world):
+def test_the_observer_signal_lands_in_the_feed_with_its_reason_masked_again(world):
     app, cid, obs, _ = world
-    assert sig(obs, cid, reason="my pin is 4821").status_code == 204
+    assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 204
     [e] = [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
-    assert e["call_id"] == cid and e["data"] == {"name": "sentiment", "value": "angry", "turn": 1}
+    assert e["call_id"] == cid and e["data"]["name"] == "sentiment" and e["data"]["value"] == "angry" and e["data"]["turn"] == 1
+    assert e["data"]["reason"].startswith("raised voice") and "4821" not in e["data"]["reason"]  # call-state masks on write too
+
+
+def test_every_turn_keeps_its_own_row_and_reason(world):
+    app, cid, obs, _ = world
+    sig(obs, cid, "sentiment", "angry", turn=1, reason="shouting")
+    sig(obs, cid, "sentiment", "calm", turn=2, reason="thanked the agent")
+    sig(obs, cid, "quality", "weak", turn=2, reason="no next step")
+    rows = [e["data"] for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
+    assert [(d["name"], d["value"], d["turn"], d["reason"]) for d in rows] == [
+        ("sentiment", "angry", 1, "shouting"), ("sentiment", "calm", 2, "thanked the agent"), ("quality", "weak", 2, "no next step")]
+    latest = sorted((n, v) for c, n, v, _ in app.state.store.latest_signals() if c == cid)
+    assert latest == [("quality", "weak"), ("sentiment", "calm")]  # the alert still reads the newest per name
+
+
+def test_a_forgotten_call_takes_its_signal_history_with_it(world):
+    app, cid, obs, _ = world
+    sig(obs, cid, reason="shouting")
+    app.state.store.delete_call(cid)
+    assert not [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
 
 
 @pytest.mark.parametrize("body", [

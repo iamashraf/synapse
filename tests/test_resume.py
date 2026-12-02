@@ -406,12 +406,10 @@ def crash_and_resume(rig, responses):
             await client.caller_joined(client.caller_sid)
             record = await fetch_record(client)
             session = AgentSession(llm=llm, userdata=CallDeps(rig.cid, client, FakeMemory()))
+            replied = asyncio.Event()
+            session.on("conversation_item_added", lambda ev: llm.requests and ev.item.role == "assistant" and replied.set())  # the fixed line is spoken before the model is asked
             await session.start(agent=resumed_agent(record))
-            for _ in range(50):
-                await asyncio.sleep(0.01)
-                if (speech := session.current_speech) is not None:
-                    await speech
-                    break
+            await asyncio.wait_for(replied.wait(), 30)  # the reply itself, not a poll window; 30s only bounds a hang
             texts = [i.text_content for i in session.history.items if i.type == "message" and i.role == "assistant"]
             await session.aclose()
             return texts

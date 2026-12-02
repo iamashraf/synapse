@@ -1,0 +1,141 @@
+"""The console routes under the combined builder and editor workspace: a studio flow draft as a graph, the studio's own
+flow catalogue and check, and a flow's active version as a graph. They run against the real studio behind the console."""
+import copy
+from dataclasses import replace
+
+import pytest
+from flow_fixtures import doc_from, example_data
+
+from console_fixtures import PW
+from synapse.console import flows_api
+from synapse.flow.graphview import graph_view
+from synapse.prompts.registry import PROMPTS_ROOT
+from synapse.studio import activeset as A
+from synapse.studio.blocks.common import sha256_of
+from synapse.studio.blocks.tool import ToolConfig, ToolDef
+from test_console_studio_lifecycle import err, real_studio
+
+DOC = doc_from(example_data() | {"flow": "lost_card_line"})
+def canon(g):
+    """The studio stores a body with sorted keys, so its steps come back sorted: node and edge order is not meaning."""
+    return g and {**g, "nodes": sorted(g["nodes"], key=lambda n: n["id"]), "edges": sorted(g["edges"], key=lambda e: (e["from"], e["event"]))}
+
+
+GRAPH = graph_view(DOC)
+D = "/api/studio/drafts/flow/lost_card_line"
+CREATE = {"If-None-Match": "*"}
+
+
+def with_card_peek():
+    b = A.builtin_activeset()
+    td = ToolDef(name="card_peek", impl="list_cards", title="Peek", config=ToolConfig(min_tier="voice_verified", max_calls=3))
+    return replace(b, tools={**b.tools, "card_peek": (A.Locked("card_peek", "v001", sha256_of(td)), td)})
+
+
+@pytest.fixture
+def ws(tmp_path):
+    env, store, _, _ = real_studio(tmp_path, with_card_peek)
+    for name, role in (("sam", "supervisor"), ("sue", "superuser"), ("dee", "flow_designer")):
+        env.app.state.ctx.users.add_user(name, PW, role)
+    yield env, store, env.login("alice")
+    store.close()
+
+
+def put(env, c, graph=GRAPH, headers=CREATE, path=D):
+    return env.send(c, "PUT", path, {"graph": graph}, headers=headers)
+
+
+def test_a_graph_saved_by_hand_comes_back_as_the_same_graph_and_the_doc_body(ws):
+    env, store, a = ws
+    r = put(env, a)
+    assert r.status_code == 201 and r.headers["etag"] == '"1"' and r.json()["rev"] == 1, r.text
+    assert store.get_draft("flow", "lost_card_line").body == DOC.model_dump(mode="json")
+    got = a.get(D).json()
+    assert got["rev"] == 1 and canon(got["graph"]) == canon(GRAPH) and got["body"] == DOC.model_dump(mode="json")
+
+
+def test_a_second_save_needs_the_current_rev(ws):
+    env, _, a = ws
+    put(env, a)
+    assert put(env, a, headers={"If-Match": '"1"'}).json()["rev"] == 2
+    e = err(put(env, a, headers={"If-Match": '"1"'}), 412, "stale")
+    assert e["details"]["current_rev"] == 2
+
+
+def test_no_precondition_is_428_and_create_on_an_existing_draft_is_412(ws):
+    env, _, a = ws
+    err(put(env, a, headers={}), 428, "precondition_required")
+    put(env, a)
+    err(put(env, a), 412, "stale")
+
+
+def test_a_draft_whose_body_does_not_load_has_a_null_graph(ws):
+    _, store, a = ws
+    store.create_draft("flow", "broken", {"nope": 1}, actor="alice")
+    assert a.get("/api/studio/drafts/flow/broken").json()["graph"] is None
+
+
+@pytest.mark.parametrize("graph", [{}, {**GRAPH, "extra": 1}, {**GRAPH, "flow": "other_flow"},
+                                   {**GRAPH, "edges": [{"from": "nope", "event": "x", "to": "bye"}]}, "x"])
+def test_a_graph_the_loader_refuses_or_for_another_flow_is_422_and_saves_nothing(ws, graph):
+    env, store, a = ws
+    err(put(env, a, graph), 422, "invalid_request")
+    assert store.get_draft("flow", "lost_card_line") is None
+
+
+def test_a_bad_name_is_404_and_a_body_without_a_graph_is_422(ws):
+    env, _, a = ws
+    err(put(env, a, path="/api/studio/drafts/flow/Bad-Name"), 404, "not_found")
+    err(env.send(a, "PUT", D, {"other": 1}, headers=CREATE), 422, "invalid_request")
+
+
+@pytest.mark.parametrize("user, status", [("alice", 201), ("dee", 201), ("sam", 403), ("sue", 403)])
+def test_saving_needs_studio_build(ws, user, status):
+    env, _, _ = ws
+    assert put(env, env.login(user)).status_code == status
+
+
+def test_saving_needs_the_csrf_token(ws):
+    _, _, a = ws
+    assert a.put(D, json={"graph": GRAPH}, headers=CREATE).status_code == 403
+
+
+def test_the_studio_catalogue_lists_an_active_studio_tool_the_static_one_lacks(ws):
+    _, _, a = ws
+    static = flows_api.catalogue(PROMPTS_ROOT)  # what /api/catalogue serves
+    r = a.get("/api/studio/flow-catalogue")
+    assert r.status_code == 200, r.text
+    cat = r.json()
+    assert set(cat) == {"step_types", "agents", "tools", "lines", "limits"}
+    assert "card_peek" in {t["name"] for t in cat["tools"]} and "card_peek" not in {t["name"] for t in static["tools"]}
+    assert cat["step_types"] == static["step_types"]
+
+
+def test_the_check_runs_the_graph_against_the_studio_catalogue(ws):
+    env, _, a = ws
+    r = env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH})
+    assert r.status_code == 200 and set(r.json()) == {"ok", "issues", "coverage"}, r.text
+    broken = copy.deepcopy(GRAPH)
+    next(n for n in broken["nodes"] if n["id"] == "front")["tools"] = ["nothing_here"]
+    codes = {i["code"] for i in env.send(a, "POST", "/api/studio/flow-check", {"graph": broken}).json()["issues"]}
+    assert "unknown_tool" in codes
+    bad = env.send(a, "POST", "/api/studio/flow-check", {"graph": {}})
+    assert bad.status_code == 200 and bad.json()["ok"] is False and bad.json()["issues"]
+
+
+def test_catalogue_and_check_follow_their_roles(ws):
+    env, _, _ = ws
+    sam, sue = env.login("sam"), env.login("sue")
+    assert sam.get("/api/studio/flow-catalogue").status_code == 200
+    assert sue.get("/api/studio/flow-catalogue").status_code == 403
+    assert env.send(sam, "POST", "/api/studio/flow-check", {"graph": GRAPH}).status_code == 403
+
+
+def test_an_active_flow_version_comes_back_with_its_graph(ws):
+    env, _, a = ws
+    put(env, a)
+    pub = env.send(a, "POST", "/api/studio/blocks/flow/lost_card_line/publish", headers={"If-Match": '"1"'})
+    assert pub.status_code == 201, pub.text
+    v = a.get("/api/studio/blocks/flow/lost_card_line/versions/v001").json()
+    assert canon(v["graph"]) == canon(GRAPH) and v["body"] == DOC.model_dump(mode="json")
+    assert "graph" not in a.get("/api/studio/blocks/flow/lost_card_line").json()

@@ -8842,6 +8842,43 @@
         "summary": "Transcribe"
       }
     },
+    "/api/studio/drafts/flow/{name}": {
+      "put": {
+        "operationId": "put_flow_draft_api_studio_drafts_flow__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Flow Draft"
+      }
+    },
     "/api/studio/drafts/{kind}/{name}": {
       "get": {
         "operationId": "draft_get_api_studio_drafts__kind___name__get",
@@ -8932,6 +8969,38 @@
           }
         },
         "summary": "Draft Submit"
+      }
+    },
+    "/api/studio/flow-catalogue": {
+      "get": {
+        "operationId": "flow_catalogue_api_studio_flow_catalogue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Flow Catalogue"
+      }
+    },
+    "/api/studio/flow-check": {
+      "post": {
+        "operationId": "flow_check_api_studio_flow_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Flow Check"
       }
     },
     "/api/studio/kill-switch": {

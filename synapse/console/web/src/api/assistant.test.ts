@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { request } from './client';
 import { assistantRoutes, endpoints } from './endpoints';
-import { resetAssistantFixture } from './fixtures/assistant';
+import { resetAssistantFixture, seedFixtureFlowLive } from './fixtures/assistant';
 import { setFixtureUser } from './fixtures/control';
 import { lostCardV4 } from './fixtures/lostCardLine';
 
@@ -20,6 +20,7 @@ const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantDraftSubmit', () => request(endpoints.assistantDraftSubmit, { params: { kind: 'flow', name: 'card-lost' }, body: { expected_rev: 4 } })],
   ['studioFlowCatalogue', () => request(endpoints.studioFlowCatalogue)],
   ['studioBlocks', () => request(endpoints.studioBlocks)],
+  ['studioFlowVersion', () => { seedFixtureFlowLive('card-lost', 'v001', lostCardV4); return request(endpoints.studioFlowVersion, { params: { name: 'card-lost', version: 'v001' } }); }],
   ['studioDraftSave', () => request(endpoints.studioDraftSave, { params: { name: 'card-lost' }, body: { graph: lostCardV4 }, headers: { 'If-Match': '"4"' } })],
   ['studioFlowCheck', () => request(endpoints.studioFlowCheck, { body: { graph: lostCardV4 } })],
   ['assistantSessionEnd', () => request(endpoints.assistantSessionEnd, { params: ids })],

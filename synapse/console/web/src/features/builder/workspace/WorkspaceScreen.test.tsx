@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
-import { bumpFixtureFlowDraft, fixtureFlowDraftRev, resetAssistantFixture, seedFixtureFlowDraft, setFixtureHeard } from '@/api/fixtures/assistant';
+import { breakFixtureFlowDraft, bumpFixtureFlowDraft, fixtureFlowDraftRev, removeFixtureFlowDraft, resetAssistantFixture, seedFixtureFlowDraft, seedFixtureFlowLive, setFixtureHeard } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureGraph } from '@/api/fixtures/data';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -53,7 +53,7 @@ const proposal = () => screen.findByRole('article', {}, { timeout: 4000 });
 describe('the flow workspace', () => {
   it('opens the draft with the two landmarks, the rev pill and no chat header, and starts a chat on a click', async () => {
     await open();
-    expect(screen.getByRole('region', { name: 'Flow canvas' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Flow workspace' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Builder chat' })).toBeTruthy();
     expect(screen.getByText('Draft rev 3')).toBeTruthy();
     expect(nodes()).toBeGreaterThan(0);
@@ -182,6 +182,51 @@ describe('the flow workspace', () => {
     expect(screen.getByRole('region', { name: 'Builder chat' })).toBeTruthy();
   });
 
+  it('a draft that is gone or does not load keeps the editor and its edits, with a strip, and Save waits', { timeout: 15000 }, async () => {
+    const client = await open();
+    const before = nodes();
+    await addSay();
+    removeFixtureFlowDraft(NAME);
+    await refresh(client);
+    expect(await screen.findByText('The draft is no longer available.')).toBeTruthy();
+    expect(nodes()).toBe(before + 1);
+    expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled')).toBe('true');
+    seedFixtureFlowDraft(NAME, fixtureGraph(NAME), 7);
+    breakFixtureFlowDraft(NAME);
+    await refresh(client);
+    await waitFor(() => { expect(screen.queryByText('The draft is no longer available.')).toBeNull(); });
+    expect(await screen.findByText('The draft no longer loads as a flow.')).toBeTruthy();
+    expect(nodes()).toBe(before + 1);
+  });
+
+  it('a Save refused as stale shows the conflict strip only, and the bar Save steps aside', async () => {
+    await open();
+    await addSay();
+    bumpFixtureFlowDraft(NAME); // no refresh: the Save itself finds out
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Revision 4 arrived while you were editing.')).toBeTruthy();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Save mine on top' })).toBeTruthy();
+  });
+
+  it('a flow with a live version and no draft opens on the live version, and the first Save creates the draft', async () => {
+    seedFixtureFlowLive('live_only', 'v001', fixtureGraph(NAME));
+    const heads: Record<string, string>[] = [];
+    setTransport((req) => { if (req.method === 'PUT') heads.push(req.headers); return fixtureTransport(req); });
+    renderApp('/builder/flows/live_only');
+    await screen.findByRole('group', { name: 'Flow canvas' });
+    expect(screen.queryByText('No draft yet')).toBeNull();
+    expect(screen.getByText('Live v1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit' }).getAttribute('aria-disabled')).toBe('true');
+    await addSay();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Draft rev 1')).toBeTruthy();
+    expect(heads).toHaveLength(1);
+    expect(heads[0]?.['If-None-Match']).toBe('*');
+    expect(heads[0]?.['If-Match']).toBeUndefined();
+  });
+
   it('is forbidden to a supervisor', async () => {
     setFixtureUser('supervisor');
     renderApp(`/builder/flows/${NAME}`);
@@ -195,6 +240,7 @@ describe('the flow workspace', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
     setFixtureHeard('two drafts please');
     await act(async () => { mic.events?.onUtterance(new Uint8Array([82, 73, 70, 70])); await Promise.resolve(); });
-    expect(await screen.findByText('1 more in Builder chat', {}, { timeout: 4000 })).toBeTruthy();
+    expect(await screen.findByText('1 more for other flows', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /more/ })).toBeNull(); // a link would leave the screen and end the chat
   });
 });

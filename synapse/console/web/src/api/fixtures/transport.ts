@@ -272,13 +272,14 @@ const routes: readonly Route[] = [
   route('GET', '/api/studio/chat/sessions/{s}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['s'] ?? '')), 'studio.chat'),
   route('GET', '/api/studio/drafts/{kind}/{name}', ({ params }) => assistantReply(assistantFixture.draft(params['kind'] ?? '', params['name'] ?? '')), 'studio.chat'),
   route('POST', '/api/studio/drafts/{kind}/{name}/submit', ({ params, body }) => assistantReply(assistantFixture.submit(params['kind'] ?? '', params['name'] ?? '', body)), 'studio.chat'),
-  route('PUT', '/api/studio/drafts/flow/{name}', ({ params, body, headers }) => assistantReply(assistantFixture.save(params['name'] ?? '', body, headers['If-Match'])), 'studio.build'),
+  route('PUT', '/api/studio/drafts/flow/{name}', ({ params, body, headers }) => assistantReply(assistantFixture.save(params['name'] ?? '', body, headers['If-Match'], headers['If-None-Match'])), 'studio.build'),
   route('GET', '/api/studio/flow-catalogue', () => ({ status: 200, body: wireCatalogue(fixtureCatalogue) }), 'studio.read'),
   route('POST', '/api/studio/flow-check', ({ body }) => {
     const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
     return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_request', 'The request has the wrong shape.');
   }, 'studio.build'),
   route('GET', '/api/studio/blocks', () => assistantReply(assistantFixture.blocks()), 'studio.read'),
+  route('GET', '/api/studio/blocks/flow/{name}/versions/{version}', ({ params }) => assistantReply(assistantFixture.version(params['name'] ?? '', params['version'] ?? '')), 'studio.read'),
   route('POST', '/api/studio/chat/transcribe', ({ body }) => assistantReply(assistantFixture.transcribe(body)), 'studio.chat'),
   route('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['s'] ?? '', params['p'] ?? '', body)), 'studio.chat'),
   route('PUT', '/api/agent/presence', ({ body }) => {

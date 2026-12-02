@@ -43,7 +43,7 @@ let proposals: Proposal[] = [];
 
 export const setFixtureAssistantMode = (value: AssistantMode): void => { mode = value; };
 export function resetAssistantFixture(): void {
-  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null; drafts.clear();
+  mode = 'ok'; session = null; messages = []; proposals = []; heard = HEARD; failAccept = null; drafts.clear(); lives.clear();
 }
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
@@ -63,6 +63,7 @@ let heard: string | null = HEARD;
 let failAccept: string | null = null;
 interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null; graph?: FlowGraph }
 const drafts = new Map<string, Draft>();
+const lives = new Map<string, { version: string; graph: FlowGraph }>();
 /** The next accept of this proposal id answers 412, as a stale save does. */
 export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
 const stamp = { updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null };
@@ -76,6 +77,17 @@ export function seedFixtureFlowDraft(name: string, graph: FlowGraph, rev: number
 export function bumpFixtureFlowDraft(name: string): void {
   const d = drafts.get(`flow/${name}`);
   if (d?.graph !== undefined) drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph: withStep(d.graph) });
+}
+/** A flow with a live version and no draft: the workspace opens on that version. */
+export function seedFixtureFlowLive(name: string, version: string, graph: FlowGraph): void { lives.set(name, { version, graph }); }
+/** The draft is deleted under an open editor. */
+export function removeFixtureFlowDraft(name: string): void { drafts.delete(`flow/${name}`); }
+/** Another writer saves a revision that does not load as a flow (graph null). */
+export function breakFixtureFlowDraft(name: string): void {
+  const d = drafts.get(`flow/${name}`);
+  if (d === undefined) return;
+  const { graph: _unread, ...rest } = d; // no graph: the draft reads back as graph null
+  drafts.set(`flow/${name}`, { ...rest, rev: d.rev + 1 });
 }
 export const fixtureFlowDraftRev = (name: string): number | undefined => drafts.get(`flow/${name}`)?.rev;
 export const setFixtureHeard = (value: string | null): void => { heard = value; };
@@ -167,13 +179,18 @@ export const assistantFixture = {
     return ok(kind === 'flow' ? { ...d, graph: d.graph ?? null } : d);
   },
   /** PUT /api/studio/drafts/flow/{name}: a hand save, from the canvas graph, with If-Match: rev. */
-  save(name: string, body: unknown, ifMatch: string | undefined): Outcome {
+  save(name: string, body: unknown, ifMatch: string | undefined, ifNoneMatch?: string): Outcome {
     const no = blocked();
     if (no !== null) return no;
     const d = drafts.get(`flow/${name}`);
-    if (d === undefined) return fail(428, 'precondition_required', 'There is no draft to save over.');
     const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
     if (graph === undefined) return fail(422, 'invalid_request', 'The request has the wrong shape.');
+    if (ifNoneMatch === '*') {
+      if (d !== undefined) return fail(412, 'stale', 'The draft changed.');
+      drafts.set(`flow/${name}`, { kind: 'flow', name, rev: 1, body: {}, graph, ...stamp });
+      return ok({ kind: 'flow', name, rev: 1 }, 201);
+    }
+    if (d === undefined) return fail(428, 'precondition_required', 'There is no draft to save over.');
     if (ifMatch?.replaceAll('"', '') !== String(d.rev)) return fail(412, 'stale', 'The draft changed.');
     drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph });
     return ok({ kind: 'flow', name, rev: d.rev + 1 });
@@ -183,7 +200,15 @@ export const assistantFixture = {
     const no = blocked();
     if (no !== null) return no;
     const flows = [...drafts.values()].filter((d) => d.kind === 'flow').sort((a, b) => a.name.localeCompare(b.name)).map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
-    return ok({ items: [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows], next: null });
+    const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, live: { version: l.version } }));
+    return ok({ items: [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live], next: null });
+  },
+  /** GET /api/studio/blocks/flow/{name}/versions/{version}: the live version with its graph. */
+  version(name: string, version: string): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const l = lives.get(name);
+    return l?.version === version ? ok({ graph: l.graph }) : fail(404, 'not_found', 'Nothing was found here.');
   },
   submit(kind: string, name: string, body: unknown): Outcome {
     const no = blocked();

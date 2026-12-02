@@ -20,6 +20,9 @@ export const parseDraft = object({
 /** The studio draft a hand save wrote: only its new revision is read. */
 export const parseDraftSaved = object({ rev: num });
 
+/** A flow version: only its canvas graph is read (null when the stored body does not load). */
+export const parseFlowVersionGraph = object({ graph: nullable(parseFlowGraph) });
+
 /** One page of the studio's blocks of every kind (the workspace keeps the flows). */
 export const parseBlocks = object({
   items: arrayOf(object({

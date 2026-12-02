@@ -64,6 +64,8 @@ export interface EditorShell {
   readonly dockSlot?: HTMLElement | null;
   readonly onDockOpen?: (open: boolean) => void;
   readonly saveLabel?: string;
+  /** Why Save waits while one of the host's strips needs an answer first. */
+  readonly saveBlocked?: string;
 }
 const noSelection: CanvasSelection = { kind: null, id: null };
 
@@ -162,6 +164,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     } catch (error) {
       const found = saveProblem(error);
       if (found.issues) check.report(draft, found.issues);
+      if (found.kind === 'stale' && source.hostConflict === true) return;
       if (found.kind === 'stale') {
         // Read the list directly: refreshing the shared one would make this version read only under the edits.
         const newest = await request(endpoints.flows).then((list) => newestFirst(list.items.find((item) => item.name === flow)?.versions ?? [])[0], () => undefined);
@@ -172,7 +175,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
       setSaving(false);
     }
   };
-  const saveReason = inChanges ? messages.diff.editingOff : conflict ? sv.conflict.blocked : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
+  const saveReason = inChanges ? messages.diff.editingOff : shell?.saveBlocked ?? (conflict ? sv.conflict.blocked : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined);
   const [asList, setAsList] = useState(false);
   const [searching, setSearching] = useState(false);
   const [showReturns, setShowReturns] = useState(false);

@@ -20,6 +20,8 @@ export interface SaveRequest {
  */
 export interface EditorSource {
   readonly load: (props: { readonly flow: string; readonly version: string; readonly children: (data: FlowVersion) => ReactNode }) => ReactNode;
+  /** The host shows its own conflict strip for a stale save (the studio draft's revision), so the editor adds none and does not look for a newer flows/ version. */
+  readonly hostConflict?: boolean;
   readonly useSave: () => (request: SaveRequest) => Promise<{ readonly version: string }>;
   readonly useCatalogue: () => UseQueryResult<Catalogue>;
   readonly useValidation: (graph: FlowGraph, enabled: boolean) => ReturnType<typeof useValidation>;

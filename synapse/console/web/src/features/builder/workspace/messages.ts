@@ -1,9 +1,13 @@
 /** Every visible string of the builder workspace (/builder/flows). The chat's own words live in ../messages. */
 export const messages = {
-  canvasRegion: 'Flow canvas',
+  canvasRegion: 'Flow workspace',
   chatRegion: 'Builder chat',
   back: 'Back to flows',
   revPill: (rev: number) => `Draft rev ${String(rev)}`,
+  livePill: (version: string) => `Live ${version}`,
+  submitNoDraft: 'Save a change first. Nothing is drafted yet.',
+  lost: { gone: 'The draft is no longer available.', unreadable: 'The draft no longer loads as a flow.', kept: 'Your edits are kept here, but cannot be saved.' },
+  saveBlocked: 'Resolve the notice above first.',
   save: 'Save',
   submit: 'Submit',
   submitting: 'Submitting',
@@ -18,7 +22,7 @@ export const messages = {
   submittedBody: 'Run its gate and promote it in Workflows.',
   tabs: { label: 'Workspace', canvas: 'Canvas', chat: 'Chat', step: 'Step settings', chatWith: (n: number) => `Chat (${String(n)})` },
   proposals: 'Proposals',
-  moreInBuilder: (n: number) => `${String(n)} more in Builder chat`,
+  moreElsewhere: (n: number) => `${String(n)} more for other flows`,
   saved: (n: number) => `Saved (${String(n)})`,
   conflict: {
     title: (rev: number) => `Revision ${String(rev)} arrived while you were editing.`,

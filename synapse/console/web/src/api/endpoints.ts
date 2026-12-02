@@ -4,7 +4,7 @@ import {
   parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
-  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseBlocks, parseSubmitResult,
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseBlocks, parseSubmitResult, parseFlowVersionGraph,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
@@ -86,6 +86,8 @@ export const endpoints = {
   studioFlowCheck: endpoint<'/api/studio/flow-check', ReturnType<typeof parseValidation>, { readonly graph: FlowGraph }>(
     'studioFlowCheck', 'POST', '/api/studio/flow-check', parseValidation,
   ),
+  /** A flow's version as a graph, for the live version a flow without a draft opens on. */
+  studioFlowVersion: endpoint('studioFlowVersion', 'GET', '/api/studio/blocks/flow/{name}/versions/{version}', parseFlowVersionGraph),
   // The first 100 blocks only: the picker filters them to flows and has no cursor.
   studioBlocks: endpoint('studioBlocks', 'GET', '/api/studio/blocks', parseBlocks, 'limit=100'),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
@@ -240,4 +242,5 @@ export const assistantRoutes: readonly Route[] = [
   contractRoute('GET', '/api/studio/flow-catalogue'),
   contractRoute('POST', '/api/studio/flow-check'),
   contractRoute('GET', '/api/studio/blocks'),
+  contractRoute('GET', '/api/studio/blocks/flow/{name}/versions/{version}'),
 ];

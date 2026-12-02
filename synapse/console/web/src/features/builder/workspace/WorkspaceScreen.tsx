@@ -87,11 +87,12 @@ export default function WorkspaceScreen() {
   const unavailable = (body: ReactNode) => <>{head}<h1 className="builder-ws-title">{name}</h1>{body}</>;
 
   let canvas: ReactNode;
-  if (query.isError && isApiError(query.error) && query.error.forbidden) {
+  const keep = sync.lost !== null || (shown?.rev === 0 && !sync.empty && query.isError && isApiError(query.error) && query.error.status === 404);
+  if (!keep && query.isError && isApiError(query.error) && query.error.forbidden) {
     canvas = unavailable(<ForbiddenNotice what={m.forbiddenWhat} needed={rolesFor('studio.chat')} yours={roleName(me.roles)} />);
-  } else if (sync.none) {
+  } else if (!keep && sync.empty) {
     canvas = unavailable(<EmptyState title={m.noDraft.title}>{m.noDraft.body}</EmptyState>);
-  } else if (query.data?.graph === null) {
+  } else if (!keep && query.data?.graph === null) {
     canvas = unavailable(<><Banner tone="warning" title={m.unreadable.title}>{m.unreadable.body}</Banner><DraftReview kind="flow" name={name} /></>);
   } else if (query.isError && shown === null) {
     canvas = unavailable(<ErrorState title={m.failed.title} reference={isApiError(query.error) ? query.error.ref : undefined} onRetry={() => { void query.refetch(); }}>{m.failed.body}</ErrorState>);
@@ -99,9 +100,12 @@ export default function WorkspaceScreen() {
     canvas = unavailable(<SkeletonRows label={m.loading} />);
   } else {
     const waiting = query.data?.waitingVersion ?? null;
-    const submitReason = voice ? m.submitVoice : dirty ? m.submitDirty : waiting !== null ? chat.review.waiting(waiting) : undefined;
+    const submitReason = voice ? m.submitVoice : shown.rev === 0 ? m.submitNoDraft : dirty ? m.submitDirty : waiting !== null ? chat.review.waiting(waiting) : undefined;
     const behind = sync.behind;
-    const strips: EditorShell['strips'] = ({ save, saving }) => behind !== null && (
+    const lost = sync.lost;
+    const strips: EditorShell['strips'] = ({ save, saving }) => lost !== null ? (
+      <Strip tone="warning" icon="alert"><b>{lost === 'gone' ? m.lost.gone : m.lost.unreadable}</b> {m.lost.kept}</Strip>
+    ) : behind !== null && (
       <Strip
         tone="warning"
         icon="alert"
@@ -129,6 +133,7 @@ export default function WorkspaceScreen() {
     );
     const shell: EditorShell = {
       tabs, strips, saveLabel: m.save, onDockOpen,
+      ...(lost !== null || behind !== null ? { saveBlocked: m.saveBlocked } : {}),
       ...(layout === 'mid' ? { dockSlot: midSlot } : layout === 'narrow' ? { dockSlot: narrowSlot } : {}),
     };
     canvas = (
@@ -139,7 +144,7 @@ export default function WorkspaceScreen() {
           view="editor"
           source={studioSource}
           shell={shell}
-          barStart={<>{head}<h1 title={name}>{name}</h1><Pill tone="unverified" icon="file">{m.revPill(shown.rev)}</Pill></>}
+          barStart={<>{head}<h1 title={name}>{name}</h1><Pill tone="unverified" icon="file">{shown.live !== undefined ? m.livePill(shown.live) : m.revPill(shown.rev)}</Pill></>}
           barEnd={<>
             {voice && <Pill tone="human">{m.voicePill}</Pill>}
             <Button

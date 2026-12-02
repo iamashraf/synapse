@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { endpoints, isApiError, request, type Proposal } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, Button, EmptyState, ForbiddenNotice, Icon, Link } from '@/ui';
+import { Banner, Button, EmptyState, ForbiddenNotice, Icon } from '@/ui';
 import { ChatPanel, jobOf } from '../components/ChatPanel';
 import { ProposalCard } from '../components/ProposalCard';
 import { messages as chat } from '../messages';
@@ -77,7 +77,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
       <div className="builder-ws-proposals">
         <div className="row">
           <h3>{m.proposals} {pending.length > 0 && <span className="builder-ws-count">{pending.length}</span>}</h3>
-          {others > 0 && <Link to="/builder" className="sm">{m.moreInBuilder(others)}</Link>}
+          {others > 0 && <span className="sm">{m.moreElsewhere(others)}</span>}
         </div>
         {saveFailed !== null && <Banner tone="warning" title={chat.voice.saveFailed(saveFailed)} />}
         {proposals.isError && !isDown(proposals.error) && <Banner tone="warning" title={chat.proposalsFailed} />}

@@ -53,3 +53,4 @@ class Ctx:
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock
     # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap (ADR 0097)
     escalation_gate: Callable[[str], bool] | None = None
+    service: Any = None  # synapse.callstate.service_alerts.ServiceAlerts: the staff alerts' service checks; None: none shown

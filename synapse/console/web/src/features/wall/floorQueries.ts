@@ -9,7 +9,8 @@ const parseTeam = object({
   queues: arrayOf(object({ id: str, name: str, waiting: num, oldest_wait_seconds: nullable(num), target_seconds: num })),
   metrics: object({ hour: nullable(window), today: nullable(window) }),
 });
-const parseAlerts = object({ alerts: arrayOf(object({ id: str, kind: str, call_id: str, caller_label: str, line: str })) });
+// call_id, caller_label and line are all null on a service alert (a problem with the service, not one call)
+const parseAlerts = object({ alerts: arrayOf(object({ id: str, kind: str, call_id: nullable(str), caller_label: nullable(str), line: nullable(str) })) });
 export type FloorTeam = ReturnType<typeof parseTeam>;
 export type FloorWindow = ReturnType<typeof window>;
 
@@ -35,7 +36,7 @@ if (import.meta.env.VITE_FIXTURES === '1') {
     },
     {
       method: 'GET', path: /^\/api\/alerts$/,
-      make: () => ({ alerts: [{ id: 'a2', kind: 'guard_lock', call_id: 'c2', caller_label: 'Caller ending 9150', line: 'Cards line' }, { id: 'a1', kind: 'long_wait', call_id: 'c1', caller_label: 'Caller ending 6042', line: 'Cards line' }] }),
+      make: () => ({ alerts: [{ id: 'a4', kind: 'agent_unavailable', call_id: null, caller_label: null, line: null }, { id: 'a2', kind: 'guard_lock', call_id: 'c2', caller_label: 'Caller ending 9150', line: 'Cards line' }, { id: 'a1', kind: 'long_wait', call_id: 'c1', caller_label: 'Caller ending 6042', line: 'Cards line' }] }),
     },
   ]));
 }

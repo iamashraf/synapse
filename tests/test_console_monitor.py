@@ -49,6 +49,13 @@ def test_alerts_pass_through_with_truncated_and_server_time(tmp_path):
     assert env.sup.get("/api/alerts").json() == {"alerts": [ALERT], "truncated": True, "server_time": "2026-11-14T09:30:00Z"}
 
 
+def test_a_service_alert_has_no_call_and_passes_beside_a_call_alert(tmp_path):
+    service = {**ALERT, "id": "f" * 32, "kind": "agent_unavailable", "call_id": None, "caller_label": None, "line": None,
+               "detail_code": "agent_not_joining", "waited_seconds": None}
+    env = env_with(tmp_path, alerts=[service, ALERT], truncated=False)
+    assert env.sup.get("/api/alerts").json()["alerts"] == [service, ALERT]
+
+
 def test_only_supervisors_with_calls_watch_may_read(tmp_path):
     env = env_with(tmp_path)
     for path in ("/api/team/presence", "/api/queue/overview", "/api/alerts"):

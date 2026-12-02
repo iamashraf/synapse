@@ -1,6 +1,7 @@
 .alerts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
 .alerts-row { display: grid; grid-template-columns: 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-3); border: var(--bw) solid var(--warning-bd); border-left: var(--spine) solid var(--warning); border-radius: var(--r-2); background: var(--warning-bg); }
 .alerts-row.locked { background: var(--locked-bg); border-color: var(--locked-bd); border-left-color: var(--locked); }
+.alerts-row.service { background: var(--danger-bg); border-color: var(--danger-bd); border-left-color: var(--danger); }
 .alerts-row.resolved { background: var(--bg-surface); border-color: var(--line); }
 .alerts-body { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .alerts-head { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }

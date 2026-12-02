@@ -57,7 +57,10 @@ function Attention({ team }: { readonly team: FloorTeam | undefined }) {
   const canApprove = useCan()('approvals.decide');
   const approvals = useQuery({ ...apiQuery(endpoints.approvals), enabled: canApprove, refetchInterval: 10_000, retry: false });
   const items: Attention[] = [
-    ...(alerts.data?.alerts ?? []).map((a): Attention => ({
+    ...(alerts.data?.alerts ?? []).map((a): Attention => (a.call_id === null ? {
+      id: `alert-${a.id}`, rank: -1, tone: 'danger', kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: null, line: null,
+      action: f.attention.openAlerts, to: href('/alerts', {}),
+    } : {
       id: `alert-${a.id}`, rank: a.kind === 'guard_lock' ? 0 : 2, tone: a.kind === 'guard_lock' ? 'danger' : 'warning',
       kind: f.attention.kinds[a.kind] ?? f.attention.unknownKind, who: a.caller_label, line: a.line, action: f.attention.openCall, to: href('/wall/:cid', { cid: a.call_id }),
     })),

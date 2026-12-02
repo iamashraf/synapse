@@ -8,16 +8,22 @@ const parseWireAlert = object({
   id: str,
   /** Open set: "long_wait" and "guard_lock" are known, anything else renders as a generic warning. */
   kind: str,
-  call_id: str,
-  caller_label: str,
-  line: str,
+  /** All three null: a service alert, a problem with the service itself rather than one call. */
+  call_id: nullable(str),
+  caller_label: nullable(str),
+  line: nullable(str),
   detail_code: nullable(str),
   raised_at: str,
   waited_seconds: nullable(num),
 });
 const parseAlert = (value: unknown) => {
   const w = parseWireAlert(value);
-  return { id: w.id, kind: w.kind, callId: w.call_id, callerLabel: w.caller_label, line: w.line, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds };
+  let call: { readonly id: string; readonly callerLabel: string; readonly line: string } | null = null;
+  if (w.call_id !== null) {
+    if (w.caller_label === null || w.line === null) throw new Error('a call alert needs its caller label and line');
+    call = { id: w.call_id, callerLabel: w.caller_label, line: w.line };
+  }
+  return { id: w.id, kind: w.kind, call, detailCode: w.detail_code, raisedAt: w.raised_at, waitedSeconds: w.waited_seconds };
 };
 export type Alert = ReturnType<typeof parseAlert>;
 

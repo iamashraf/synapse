@@ -20,7 +20,7 @@ export const parseChatMessages = object({
   items: arrayOf(
     object({
       id: num,
-      role: literal('admin', 'assistant'),
+      role: literal('admin', 'assistant', 'tool'),
       text: str,
       attachments: optional(arrayOf(str)),
       code: optional(nullable(str)),

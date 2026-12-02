@@ -131,6 +131,15 @@ def test_messages_page_returns_assistant_text_and_proposals_separately(env):
     assert env.call("GET", f"/sessions/{sid}/proposals").json()["items"] == []
 
 
+def test_messages_page_returns_failed_tool_rows_only(env):
+    sid = env.session()
+    env.assistant.add_message(sid, "admin", {"text": "hi", "attachments": []})
+    env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True, "code": None})
+    env.assistant.add_message(sid, "tool", {"tool": "draft.propose", "ok": False, "code": "invalid"})
+    items = env.call("GET", f"/sessions/{sid}/messages").json()["items"]
+    assert [(i["role"], i["text"], i.get("code")) for i in items[1:]] == [("tool", "draft.propose", "invalid")]
+
+
 def staged(env, sid, body=None, name="t_new", kind="template", base=None):
     s = env.assistant.session(sid)
     from synapse.policy.model import Subject

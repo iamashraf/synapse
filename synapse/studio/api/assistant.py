@@ -133,13 +133,15 @@ def messages(call):
     except ValueError:
         raise ApiError(422, "bad_request") from None
     items = []
-    for m in page.items:  # tool rounds stay in the store; the console gets the conversation
+    for m in page.items:  # the console gets the conversation
         p = m["payload"]
         if m["role"] == "admin":
             items.append({"id": m["id"], "role": "admin", "text": p.get("text", ""),
                           "attachments": [a["name"] for a in p.get("attachments", [])]})
         elif m["role"] == "assistant":
             items.append({"id": m["id"], "role": "assistant", "text": p.get("say", ""), "code": p.get("code")})
+        elif m["role"] == "tool" and not p.get("ok", True):  # a refused tool call is shown; the ones that worked stay in the store
+            items.append({"id": m["id"], "role": "tool", "text": p.get("tool", ""), "code": p.get("code")})
     return Reply({"items": items, "next": page.next})
 
 

@@ -136,6 +136,8 @@ class Staging:
         base, base_sha = self._base(kind, name, base_rev)
         issues = self._validate(kind, body)
         diff = diff_bodies(base, body)
+        if not diff["changes"]:
+            raise StoreError("invalid", "no_change")  # a proposal that changes nothing is not staged
         if kind == "flow" and not issues:
             diff["walk"] = self._walk(body)
         active = self.store.active_version(kind, name)

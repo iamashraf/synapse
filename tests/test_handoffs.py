@@ -303,11 +303,12 @@ def test_a_verified_caller_reaching_the_specialist_is_answered_by_the_model_as_b
 
 
 def test_the_keypad_line_is_said_once_per_unverified_entry_and_not_on_a_hand_back(tmp_path):
-    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door"),
+                                                 say(CONTINUE, "Back with me.")])
     withdraw_at_join(h)
     h.run("go")
-    h.run("back")
-    assert h.assistant_texts().count(KEYPAD_ENTRY) == 1 and h.assistant_texts()[-1] == lines.BACK_AT_MENU
+    h.run("back")  # the hand-back leaves "back" unanswered, so the front door answers it instead of the fixed line
+    assert h.assistant_texts().count(KEYPAD_ENTRY) == 1 and h.assistant_texts()[-1] == "Back with me."
 
 
 def test_stop_at_handoff_ends_the_run_before_the_new_agents_first_model_call(tmp_path):
@@ -636,7 +637,8 @@ def test_the_handoff_item_id_is_the_label_not_the_class_name():
 
 def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monkeypatch):
     label = job_userdata(monkeypatch)
-    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door"),
+                                                 say(CONTINUE, "Back with me.")])
     seen = [(label(), h.deps.client._http.headers["X-Synapse-Agent"], h.deps.memory is not None)]
     assert seen == [("front_door", "front_door", True)]  # the job's label is written when the first agent enters
     h.run("go")
@@ -644,8 +646,8 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
     h.run("back")
     assert (label(), h.deps.client._http.headers["X-Synapse-Agent"]) == ("front_door", "front_door")
     # each model call carries exactly the tools of the agent that made it: the turn "go" (front door), the specialist's
-    # first reply, the turn "back" (specialist); the hand-back is spoken by code, so the front door makes no model call
-    assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS]
+    # first reply, the turn "back" (specialist), then the front door answering the question handed back
+    assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS, FRONT_DOOR_TOOLS]
 
 
 FRONT_DOOR_TOOLS = ["check_verification", "forget_me", "transfer", "verify_caller"]  # forget_me: Task 4, pinned in test_workers

@@ -262,7 +262,8 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
     "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}
 FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
-             "an escalate step hands the caller to a person.")
+             "an escalate step hands the caller to a person. An agent step's max_turns counts the caller's turns on that step; when the count is "
+             "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step.")
 
 
 def _step_types() -> dict:

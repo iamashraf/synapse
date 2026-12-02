@@ -57,3 +57,5 @@
 .flows-problem-text { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .flows-problem .btn { grid-column: 3; grid-row: 1; }
 @media (max-width: 900px) { .flows-inspector { width: auto; border-left: 0; border-top: var(--bw) solid var(--line); } }
+.flows-inspector .seg { display: flex; }
+.flows-inspector .seg button { flex: 1 1 auto; min-width: 0; padding: 0 var(--s-2); white-space: normal; }

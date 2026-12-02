@@ -487,7 +487,7 @@ describe('flow editing', () => {
       expect(list.getByText('The flow has no way to end the call.')).toBeTruthy();
       expect(screen.queryByRole('complementary', { name: 'Step settings' })).toBeNull();
       await userEvent.click(list.getByRole('button', { name: 'Go to greet' }));
-      expect(within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('heading', { name: 'greet' })).toBeTruthy();
+      expect(within(screen.getByRole('complementary', { name: 'Step settings' })).getByText('greet', { selector: '.flows-inspector-title' })).toBeTruthy();
       expect(screen.getByRole('list', { name: 'Problems' })).toBeTruthy();
       await userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
       expect(document.querySelector('.flows-dock')).toBeNull();

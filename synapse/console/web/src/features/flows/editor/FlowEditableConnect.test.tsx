@@ -27,7 +27,7 @@ describe('a connection dragged on the canvas', () => {
     const edges = document.querySelectorAll('.flows-canvas-edge').length;
     await userEvent.click(screen.getByRole('button', { name: 'drag greet to finish' }));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
-    expect(within(panel).getByRole('heading', { name: 'greet' })).toBeTruthy();
+    expect(within(panel).getByText('greet', { selector: '.flows-inspector-title' })).toBeTruthy();
     const form = within(panel).getByRole('form', { name: 'Connect this step' });
     expect(within(form).getByRole('combobox', { name: 'Target step' }).textContent).toBe('finish');
     expect(document.activeElement).toBe(within(form).getByRole('combobox', { name: 'Event' }));

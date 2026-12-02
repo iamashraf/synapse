@@ -174,6 +174,12 @@ describe('startWindow (fit)', () => {
     const l = layoutFlow(mainLineV5);
     expect(startWindow(sceneOf(mainLineV5, l.positions).bounds, l.positions[mainLineV5.start], 904, 628)).toMatchObject({ zoom: 0.75, floored: true });
   });
+  it('a lower floor fits the whole scene where the default would crop it', () => {
+    expect(startWindow(box(880, 400), { x: 0, y: 0 }, 663, 628)).toMatchObject({ zoom: 0.75, floored: true });
+    const v = startWindow(box(880, 400), { x: 0, y: 0 }, 663, 628, 0.5);
+    expect(v.floored).toBe(false);
+    expect(v.zoom).toBeCloseTo((663 - 32) / 880);
+  });
   it('fits an empty scene without throwing', () => {
     expect(startWindow(box(0, 0), undefined, 904, 628).zoom).toBe(1);
   });

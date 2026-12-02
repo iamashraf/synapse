@@ -1,5 +1,6 @@
 import { BaseEdge, Background, BackgroundVariant, ConnectionMode, EdgeLabelRenderer, Handle, MiniMap, Position, ReactFlow, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
@@ -51,6 +52,10 @@ export interface FlowCanvasProps {
   readonly onAddFirst?: (() => void) | undefined;
   /** Floating tools, top left, before Tidy and Return paths. */
   readonly tools?: ReactNode;
+  /** After Tidy. With it the zoom controls join the same toolbar (one toolbar, the bottom edge stays free). */
+  readonly toolsEnd?: ReactNode;
+  /** The lowest zoom a fit may pick before it crops and opens on the start step (default FIT.minZoom). */
+  readonly fitFloor?: number | undefined;
   /** The Changes view: what was added, changed or removed. The graph is the merged one; marked things get a tag, the rest dims. */
   readonly diff?: DiffMarks | undefined;
 }
@@ -298,10 +303,13 @@ interface ViewProps {
   readonly fits: number;
   /** False once the user pans or zooms; a resize then only keeps the selection in view. */
   readonly fitted: { readonly get: () => boolean; readonly set: (on: boolean) => void };
+  /** Where the zoom controls go; none leaves them floating bottom left. */
+  readonly zoomSlot: HTMLElement | null;
+  readonly floor: number | undefined;
 }
 
 /** Fit, zoom controls, the zoom readout and the overview map. Inside ReactFlow for its store. */
-function View({ bounds, start, selected, fits, fitted }: ViewProps) {
+function View({ bounds, start, selected, fits, fitted, zoomSlot, floor }: ViewProps) {
   const flow = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
@@ -309,7 +317,7 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
   // The overview shows only when the scene does not fit at the current zoom.
   const over = bounds.w * zoom > width || bounds.h * zoom > height;
   const fit = () => {
-    const v = startWindow(bounds, start, width, height);
+    const v = startWindow(bounds, start, width, height, floor);
     void flow.setViewport({ x: v.x, y: v.y, zoom: v.zoom }, { duration: 0 });
     fitted.set(true);
   };
@@ -345,21 +353,25 @@ function View({ bounds, start, selected, fits, fitted }: ViewProps) {
   }, [selectedId, sized, over]);
   const moved = (act: () => Promise<boolean>) => () => { fitted.set(false); void act(); };
   const t = messages.canvas;
+  const controls = (
+    <>
+      <IconButton icon="minus" label={t.zoomOut} onClick={moved(() => flow.zoomOut({ duration: 0 }))} />
+      <span className="flows-canvas-zoom" aria-live="off">{t.zoomValue(Math.round(zoom * 100))}</span>
+      <IconButton icon="plus" label={t.zoomIn} onClick={moved(() => flow.zoomIn({ duration: 0 }))} />
+      <IconButton icon="fit" label={t.fit} onClick={fit} />
+    </>
+  );
   return (
     <>
-      <div className="flows-canvas-float is-zoom" role="toolbar" aria-label={t.zoom}>
-        <IconButton icon="minus" label={t.zoomOut} onClick={moved(() => flow.zoomOut({ duration: 0 }))} />
-        <span className="flows-canvas-zoom" aria-live="off">{t.zoomValue(Math.round(zoom * 100))}</span>
-        <IconButton icon="plus" label={t.zoomIn} onClick={moved(() => flow.zoomIn({ duration: 0 }))} />
-        <IconButton icon="fit" label={t.fit} onClick={fit} />
-      </div>
+      {zoomSlot ? createPortal(<div className="flows-canvas-zoomgroup" role="group" aria-label={t.zoom}>{controls}</div>, zoomSlot) : <div className="flows-canvas-float is-zoom" role="toolbar" aria-label={t.zoom}>{controls}</div>}
       {over && <MiniMap className="flows-canvas-minimap" style={{ width: MINIMAP.w, height: MINIMAP.h, margin: MINIMAP.margin }} ariaLabel={t.overview} pannable nodeClassName="flows-canvas-minimap-node" nodeBorderRadius={2} />}
     </>
   );
 }
 
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools, diff }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete, showReturns = false, onToggleReturns, onTidy, onDuplicate, onMakeStart, onAddFirst, tools, toolsEnd, fitFloor, diff }: FlowCanvasProps) {
+  const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [fits, setFits] = useState(0);
@@ -452,7 +464,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
   const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;
   const tidy = onTidy && (() => { onTidy(); setFits((n) => n + 1); });
   const t = messages.canvas;
-  const hasTools = tools !== undefined || tidy !== undefined || onToggleReturns !== undefined;
+  const hasTools = tools !== undefined || toolsEnd !== undefined || tidy !== undefined || onToggleReturns !== undefined;
   return (
     <div
       ref={root}
@@ -489,6 +501,8 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
           {tools}
           {tidy && <Button variant="quiet" icon="layout" aria-keyshortcuts="L" onClick={tidy}>{t.tidy}<kbd>L</kbd></Button>}
           {onToggleReturns && <Button variant="quiet" icon="undo" aria-pressed={showReturns} onClick={onToggleReturns}>{t.returns}</Button>}
+          {toolsEnd}
+          {toolsEnd !== undefined && <span ref={setZoomSlot} className="flows-canvas-zoomslot" />}
         </div>
       )}
       <ReactFlow
@@ -524,7 +538,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} />
+        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} zoomSlot={zoomSlot} floor={fitFloor} />
       </ReactFlow>
       {model.nodes.length === 0 && (
         <div className="flows-canvas-empty">

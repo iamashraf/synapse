@@ -133,7 +133,9 @@ export default function WorkspaceScreen() {
       </div>
     );
     const shell: EditorShell = {
-      tabs, strips, saveLabel: m.save, onDockOpen,
+      tabs, strips, saveLabel: m.save, onDockOpen, oneToolbar: true,
+      // the 75 percent floor crops a wide flow once the dock opens; it stays for the narrow layout, where the canvas pans
+      ...(layout === 'narrow' ? {} : { fitFloor: 0.5 }),
       ...(lost !== null || behind !== null ? { saveBlocked: m.saveBlocked } : {}),
       ...(layout === 'mid' ? { dockSlot: midSlot } : layout === 'narrow' ? { dockSlot: narrowSlot } : {}),
     };

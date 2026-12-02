@@ -124,11 +124,12 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
           key={closed ? 'closed' : 'open'}
           disabledReason={closed ? m.closedReason : voiceBlocked}
           escapeScope={escapeScope}
+          short={bare}
           waiting={waiting}
           onText={(t) => { spoken.current.push(t); setWaiting(spoken.current.length); }}
           onActive={onVoice}
         />
-        <Field label={m.composerLabel} hint={m.composerHint} {...(send.isError ? { error: sendError(send.error) } : {})}>
+        <Field label={m.composerLabel} {...(bare ? {} : { hint: m.composerHint })} {...(send.isError ? { error: sendError(send.error) } : {})}>
           {(control) => (
             <textarea {...control} ref={box} className="in" rows={3} {...(bare ? { placeholder: m.composerPlaceholder } : {})} maxLength={MAX_CHARS} value={text} disabled={closed} onChange={(e) => { setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           )}
@@ -137,12 +138,13 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
           type="submit"
           variant="primary"
           loading={send.isPending}
+          {...(bare ? { 'aria-label': m.send, reasonAs: 'tooltip' as const } : {})}
           {...(closed ? { disabledReason: m.closedReason } : empty ? { disabledReason: m.emptyReason } : {})}
         >
-          {send.isPending ? m.sending : m.send}
+          {send.isPending ? m.sending : bare ? m.sendShort : m.send}
         </Button>
       </form>
-      {bare && <p className="xs muted builder-ws-ai">{m.aiPill}</p>}
+      {bare && <p className="xs muted builder-ws-ai">{m.composerSafety}</p>}
     </>
   );
   return bare ? body : <Panel title={m.chatTitle} actions={<Pill tone="ai">{m.aiPill}</Pill>}>{body}</Panel>;

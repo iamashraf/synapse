@@ -64,7 +64,8 @@ export default function WorkspaceScreen() {
   // F6 walks canvas, step settings and chat, as the browser does between panes
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'F6' || root.current === null) return;
+      // a modal dialog holds focus: F6 must not walk out of it
+      if (event.key !== 'F6' || root.current === null || document.querySelector('dialog[open]') !== null) return;
       event.preventDefault();
       const panes = [
         layout === 'narrow' && narrowTab === 'chat' ? null : root.current.querySelector('.flows-stage-main'),

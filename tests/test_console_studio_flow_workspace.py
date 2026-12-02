@@ -191,3 +191,13 @@ def test_a_check_is_quiet_reads_the_catalogue_once_and_has_its_own_rate_bucket(w
     env.clock.t += 60
     env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH})
     assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2  # the copy is short-lived
+
+
+def test_a_hand_save_round_trips_a_description_with_markup_and_never_gains_an_untrusted_wrapper(ws):
+    env, store, a = ws
+    text = "Say <b>hello</b> & ask which card"
+    store.create_draft("flow", "lost_card_line", {**DOC.model_dump(mode="json"), "description": text}, actor="alice")
+    got = a.get(D).json()
+    assert got["graph"]["description"] == text and "<untrusted" not in json.dumps(got)
+    assert env.send(a, "PUT", D, {"graph": got["graph"]}, headers={"If-Match": '"1"'}).status_code == 200
+    assert store.get_draft("flow", "lost_card_line").body["description"] == text

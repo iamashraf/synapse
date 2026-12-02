@@ -177,6 +177,18 @@ describe('the flow workspace', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start voice input' }));
   });
 
+  it('F6 stays inside an open dialog', async () => {
+    await open();
+    await startChat();
+    await addSay();
+    await userEvent.click(screen.getByRole('link', { name: 'Back to flows' }));
+    const dialog = await screen.findByRole('dialog');
+    const inside = within(dialog).getByRole('button', { name: 'Leave and lose edits' });
+    act(() => { inside.focus(); });
+    await userEvent.keyboard('{F6}');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
   it('says there is no draft yet for a flow without one, and shows it once the chat saves one', async () => {
     renderApp('/builder/flows/new_flow');
     expect(await screen.findByText('No draft yet')).toBeTruthy();

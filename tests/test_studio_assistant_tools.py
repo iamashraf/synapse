@@ -266,3 +266,9 @@ def test_a_quoted_value_the_model_copies_back_is_saved_as_its_words():
     from synapse.studio.assistant.quoting import unquote_definition
     body = {"description": quote_untrusted("Greets <b> & helps", "studio_definition"), "steps": [{"line": "plain"}], "n": 3}
     assert unquote_definition(body) == {"description": "Greets <b> & helps", "steps": [{"line": "plain"}], "n": 3}
+
+
+def test_the_guardrail_example_the_catalogue_offers_is_a_valid_guardrail():
+    from synapse.studio.assistant.tools import GUARDRAIL_EXAMPLE
+    from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
+    assert validate_guardrail(GuardrailDef.model_validate(GUARDRAIL_EXAMPLE)) == []

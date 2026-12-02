@@ -244,8 +244,14 @@ def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
                       "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
                       "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
                       "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)},
-            "blocks": _index(ctx), "flow": _flow_context(ctx)}
+            "blocks": _index(ctx), "flow": _flow_context(ctx), "guardrail_example": GUARDRAIL_EXAMPLE}
 
+
+# A guardrail body the model can copy: its fields are not the floor's keys above (extra_masks, not mask_library), and every list takes ids from them.
+GUARDRAIL_EXAMPLE = {"name": "example_guard", "title": "Example guard", "screen": "strict", "verdict_gate": "state_changing",
+                     "extra_masks": ["email"], "blocked_topics": ["investment_advice"], "refusal": "cannot_advise",
+                     "max_reply_sentences": 3, "escalate_on": ["caller_asks_for_person"],
+                     "knowledge": {"citations": "required", "max_passages": 3}}
 
 # A minimal flow the model can copy: one agent step that can hand the caller to a person (handoff_human -> escalate), then the
 # end. The agent is a placeholder: any name in flow.agents goes in an agent step as is, with no agent block.

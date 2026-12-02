@@ -27,7 +27,7 @@ from synapse.studio.store import KINDS, StoreError
 
 MAX_MISUSE = 3
 _RULE = "P61A"
-_NAME = {"pattern": f"^{NAME.pattern}$", "max_length": 32}
+_NAME = {"pattern": f"^{NAME.pattern}$", "max_length": 32, "description": "lowercase letters and underscores only, no digits or dashes"}
 _BodyKind = Literal["tool", "guardrail", "policy", "template", "agent", "flow", "binding"]
 assert _BodyKind.__args__ == KINDS
 

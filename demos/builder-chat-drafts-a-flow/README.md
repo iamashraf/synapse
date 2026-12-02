@@ -37,7 +37,7 @@ The spec asserts structure before each line: the proposal card with the flow nam
 | Change | Lasts | Clean up |
 |---|---|---|
 | One empty chat session from the off-camera check, and the take's chat | For good | None |
-| One draft of `bd12_hours_<suffix>` in the studio store | For good (no delete) | None. Nothing is published, promoted or bound |
+| One draft of `bd_hours_<suffix>` in the studio store | For good (no delete) | None. Nothing is published, promoted or bound |
 | Audit rows for the chat and the save | For good | None |
 
 ## Owner steps

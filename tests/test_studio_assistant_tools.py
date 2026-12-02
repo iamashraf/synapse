@@ -246,3 +246,9 @@ def test_tool_error_returns_code_not_exception_text(env):
     assert (r.ok, r.code) == (False, "tool_error") and "boom" not in repr(r)
     env.chain.down = True
     assert call_tool(env.ctx(), "catalogue.read", {}).code == "unavailable"
+
+
+def test_propose_schema_tells_the_model_names_have_no_digits():
+    """A name with a digit fails the strict argument model (off_list); the model must see the rule in the schema."""
+    d = tools.SCHEMAS["draft.propose"]["properties"]["name"]["description"]
+    assert "no digits" in d

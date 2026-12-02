@@ -13,7 +13,7 @@ Read on main `716f5687`, nothing run. The observer service as started by the `ob
 | Piece | What the code does | Where |
 |---|---|---|
 | Coach note to the AI | `SignalOnly.post_intervention` returns False: no intervention leaves the service. Nothing in `synapse/workers` or `synapse/callstate` reads an intervention or a coach note | `synapse/control/__main__.py`, `service.py` |
-| Scores to Langfuse | `NoTextSink` keeps each score in a list in memory. No code calls a Langfuse score API ("Task 4 adds the queue that sends them", not built) | `service.py`, `scores.py` |
+| Scores to Langfuse | The observer sends no scores. Each signal it posts to call-state is forwarded as a categorical `observer.sentiment` / `observer.quality` / `observer.guard_risk` score on the call's trace, using call-state's Langfuse key (none on the observer). Off when tracing is off or relayed | `callstate/scores.py`, `callstate/signals.py` |
 | Observer spans | `trace.get_tracer("synapse.observer")` with no tracer provider set: `otel.setup` sets none, and `make_provider` is not called here. The spans go nowhere | `__main__.py`, `synapse/otel.py` |
 | Model access | The `observer` service in `deploy/compose.yaml` passes no model login; `roles.observer` uses the `anthropic-login` provider | `deploy/compose.yaml`, `deploy/providers.toml` |
 | What does show | `post_signal` stores the mood value (no text) on call-state. While the call is live, `/alerts` lists it as "Needs attention" / "See the call for details" | `callstate/signals.py`, `staff_monitor.py`, `features/alerts/messages.ts` |

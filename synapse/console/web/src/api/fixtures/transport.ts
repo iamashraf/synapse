@@ -140,6 +140,27 @@ const routes: readonly Route[] = [
       { seq: 3, at: '2026-11-22T10:00:31Z', first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12] },
     ] },
   }), 'calls.watch'),
+  route('GET', '/api/calls/{id}/explain', ({ params, empty }) => {
+    const pin = { agent: 'front_door', version: 'v007', sha256: '3f'.repeat(32), flow: 'lost_card_line@3' };
+    const turn = (seq: number, at: string, rest: object) => ({ seq, at, prompt: pin, steps: [], decisions: [], grounding: null, timing: null, ...rest });
+    return {
+      status: 200,
+      body: { call_id: params['id'], decisions: 'ok', memory: { facts: 2, open_items: 0 },
+        cost: { roles: [{ role: 'voice', requests: 4, input: 3200, cache_read: 2400, cache_creation: 0, output: 210, cost_usd: 0.0041, priced: true, calls: 1 }], total_usd: 0.0041, unpriced: false },
+        turns: empty ? [] : [
+          turn(1, '2026-11-22T10:00:08Z', {
+            decisions: [{ at: '2026-11-22T10:00:07Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }],
+            timing: { seq: 1, at: '2026-11-22T10:00:08Z', first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
+          }),
+          turn(3, '2026-11-22T10:00:31Z', {
+            prompt: { ...pin, agent: 'lost_card' },
+            steps: [{ step: 'lost_card', event: 'handoff', at: '2026-11-22T10:00:20Z' }],
+            decisions: [{ at: '2026-11-22T10:00:20Z', action: 'handoff', outcome: 'allowed', reason: null, rules: [], step: 'lost_card', policy_sha256: null }],
+            grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }] },
+          }),
+        ] },
+    };
+  }, 'calls.watch'),
   route('GET', '/api/audit', ({ empty, scenario }) => {
     const items = empty ? [] : [
       { ts: '2026-11-22T10:01:05.000000Z', actor: 'callstate', action: 'voice_verify', resource: 'call:~a1b2c3', outcome: 'refused', reason: null },

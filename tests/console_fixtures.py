@@ -122,7 +122,7 @@ class FakeCallState:
         self.gap_before = 0
         self.requests, self.traceparents = [], []
         self.verified, self.lines_map = True, {}
-        self.actions, self.call_refusals_map, self.refusal_rows = {}, {}, {"items": []}
+        self.actions, self.call_refusals_map, self.refusal_rows, self.explain_map = {}, {}, {"items": []}, {}
         self.usage = {"running": {}, "items": []}
         self.monitor_data = {"server_time": "2026-11-14T09:30:00Z", "members": [], "queues": [], "waiting": [], "alerts": [], "truncated": False}
 
@@ -196,6 +196,10 @@ class FakeCallState:
     async def call_refusals(self, id):
         self._go(("refusals", id))
         return self.call_refusals_map.get(id) if id in self.calls else None
+
+    async def call_explain(self, id):
+        self._go(("explain", id))
+        return self.explain_map.get(id, {"items": [], "truncated": False}) if id in self.calls else None
 
     async def refusals(self, limit):
         self._go(("refusals_all", limit))

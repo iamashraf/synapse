@@ -41,6 +41,15 @@ describe('call cost slot', () => {
     expect(none.some((r) => r.url.includes('/refusals'))).toBe(false);
   });
 
+  it('shows the explain panel and asks for it only with calls.watch', async () => {
+    const seen = await open('supervisor');
+    expect(await screen.findByRole('table', { name: 'Turns to explain' })).toBeTruthy();
+    expect(seen.some((r) => r.url.includes('/explain'))).toBe(true);
+    const none = await open('admin');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(none.some((r) => r.url.includes('/explain'))).toBe(false);
+  });
+
   it('shows the turns panel and asks for turns only with calls.watch', async () => {
     const seen = await open('supervisor');
     expect(await screen.findByRole('table', { name: 'Turn timings' })).toBeTruthy();

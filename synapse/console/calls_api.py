@@ -310,12 +310,48 @@ def _turns(call_id: str, row: dict) -> dict:
     return CallTurns.model_validate({"call_id": call_id, "items": row.get("turns") or []}).model_dump()
 
 
-def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
+class Watcher:
+    """calls.watch reads of one call from call-state, shared by every router that serves one (this module, explain_api), so
+    a call's first view in a console session writes one audit row whichever panel asked first (ADR 0094)."""
+
+    def __init__(self, calls: CallsConfig, hub: events.EventHub):
+        self.client, self.hub = calls.client, hub
+        # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
+        # safe direction), move them to a shared store when the console runs more than one process
+        self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+
+    async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
+        """`fetch(call_id)` from call-state, cut by `shape` to its response model. One audit row for the first view of a
+        call in a console session; the page's later polls are not audited again."""
+        hub, client, seen = self.hub, self.client, self.seen
+        if not CALL_ID.fullmatch(call_id):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if hub.cause or client is None:
+            raise _down(request, who, call_id, hub.cause or "missing", action="calls.watch")
+        try:
+            with _trace(request):
+                row = await fetch(call_id)
+            if row is None:
+                raise ApiError(404, "not_found", "Nothing was found here.")
+            out = shape(call_id, row)
+        except (CallStateDown, ValidationError, TypeError, KeyError) as e:
+            log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
+            raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
+        key = (hashlib.sha256(who.sid.encode()).hexdigest(), call_id)  # the session's hash, as the session store keeps it; never in the row
+        if key in seen:
+            seen.move_to_end(key)
+            return out
+        audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "success", "ok", call_id=call_id)  # who viewed; a failed write is a 503 and nothing is returned
+        seen[key] = None  # only after the write: a failed write leaves the next view to be audited
+        if len(seen) > SEEN_MAX:
+            seen.popitem(last=False)
+        return out
+
+
+def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
-    # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
-    # safe direction), move them to a shared store when the console runs more than one process
-    seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+    _watched = watcher.read
 
     @r.get("/calls", response_model=CallList)
     async def list_calls(request: Request, state: Literal["live", "ended", "all"] = "live",
@@ -357,32 +393,6 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e)) from None
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
-        return out
-
-    async def _watched(call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
-        """A calls.watch read of one call from call-state, cut by `shape` to its response model. One audit row for the first
-        view of a call in a console session; the page's later polls are not audited again (ADR 0094)."""
-        if not CALL_ID.fullmatch(call_id):
-            raise ApiError(404, "not_found", "Nothing was found here.")
-        if hub.cause or client is None:
-            raise _down(request, who, call_id, hub.cause or "missing", action="calls.watch")
-        try:
-            with _trace(request):
-                row = await fetch(call_id)
-            if row is None:
-                raise ApiError(404, "not_found", "Nothing was found here.")
-            out = shape(call_id, row)
-        except (CallStateDown, ValidationError, TypeError, KeyError) as e:
-            log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
-        key = (hashlib.sha256(who.sid.encode()).hexdigest(), call_id)  # the session's hash, as the session store keeps it; never in the row
-        if key in seen:
-            seen.move_to_end(key)
-            return out
-        audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "success", "ok", call_id=call_id)  # who viewed; a failed write is a 503 and nothing is returned
-        seen[key] = None  # only after the write: a failed write leaves the next view to be audited
-        if len(seen) > SEEN_MAX:
-            seen.popitem(last=False)
         return out
 
     @r.get("/calls/{call_id}/actions", response_model=CallActions)

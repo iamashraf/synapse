@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { apiQuery, arrayOf, field, nullable, num, object, str, type Endpoint } from '@/api';
 
 const secondsList = arrayOf(num);
-const turn = object({
+/** Also the timing of an Explain turn (explainQueries). */
+export const turnTiming = object({
   seq: num,
   at: nullable(str),
   firstAudioS: field('first_audio_s', nullable(num)),
@@ -10,7 +11,7 @@ const turn = object({
   llmTtftS: field('llm_ttft_s', secondsList),
   ttsTtfbS: field('tts_ttfb_s', secondsList),
 });
-const callTurns = object({ callId: field('call_id', str), items: arrayOf(turn) });
+const callTurns = object({ callId: field('call_id', str), items: arrayOf(turnTiming) });
 export type CallTurns = ReturnType<typeof callTurns>;
 export type TurnTiming = CallTurns['items'][number];
 

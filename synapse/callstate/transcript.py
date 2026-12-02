@@ -77,6 +77,11 @@ def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
     return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]
 
 
+def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
+    """Each grounded agent line's retrieval evidence, oldest first: its seq, status, gate score and cited sources, masked again."""
+    return [{"seq": l["seq"], **mask_grounding(l["grounding"], secrets)} for l in lines if l.get("grounding")]
+
+
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")
 
 

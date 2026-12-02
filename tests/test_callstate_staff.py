@@ -30,13 +30,15 @@ def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
 
 
 def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None, call_actions="stub", call_owner=None,
-          call_refusals="stub", refusals="stub"):
+          call_refusals="stub", refusals="stub", call_explain="stub"):
     if call_actions == "stub":
         call_actions = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
     if call_refusals == "stub":
         call_refusals = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "otp_verify", "outcome": "refused"}], "truncated": False}
     if refusals == "stub":
         refusals = lambda n: {"items": [{"at": "2026-11-06T00:00:00Z", "call_ref": "0123ab", "action": "handoff", "outcome": "refused"}][:n]}
+    if call_explain == "stub":
+        call_explain = lambda cid: {"items": [{"at": "2026-11-06T00:00:00Z", "action": "otp_verify", "outcome": "refused", "reason": "code wrong"}], "truncated": False}
     audits = []
     if token is not None:
         f = tmp_path / "staff"
@@ -59,13 +61,13 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None,
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
               flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
               gate=None, check_caller=None, call_actions=call_actions, call_owner=call_owner,
-              call_refusals=call_refusals, refusals=refusals)
+              call_refusals=call_refusals, refusals=refusals, call_explain=call_explain)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
 
 
-ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions", "/staff/calls/c1/refusals", "/staff/refusals", "/staff/prompts/usage"]
+ROUTES = ["/staff/calls", "/staff/calls/c1", "/staff/calls/c1/actions", "/staff/calls/c1/refusals", "/staff/calls/c1/explain", "/staff/refusals", "/staff/prompts/usage"]
 CALLS = lambda: [mkcall("c1"), mkcall("c2", ended=True, n=10), mkcall("c3", ended=True, n=20), mkcall("c-menu", n=5, trace_id=None)]
 
 
@@ -126,6 +128,27 @@ def test_call_refusals_route_shape(tmp_path, monkeypatch):
     r = c.get("/staff/refusals?limit=1")
     assert r.status_code == 200 and r.json()["items"][0]["call_ref"] == "0123ab"
     assert audits == []
+
+
+def test_call_explain_route(tmp_path, monkeypatch):
+    seen = []
+    c, audits = build(tmp_path, CALLS(), monkeypatch=monkeypatch,
+                      call_explain=lambda cid: seen.append(cid) or {"items": [], "truncated": False})
+    c.headers["X-Staff-Token"] = STAFF
+    assert c.get("/staff/calls/c1/explain").json() == {"items": [], "truncated": False} and seen == ["c1"]
+    assert c.get("/staff/calls/nope/explain").status_code == 404 and seen == ["c1"]
+    c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_explain=None)
+    assert c.get("/staff/calls/c1/explain", headers={"X-Staff-Token": STAFF}).status_code == 503
+    assert audits == []
+
+
+def test_detail_serves_the_grounding_of_agent_lines_masked(tmp_path, monkeypatch):
+    call = mkcall("c1")
+    call["transcript"][1]["grounding"] = {"status": "refused_below_floor", "gate_score": 0.2,
+                                          "sources": [{"passage_id": "p", "document": f"doc {PIN}", "heading_path": "h"}]}
+    c, _ = ok(tmp_path, monkeypatch, calls=[call])
+    g = c.get("/staff/calls/c1").json()["grounding"]
+    assert [x["seq"] for x in g] == [1] and g[0]["status"] == "refused_below_floor" and PIN not in str(g)
 
 
 def test_refusals_limit_default_and_bounds(tmp_path, monkeypatch):

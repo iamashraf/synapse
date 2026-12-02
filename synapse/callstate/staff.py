@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
-from synapse.callstate.transcript import turns, view
+from synapse.callstate.transcript import groundings, turns, view
 from synapse.sqlsafe import ident
 
 PATH_LAST = 50
@@ -92,6 +92,13 @@ def router(ctx: Ctx) -> APIRouter:
             raise HTTPException(503, "not available")
         return ctx.call_refusals(call_id)
 
+    @r.get("/staff/calls/{call_id}/explain")
+    def call_explain(call_id: str):
+        ctx.fresh(call_id)  # 404 for an unknown call
+        if ctx.call_explain is None:
+            raise HTTPException(503, "not available")
+        return ctx.call_explain(call_id)
+
     @r.get("/staff/refusals")
     def refusals(limit: int = Query(100, ge=1, le=500)):
         if ctx.refusals is None:
@@ -111,6 +118,7 @@ def router(ctx: Ctx) -> APIRouter:
         secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), auth.token) if t]
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "turns": turns(call.get("transcript") or []),  # per-turn timings, numbers only
+                "grounding": groundings(call.get("transcript") or [], secrets),  # per agent line: what retrieval backed it, masked
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
                 "memory": memory_counts(call["record"]),

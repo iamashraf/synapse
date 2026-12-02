@@ -1,0 +1,124 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setTransport } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { renderWithProviders } from '@/test/helpers';
+import { ExplainPanel } from './ExplainPanel';
+
+const ID = 'a'.repeat(32);
+const pin = { agent: 'lost_card', version: 'v007', sha256: 'ab'.repeat(32), flow: 'lost_card_line@3' };
+const timing = { seq: 3, at: '2026-12-01T10:00:20Z', first_audio_s: 1.2, stt_s: [0.3], llm_ttft_s: [0.8, 0.4], tts_ttfb_s: [] };
+const body = (rest: object = {}) => ({
+  call_id: ID,
+  decisions: 'ok',
+  memory: { facts: 2, open_items: 1 },
+  cost: { roles: [], total_usd: 0.004, unpriced: false },
+  turns: [
+    { seq: 1, at: '2026-12-01T10:00:05Z', prompt: null, steps: [], grounding: null, timing: null,
+      decisions: [{ at: '2026-12-01T10:00:05Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }] },
+    { seq: 3, at: '2026-12-01T10:00:20Z', prompt: pin, timing,
+      steps: [{ step: 'lost_card', event: 'handoff', at: '2026-12-01T10:00:12Z' }],
+      decisions: [{ at: '2026-12-01T10:00:15Z', action: 'guard_flag', outcome: 'allowed', reason: 'guard lock engaged', rules: ['prompt_injection'], step: null, policy_sha256: 'c'.repeat(64) }],
+      grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }] } },
+    { seq: null, at: null, prompt: pin, steps: [], grounding: null, timing: null,
+      decisions: [{ at: '2026-12-01T10:00:30Z', action: 'freeze_card', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null }] },
+  ],
+  ...rest,
+});
+const answer = (b: unknown, status = 200) => { setTransport(() => Promise.resolve(new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } }))); };
+
+function row(seq: string): HTMLElement {
+  const found = screen.getAllByTestId('call-explain-row').find((r) => r.dataset['seq'] === seq);
+  if (!found) throw new Error(`no row ${seq}`);
+  return found;
+}
+
+beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('supervisor'); });
+
+describe('explain panel', () => {
+  it('lists each reply with its prompt and a count of checks, plus what came after the last reply', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getAllByTestId('call-explain-row').map((r) => r.dataset['seq'])).toEqual(['1', '3', 'after']);
+    expect(within(row('1')).getByText('Not recorded')).toBeTruthy();
+    expect(within(row('1')).getByText('1 check or action, 1 refused')).toBeTruthy();
+    expect(within(row('3')).getByText('Lost card v7')).toBeTruthy(); // plain words, no zero-padded version
+    expect(within(row('after')).getByText('After the last reply')).toBeTruthy();
+  });
+
+  it('opens the drawer for one reply with every section, and gives focus back on Escape', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    const why = within(row('3')).getByRole('button', { name: /^Why the AI replied as it did at / });
+    why.focus();
+    fireEvent.click(why);
+    const dialog = await screen.findByRole('dialog');
+    const section = (name: string) => within(dialog).getByRole('region', { name });
+    expect(within(section('Prompt in use')).getByText('Lost card v7')).toBeTruthy();
+    expect(within(section('Prompt in use')).getByText('Flow lost_card_line@3')).toBeTruthy();
+    expect(within(section('Flow steps')).getByText('Moved to Lost card (Handoff)')).toBeTruthy();
+    const decision = within(section('Checks and actions')).getByTestId('explain-decision');
+    expect(decision.dataset['action']).toBe('guard_flag');
+    expect(within(decision).getByText('Message flagged, call locked')).toBeTruthy();
+    expect(within(decision).getByText('Allowed')).toBeTruthy();
+    expect(within(decision).getByText('Reason: Guard lock engaged', { exact: false })).toBeTruthy();
+    expect(within(decision).getByText('Guard rules: Prompt injection', { exact: false })).toBeTruthy();
+    expect(within(section('Knowledge used')).getByText('Answered from the knowledge base, gate score 0.82')).toBeTruthy();
+    expect(within(section('Knowledge used')).getByText('Card help')).toBeTruthy();
+    expect(within(section('Timings')).getByText('0.80 + 0.40 s')).toBeTruthy();
+    expect(within(section('Timings')).getByText('-')).toBeTruthy(); // nothing measured is a dash, never 0
+    expect(within(section('For the whole call')).getByText('Memory gave 2 facts and 1 open item.')).toBeTruthy();
+    expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost $0.00400 across all roles. Cost per reply is not recorded yet.');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    expect(document.activeElement).toBe(why);
+  });
+
+  it('says "Not recorded" for an empty section, never an empty box or a zero', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('1')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    for (const name of ['Prompt in use', 'Flow steps', 'Knowledge used', 'Timings']) {
+      expect(within(within(dialog).getByRole('region', { name })).getByText('Not recorded for this reply')).toBeTruthy();
+    }
+    expect(within(dialog).getByText('Reason: Code wrong', { exact: false })).toBeTruthy();
+    expect(within(dialog).getByText('Refused')).toBeTruthy();
+  });
+
+  it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
+    answer(body({ decisions: 'unavailable', cost: null, memory: null }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    expect(await screen.findByText('Checks and actions are missing')).toBeTruthy();
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost is not available right now.');
+    expect(within(dialog).getByText('Memory gave nothing to this call.')).toBeTruthy();
+    expect(within(within(dialog).getByRole('region', { name: 'Checks and actions' })).queryByTestId('explain-decision')).toBeNull();
+  });
+
+  it('has loading, empty, error and forbidden states', async () => {
+    answer(body({ turns: [] }));
+    const first = renderWithProviders(<ExplainPanel callId={ID} />);
+    expect(screen.getByRole('status', { name: 'Loading what the AI did' })).toBeTruthy();
+    expect(await screen.findByTestId('call-explain-empty')).toBeTruthy();
+    first.unmount();
+    answer({ error: { code: 'dependency_down', message: 'x' } }, 503);
+    const second = renderWithProviders(<ExplainPanel callId={'b'.repeat(32)} />);
+    expect(await screen.findByTestId('call-explain-error', undefined, { timeout: 4000 })).toBeTruthy();
+    second.unmount();
+    answer({ error: { code: 'forbidden', message: 'x' } }, 403);
+    renderWithProviders(<ExplainPanel callId={'c'.repeat(32)} />);
+    expect(await screen.findByText('Explanations are visible to supervisors.')).toBeTruthy();
+  });
+
+  it('renders the fixture answer', async () => {
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.getAllByTestId('call-explain-row')).toHaveLength(2);
+  });
+});

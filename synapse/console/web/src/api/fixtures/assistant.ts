@@ -182,7 +182,7 @@ export const assistantFixture = {
   blocks(): Outcome {
     const no = blocked();
     if (no !== null) return no;
-    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
+    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').sort((a, b) => a.name.localeCompare(b.name)).map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
     return ok({ items: [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows], next: null });
   },
   submit(kind: string, name: string, body: unknown): Outcome {

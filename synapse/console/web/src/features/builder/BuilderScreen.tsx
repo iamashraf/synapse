@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, SkeletonRows } from '@/ui';
+import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, SkeletonRows } from '@/ui';
 import { ChatPanel, jobOf } from './components/ChatPanel';
 import { ProposalCard } from './components/ProposalCard';
 import { messages as m } from './messages';
@@ -44,6 +44,7 @@ export default function BuilderScreen() {
     <>
       <PageHeader title={m.title}>{m.intro}</PageHeader>
       <Banner tone="ai" title={m.nothingActive} />
+      <p><Link to="/builder/flows">{m.flowsLink}</Link></p>
       {body}
     </>
   );

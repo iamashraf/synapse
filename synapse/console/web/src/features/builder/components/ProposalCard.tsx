@@ -4,6 +4,7 @@ import { Banner, Button, Link, Pill, UntrustedText, href, useToast } from '@/ui'
 import { DraftReview } from './DraftReview';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
+import '../builder.css';
 
 const CLIP = 200;
 const show = (value: unknown): string => {

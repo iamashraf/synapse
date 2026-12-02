@@ -106,6 +106,9 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
       {proposal.status === 'accepted' && !plain && (
         <p className="sm"><Link to={href('/workflows/:kind/:name', { kind: proposal.kind, name: proposal.name })}>{m.openInWorkflows}</Link> {m.openInWorkflowsNote}</p>
       )}
+      {!plain && proposal.kind === 'flow' && proposal.status !== 'invalid' && (
+        <p className="sm"><Link to={href('/builder/flows/:name', { name: proposal.name })}>{m.openInWorkspace}</Link></p>
+      )}
       {failure !== null && (
         <Banner tone="danger" title={failure.text}>{failure.ref !== undefined && m.ref(failure.ref)}</Banner>
       )}

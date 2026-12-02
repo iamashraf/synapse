@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
 import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, useParams, type Column, type MenuItem } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel } from './components/Panels';
@@ -25,6 +25,7 @@ export default function WorkflowDetailScreen() {
 function DetailBody({ kind, name }: { readonly kind: string; readonly name: string }) {
   const query = useBlock(kind, name);
   const me = useMe();
+  const can = useCan(); // the studio has this flow: the page loaded it
   const [picked, setPicked] = useState<string | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ readonly action: Action; readonly open: boolean; readonly n: number } | null>(null);
@@ -51,6 +52,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
     <>
       <PageHeader back={back} title={<span className="mono">{name}</span>} status={<><Pill tone="unverified" icon="layers">{messages.kindLabel(kind)}</Pill><EnvPills test={d.test?.version ?? null} live={d.live?.version ?? null} /></>}>
         {messages.intro}
+        {kind === 'flow' && can('studio.chat') && <> <Link to={href('/builder/flows/:name', { name })}>{messages.detail.editWithAssistant}</Link></>}
       </PageHeader>
       <div className="wf-stack">
         <LiveNote />

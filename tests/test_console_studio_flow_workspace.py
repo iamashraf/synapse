@@ -4,6 +4,7 @@ import copy
 import json
 from dataclasses import replace
 
+import httpx
 import pytest
 from flow_fixtures import doc_from, example_data
 
@@ -170,3 +171,23 @@ def test_a_live_version_graph_keeps_a_description_number(ws):
     assert env.send(a, "POST", "/api/studio/blocks/flow/lost_card_line/publish", headers={"If-Match": '"1"'}).status_code == 201
     v = a.get("/api/studio/blocks/flow/lost_card_line/versions/v001").json()
     assert v["graph"]["description"] == text and text not in str(v["body"])
+
+
+def test_a_check_is_quiet_reads_the_catalogue_once_and_has_its_own_rate_bucket(ws, monkeypatch):
+    env, _, a = ws
+    seen = []
+    real = httpx.AsyncClient.request
+
+    async def spy(self, method, url, **kw):
+        seen.append(str(url))
+        return await real(self, method, url, **kw)
+    monkeypatch.setattr(httpx.AsyncClient, "request", spy)
+    rows = len(env.audit.rows)
+    for _ in range(45):  # past the shared 30 a minute
+        assert env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH}).status_code == 200
+    assert len(env.audit.rows) == rows  # a read-only check writes nothing, as /api/flows/validate does
+    assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 1
+    assert put(env, a).status_code == 201  # Save is not starved
+    env.clock.t += 60
+    env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH})
+    assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2  # the copy is short-lived

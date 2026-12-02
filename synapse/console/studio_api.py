@@ -26,6 +26,7 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from . import masking, stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .errors import ApiError
+from .throttle import RateLimit
 from .flows_api import catalogue as flow_palette, check_graph
 
 log = logging.getLogger("synapse.console")
@@ -184,6 +185,8 @@ STUDIO_ERRORS = {  # studio status -> (console status, code, fixed message)
     429: (429, "rate_limited", "Too many requests. Try again later."),
 }
 ISSUES_MAX = 50
+CHECK_CATALOGUE_TTL = 10.0  # seconds
+CHECKS_PER_MINUTE = 240  # a debounced check runs about once a second while typing
 
 
 def lc_mask(v: Any, key: str | None = None) -> Any:
@@ -285,11 +288,12 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(413, "body_too_large", "The request body is too large.")
         return raw
 
-    async def forward(request: Request, who: Subject, method: str, tail: str, verb: str, raw: bytes | None, plain: bool = False):
+    async def forward(request: Request, who: Subject, method: str, tail: str, verb: str, raw: bytes | None, plain: bool = False, quiet: bool = False):
         """One audited call to the studio at LC_BASE + tail: (status, masked json, etag or None). A step-up grant is bound to
         the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
         ctx = request.app.state.ctx
-        audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+        if not quiet:
+            audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
         headers = {}
@@ -311,7 +315,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
-            ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+            if not quiet:
+                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:  # best effort: the studio has already acted
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -368,20 +373,31 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
         return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
 
-    async def studio_catalogue(request: Request, who: Subject) -> Catalogue:
-        _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None)
-        return Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"])) for t in c["tools"]),
-                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
-                         agents=frozenset(c["agents"]))
+    cached: list = [0.0, None]  # [expires at, Catalogue]: the check path's copy, short-lived so a promoted tool shows within seconds
+
+    async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> Catalogue:
+        if quiet and cached[1] is not None and clock() < cached[0]:
+            return cached[1]
+        _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, quiet=quiet)
+        cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"])) for t in c["tools"]),
+                        line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
+                        agents=frozenset(c["agents"]))
+        if quiet:
+            cached[:] = [clock() + CHECK_CATALOGUE_TTL, cat]
+        return cat
 
     @r.get("/flow-catalogue")  # B2b: the /api/catalogue shape, from the studio's active set
     async def flow_catalogue(request: Request, who: Subject = Depends(require("studio.read"))):
         return flow_palette(PROMPTS_ROOT, await studio_catalogue(request, who))
 
-    @r.post("/flow-check")  # B2b: the /api/flows/validate shape, against the studio's catalogue
-    async def flow_check(request: Request, who: Subject = Depends(require("studio.build"))):
+    # B2b: the /api/flows/validate shape, against the studio's catalogue. Read-only and debounced per edit: like validate it writes
+    # no audit row, and it has its own bucket so a run of checks never starves Save or the chat.
+    check_limit = (RateLimit(clock, limit=CHECKS_PER_MINUTE), "Too many checks. Try again in a minute.")
+
+    @r.post("/flow-check")
+    async def flow_check(request: Request, who: Subject = Depends(require("studio.build", own=check_limit))):
         graph = await graph_body(request)
-        _, issues, coverage = check_graph(graph, await studio_catalogue(request, who))
+        _, issues, coverage = check_graph(graph, await studio_catalogue(request, who, quiet=True))
         return {"ok": not issues, "issues": issues, "coverage": coverage}
 
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):

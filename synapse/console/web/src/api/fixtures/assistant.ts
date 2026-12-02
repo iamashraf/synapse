@@ -1,3 +1,5 @@
+import type { FlowGraph } from '../types';
+
 /** Fake builder assistant, in wire shape (snake_case). In memory: reloading the page or calling resetAssistantFixture starts clean. */
 interface Message { readonly id: number; readonly role: 'admin' | 'assistant' | 'tool'; readonly text: string; readonly attachments?: readonly string[]; readonly code?: string | null; readonly ok?: boolean }
 interface Proposal {
@@ -59,10 +61,23 @@ export const fixtureChatStatus = (): string | null => session?.status ?? null;
 const HEARD = 'Add a step to check the balance.';
 let heard: string | null = HEARD;
 let failAccept: string | null = null;
-interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null }
+interface Draft { kind: string; name: string; rev: number; body: unknown; updated_by: string; updated_at: string; validation: { ok: boolean; issues: unknown[] } | null; active_version: string | null; waiting_version: string | null; graph?: FlowGraph }
 const drafts = new Map<string, Draft>();
 /** The next accept of this proposal id answers 412, as a stale save does. */
 export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
+const stamp = { updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null };
+/** A step a saved proposal, or another writer, adds to a flow draft that has a graph. */
+const withStep = (graph: FlowGraph): FlowGraph => ({ ...graph, nodes: [...graph.nodes, { id: `step_${String(graph.nodes.length)}`, type: 'end' }] });
+/** A studio flow draft with a canvas graph, as the workspace opens it. */
+export function seedFixtureFlowDraft(name: string, graph: FlowGraph, rev: number): void {
+  drafts.set(`flow/${name}`, { kind: 'flow', name, rev, body: {}, graph, ...stamp });
+}
+/** Another writer saves the draft: a new revision with one more step. */
+export function bumpFixtureFlowDraft(name: string): void {
+  const d = drafts.get(`flow/${name}`);
+  if (d?.graph !== undefined) drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph: withStep(d.graph) });
+}
+export const fixtureFlowDraftRev = (name: string): number | undefined => drafts.get(`flow/${name}`)?.rev;
 export const setFixtureHeard = (value: string | null): void => { heard = value; };
 
 export const assistantFixture = {
@@ -137,8 +152,9 @@ export const assistantFixture = {
     found.status = 'accepted';
     const saved = (found.base_rev ?? 0) + 1;
     const changes = (found.diff as { changes?: { path?: string; after?: unknown; removed?: boolean }[] }).changes ?? [];
+    const before = drafts.get(`${found.kind}/${found.name}`)?.graph;
     drafts.set(`${found.kind}/${found.name}`, {
-      kind: found.kind, name: found.name, rev: saved, updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null,
+      kind: found.kind, name: found.name, rev: saved, ...stamp, ...(before === undefined ? {} : { graph: withStep(before) }),
       body: Object.fromEntries(changes.filter((c) => c.removed !== true).map((c) => [c.path ?? '?', c.after ?? null])),
     });
     return ok({ kind: found.kind, name: found.name, rev: saved });
@@ -147,7 +163,27 @@ export const assistantFixture = {
     const no = blocked();
     if (no !== null) return no;
     const d = drafts.get(`${kind}/${name}`);
-    return d === undefined ? fail(404, 'not_found', 'Nothing was found here.') : ok(d);
+    if (d === undefined) return fail(404, 'not_found', 'Nothing was found here.');
+    return ok(kind === 'flow' ? { ...d, graph: d.graph ?? null } : d);
+  },
+  /** PUT /api/studio/drafts/flow/{name}: a hand save, from the canvas graph, with If-Match: rev. */
+  save(name: string, body: unknown, ifMatch: string | undefined): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const d = drafts.get(`flow/${name}`);
+    if (d === undefined) return fail(428, 'precondition_required', 'There is no draft to save over.');
+    const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
+    if (graph === undefined) return fail(422, 'invalid_request', 'The request has the wrong shape.');
+    if (ifMatch?.replaceAll('"', '') !== String(d.rev)) return fail(412, 'stale', 'The draft changed.');
+    drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph });
+    return ok({ kind: 'flow', name, rev: d.rev + 1 });
+  },
+  /** GET /api/studio/blocks: the flow drafts, and a block of another kind the picker must leave out. */
+  blocks(): Outcome {
+    const no = blocked();
+    if (no !== null) return no;
+    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
+    return ok({ items: [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows], next: null });
   },
   submit(kind: string, name: string, body: unknown): Outcome {
     const no = blocked();

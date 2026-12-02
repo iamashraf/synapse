@@ -1,4 +1,5 @@
 /** Validators for the builder assistant routes (branch track-builder-chat, synapse/studio/api/assistant.py). */
+import { parseFlowGraph } from './schemas';
 import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str, type Parser } from './validate';
 
 export const parseChatSession = object({ id: str, status: str, turns: num, tokens: num });
@@ -12,6 +13,21 @@ export const parseDraft = object({
   validation: nullable(object({ ok: bool, issues: arrayOf(object({ code: str, path: str, message: str })) })),
   activeVersion: field('active_version', nullable(str)),
   waitingVersion: field('waiting_version', nullable(str)),
+  /** A flow draft also as a canvas graph; null when the saved body does not load as a flow, absent for other kinds. */
+  graph: optional(nullable(parseFlowGraph)),
+});
+
+/** The studio draft a hand save wrote: only its new revision is read. */
+export const parseDraftSaved = object({ rev: num });
+
+/** One page of the studio's blocks of every kind (the workspace keeps the flows). */
+export const parseBlocks = object({
+  items: arrayOf(object({
+    kind: str, name: str, draftRev: field('draft_rev', nullable(num)),
+    latest: nullable(object({ version: str, state: str })),
+    live: nullable(object({ version: str })),
+  })),
+  next: nullable(str),
 });
 
 export const parseSubmitResult = object({ kind: str, name: str, version: str, state: str });

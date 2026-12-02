@@ -4,7 +4,7 @@ import {
   parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
-  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseSubmitResult,
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseTranscript, parseDraft, parseDraftSaved, parseBlocks, parseSubmitResult,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, CoachCode, CorrectBody, DecideBody, HandBackBody, PageBody, SayBody, TransferBody, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
@@ -78,6 +78,16 @@ export const endpoints = {
   assistantDraftSubmit: endpoint<'/api/studio/drafts/{kind}/{name}/submit', ReturnType<typeof parseSubmitResult>, { readonly expected_rev: number }>(
     'assistantDraftSubmit', 'POST', '/api/studio/drafts/{kind}/{name}/submit', parseSubmitResult,
   ),
+  // The combined builder and flow workspace (a studio flow draft as a graph, saved with If-Match: rev).
+  studioDraftSave: endpoint<'/api/studio/drafts/flow/{name}', ReturnType<typeof parseDraftSaved>, { readonly graph: FlowGraph }>(
+    'studioDraftSave', 'PUT', '/api/studio/drafts/flow/{name}', parseDraftSaved,
+  ),
+  studioFlowCatalogue: endpoint('studioFlowCatalogue', 'GET', '/api/studio/flow-catalogue', parseCatalogue),
+  studioFlowCheck: endpoint<'/api/studio/flow-check', ReturnType<typeof parseValidation>, { readonly graph: FlowGraph }>(
+    'studioFlowCheck', 'POST', '/api/studio/flow-check', parseValidation,
+  ),
+  // The first 100 blocks only: the picker filters them to flows and has no cursor.
+  studioBlocks: endpoint('studioBlocks', 'GET', '/api/studio/blocks', parseBlocks, 'limit=100'),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
   assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/studio/chat/sessions/{s}', parseChatSession),
   assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
@@ -226,4 +236,8 @@ export const assistantRoutes: readonly Route[] = [
   contractRoute('POST', '/api/studio/chat/transcribe'),
   contractRoute('GET', '/api/studio/drafts/{kind}/{name}'),
   contractRoute('POST', '/api/studio/drafts/{kind}/{name}/submit'),
+  contractRoute('PUT', '/api/studio/drafts/flow/{name}'),
+  contractRoute('GET', '/api/studio/flow-catalogue'),
+  contractRoute('POST', '/api/studio/flow-check'),
+  contractRoute('GET', '/api/studio/blocks'),
 ];

@@ -18,19 +18,41 @@ interface Props {
   readonly escapeScope: RefObject<HTMLElement | null>;
 }
 
-/** The chat of one flow: it starts on a click (the studio allows three open chats), and ends when the screen closes. */
+/** The chat this tab has open (the studio allows three): a reload cannot end it, so the next load closes it. */
+export const OPEN_CHAT_KEY = 'synapse.workspace.openChat';
+const remember = (id: string | null) => {
+  try { if (id === null) window.sessionStorage.removeItem(OPEN_CHAT_KEY); else window.sessionStorage.setItem(OPEN_CHAT_KEY, id); } catch { /* storage may be blocked: the studio expires an idle chat after 8 hours */ }
+};
+/** Best effort: a failed end still leaves, as the studio expires an idle chat after 8 hours. */
+const end = (id: string, keepalive = false) => { void request(endpoints.assistantSessionEnd, { params: { s: id }, keepalive }).catch(() => undefined); };
+
+/** The chat of one flow: it starts on a click, and ends when the screen closes, the page is hidden, or the next load finds it left over. */
 export function WorkspaceChat(props: Props) {
   const me = useMe();
   const start = useStartChat();
   const [sid, setSid] = useState<string | null>(null);
   const [down, setDown] = useState<'down' | 'unconfigured' | null>(null);
   const open = useRef<string | null>(null);
-  useEffect(() => { open.current = sid; }, [sid]);
-  // a failed end still leaves: the studio expires an idle chat after 8 hours
-  useEffect(() => () => { if (open.current !== null) void request(endpoints.assistantSessionEnd, { params: { s: open.current } }).catch(() => undefined); }, []);
+  const gone = useRef(false);
+  useEffect(() => { open.current = sid; if (sid !== null) remember(sid); }, [sid]);
+  useEffect(() => {
+    gone.current = false;
+    try { const stale = window.sessionStorage.getItem(OPEN_CHAT_KEY); if (stale !== null) { remember(null); end(stale); } } catch { /* see remember */ }
+    const hide = () => { if (open.current !== null) end(open.current, true); };
+    window.addEventListener('pagehide', hide);
+    return () => {
+      window.removeEventListener('pagehide', hide);
+      gone.current = true;
+      if (open.current !== null) { end(open.current); remember(null); }
+    };
+  }, []);
   const begin = () => {
     setDown(null);
-    start.mutate(undefined, { onSuccess: (s) => { setSid(s.id); }, onError: (e) => { if (isDown(e)) setDown(isUnconfigured(e) ? 'unconfigured' : 'down'); } });
+    // mutate's own callbacks never run after unmount, so a start still in flight is read from the promise
+    start.mutateAsync().then(
+      (s) => { if (gone.current) end(s.id); else setSid(s.id); },
+      (e: unknown) => { if (!gone.current && isDown(e)) setDown(isUnconfigured(e) ? 'unconfigured' : 'down'); },
+    );
   };
 
   if (start.isError && isApiError(start.error) && start.error.forbidden) {

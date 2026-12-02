@@ -1,12 +1,13 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setTransport } from '@/api';
-import { breakFixtureFlowDraft, bumpFixtureFlowDraft, fixtureFlowDraftRev, removeFixtureFlowDraft, resetAssistantFixture, seedFixtureFlowDraft, seedFixtureFlowLive, setFixtureHeard } from '@/api/fixtures/assistant';
+import { endpoints, request, setTransport } from '@/api';
+import { breakFixtureFlowDraft, bumpFixtureFlowDraft, fixtureChatStatus, fixtureFlowDraftRev, removeFixtureFlowDraft, resetAssistantFixture, seedFixtureFlowDraft, seedFixtureFlowLive, setFixtureHeard } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureGraph } from '@/api/fixtures/data';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp, testQueryClient } from '@/test/helpers';
+import { OPEN_CHAT_KEY } from './WorkspaceChat';
 import type * as MicModule from '../voice/mic';
 import type { MicEvents } from '../voice/mic';
 
@@ -225,6 +226,32 @@ describe('the flow workspace', () => {
     expect(heads).toHaveLength(1);
     expect(heads[0]?.['If-None-Match']).toBe('*');
     expect(heads[0]?.['If-Match']).toBeUndefined();
+  });
+
+  it('ends a chat whose start was still in flight when the screen closed', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    setTransport(async (req) => { if (req.method === 'POST' && req.url === '/api/studio/chat/sessions') await gate; return fixtureTransport(req); });
+    const view = renderApp(`/builder/flows/${NAME}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+    view.unmount();
+    release();
+    await waitFor(() => { expect(fixtureChatStatus()).toBe('closed'); });
+  });
+
+  it('ends the open chat when the page is hidden, and closes one a reload left behind', { timeout: 15000 }, async () => {
+    await open();
+    await startChat();
+    await screen.findByPlaceholderText('Describe a change');
+    window.dispatchEvent(new Event('pagehide'));
+    await waitFor(() => { expect(fixtureChatStatus()).toBe('closed'); });
+    cleanup(); // the reload
+    resetAssistantFixture();
+    seedFixtureFlowDraft(NAME, fixtureGraph(NAME), 3);
+    await request(endpoints.assistantSessionCreate);
+    window.sessionStorage.setItem(OPEN_CHAT_KEY, 's1'); // what the reload left behind
+    await open();
+    await waitFor(() => { expect(fixtureChatStatus()).toBe('closed'); });
   });
 
   it('is forbidden to a supervisor', async () => {

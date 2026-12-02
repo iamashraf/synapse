@@ -3,7 +3,7 @@ then is it released to speech. Spoken audio cannot be recalled, so this runs bef
 come through here."""
 import logging
 import re
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator, Callable
 from typing import Protocol
 
 from livekit.agents import FlushSentinel, llm
@@ -112,10 +112,12 @@ def _tool_call(checks: list[SentenceCheck]) -> list[str]:
 
 
 async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
-                       checks: list[SentenceCheck]) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+                       checks: list[SentenceCheck], on_filtered: Callable[[], None] | None = None
+                       ) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
-    through after the text held before them. A failing check drops the rest of the reply and speaks the apology once.
-    An error from upstream propagates. All state is local to this call: replies can overlap."""
+    through after the text held before them. A failing check drops the rest of the reply and speaks the apology once;
+    `on_filtered` is told (no argument: the failure's text never leaves). An error from upstream propagates. All state
+    is local to this call: replies can overlap."""
     buf = SentenceBuffer()
     it = upstream.__aiter__()
     try:
@@ -149,6 +151,8 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
         for out in _finish(checks):
             yield out
     except _CheckFailed:
+        if on_filtered is not None:
+            on_filtered()
         yield lines.FILTER_APOLOGY
     finally:
         if aclose := getattr(it, "aclose", None):

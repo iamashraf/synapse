@@ -45,7 +45,8 @@ class ChainAudit:
         self.chain = chain
 
     def write(self, actor, action, resource, outcome, call_id=None, reason=None) -> None:
-        self.chain.write(AuditEvent(kind="outcome", action=action, decision=_DECISION[outcome], rule_id="P-TOOL", reason=reason or "ok",
+        rule = "P-TURN" if action.startswith("turn.") else "P-TOOL"  # the worker's turn faults share this sink
+        self.chain.write(AuditEvent(kind="outcome", action=action, decision=_DECISION[outcome], rule_id=rule, reason=reason or "ok",
                                     subject=SubjectRef(), call_id=call_id, resource=resource))
 
 

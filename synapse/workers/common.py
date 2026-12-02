@@ -100,6 +100,7 @@ async def _trace_headers(request: httpx.Request) -> None:
 
 
 _SERVICE_ROUTE = re.compile(r"[a-z_]{1,32}")
+_MEMORY_KIND = re.compile(r"[a-z_]{1,20}")  # the memory service's entry kinds (summary, transcript, checkpoint) and "fact"
 
 
 class TurnEvidence:
@@ -129,6 +130,7 @@ class TurnEvidence:
         self.calls: dict[str, list[float]] = {}
         self.more = 0
         self.turn_ended_at: float | None = None
+        self.memory_ids: list[str] = []  # "<kind>:<id>" of the memory items fetched this turn: opaque ids, never their text
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
@@ -175,6 +177,13 @@ class TurnEvidence:
     def call(self, route: str, seconds: float) -> None:
         self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
 
+    def memory(self, kind: str | None, items: list[dict]) -> None:
+        """The ids of the memory items a fetch returned; an item without an id (an older memory service) is skipped.
+        Each kind has its own id space, so the kind goes with the id."""
+        kind = kind if _MEMORY_KIND.fullmatch(kind or "") else "other"
+        ids = [f"{kind}:{i}"[:80] for x in items if (i := x.get("id")) is not None]
+        self.memory_ids += ids[:self.MAX - len(self.memory_ids)]
+
     def turn_ended(self) -> None:
         """The caller's turn was accepted: the first audio of its answer is timed from here."""
         self.turn_ended_at = time.time()
@@ -186,7 +195,7 @@ class TurnEvidence:
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
                "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2], "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
-               "tool_s": self.tools, "call_s": self.calls}
+               "tool_s": self.tools, "call_s": self.calls, "memory_ids": self.memory_ids}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
         self.reset()
@@ -614,6 +623,7 @@ class MemoryClient:
         self.call_id = call_id
         self.on_fenced: Callable[[], None] | None = None  # set by the entrypoint: the token was replaced, leave
         self._sid = caller_sid  # reads the call-state client's current sid on each request: the memory service forwards it to call-state
+        self._evidence = evidence  # the ids of what a recall returns go on the turn's metrics line
         base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -638,12 +648,19 @@ class MemoryClient:
     async def recall(self, q):
         r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q}, headers=self._sid_header())
         r.raise_for_status()
-        return r.json()["entries"]
+        entries = r.json()["entries"]
+        if self._evidence is not None:
+            for e in entries:
+                self._evidence.memory(e.get("kind"), [e])
+        return entries
 
     async def recall_pack(self, q: str = "") -> dict:  # the bounded fetch at the recall tier: newest episodes, facts nearest q
         r = await self._http.get(f"/calls/{self.call_id}/recall", params={"q": q[:200]} if q else None, headers=self._sid_header())
         r.raise_for_status()
-        return r.json()
+        pack = r.json()
+        if self._evidence is not None:
+            self._evidence.memory("fact", pack.get("facts", []))
+        return pack
 
     async def checkpoint(self, text: str) -> None:  # the call's running transcript, replaced each time
         r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text})
@@ -1021,6 +1038,7 @@ class LlmFailures:
         self.retries = 0  # attempts that were followed by another
         self.deadlines = 0  # model calls that passed the first-token deadline
         self.streak = 0  # model calls in a row that failed before any token
+        self.filtered = 0  # replies an output check stopped (the caller heard FILTER_APOLOGY)
 
     def add(self, ev) -> None:
         from livekit.agents.llm import LLMError
@@ -1034,10 +1052,13 @@ class LlmFailures:
             self.more += 1
         self.retries += bool(ev.error.recoverable)
 
+    def filtered_reply(self) -> None:
+        self.filtered += 1
+
     def take(self) -> dict:
         out = {"llm_retries": self.retries, "llm_errors": self.codes, "llm_errors_more": self.more,
-               "llm_deadline": self.deadlines}
-        self.codes, self.more, self.retries, self.deadlines = [], 0, 0, 0
+               "llm_deadline": self.deadlines, "output_filtered": self.filtered}
+        self.codes, self.more, self.retries, self.deadlines, self.filtered = [], 0, 0, 0, 0
         return out
 
 
@@ -1051,6 +1072,39 @@ def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = Non
     # a span attribute is a primitive or a list of them: the per-name timings go in as JSON
     tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": json.dumps(v) if isinstance(v, dict) else v
                                                   for k, v in line.items() if k not in ("event", "call_id", "agent")}).end()
+    if failures:
+        audit_turn(call_id, agent, failures)
+
+
+_AGENT = re.compile(r"[a-z_]{1,40}")  # the audit row's resource pattern, agent:<label>
+
+
+def turn_faults(failures: dict) -> list[tuple[str, str, str]]:
+    """(action, outcome, reason) for each way the turn's reply was not the model's answer in time: an output check
+    stopped it, its first token missed the deadline, or a model call failed for good (a retry that answered is not)."""
+    out = []
+    if failures.get("output_filtered"):
+        out.append(("turn.output", "refused", "output_filtered"))
+    if failures.get("llm_deadline"):
+        out.append(("turn.model", "error", "first_token_deadline"))
+    if len(failures.get("llm_errors", [])) + failures.get("llm_errors_more", 0) > failures.get("llm_retries", 0):
+        out.append(("turn.model", "error", "model_failed"))
+    return out
+
+
+def audit_turn(call_id: str, agent: str, failures: dict) -> None:
+    """One row per fault of the turn, on the worker's audit sink (the one tools.call writes). Closed codes only, never
+    the reply or an error's text. Best effort: a missing or broken sink is logged and the call goes on."""
+    if not (faults := turn_faults(failures)):
+        return
+    from synapse.workers.connector_tools import audit_sink  # imported here: it imports this module
+    try:
+        sink = audit_sink(os.environ)
+        for action, outcome, reason in faults:
+            sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
+                       call_id=call_id, reason=reason)
+    except Exception as e:  # the type only
+        log.warning("turn audit unavailable: %s", type(e).__name__)
 
 
 def load_prompts() -> None:

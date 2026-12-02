@@ -178,6 +178,20 @@ def test_error_after_release_drops_rest_and_apologises_once():
     assert out == ["One. ", FILTER_APOLOGY] and up.closed
 
 
+def test_a_failed_check_is_reported_once_and_a_clean_reply_never():
+    hits = []
+    collect(checked_text(agen(["One. Two. Three."]), [FailOnSecond()], on_filtered=lambda: hits.append(1)))
+    collect(checked_text(agen(["One. Two."]), [MaskCheck()], on_filtered=lambda: hits.append(2)))
+    assert hits == [1]
+
+
+def test_a_forced_check_error_is_counted_for_the_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(LostCard, "make_checks", lambda self: [MaskCheck(), Boom("x")])
+    h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])
+    h.run("hi")
+    assert h.deps.failures.take()["output_filtered"] == 1
+
+
 def test_upstream_error_propagates():
     with pytest.raises(UpstreamDown):
         collect(checked_text(raising_agen(UpstreamDown()), [MaskCheck()]))

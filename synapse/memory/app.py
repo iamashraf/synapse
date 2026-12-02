@@ -563,7 +563,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"untrusted": True, "source": "memory",
                 "episodes": [{"ts": e[0], "tier": e[1], "intent": mask_display(e[2]), "done": json.loads(e[3]),
                               "pending": json.loads(e[4]), "outcome": e[5], "summary": mask_display(e[6])} for e in eps],
-                "facts": [{"ts": rows[i][0], "tier": rows[i][1], "text": x} for i, x in facts][:RECALL_ITEMS - len(eps)]}
+                "facts": [{"id": i, "ts": rows[i][0], "tier": rows[i][1], "text": x} for i, x in facts][:RECALL_ITEMS - len(eps)]}
 
     reconcile()
     sweep()

@@ -1,6 +1,7 @@
 """The console routes under the combined builder and editor workspace: a studio flow draft as a graph, the studio's own
 flow catalogue and check, and a flow's active version as a graph. They run against the real studio behind the console."""
 import copy
+import json
 from dataclasses import replace
 
 import pytest
@@ -67,6 +68,26 @@ def test_no_precondition_is_428_and_create_on_an_existing_draft_is_412(ws):
     err(put(env, a, headers={}), 428, "precondition_required")
     put(env, a)
     err(put(env, a), 412, "stale")
+
+
+def _with(fn):
+    d = copy.deepcopy(DOC.model_dump(mode="json"))
+    fn(d)
+    return d
+
+
+def test_the_graph_keeps_numbers_in_a_description_and_in_step_ids_the_body_display_is_masked(ws):
+    _, store, a = ws
+    text = "Refund up to 2500 dollars, card 4111111111111111 " + "x" * 120
+
+    start = DOC.start
+    body = json.loads(json.dumps(DOC.model_dump(mode="json")).replace(f'"{start}"', '"s1234"'))
+    body["description"] = text
+    store.create_draft("flow", "lost_card_line", body, actor="alice")
+    got = a.get(D).json()
+    assert got["graph"] is not None and got["graph"]["description"] == text
+    assert "s1234" in {n["id"] for n in got["graph"]["nodes"]}
+    assert text not in str(got["body"])  # the display stays masked
 
 
 def test_a_draft_whose_body_does_not_load_has_a_null_graph(ws):
@@ -139,3 +160,13 @@ def test_an_active_flow_version_comes_back_with_its_graph(ws):
     v = a.get("/api/studio/blocks/flow/lost_card_line/versions/v001").json()
     assert canon(v["graph"]) == canon(GRAPH) and v["body"] == DOC.model_dump(mode="json")
     assert "graph" not in a.get("/api/studio/blocks/flow/lost_card_line").json()
+
+
+def test_a_live_version_graph_keeps_a_description_number(ws):
+    env, _, a = ws
+    text = "Refund up to 2500 dollars"
+    g = {**GRAPH, "description": text}
+    put(env, a, g)
+    assert env.send(a, "POST", "/api/studio/blocks/flow/lost_card_line/publish", headers={"If-Match": '"1"'}).status_code == 201
+    v = a.get("/api/studio/blocks/flow/lost_card_line/versions/v001").json()
+    assert v["graph"]["description"] == text and text not in str(v["body"])

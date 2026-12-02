@@ -68,7 +68,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     r = APIRouter(prefix="/api/studio/chat")
     d = APIRouter(prefix="/api/studio/drafts")
 
-    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None) -> Response:
+    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
         ctx = request.app.state.ctx
         audit(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
         if client is None:
@@ -89,7 +89,8 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
                 raise ApiError(503 if res.status_code == 503 else 502, "dependency_down", "The builder assistant refused or failed.")
             raise ApiError(res.status_code, code, "The builder assistant did not accept this request.")
         try:
-            return Response(json.dumps(mask(res.json())), res.status_code, media_type="application/json")
+            data = res.json()
+            return Response(json.dumps(data if plain else mask(data)), res.status_code, media_type="application/json")
         except ValueError:
             raise ApiError(502, "dependency_down", "The builder assistant answered in an unexpected form.") from None
 
@@ -106,11 +107,13 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     # review: the whole saved draft, then submit it as a candidate. Approval and activation are not served (spec: step-up)
     @d.get("/{kind}/{name}")
     async def draft_get(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
-        res = await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
         if kind != "flow":
-            return res
-        masked = json.loads(res.body)  # the graph is built from the masked body, so it never holds more than the body does
-        return Response(json.dumps({**masked, "graph": graph_of(masked.get("body"))}), res.status_code, media_type="application/json")
+            return await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
+        # a flow body holds ids, numbers and one staff-written description, no caller data: the graph the editor saves back is
+        # built from it as stored (masking it would turn a hand Save into a rewrite); only the `body` shown stays masked
+        res = await proxy(request, who, "GET", draft(kind, name), "studio.draft.read", plain=True)
+        data = json.loads(res.body)
+        return Response(json.dumps({**mask(data), "graph": graph_of(data.get("body"))}), res.status_code, media_type="application/json")
 
     @d.post("/{kind}/{name}/submit")
     async def draft_submit(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
@@ -282,9 +285,9 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(413, "body_too_large", "The request body is too large.")
         return raw
 
-    async def forward(request: Request, who: Subject, method: str, tail: str, verb: str, raw: bytes | None):
+    async def forward(request: Request, who: Subject, method: str, tail: str, verb: str, raw: bytes | None, plain: bool = False):
         """One audited call to the studio at LC_BASE + tail: (status, masked json, etag or None). A step-up grant is bound to
-        the browser's own method, path and body; `tail` and `raw` are what the studio gets."""
+        the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
         ctx = request.app.state.ctx
         audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
         if client is None:
@@ -314,7 +317,9 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         if res.status_code >= 400:
             raise studio_error(res, challenge)
         try:
-            data = lc_mask(res.json())
+            data = res.json()
+            if not plain:
+                data = lc_mask(data)
         except ValueError:
             raise ApiError(502, "dependency_down", "The studio answered in an unexpected form.") from None
         etag = res.headers.get("etag", "")
@@ -327,9 +332,10 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             if not _valid_path(request.path_params):
                 raise ApiError(404, "not_found", NOT_FOUND)
             raw = await read_body(request, cap) if method != "GET" else None
-            status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw)
-            if (method, path) == ("GET", V) and request.path_params["kind"] == "flow":  # B2c: a flow version also as a graph
-                data = {**data, "graph": graph_of(data.get("body"))}
+            graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"  # B2c: a flow version also as a graph
+            status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw, plain=graphed)
+            if graphed:  # the graph comes from the body as stored (see draft_get); the body shown is masked
+                data = {**lc_mask(data), "graph": graph_of(data.get("body"))}
             return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
         endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")  # unique operation ids
         return endpoint

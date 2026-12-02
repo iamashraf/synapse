@@ -499,13 +499,13 @@ def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
 
 # -- end to end: the real studio behind the console, one admin, draft to live
 
-def real_studio(tmp_path):
+def real_studio(tmp_path, activeset=builtin_activeset):
     """The console in front of the real studio app (GatewayStaff behind the peer layer), one clock for both."""
     clock = Clock()
     clock.t = 1_764_324_000.0  # one clock for the console's stamp and the studio's wall
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
-    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), builtin_activeset,
+    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), activeset,
                owner_os_user="user", clock=clock)
     app = R.build_app(s, None, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
     client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(app)),

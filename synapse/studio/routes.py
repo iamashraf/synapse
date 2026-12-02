@@ -100,6 +100,7 @@ ROUTES: tuple[Route, ...] = (
           request=lifecycle_api.ReasonBody),
     Route("GET", BASE + "/blocks/agent/{name}/impact", "studio.read", "lc_impact"),
     Route("GET", BASE + "/blocks/{kind}/{name}/history", "studio.read", "lc_history"),
+    Route("GET", BASE + "/flow-catalogue", "studio.read", "flow_catalogue"),
     Route("GET", BASE + "/kill-switch", "studio.read", "lc_kill_get"),
     Route("PUT", BASE + "/kill-switch", "studio.kill_switch", "lc_kill_put", request=lifecycle_api.KillBody),
 )

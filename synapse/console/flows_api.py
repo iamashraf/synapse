@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
-from synapse.flow.catalogue import DEFAULT
+from synapse.flow.catalogue import DEFAULT, Catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.lock import LockTimeout
@@ -315,15 +315,15 @@ def _prompt_version(agent: str, prompts_root: Path) -> str | None:
         return None
 
 
-def catalogue(prompts_root: Path) -> dict:
-    agents = sorted({specialists.FRONT_DOOR, *specialists.names()})
-    texts = {i: getattr(spoken, i, None) for i in sorted(DEFAULT.line_ids)}
+def catalogue(prompts_root: Path, cat: Catalogue = DEFAULT) -> dict:
+    agents = sorted({specialists.FRONT_DOOR, *specialists.names(), *cat.agents})
+    texts = {i: getattr(spoken, i, None) for i in sorted(cat.line_ids)}
     return {
         "step_types": step_types(),
-        "agents": [{"id": a, "label": _label(a), "tools": sorted(t.name for t in DEFAULT.tools if a in t.agents),
+        "agents": [{"id": a, "label": _label(a), "tools": sorted(t.name for t in cat.tools if a in t.agents),
                     "prompt_version": _prompt_version(a, prompts_root)} for a in agents],
         "tools": [{"name": t.name, "label": _label(t.name), "state_changing": t.state_changing}
-                  for t in sorted(DEFAULT.tools, key=lambda t: t.name)],
+                  for t in sorted(cat.tools, key=lambda t: t.name)],
         "lines": [{"id": i, "kind": "fixed" if isinstance(t, str) else "built", "label": _label(i),
                    **({"text": t} if isinstance(t, str) else {})} for i, t in texts.items()],
         "limits": {"max_steps": model.MAX_STEPS, "max_events": model.MAX_EVENTS, "max_tools": model.MAX_TOOLS,
@@ -423,7 +423,11 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    """The document the graph builds (None when the loader refuses it), every issue found, and the edge coverage."""
+    return check_graph(graph, DEFAULT, cfg.prompts_root)
+
+
+def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:
+    """The document the graph builds (None when the loader refuses it), every issue found against `cat`, and the edge coverage."""
     try:
         doc = from_graph_view(graph)
     except (FlowFormatError, RecursionError) as e:
@@ -431,8 +435,8 @@ def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, lis
         return None, [{"code": code, "severity": "error",
                        "message": str(e)[:300] if isinstance(e, FlowFormatError) else "The graph is nested too deeply."}], \
             {"edges": 0, "covered": 0}
-    issues = [_issue(i) for i in flow_validate.validate(doc, DEFAULT, prompts_root=cfg.prompts_root).issues]
-    walk = simulate.walk(doc, DEFAULT)
+    issues = [_issue(i) for i in flow_validate.validate(doc, cat, prompts_root=prompts_root).issues]
+    walk = simulate.walk(doc, cat)
     issues += [_issue(i) for i in walk.issues]
     if walk.edges_covered != walk.edges:
         issues.append({"code": "edge_not_covered", "severity": "error",

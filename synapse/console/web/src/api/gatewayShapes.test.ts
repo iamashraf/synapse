@@ -53,7 +53,7 @@ describe('gateway captures', () => {
     const chat = body('assistant-chat') as Readonly<Record<'session' | 'ack' | 'messages' | 'proposals' | 'accept', unknown>>;
     expect(parseChatSession(chat.session).id).toBe('s0000000000000001');
     expect(parseMessageAck(chat.ack).messageId).toBe(1);
-    expect(parseChatMessages(chat.messages).items.map((x) => x.role)).toEqual(['admin', 'assistant']);
+    expect(parseChatMessages(chat.messages).items.map((x) => x.role)).toEqual(['admin', 'tool', 'assistant']);
     const [proposal] = parseProposals(chat.proposals).items;
     expect(proposal?.diff.changes[0]).toMatchObject({ id: 'c0', path: 'blocked_topics', op: 'add' });
     expect(parseAcceptResult(chat.accept).rev).toBe(1);

@@ -79,3 +79,10 @@ def test_a_url_with_an_empty_user_and_a_password_is_found(tmp_path):
                                                     "command": ["x", "redis://:pw@h:6379"]}}}))
     got = {(name, where) for _, _, name, where in inline_secrets([f])}
     assert got == {("REDIS_URL", "url with a password"), ("-", "command carries a password")}
+
+
+def test_a_numeric_token_cap_is_not_a_secret_but_a_real_token_is(tmp_path):
+    f = tmp_path / "compose.yaml"
+    f.write_text(yaml.safe_dump({"services": {"s": {"environment": {
+        "ASSISTANT_DAILY_TOKENS_PER_ADMIN": "2000000", "API_TOKEN": "abc123"}}}}))
+    assert {n for _, _, n, _ in inline_secrets([f])} == {"API_TOKEN"}

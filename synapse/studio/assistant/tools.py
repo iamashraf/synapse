@@ -20,6 +20,7 @@ from synapse.flow.loader import FlowFormatError, load_text
 from synapse.guard import floor
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
+from synapse.studio.assistant.quoting import unquote_definition
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.blocks.common import NAME, VERSION, Strict
 from synapse.studio.ops import Studio
@@ -341,7 +342,7 @@ def _propose(ctx: ToolContext, a: _Propose) -> dict:
     _need(ctx, "draft.propose", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")
-    out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, a.body)
+    out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, unquote_definition(a.body))
     return out if isinstance(out, dict) else out.as_dict()
 
 

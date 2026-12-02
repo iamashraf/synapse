@@ -259,3 +259,10 @@ def test_name_rule_is_told_to_the_model():
 def test_digit_name_is_off_list(env):
     r = call_tool(env.ctx(), "draft.propose", {"kind": "flow", "name": "bd12_hours", "body": {}})
     assert (r.ok, r.code) == (False, "off_list") and env.stager.calls == []
+
+
+def test_a_quoted_value_the_model_copies_back_is_saved_as_its_words():
+    from synapse.guard import quote_untrusted
+    from synapse.studio.assistant.quoting import unquote_definition
+    body = {"description": quote_untrusted("Greets <b> & helps", "studio_definition"), "steps": [{"line": "plain"}], "n": 3}
+    assert unquote_definition(body) == {"description": "Greets <b> & helps", "steps": [{"line": "plain"}], "n": 3}

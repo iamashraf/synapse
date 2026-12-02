@@ -1,6 +1,7 @@
 """What the model sees. The admin's typed text is the only instruction. Attachments, every definition's free text, tool
 results and document excerpts are quoted as untrusted data; the quote escapes < > and &, so none of it can close its tag."""
 import json
+import re
 from typing import Any
 
 from synapse.guard import PREAMBLE, mask_display, quote_untrusted, screen
@@ -24,6 +25,21 @@ def _walk(value: Any, path: str, free: bool, flagged: list[str]) -> Any:
         if screen(value).flagged:
             flagged.append(path)
         return quote_untrusted(value, "studio_definition")
+    return value
+
+
+_QUOTED = re.compile(r'<untrusted source="studio_definition">(.*)</untrusted>', re.S)
+
+
+def unquote_definition(value: Any) -> Any:
+    """The model may copy a quoted value (as the tool result showed it) into a proposal: strip that quote and undo its escapes,
+    so the saved definition holds the words and not the wrapper."""
+    if isinstance(value, dict):
+        return {k: unquote_definition(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unquote_definition(v) for v in value]
+    if isinstance(value, str) and (m := _QUOTED.fullmatch(value)):
+        return m[1].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
     return value
 
 

@@ -26,8 +26,8 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from . import masking, stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .errors import ApiError
-from .throttle import RateLimit
 from .flows_api import catalogue as flow_palette, check_graph
+from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona (ADR 0157)

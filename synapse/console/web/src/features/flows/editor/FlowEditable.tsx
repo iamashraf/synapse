@@ -9,7 +9,7 @@ import { diffMarks } from '../diff';
 import { newestFirst, nextVersion } from '../format';
 import { messages } from '../messages';
 import { useVersionPair } from '../queries';
-import { cssToken } from './cssToken';
+import { bpWide } from './cssToken';
 import { Dock } from './Dock';
 import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
@@ -199,7 +199,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   const warnings = issues.filter((i) => i.severity === 'warning').length;
   const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
-  const narrow = () => window.innerWidth < cssToken('--bp-wide', 1440);
+  const narrow = () => window.innerWidth < bpWide();
   const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
   const openFlyout = () => {
     if (narrow()) { setDismissed(selection); setProblemsOpen(false); }

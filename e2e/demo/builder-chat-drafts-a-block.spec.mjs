@@ -13,8 +13,8 @@ import { typeSlow, clearPointer, demoTag } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
 const ID = 'builder-chat-drafts-a-block';
-const TAG = Date.now().toString(36).slice(-4);
-const STRICT = `bd13_strict_${TAG}`, LOOSE = `bd13_loose_${TAG}`;
+const TAG = Array.from(Date.now().toString(36).slice(-4), (c) => String.fromCharCode(97 + (parseInt(c, 36) % 26))).join(''); // block names are letters and underscores only (studio NAME)
+const STRICT = `bd_strict_${TAG}`, LOOSE = `bd_loose_${TAG}`;
 const ASK = `Make a guardrail called ${STRICT} with strict screening, at most 3 sentences per reply, and citations required for knowledge answers.`;
 const ASK_LOOSE = `Now make a guardrail called ${LOOSE} that allows replies of up to 40 sentences and does not require citations.`;
 

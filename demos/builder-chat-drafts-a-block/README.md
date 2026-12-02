@@ -36,7 +36,7 @@ The spec asserts the proposal cards by name, the status text, the draft toast, t
 | Change | Lasts | Clean up |
 |---|---|---|
 | Two chat messages and their proposals | For good | None |
-| One draft guardrail `bd13_strict_<suffix>` | For good (no delete) | None. Nothing is published or promoted |
+| One draft guardrail `bd_strict_<suffix>` | For good (no delete) | None. Nothing is published or promoted |
 | The invalid proposal stays in the chat only | For good | None |
 
 ## Owner steps

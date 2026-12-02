@@ -114,7 +114,21 @@ class LocalPort:
                 out[-1]["content"] += blocks
             else:
                 out.append({"role": role, "content": blocks})
+        saved = self._saved(sid)
+        if saved and out and out[-1]["role"] == "user":
+            out[-1]["content"].append({"type": "text", "text": "Saved earlier in this chat, newest first, with the values each save "
+                                       "replaced (for an undo; compare with blocks_read, a save may have been partial): "
+                                       + render_tool_result("saved", saved)})
         return out
+
+    def _saved(self, sid, n=3):
+        """The old values of the last saved proposals, written by code: a tool round of an earlier turn is not replayed, so an
+        undo would otherwise rebuild the old body (and description) from memory."""
+        s = self.assistant.session(sid)
+        subject = Subject(IDENTITY, "internal", user=s.user, role="admin")
+        done = [p for p in self.stager.proposals(subject, sid) if p["status"] == "accepted"][-n:]
+        return [{"kind": p["kind"], "name": p["name"], "replaced": [{"path": ".".join(c["path"]), "before": c["before"]}
+                                                                 for c in p["diff"]["changes"]]} for p in reversed(done)]
 
     def call_tool(self, sid, name, args):
         s = self.assistant.session(sid)

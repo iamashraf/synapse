@@ -469,3 +469,18 @@ def test_daily_cap_is_an_env_setting():
     for bad in ("0", "-5", "lots", ""):
         with pytest.raises(ValueError):
             AssistantLimits.from_env({"ASSISTANT_DAILY_TOKENS_PER_ADMIN": bad})
+
+
+def test_history_tells_the_model_what_a_saved_proposal_replaced(env):
+    """An undo needs the old values (body and description): earlier tool rounds are not replayed, so code states them."""
+    from synapse.studio.assistant.tools import ToolContext
+    ctx = ToolContext(env.session, Subject("studio-assistant", "internal", user="alice", role="admin"), env.studio, env.assistant,
+                      env.chain, stager=env.staging)
+    first = {"title": "t", "description": "the first words"}
+    env.studio.store.create_draft("agent", "card_agent", first, actor="alice")
+    p = env.staging.propose(ctx, "agent", "card_agent", 1, {**first, "description": "the edited words"})
+    env.staging.accept(Subject("staff-gateway", "internal", user="alice", role="admin"), p.id, ["c0"], if_match_rev=1)
+    env.ask("undo that")
+    last = env.port.history(env.session.id)[-1]["content"]
+    text = " ".join(b.get("text", "") for b in last)
+    assert "the first words" in text and "description" in text and "the edited words" not in text

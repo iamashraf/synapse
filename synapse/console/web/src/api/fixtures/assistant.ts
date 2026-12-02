@@ -196,12 +196,15 @@ export const assistantFixture = {
     return ok({ kind: 'flow', name, rev: d.rev + 1 });
   },
   /** GET /api/studio/blocks: the flow drafts, and a block of another kind the picker must leave out. */
-  blocks(): Outcome {
+  blocks(after: string | null, limit: number): Outcome {
     const no = blocked();
     if (no !== null) return no;
-    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').sort((a, b) => a.name.localeCompare(b.name)).map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
+    const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
     const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, live: { version: l.version } }));
-    return ok({ items: [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live], next: null });
+    const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
+    const rest = all.filter((b) => after === null || b.name > after); // the cursor is the last name served
+    const items = rest.slice(0, Math.min(limit, 100));
+    return ok({ items, next: rest.length > items.length ? items[items.length - 1]?.name ?? null : null });
   },
   /** GET /api/studio/blocks/flow/{name}/versions/{version}: the live version with its graph. */
   version(name: string, version: string): Outcome {

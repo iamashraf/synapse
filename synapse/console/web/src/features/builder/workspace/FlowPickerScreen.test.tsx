@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
-import { resetAssistantFixture, seedFixtureFlowDraft } from '@/api/fixtures/assistant';
+import { resetAssistantFixture, seedFixtureFlowDraft, seedFixtureFlowLive } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureGraph } from '@/api/fixtures/data';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -39,5 +39,16 @@ describe('flow picker', () => {
     renderApp('/builder');
     await userEvent.click(await screen.findByRole('link', { name: 'Open a flow with its canvas and chat' }));
     expect(await screen.findByRole('table', { name: 'Flows' })).toBeTruthy();
+  });
+});
+
+describe('flow picker with more than one page', () => {
+  it('lists a live-only flow past the first 100 blocks, and the workspace opens it on its live version', async () => {
+    for (let i = 0; i < 130; i++) seedFixtureFlowLive(`f${String(i).padStart(3, '0')}`, 'v001', fixtureGraph('card-lost'));
+    renderApp('/builder/flows');
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Find a flow by name' }), 'f129');
+    await userEvent.click(await screen.findByRole('link', { name: 'Open f129' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'f129' })).toBeTruthy();
+    expect(screen.queryByText('No draft yet')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { formatVersion } from '@/ui';
+import { allBlocksQuery } from './allBlocks';
 import { retryUnlessClient } from '../queries';
 import type { Shown } from './studioSource';
 
@@ -19,8 +20,8 @@ export function useDraftSync(name: string, dirty: boolean) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [taken, setTaken] = useState<number | null>(null);
   const none = query.isError && isApiError(query.error) && query.error.status === 404;
-  const blocks = useQuery({ ...apiQuery(endpoints.studioBlocks), enabled: none });
-  const liveVersion = none ? blocks.data?.items.find((b) => b.kind === 'flow' && b.name === name)?.live?.version : undefined;
+  const blocks = useQuery({ ...allBlocksQuery, enabled: none });
+  const liveVersion = none ? blocks.data?.find((b) => b.kind === 'flow' && b.name === name)?.live?.version : undefined;
   const version = useQuery({ ...apiQuery(endpoints.studioFlowVersion, { params: { name, version: liveVersion ?? '' } }), enabled: liveVersion !== undefined });
   const base: Shown | null = liveVersion !== undefined && version.data?.graph != null ? { rev: 0, graph: version.data.graph, live: formatVersion(liveVersion) } : null;
   const baseLoading = none && base === null && (blocks.isPending || (liveVersion !== undefined && version.isPending));

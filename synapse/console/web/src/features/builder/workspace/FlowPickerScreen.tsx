@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, endpoints, isApiError } from '@/api';
+import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
 import { EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
+import { allBlocksQuery } from './allBlocks';
 import { messages as m } from './messages';
 
-type Flow = NonNullable<ReturnType<typeof useBlocks>['data']>['items'][number];
-const useBlocks = () => useQuery(apiQuery(endpoints.studioBlocks));
+type Flow = NonNullable<ReturnType<typeof useBlocks>['data']>[number];
+const useBlocks = () => useQuery(allBlocksQuery);
 
 const stateOf = (f: Flow) => f.draftRev !== null ? <Pill tone="unverified" icon="file">{m.picker.draft(f.draftRev)}</Pill>
   : f.latest?.state === 'candidate' ? <Pill tone="warning">{m.picker.candidate(formatVersion(f.latest.version))}</Pill>
@@ -25,7 +26,7 @@ export default function FlowPickerScreen() {
   } else if (!query.data) {
     body = <SkeletonRows label={m.picker.loading} />;
   } else {
-    const flows = query.data.items.filter((b) => b.kind === 'flow');
+    const flows = query.data.filter((b) => b.kind === 'flow');
     const rows = flows.filter((f) => f.name.includes(find.trim().toLowerCase()));
     const columns: readonly Column<Flow>[] = [
       { id: 'name', header: m.picker.columns.flow, sortValue: (f) => f.name, cell: (f) => <Link to={href('/builder/flows/:name', { name: f.name })} className="mono" aria-label={m.picker.open(f.name)}>{f.name}</Link> },

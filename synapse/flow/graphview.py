@@ -20,6 +20,12 @@ def graph_view(doc: FlowDoc) -> dict:
             "nodes": nodes, "edges": edges}
 
 
+def body_of(doc: FlowDoc) -> dict:
+    """The stored body: only what differs from the model's defaults, so a save with no edit writes back the body it read.
+    The hash form (`loader.canonical`) still materialises every default."""
+    return doc.model_dump(mode="json", exclude_defaults=True)
+
+
 def from_graph_view(view: dict) -> FlowDoc:
     if not isinstance(view, dict) or set(view) - _VIEW_KEYS or not set(_HEADER) <= set(view):
         raise FlowFormatError("graph_view: the view must hold exactly schema, flow, description, start, nodes and edges")

@@ -1,8 +1,9 @@
+import type { UseQueryResult } from '@tanstack/react-query';
+import type { Catalogue } from '@/api';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Autocomplete, EmptyState, ErrorState, Icon, IconButton, SkeletonRows, stepTypeLabel } from '@/ui';
 import { kindOf } from '../canvas';
 import { messages } from '../messages';
-import { useCatalogue } from '../queries';
 import './Palette.css';
 
 const text = messages.editor.palette;
@@ -13,6 +14,7 @@ const rank = (type: string) => { const at = Object.keys(groupOf).indexOf(type); 
 
 /** The step-type flyout over the canvas. Click or Enter adds a step; Escape closes. It overlays the canvas, so it never takes canvas width. */
 interface Props {
+  readonly query: Pick<UseQueryResult<Catalogue>, 'data' | 'isError' | 'refetch'>;
   readonly open: boolean;
   readonly onClose: () => void;
   /** Focus or a click went elsewhere: close without taking focus back. `next` is where it went. */
@@ -20,12 +22,11 @@ interface Props {
   readonly onAdd: (type: string) => void;
 }
 
-export function Palette({ open, onClose, onLeave, onAdd }: Props) {
-  return open ? <Flyout onClose={onClose} onLeave={onLeave} onAdd={onAdd} /> : null;
+export function Palette({ open, ...rest }: Props) {
+  return open ? <Flyout {...rest} /> : null;
 }
 
-function Flyout({ onClose, onLeave, onAdd }: Omit<Props, 'open'>) {
-  const query = useCatalogue();
+function Flyout({ query, onClose, onLeave, onAdd }: Omit<Props, 'open'>) {
   const [search, setSearch] = useState('');
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLInputElement>(null);

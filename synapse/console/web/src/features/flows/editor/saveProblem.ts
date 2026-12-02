@@ -18,7 +18,7 @@ export function saveProblem(error: unknown): SaveProblem {
   if (!isApiError(error)) return { kind: 'other', ...p.other };
   const { status, code, ref } = error;
   const make = (kind: SaveProblem['kind'], text: { readonly title: string; readonly body: string }, issues?: readonly FlowIssue[]): SaveProblem => ({ kind, ...text, ref, ...(issues ? { issues } : {}) });
-  if (staleBase(error)) return make('stale', p.stale);
+  if (staleBase(error) || code === 'stale') return make('stale', p.stale);
   if (code === 'flows_busy') return make('other', p.flowsBusy);
   if (code === 'invalid_flow') {
     const issues = issuesOf(error);

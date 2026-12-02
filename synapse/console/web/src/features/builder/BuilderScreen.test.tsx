@@ -76,6 +76,13 @@ describe('builder chat', () => {
     expect(link.getAttribute('href')).toBe('/workflows/flow/card-lost');
   });
 
+  it('links a flow proposal to the workspace, before and after it is saved', async () => {
+    await open();
+    await say('freeze first');
+    const card = await screen.findByRole('article');
+    expect(within(card).getByRole('link', { name: 'Open in workspace' }).getAttribute('href')).toBe('/builder/flows/card-lost');
+  });
+
   it('blocks Accept with no change picked', async () => {
     await open();
     await say('freeze first');

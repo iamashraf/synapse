@@ -64,6 +64,7 @@ export const messages = {
   } satisfies Record<Reason, string>,
   detail: {
     back: 'All workflows',
+    editWithAssistant: 'Edit with assistant',
     title: (kind: string, name: string) => `${messages.kindLabel(kind)} ${name}`,
     notFound: 'There is no such object in the studio.',
     loading: 'Loading the object',

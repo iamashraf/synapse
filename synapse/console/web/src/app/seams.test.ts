@@ -70,4 +70,11 @@ describe('web/gateway seams', () => {
     expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
     expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);
   });
+
+  it('the builder workspace is the one place that reaches the flow editor, and only through its index', () => {
+    const builder = import.meta.glob<string>('/src/features/builder/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
+    const uses = Object.entries(builder).flatMap(([path, source]) => [...source.matchAll(/from '([^']*features\/flows[^']*)'/g)].map((m) => ({ path, target: m[1] })));
+    expect(uses.length).toBeGreaterThan(0);
+    expect(uses.filter((u) => !u.path.startsWith('/src/features/builder/workspace/') || u.target !== '@/features/flows/editor')).toEqual([]);
+  });
 });

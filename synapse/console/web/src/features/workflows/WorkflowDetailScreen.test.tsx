@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, setTransport } from '@/api';
@@ -37,7 +37,18 @@ const stepUp = async (user: UserEvent) => {
 beforeEach(() => { resetWorkflowsFixture(); });
 
 describe('workflow detail: what it shows', () => {
-  it('shows the env pills, the draft, the versions newest first and the live note', async () => {
+  it('offers Edit with assistant on a flow, to the workspace, only to a role that can chat', async () => {
+  await open('/workflows/flow/lost_card');
+  expect(screen.getByRole('link', { name: 'Edit with assistant' }).getAttribute('href')).toBe('/builder/flows/lost_card');
+  cleanup();
+  await open('/workflows/flow/lost_card', 'supervisor');
+  expect(screen.queryByRole('link', { name: 'Edit with assistant' })).toBeNull();
+  cleanup();
+  await open();
+  expect(screen.queryByRole('link', { name: 'Edit with assistant' })).toBeNull(); // a guardrail
+});
+
+it('shows the env pills, the draft, the versions newest first and the live note', async () => {
     await open();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('strict_bank');
     expect(screen.getAllByText('Test v2').length).toBeGreaterThan(0);

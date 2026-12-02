@@ -78,7 +78,9 @@
   --switch-w: 32px; --switch-h: 18px; --switch-thumb: 12px; --check: 16px;
   --topbar-h: 48px; --callbar-h: 40px; --nav-w: 200px; --nav-item-h: 32px;
   --brand-w: 168px; --brand-mark: 22px; --nav-rail-w: 56px;
-  --editor-bar-h: 44px; --dock-w: 320px; --dock-min: 280px; --dock-max: 480px; --flyout-w: 240px; --flyout-sheet-h: min(70dvh, 480px);
+  --editor-bar-h: 44px; --ws-chat-w: 400px; --ws-chat-min: 360px; --ws-chat-max: 560px; --ws-canvas-min: 480px; /* the builder workspace */
+  --bp-wide: 1440px; --bp-mid: 1024px; /* mirrored by the literal media queries in features/builder/workspace/workspace.css, which cannot read them */
+  --dock-w: 320px; --dock-min: 280px; --dock-max: 480px; --flyout-w: 240px; --flyout-sheet-h: min(70dvh, 480px);
   --toast-w: 340px; --dialog-w: 480px; --dialog-max: 92vw; --tip-gap: 6px;
   --main-max: 1600px; --page-pad-x: var(--s-5); --page-pad-wide: var(--s-7);
   --nowrap-cell-max: 240px; --prose-cell-min: 6rem; --kv-label-w: 96px; --field-max: 640px; --card-min: 360px; --grid-sm: 12rem; --grid-md: 16rem; --grid-lg: 22rem;

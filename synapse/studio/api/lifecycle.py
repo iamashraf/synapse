@@ -437,6 +437,15 @@ def lc_rollback(call):
         lambda: call.studio.rollback_candidate(kind, name, old.version, subject=_actor(call)))), 201))
 
 
+def flow_catalogue(call):
+    """What a studio flow may name right now: the active set's tools, agents and lines, as plain lists (the console builds the palette)."""
+    call.authorize()
+    c = call.studio.activeset().to_flow_catalogue()
+    return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions)}
+                             for t in sorted(c.tools, key=lambda t: t.name)],
+                   "line_ids": sorted(c.line_ids), "runnable_actions": sorted(c.runnable_actions), "agents": sorted(c.agents)})
+
+
 def lc_kill_put(call):
     b = call.body
     call.authorize({"on": b.on, "reason_code": b.reason_code})
@@ -447,4 +456,4 @@ def lc_kill_put(call):
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
     lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
-    lc_history, lc_kill_get, lc_kill_put)}
+    lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

@@ -19,9 +19,15 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.flow.catalogue import Catalogue, Tool
+from synapse.flow.graphview import from_graph_view, graph_view
+from synapse.flow.loader import FlowFormatError, load_text
+from synapse.prompts.registry import PROMPTS_ROOT
 from . import masking, stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .errors import ApiError
+from .flows_api import catalogue as flow_palette, check_graph
+from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona (ADR 0157)
@@ -50,12 +56,20 @@ def mask(v: Any) -> Any:
     return v
 
 
+def graph_of(body: Any) -> dict | None:
+    """The canvas view of a flow body, or None when the body does not load as a flow (never an error: the caller shows the JSON)."""
+    try:
+        return graph_view(load_text(json.dumps(body), fmt="json"))
+    except (FlowFormatError, ValueError, RecursionError):
+        return None
+
+
 def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     """`client` is built for the studio's base URL with mutual TLS under the identity staff-gateway; None answers 503."""
     r = APIRouter(prefix="/api/studio/chat")
     d = APIRouter(prefix="/api/studio/drafts")
 
-    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None) -> Response:
+    async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
         ctx = request.app.state.ctx
         audit(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
         if client is None:
@@ -76,7 +90,8 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
                 raise ApiError(503 if res.status_code == 503 else 502, "dependency_down", "The builder assistant refused or failed.")
             raise ApiError(res.status_code, code, "The builder assistant did not accept this request.")
         try:
-            return Response(json.dumps(mask(res.json())), res.status_code, media_type="application/json")
+            data = res.json()
+            return Response(json.dumps(data if plain else mask(data)), res.status_code, media_type="application/json")
         except ValueError:
             raise ApiError(502, "dependency_down", "The builder assistant answered in an unexpected form.") from None
 
@@ -93,7 +108,13 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     # review: the whole saved draft, then submit it as a candidate. Approval and activation are not served (spec: step-up)
     @d.get("/{kind}/{name}")
     async def draft_get(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
+        if kind != "flow":
+            return await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
+        # a flow body holds ids, numbers and one staff-written description, no caller data: the graph the editor saves back is
+        # built from it as stored (masking it would turn a hand Save into a rewrite); only the `body` shown stays masked
+        res = await proxy(request, who, "GET", draft(kind, name), "studio.draft.read", plain=True)
+        data = json.loads(res.body)
+        return Response(json.dumps({**mask(data), "graph": graph_of(data.get("body"))}), res.status_code, media_type="application/json")
 
     @d.post("/{kind}/{name}/submit")
     async def draft_submit(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
@@ -164,6 +185,8 @@ STUDIO_ERRORS = {  # studio status -> (console status, code, fixed message)
     429: (429, "rate_limited", "Too many requests. Try again later."),
 }
 ISSUES_MAX = 50
+CHECK_CATALOGUE_TTL = 10.0  # seconds
+CHECKS_PER_MINUTE = 240  # a debounced check runs about once a second while typing
 
 
 def lc_mask(v: Any, key: str | None = None) -> Any:
@@ -256,61 +279,126 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
     the studio compares the step-up stamp with its own wall clock."""
     r = APIRouter(prefix="/api/studio")
 
+    async def read_body(request: Request, cap: int) -> bytes:
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > cap:
+            raise ApiError(413, "body_too_large", "The request body is too large.")
+        raw = await request.body()
+        if len(raw) > cap:
+            raise ApiError(413, "body_too_large", "The request body is too large.")
+        return raw
+
+    async def forward(request: Request, who: Subject, method: str, tail: str, verb: str, raw: bytes | None, plain: bool = False, quiet: bool = False):
+        """One audited call to the studio at LC_BASE + tail: (status, masked json, etag or None). A step-up grant is bound to
+        the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
+        ctx = request.app.state.ctx
+        if not quiet:
+            audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+        if client is None:
+            raise ApiError(503, "not_configured", "The studio is not configured on this server.")
+        headers = {}
+        for k, rx in FORWARD.items():
+            if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
+                headers[k] = x.strip()
+        # this exact request, as forwarded: a grant minted for it pays for it once (stepup.py)
+        challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
+                                                               headers.get("if-match", ""), raw or b"")
+        paid = challenge is not None and await run_in_threadpool(
+            grants.consume, ctx.sessions.path, who.user.id, who.sid, challenge, clock())
+        headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
+        if raw:
+            headers["Content-Type"] = "application/json"
+        params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
+        try:
+            res = await client.request(method, LC_BASE + tail, content=raw, headers=headers, params=params)
+        except httpx.HTTPError:
+            raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
+        outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
+        try:
+            if not quiet:
+                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+        except Exception as e:  # best effort: the studio has already acted
+            log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
+        if res.status_code >= 400:
+            raise studio_error(res, challenge)
+        try:
+            data = res.json()
+            if not plain:
+                data = lc_mask(data)
+        except ValueError:
+            raise ApiError(502, "dependency_down", "The studio answered in an unexpected form.") from None
+        etag = res.headers.get("etag", "")
+        return res.status_code, data, etag if ETAG.fullmatch(etag) else None
+
     def make(method: str, path: str, action: str, verb: str):
         cap = DRAFT_CAP if (method, path) == ("PUT", B + "/draft") else BODY_CAP
 
         async def endpoint(request: Request, who: Subject = Depends(require(action))):
             if not _valid_path(request.path_params):
                 raise ApiError(404, "not_found", NOT_FOUND)
-            raw = None
-            if method != "GET":
-                declared = request.headers.get("content-length", "")
-                if declared.isdigit() and int(declared) > cap:
-                    raise ApiError(413, "body_too_large", "The request body is too large.")
-                raw = await request.body()
-                if len(raw) > cap:
-                    raise ApiError(413, "body_too_large", "The request body is too large.")
-            ctx = request.app.state.ctx
-            audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
-            if client is None:
-                raise ApiError(503, "not_configured", "The studio is not configured on this server.")
-            headers = {}
-            for k, rx in FORWARD.items():
-                if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
-                    headers[k] = x.strip()
-            # this exact request, as forwarded: a grant minted for it pays for it once (stepup.py)
-            challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
-                                                                   headers.get("if-match", ""), raw or b"")
-            paid = challenge is not None and await run_in_threadpool(
-                grants.consume, ctx.sessions.path, who.user.id, who.sid, challenge, clock())
-            headers["X-Synapse-Staff"] = f"{who.user.name};{staff_roles(who)};{repr(clock()) if paid else ''}"
-            if raw:
-                headers["Content-Type"] = "application/json"
-            params = {k: x for k, x in request.query_params.items() if k in QUERY and QUERY[k].fullmatch(x)}
-            try:
-                res = await client.request(method, LC_BASE + request.url.path.removeprefix("/api/studio"), content=raw,
-                                           headers=headers, params=params)
-            except httpx.HTTPError:
-                raise ApiError(503, "dependency_down", "The studio is not available right now.") from None
-            outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
-            try:
-                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
-            except Exception as e:  # best effort: the studio has already acted
-                log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
-            if res.status_code >= 400:
-                raise studio_error(res, challenge)
-            try:
-                body = json.dumps(lc_mask(res.json()))
-            except ValueError:
-                raise ApiError(502, "dependency_down", "The studio answered in an unexpected form.") from None
-            etag = res.headers.get("etag", "")
-            return Response(body, res.status_code, media_type="application/json",
-                            headers={"ETag": etag} if ETAG.fullmatch(etag) else None)
+            raw = await read_body(request, cap) if method != "GET" else None
+            graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"  # B2c: a flow version also as a graph
+            status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw, plain=graphed)
+            if graphed:  # the graph comes from the body as stored (see draft_get); the body shown is masked
+                data = {**lc_mask(data), "graph": graph_of(data.get("body"))}
+            return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
         endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")  # unique operation ids
         return endpoint
 
     for method, path, action, verb in LIFECYCLE:
         r.add_api_route(path, make(method, path, action, verb), methods=[method])
+
+    async def graph_body(request: Request) -> dict:
+        """The `graph` of a JSON body, which only holds that: anything else is 422."""
+        try:
+            body = json.loads(await read_body(request, DRAFT_CAP))
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or set(body) != {"graph"}:
+            raise ApiError(422, "invalid_request", "The request has the wrong shape.")
+        return body["graph"]
+
+    @r.put("/drafts/flow/{name}")  # B2: save the canvas; the studio PUT draft answers 412 on a stale rev and 428 with no precondition
+    async def put_flow_draft(name: str, request: Request, who: Subject = Depends(require("studio.build"))):
+        if not NAME.fullmatch(name):
+            raise ApiError(404, "not_found", NOT_FOUND)
+        graph = await graph_body(request)
+        try:
+            doc = from_graph_view(graph)
+        except (FlowFormatError, RecursionError):
+            raise ApiError(422, "invalid_request", "The graph is not a flow the loader accepts.") from None
+        if doc.flow != name:
+            raise ApiError(422, "invalid_request", "The graph is for a different flow than the address.")
+        raw = json.dumps({"body": doc.model_dump(mode="json")}).encode()
+        status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
+        return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
+
+    cached: list = [0.0, None]  # [expires at, Catalogue]: the check path's copy, short-lived so a promoted tool shows within seconds
+
+    async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> Catalogue:
+        if quiet and cached[1] is not None and clock() < cached[0]:
+            return cached[1]
+        _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, quiet=quiet)
+        cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"])) for t in c["tools"]),
+                        line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
+                        agents=frozenset(c["agents"]))
+        if quiet:
+            cached[:] = [clock() + CHECK_CATALOGUE_TTL, cat]
+        return cat
+
+    @r.get("/flow-catalogue")  # B2b: the /api/catalogue shape, from the studio's active set
+    async def flow_catalogue(request: Request, who: Subject = Depends(require("studio.read"))):
+        return flow_palette(PROMPTS_ROOT, await studio_catalogue(request, who))
+
+    # B2b: the /api/flows/validate shape, against the studio's catalogue. Read-only and debounced per edit: like validate it writes
+    # no audit row, and it has its own bucket so a run of checks never starves Save or the chat.
+    check_limit = (RateLimit(clock, limit=CHECKS_PER_MINUTE), "Too many checks. Try again in a minute.")
+
+    @r.post("/flow-check")
+    async def flow_check(request: Request, who: Subject = Depends(require("studio.build", own=check_limit))):
+        graph = await graph_body(request)
+        _, issues, coverage = check_graph(graph, await studio_catalogue(request, who, quiet=True))
+        return {"ok": not issues, "issues": issues, "coverage": coverage}
 
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):
         u = who.user

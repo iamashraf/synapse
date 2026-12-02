@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type FlowGraph, type FlowLayout, type FlowVersionInfo } from '@/api';
+import { endpoints, request, type FlowGraph, type FlowLayout, type FlowVersionInfo } from '@/api';
 import { useMe } from '@/auth';
 import { Button, ConfirmDialog, IconButton, IdText, PanelErrorBoundary, Pill, formatVersion, timeMs, useToast } from '@/ui';
-import { edgeIds, FlowCanvas, layoutFlow, VersionData, type CanvasSelection } from '../canvas';
+import { edgeIds, FlowCanvas, layoutFlow, type CanvasSelection } from '../canvas';
 import { ChangeList } from '../components/ChangeList';
 import { diffMarks } from '../diff';
 import { newestFirst, nextVersion } from '../format';
 import { messages } from '../messages';
-import { useCatalogue, useVersionPair } from '../queries';
+import { useVersionPair } from '../queries';
+import { bpWide } from './cssToken';
 import { Dock } from './Dock';
 import { EditorBar, type EditorView } from './EditorBar';
 import { Inspector, type InspectorTab } from './Inspector';
@@ -19,12 +19,12 @@ import { discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
 import { Palette } from './Palette';
 import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
+import { flowsSource, type EditorSource } from './source';
 import { StepList } from './StepList';
 import { StepSearch } from './StepSearch';
 import { Strip } from './Strip';
 import type { Selection } from './state';
 import { useFlowEditor } from './useFlowEditor';
-import { useValidation } from './useValidation';
 import './FlowEditable.css';
 
 /** The step a selection is about: the step itself, or the source of an edge. */
@@ -51,6 +51,21 @@ interface Props {
   readonly panel?: { readonly id: string; readonly labelledBy: string } | undefined;
   /** The Versions view, in place of the stage. The editor stays mounted behind it. */
   readonly versions?: ReactNode;
+  /** Where the flow is read from and saved to. Defaults to the flows/ store. */
+  readonly source?: EditorSource;
+  readonly shell?: EditorShell;
+}
+/** What a host screen puts around the editor: tabs under the bar, strips on the canvas, a place for the dock, and its own Save wording. */
+export interface EditorShell {
+  readonly tabs?: ReactNode;
+  /** Strips on the canvas, after the editor's own. A function gets the editor's Save, to save on a base the editor does not know. */
+  readonly strips?: ReactNode | ((editor: { readonly save: (base: { readonly version: string; readonly sha256: string }) => Promise<void>; readonly saving: boolean }) => ReactNode);
+  /** The dock renders here (a shared side slot) instead of right of the canvas, once the element exists. */
+  readonly dockSlot?: HTMLElement | null;
+  readonly onDockOpen?: (open: boolean) => void;
+  readonly saveLabel?: string;
+  /** Why Save waits while one of the host's strips needs an answer first. */
+  readonly saveBlocked?: string;
 }
 const noSelection: CanvasSelection = { kind: null, id: null };
 
@@ -58,19 +73,21 @@ const isTextEntry = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 /** One version: the bar, the canvas (or the step list) with floating tools, a closable dock, live region. The canvas only gets callbacks. */
-export function FlowEditable({ flow, version, barStart, barEnd, versions, panel, ...rest }: Props) {
+export function FlowEditable({ flow, version, barStart, barEnd, versions, panel, source = flowsSource, ...rest }: Props) {
+  const Load = source.load;
   // The bar is the same element while the version loads, fails or changes: the Editor portals its editing controls into the slot.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
     <PanelErrorBoundary what="the flow editor">
       <div className="flows-editable">
         <EditorBar start={barStart} end={barEnd}><span ref={setSlot} className="flows-bar-slot" /></EditorBar>
+        {rest.shell?.tabs}
         <div className="flows-editable-panel" {...(panel ? { role: 'tabpanel', id: panel.id, 'aria-labelledby': panel.labelledBy } : {})}>
         {/* The Editor stays mounted behind the Versions view, so edits and undo survive. */}
         <div className="flows-editable-data" hidden={rest.view === 'versions'}>
-          <VersionData flow={flow} version={version}>
-            {(data) => <Editor key={`${data.name}:${data.version}`} flow={flow} version={data.version} graph={data.graph} layout={data.layout} sha={data.sha256} slot={slot} {...rest} />}
-          </VersionData>
+          <Load flow={flow} version={version}>
+            {(data) => <Editor key={`${data.name}:${data.version}`} flow={flow} version={data.version} graph={data.graph} layout={data.layout} sha={data.sha256} slot={slot} source={source} {...rest} />}
+          </Load>
         </div>
         {rest.view === 'versions' && versions}
         </div>
@@ -79,13 +96,22 @@ export function FlowEditable({ flow, version, barStart, barEnd, versions, panel,
   );
 }
 
-function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onCompareNewest, readOnlyReason, view, changes, slot }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions'> & { readonly version: string; readonly sha: string; readonly slot: HTMLElement | null }) {
-  const catalogue = useCatalogue().data;
+function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSaved, onCompareNewest, readOnlyReason, view, changes, slot, shell }: Pick<Parameters<typeof useFlowEditor>[0], 'graph' | 'layout'> & Omit<Props, 'version' | 'barStart' | 'barEnd' | 'versions' | 'source'> & { readonly version: string; readonly sha: string; readonly source: EditorSource; readonly slot: HTMLElement | null }) {
+  const catalogueQuery = source.useCatalogue();
+  const catalogue = catalogueQuery.data;
   const userId = useMe().id;
   // Positions this user placed here beat the server's, step by step.
   const [start] = useState(() => { const saved = loadLayout(userId, flow, version, new Set(graph.nodes.map((n) => n.id))); return saved ? { ...layout, ...saved } : layout; });
   const editor = useFlowEditor({ graph, layout: start, key: sha }, catalogue);
   const { state, dirty, undo, redo } = editor;
+  // A host that hands this editor another sha (the workspace, on a new draft revision) redraws it: undo goes, a step that still exists stays selected.
+  const { reset, select: reselect } = editor;
+  useEffect(() => {
+    if (sha === state.baselineKey) return;
+    const was = state.selection;
+    reset(graph, state.layout, sha);
+    if (was.kind === 'node' && graph.nodes.some((n) => n.id === was.id)) reselect(was);
+  }, [sha, graph, state, reset, reselect]);
   const { canUndo, canRedo } = editor;
   const t = messages.editor.toolbar;
   const sv = messages.editor.save;
@@ -110,10 +136,10 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const [picked, setPicked] = useState<CanvasSelection>(noSelection);
   const [changesClosed, setChangesClosed] = useState(false);
   if (!inChanges && changesClosed) setChangesClosed(false);
-  const check = useValidation(state.graph, !readOnly);
+  const check = source.useValidation(state.graph, !readOnly);
   const placed = placeIssues(state.graph, check.issues, check.current);
   const errors = blockingCount(check.issues);
-  const queryClient = useQueryClient();
+  const saveDraft = source.useSave();
   const { push } = useToast();
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
@@ -132,14 +158,13 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
     setProblem(null);
     setConflict(null);
     try {
-      const ack = await request(endpoints.createDraft, { params: { name: flow }, body: { graph: draft, layout: draftLayout, base } });
-      // The version list must know the new version before the screen opens it.
-      await queryClient.invalidateQueries({ queryKey: apiQuery(endpoints.flows).queryKey });
+      const ack = await saveDraft({ flow, graph: draft, layout: draftLayout, base });
       push({ tone: 'success', title: sv.saved, body: sv.savedAs(ack.version) });
       onSaved(ack.version, base.version === version ? undefined : base.version);
     } catch (error) {
       const found = saveProblem(error);
       if (found.issues) check.report(draft, found.issues);
+      if (found.kind === 'stale' && source.hostConflict === true) return;
       if (found.kind === 'stale') {
         // Read the list directly: refreshing the shared one would make this version read only under the edits.
         const newest = await request(endpoints.flows).then((list) => newestFirst(list.items.find((item) => item.name === flow)?.versions ?? [])[0], () => undefined);
@@ -150,7 +175,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       setSaving(false);
     }
   };
-  const saveReason = inChanges ? messages.diff.editingOff : conflict ? sv.conflict.blocked : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined;
+  const saveReason = inChanges ? messages.diff.editingOff : shell?.saveBlocked ?? (conflict ? sv.conflict.blocked : !dirty ? sv.unchanged : check.current && errors > 0 ? sv.blocked(errors) : undefined);
   const [asList, setAsList] = useState(false);
   const [searching, setSearching] = useState(false);
   const [showReturns, setShowReturns] = useState(false);
@@ -174,7 +199,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
   const warnings = issues.filter((i) => i.severity === 'warning').length;
   const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
-  const narrow = () => window.innerWidth < 1440;
+  const narrow = () => window.innerWidth < bpWide();
   const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
   const openFlyout = () => {
     if (narrow()) { setDismissed(selection); setProblemsOpen(false); }
@@ -284,10 +309,34 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
       {check.current && (errors > 0 || warnings > 0
         ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
         : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
-      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: 'tooltip' as const } : {})} onClick={() => { void save(); }}>{sv.button}</Button>
+      <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: 'tooltip' as const } : {})} onClick={() => { void save(); }}>{shell?.saveLabel ?? sv.button}</Button>
       </>)}
     </>
   );
+  const dockNode = dockOpen && (
+    <Dock label={messages.editor.dock.label} onClose={closeDock}>
+      {problemsShown && <Problems issues={issues} graph={state.graph} onJump={(to) => { setTab('parameters'); select(to); }} />}
+      {selection.kind !== null && !isDismissed && (
+        <Inspector
+          graph={state.graph}
+          catalogue={catalogue}
+          selection={state.selection}
+          select={select}
+          edit={edit}
+          reason={readOnlyReason}
+          issues={readOnly ? undefined : placed.byId}
+          tab={tab}
+          onTab={setTab}
+          focusEdge={selection.kind === 'edge' ? (selection.id ?? undefined) : undefined}
+          connect={readOnly ? undefined : (from, to, event) => { editor.connect(from, to, event); }}
+          pendingTarget={pending !== null && selection.kind === 'node' && selection.id === pending.from ? pending.to : undefined}
+        />
+      )}
+    </Dock>
+  );
+  const dockSlot = shell?.dockSlot;
+  const onDockOpen = shell?.onDockOpen;
+  useEffect(() => { onDockOpen?.(dockOpen); }, [dockOpen, onDockOpen]);
   return (
     <div className="flows-editable-body">
       {slot !== null && !inVersions && createPortal(middle, slot)}
@@ -359,6 +408,7 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
                 {sv.conflict.title(formatVersion(conflict.version), conflict.by, timeMs(conflict.createdAt) === null ? '' : new Date(conflict.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}
               </Strip>
             )}
+            {typeof shell?.strips === 'function' ? shell.strips({ save, saving }) : shell?.strips}
             {problem && !conflict && (
               <Strip tone="danger" icon="alert">
                 <b>{problem.title}</b> {problem.body}
@@ -366,34 +416,14 @@ function Editor({ flow, version, graph, layout, sha, onDirtyChange, onSaved, onC
               </Strip>
             )}
           </div>
-          {!locked && <Palette open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
+          {!locked && <Palette query={catalogueQuery} open={flyout} onClose={closeFlyout} onLeave={(next) => { if (!addButton.current?.contains(next)) setFlyout(false); }} onAdd={addFromFlyout} />}
         </div>
         {inChanges && !changesClosed && (
           <Dock label={messages.diff.dockLabel} onClose={() => { setChangesClosed(true); }}>
             <ChangeList flow={flow} from={changes.from} to={shown} versions={changes.versions} onFrom={changes.onFrom} onPick={(id) => { setPicked({ kind: 'node', id }); }} foot={changes.foot} />
           </Dock>
         )}
-        {dockOpen && (
-          <Dock label={messages.editor.dock.label} onClose={closeDock}>
-            {problemsShown && <Problems issues={issues} graph={state.graph} onJump={(to) => { setTab('parameters'); select(to); }} />}
-            {selection.kind !== null && !isDismissed && (
-              <Inspector
-                graph={state.graph}
-                catalogue={catalogue}
-                selection={state.selection}
-                select={select}
-                edit={edit}
-                reason={readOnlyReason}
-                issues={readOnly ? undefined : placed.byId}
-                tab={tab}
-                onTab={setTab}
-                focusEdge={selection.kind === 'edge' ? (selection.id ?? undefined) : undefined}
-                connect={readOnly ? undefined : (from, to, event) => { editor.connect(from, to, event); }}
-                pendingTarget={pending !== null && selection.kind === 'node' && selection.id === pending.from ? pending.to : undefined}
-              />
-            )}
-          </Dock>
-        )}
+        {dockSlot ? createPortal(dockNode, dockSlot) : dockNode}
       </div>
       <div className="sr" role="status" aria-live="polite">{state.notice}</div>
     </div>

@@ -1,0 +1,47 @@
+/* Canvas | dock | chat from 1440 up; below that the dock and the chat share one slot; below 1024 Canvas and Chat are tabs.
+   The two widths are literals here (a media query cannot read a custom property): keep them equal to --bp-wide and --bp-mid in styles/tokens.css. */
+.builder-ws { --ctl-h: 28px; --row-h: 28px; display: flex; height: 100%; min-height: 0; min-width: 0; overflow-x: clip; background: var(--bg-app); }
+.builder-ws-main { flex: 1; min-width: var(--ws-canvas-min); min-height: 0; display: flex; flex-direction: column; position: relative; }
+.builder-ws-side { flex: none; width: var(--ws-chat-w); min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; background: var(--bg-surface); border-left: var(--bw) solid var(--line); }
+.builder-ws-side[hidden] { display: none; }
+.builder-ws-slotted { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.builder-ws-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3); overflow-y: auto; }
+.builder-ws-chat[hidden] { display: none; }
+.builder-ws-chat .builder-log { flex: 1 1 8rem; min-height: 8rem; max-height: none; }
+.builder-ws-chat .builder-composer { margin-top: 0; max-inline-size: none; }
+.builder-ws-chat .builder-turn { max-inline-size: none; }
+.builder-ws-ai { margin: 0; }
+
+.builder-ws-proposals { flex: none; display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-2); border-top: var(--bw) solid var(--line); }
+.builder-ws-proposals h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.builder-ws-proposals .row { justify-content: space-between; }
+.builder-ws-count { display: inline-block; min-width: var(--count-h); padding: 0 var(--s-1); border-radius: var(--r-3); background: var(--bg-hover); text-align: center; font-weight: var(--fw-regular); }
+.builder-ws-reason { margin: 0; color: var(--text-2); }
+.builder-ws-saved summary { cursor: pointer; min-height: var(--target-min); color: var(--text-2); font-size: var(--fs-sm); }
+.builder-ws-saved[open] { display: flex; flex-direction: column; gap: var(--s-2); }
+.builder-ws-proposals .builder-proposal { padding: var(--s-2); border: var(--bw) solid var(--line); border-left: var(--spine) solid var(--ai); border-radius: var(--r-3); }
+
+.builder-ws-back { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-sm); }
+.builder-ws-back .ic { transform: scaleX(-1); }
+.builder-ws-title { margin: 0; padding: 0 var(--s-3); font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); }
+.builder-ws-tabs { flex: none; display: flex; padding: var(--s-1) var(--s-3); background: var(--bg-surface); border-bottom: var(--bw) solid var(--line); }
+.builder-ws-slot { flex: 1; min-height: 0; display: flex; }
+.builder-ws-slot[hidden] { display: none; }
+.builder-ws-slot .flows-dock, .builder-ws-inspector .flows-dock { flex: 1; width: auto !important; border-left: 0; }
+.builder-ws-slot .flows-dock-sep { display: none; }
+
+/* A strip is an overlay on the canvas bottom: nodes never move when one shows. */
+.builder-ws .flows-stage-float { position: absolute; left: 0; right: 0; bottom: 0; z-index: var(--z-top); margin-bottom: var(--s-3); }
+.builder-ws .flows-strip { flex-wrap: wrap; box-shadow: var(--shadow-pop); }
+.builder-ws .flows-strip .grow { flex-basis: 100%; }
+
+@media (max-width: 1439.98px) {
+  .builder-ws-main { min-width: 0; }
+}
+@media (max-width: 1023.98px) {
+  .builder-ws { flex-direction: column; height: auto; overflow: visible; }
+  .builder-ws .flows-stage-canvas { height: max(24rem, 60vh); }
+  .builder-ws-side { width: auto; max-width: 720px; border-left: 0; }
+  .builder-ws-inspector .flows-dock { border-top: var(--bw) solid var(--line); }
+  .builder-ws[data-tab="chat"] .flows-editable-panel, .builder-ws[data-tab="chat"] .builder-ws-inspector { display: none; }
+}

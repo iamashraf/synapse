@@ -61,6 +61,9 @@ export function allowedLayers(layer: string): readonly string[] | 'any' {
   }
 }
 
+/** The one cross-feature door: the builder workspace uses the flow editor, through its index only. */
+const isEditorDoor = (own: string, target: string) => own === 'features/builder' && ['src/features/flows/editor', 'src/features/flows/editor/index'].includes(target);
+
 export function layerViolations(path: string, source: string): string[] {
   const own = layerOf(path);
   const allowed = allowedLayers(own);
@@ -71,7 +74,7 @@ export function layerViolations(path: string, source: string): string[] {
     const target = resolveImport(path, specifier);
     if (target === undefined) continue;
     const layer = layerOf(target);
-    if (layer === own || allowed.includes(layer) || extra.includes(layer)) continue;
+    if (layer === own || allowed.includes(layer) || extra.includes(layer) || isEditorDoor(own, target)) continue;
     problems.push(`${path} (${own}) imports ${specifier} (${layer})`);
   }
   return problems;
@@ -92,6 +95,11 @@ describe('layering (spec 6.2)', () => {
       expect(layerViolations('/src/features/desk/Screen.tsx', "import { x } from '../wall/thing';")).toHaveLength(1);
     });
 
+    it('lets the builder import the flow editor through its index, and nothing deeper', () => {
+      expect(layerViolations('/src/features/builder/workspace/W.tsx', "import { x } from '@/features/flows/editor';")).toEqual([]);
+      expect(layerViolations('/src/features/builder/workspace/W.tsx', "import { x } from '@/features/flows/editor/state';")).toHaveLength(1);
+      expect(layerViolations('/src/features/desk/W.tsx', "import { x } from '@/features/flows/editor';")).toHaveLength(1);
+    });
     it('lets a feature import ui, api, live, auth and itself', () => {
       const source = "import a from '@/ui'; import b from '@/api'; import c from '@/live'; import d from '@/auth'; import e from './components/X';";
       expect(layerViolations('/src/features/desk/Screen.tsx', source)).toEqual([]);

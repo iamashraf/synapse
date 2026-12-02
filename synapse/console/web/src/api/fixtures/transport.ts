@@ -24,8 +24,10 @@ interface Context {
   readonly params: Readonly<Record<string, string>>;
   readonly body: unknown;
   readonly permissions: readonly string[];
+  readonly headers: Readonly<Record<string, string>>;
   readonly empty: boolean;
   readonly scenario: string | undefined;
+  readonly query: URLSearchParams;
 }
 
 interface Route {
@@ -271,6 +273,14 @@ const routes: readonly Route[] = [
   route('GET', '/api/studio/chat/sessions/{s}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['s'] ?? '')), 'studio.chat'),
   route('GET', '/api/studio/drafts/{kind}/{name}', ({ params }) => assistantReply(assistantFixture.draft(params['kind'] ?? '', params['name'] ?? '')), 'studio.chat'),
   route('POST', '/api/studio/drafts/{kind}/{name}/submit', ({ params, body }) => assistantReply(assistantFixture.submit(params['kind'] ?? '', params['name'] ?? '', body)), 'studio.chat'),
+  route('PUT', '/api/studio/drafts/flow/{name}', ({ params, body, headers }) => assistantReply(assistantFixture.save(params['name'] ?? '', body, headers['If-Match'], headers['If-None-Match'])), 'studio.build'),
+  route('GET', '/api/studio/flow-catalogue', () => ({ status: 200, body: wireCatalogue(fixtureCatalogue) }), 'studio.read'),
+  route('POST', '/api/studio/flow-check', ({ body }) => {
+    const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
+    return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_request', 'The request has the wrong shape.');
+  }, 'studio.build'),
+  route('GET', '/api/studio/blocks', ({ query }) => assistantReply(assistantFixture.blocks(query.get('after'), Number(query.get('limit') ?? 25))), 'studio.read'),
+  route('GET', '/api/studio/blocks/flow/{name}/versions/{version}', ({ params }) => assistantReply(assistantFixture.version(params['name'] ?? '', params['version'] ?? '')), 'studio.read'),
   route('POST', '/api/studio/chat/transcribe', ({ body }) => assistantReply(assistantFixture.transcribe(body)), 'studio.chat'),
   route('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['s'] ?? '', params['p'] ?? '', body)), 'studio.chat'),
   route('PUT', '/api/agent/presence', ({ body }) => {
@@ -360,7 +370,7 @@ function respond({ status, body }: Reply): Response {
 }
 
 function handle(request: TransportRequest): Reply {
-  const path = new URL(request.url, 'http://fixture.invalid').pathname;
+  const { pathname: path, searchParams: query } = new URL(request.url, 'http://fixture.invalid');
   if (request.scenario === 'error') {
     return failure(500, 'internal', 'Fixture failure');
   }
@@ -389,7 +399,7 @@ function handle(request: TransportRequest): Reply {
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
-    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', scenario: request.scenario });
+    return candidate.handle({ params, body, headers: request.headers, permissions, empty: request.scenario === 'empty', scenario: request.scenario, query });
   }
   return failure(404, 'not_found', 'There is no such route.');
 }

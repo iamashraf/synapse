@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type ChatMessages } from '@/api';
 import { Banner, Button, EmptyState, ErrorState, Field, Panel, Pill, SkeletonRows, UntrustedText } from '@/ui';
@@ -37,10 +37,18 @@ function Job({ items }: { readonly items: ChatMessages['items'] }) {
   );
 }
 
-export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaiting }: {
+export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaiting, bare = false, voiceBlocked, escapeScope, children }: {
   readonly sid: string; readonly thread: UseQueryResult<ChatMessages>; readonly onDown: (error: unknown) => void; readonly onVoice?: (on: boolean) => void;
   /** Keep spoken text back: the last turn's proposal is not saved yet, so the next turn would build on an old revision. */
   readonly hold?: boolean; readonly onWaiting?: (n: number) => void;
+  /** No panel header (the workspace names the chat itself); the AI disclosure moves under the composer. */
+  readonly bare?: boolean;
+  /** Why voice cannot start now. */
+  readonly voiceBlocked?: string | undefined;
+  /** Escape stops voice only when it comes from inside this element. */
+  readonly escapeScope?: RefObject<HTMLElement | null>;
+  /** Between the log and the composer. */
+  readonly children?: ReactNode;
 }) {
   const send = useSend(sid);
   const [text, setText] = useState('');
@@ -73,8 +81,8 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
     });
   };
 
-  return (
-    <Panel title={m.chatTitle} actions={<Pill tone="ai">{m.aiPill}</Pill>}>
+  const body = (
+    <>
       {thread.data ? (
         thread.data.items.length === 0 ? (
           <EmptyState title={m.emptyThreadTitle}>{m.emptyThreadBody}</EmptyState>
@@ -106,17 +114,19 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
         <SkeletonRows label={m.loadingThread} />
       )}
       {thread.data !== undefined && <Job items={thread.data.items} />}
+      {children}
       <form onSubmit={submit} className="builder-composer">
         <VoiceControl
           key={closed ? 'closed' : 'open'}
-          disabledReason={closed ? m.closedReason : undefined}
+          disabledReason={closed ? m.closedReason : voiceBlocked}
+          escapeScope={escapeScope}
           waiting={waiting}
           onText={(t) => { spoken.current.push(t); setWaiting(spoken.current.length); }}
           onActive={onVoice}
         />
         <Field label={m.composerLabel} hint={m.composerHint} {...(send.isError ? { error: sendError(send.error) } : {})}>
           {(control) => (
-            <textarea {...control} ref={box} className="in" rows={3} maxLength={MAX_CHARS} value={text} disabled={closed} onChange={(e) => { setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+            <textarea {...control} ref={box} className="in" rows={3} {...(bare ? { placeholder: m.composerPlaceholder } : {})} maxLength={MAX_CHARS} value={text} disabled={closed} onChange={(e) => { setText(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           )}
         </Field>
         <Button
@@ -128,6 +138,8 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
           {send.isPending ? m.sending : m.send}
         </Button>
       </form>
-    </Panel>
+      {bare && <p className="xs muted builder-ws-ai">{m.aiPill}</p>}
+    </>
   );
+  return bare ? body : <Panel title={m.chatTitle} actions={<Pill tone="ai">{m.aiPill}</Pill>}>{body}</Panel>;
 }

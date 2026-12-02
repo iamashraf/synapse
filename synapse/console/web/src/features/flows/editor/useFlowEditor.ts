@@ -34,6 +34,8 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
     tidy: useCallback((layout: Layout) => { dispatch({ type: 'tidy', layout }); }, []),
     duplicate: useCallback(() => { dispatch({ type: 'duplicateSelection' }); }, []),
     undo: useCallback(() => { dispatch({ type: 'undo' }); }, []),
+    /** Replaces the graph, layout and baseline (new `key`) and clears undo and the selection. */
+    reset: useCallback((graph: FlowGraph, layout: FlowLayout, key: string) => { dispatch({ type: 'reset', graph, layout, key }); }, []),
     redo: useCallback(() => { dispatch({ type: 'redo' }); }, []),
   };
 }

@@ -8,7 +8,7 @@ const POLL_MS = 3000;
 export const isDown = (error: unknown): boolean => isApiError(error) && error.status === 503;
 export const isUnconfigured = (error: unknown): boolean => isApiError(error) && error.code === 'not_configured';
 
-const retryUnlessClient = (count: number, error: unknown) => count < 2 && !(isApiError(error) && (error.status ?? 0) < 500);
+export const retryUnlessClient = (count: number, error: unknown) => count < 2 && !(isApiError(error) && (error.status ?? 0) < 500);
 
 export const useStartChat = () => useMutation({ mutationFn: () => request(endpoints.assistantSessionCreate) });
 

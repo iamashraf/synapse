@@ -41,9 +41,13 @@ export function undoText(p: Proposal): string | null {
   return text.length > 2000 ? null : text;
 }
 
-export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }: {
+export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, plain = false, blockedReason }: {
   readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void;
   readonly onUndo?: (text: string, onError: (error: unknown) => void) => void; readonly undoBusy?: boolean;
+  /** The workspace's card: the title, a pill only when risk is raised, the changes and the buttons. */
+  readonly plain?: boolean;
+  /** Why Save as draft cannot be used now. */
+  readonly blockedReason?: string | undefined;
 }) {
   const toast = useToast();
   const accept = useAccept(sid, proposal.id);
@@ -66,12 +70,14 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
     <article className="builder-proposal" aria-labelledby={`${proposal.id}-h`}>
       <header className="row">
         <h3 id={`${proposal.id}-h`}>{m.proposalHeading}<UntrustedText text={proposal.name} /></h3>
-        <Pill tone={proposal.riskRaising ? 'warning' : 'verified'}>{proposal.riskRaising ? m.risk.raising : m.risk.low}</Pill>
-        <Pill tone={proposal.status === 'invalid' ? 'danger' : proposal.status === 'staged' ? 'unverified' : 'verified'}>{m.status[proposal.status]}</Pill>
+        {(!plain || proposal.riskRaising) && <Pill tone={proposal.riskRaising ? 'warning' : 'verified'}>{proposal.riskRaising ? m.risk.raising : m.risk.low}</Pill>}
+        {!plain && <Pill tone={proposal.status === 'invalid' ? 'danger' : proposal.status === 'staged' ? 'unverified' : 'verified'}>{m.status[proposal.status]}</Pill>}
       </header>
-      <div className="row">
-        <Button size="sm" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(proposal.diff, null, 2)).then(() => { toast.push({ tone: 'info', title: m.copied }); }); }}>{m.copy}</Button>
-      </div>
+      {!plain && (
+        <div className="row">
+          <Button size="sm" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(proposal.diff, null, 2)).then(() => { toast.push({ tone: 'info', title: m.copied }); }); }}>{m.copy}</Button>
+        </div>
+      )}
       <fieldset>
         <legend className="sm">{m.changesLegend}</legend>
         <ul className="builder-changes">
@@ -97,7 +103,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
           </ul>
         </Banner>
       )}
-      {proposal.status === 'accepted' && (
+      {proposal.status === 'accepted' && !plain && (
         <p className="sm"><Link to={href('/workflows/:kind/:name', { kind: proposal.kind, name: proposal.name })}>{m.openInWorkflows}</Link> {m.openInWorkflowsNote}</p>
       )}
       {failure !== null && (
@@ -105,7 +111,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
       )}
       {proposal.status === 'accepted' && (
         <div className="row">
-          <Button size="sm" aria-expanded={reviewing} onClick={() => { setReviewing((r) => !r); }}>{reviewing ? m.reviewClose : m.reviewOpen}</Button>
+          {!plain && <Button size="sm" aria-expanded={reviewing} onClick={() => { setReviewing((r) => !r); }}>{reviewing ? m.reviewClose : m.reviewOpen}</Button>}
           {onUndo !== undefined && (
             <Button
               size="sm"
@@ -125,12 +131,12 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false }
       {reviewing && <DraftReview kind={proposal.kind} name={proposal.name} />}
       {open && (
         <>
-          <p className="sm muted">{m.saveNote}</p>
+          {!plain && <p className="sm muted">{m.saveNote}</p>}
           <div className="row">
             <Button
               variant="primary"
               loading={accept.isPending}
-              {...(picked.size === 0 ? { disabledReason: m.pickOne } : {})}
+              {...(blockedReason !== undefined ? { disabledReason: blockedReason } : picked.size === 0 ? { disabledReason: m.pickOne } : {})}
               onClick={() => {
                 setFailure(null);
                 accept.mutate({ changeIds: [...picked], baseRev: proposal.baseRev }, {

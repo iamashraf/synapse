@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { endpoints, isApiError, request } from '@/api';
 import { Button } from '@/ui';
 import { messages } from '../messages';
@@ -14,11 +14,13 @@ const TRANSCRIBE_TIMEOUT_MS = 90_000;
 
 /** The mic toggle in the builder composer. Each utterance becomes text for `onText`; nothing else leaves here.
  * The parent remounts it (key) when the chat closes, and unmounting releases the microphone. */
-export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
+export function VoiceControl({ disabledReason, waiting, onText, onActive, escapeScope }: {
   readonly disabledReason?: string | undefined;
   readonly waiting: number;
   readonly onText: (text: string) => void;
   readonly onActive?: ((on: boolean) => void) | undefined;
+  /** Escape stops voice only when it comes from inside this element: elsewhere it belongs to whatever else handles it (a dock). */
+  readonly escapeScope?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [state, setState] = useState<State>('off');
   const [speaking, setSpeaking] = useState(false);
@@ -77,10 +79,13 @@ export function VoiceControl({ disabledReason, waiting, onText, onActive }: {
   }, []);
   useEffect(() => {
     if (state !== 'listening') return undefined;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(); };
+    const esc = (e: KeyboardEvent) => {
+      const scope = escapeScope?.current;
+      if (e.key === 'Escape' && !e.defaultPrevented && (scope == null || (e.target instanceof Node && scope.contains(e.target)))) stop();
+    };
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('keydown', esc); };
-  }, [state]);
+  }, [state, escapeScope]);
 
   const on = state !== 'off';
   const status = state === 'asking' ? m.asking

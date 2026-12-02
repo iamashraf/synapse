@@ -88,7 +88,7 @@ export const endpoints = {
   ),
   /** A flow's version as a graph, for the live version a flow without a draft opens on. */
   studioFlowVersion: endpoint('studioFlowVersion', 'GET', '/api/studio/blocks/flow/{name}/versions/{version}', parseFlowVersionGraph),
-  // The first 100 blocks only: the picker filters them to flows and has no cursor.
+  // One page of up to 100 blocks; the workspace follows the cursor (workspace/allBlocks.ts).
   studioBlocks: endpoint('studioBlocks', 'GET', '/api/studio/blocks', parseBlocks, 'limit=100'),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
   assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/studio/chat/sessions/{s}', parseChatSession),

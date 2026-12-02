@@ -217,14 +217,34 @@ def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
                             int(env.get("TOOLS_EXPORT_MAX_AGE", EXPORT_MAX_AGE)))
 
 
-def for_call(call_id: str, client) -> list:
+def _disabled(call_id: str, e: Exception) -> None:
+    log.error("connector tools disabled: %s", type(e).__name__)
     try:
-        rt = from_env(client=client)
-        return rt.tools(call_id) if rt else []
-    except Exception as e:  # bad owner config or env, or tools() failing (unreadable DB with a dead audit sink): no tools this call, the service keeps running, one audited row
-        log.error("connector tools disabled: %s", type(e).__name__)
-        try:
-            audit_sink(os.environ).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
-        except Exception:
-            pass  # the log line above is what is left
+        audit_sink(os.environ).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
+    except Exception:
+        pass  # the log line above is what is left
+
+
+def runtime(call_id: str, client) -> ConnectorRuntime | None:
+    """The runtime an agent keeps for its call; None when unconfigured or on a bad owner config or env (audited, never raises)."""
+    try:
+        return from_env(client=client)
+    except Exception as e:
+        _disabled(call_id, e)
+        return None
+
+
+def offered(rt: ConnectorRuntime | None, call_id: str) -> list:
+    """The tools this call may use now, from the registry's current state (a local file, no network). Never raises: any
+    failure (an unreadable export with a dead audit sink) offers none, audited, and the service keeps running."""
+    if rt is None:
         return []
+    try:
+        return rt.tools(call_id)
+    except Exception as e:
+        _disabled(call_id, e)
+        return []
+
+
+def for_call(call_id: str, client) -> list:
+    return offered(runtime(call_id, client), call_id)

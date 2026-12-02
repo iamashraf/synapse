@@ -255,6 +255,7 @@ class SynapseAgent(Agent):
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
         self._verify_told: set[str] = set()  # teams a transfer was answered "verify first" for without asking call-state
         self._step, self._all_tools = step, list(self._tools)
+        self._connectors, self._connector_tools = None, []  # the registry's connector tools, resolved again each turn (on_enter)
         assert_strict_schemas(self._all_tools)
         if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
             self._tools = self._step_tools(step)
@@ -262,7 +263,23 @@ class SynapseAgent(Agent):
 
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
-        return [t for t in self._all_tools if t.id in keep] + [step_refused]
+        return [t for t in self._all_tools + self._connector_tools if t.id in keep] + [step_refused]
+
+    async def _offer_connector_tools(self, call_id: str, turn_ctx: llm.ChatContext | None = None) -> None:
+        """Offer the connector tools the registry allows this call now: one promoted or allow-listed after the call opened
+        appears on the next turn, a revoked one or an unreadable registry removes it (it is refused at call time either way).
+        The tool list is in the model's cached prefix, so the tools change only when the offered names do."""
+        from synapse.workers import connector_tools  # lazy: it imports workers.common
+        now = connector_tools.offered(self._connectors, call_id)
+        if [t.id for t in now] == [t.id for t in self._connector_tools]:
+            return
+        self._connector_tools = now
+        want = self._step_tools(self._step) if self._step is not None else self._all_tools + now
+        if [t.id for t in want] == [t.id for t in self.tools]:  # a step that lists none of them
+            return
+        await self.update_tools(want)  # also drops a removed tool's calls from the agent's context
+        if turn_ctx is not None:  # this turn's request is built from a copy made before the hook: the same filter
+            turn_ctx.items[:] = turn_ctx.copy(tools=self.tools).items
 
     async def use_step(self, step: AgentStep) -> None:
         """The live agent follows the position to another step it serves: that step's tools from now on."""
@@ -372,6 +389,7 @@ class SynapseAgent(Agent):
         if flagged:  # the lock lands in call-state before the model can call a tool
             await deps.client.guard_flag(guard_kind(raw), guard_rules(raw))
         await memory_offer.answer_offer(deps, new_message.text_content or "", turn_ctx, self._chat_ctx)
+        await self._offer_connector_tools(deps.call_id, turn_ctx)
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
@@ -531,10 +549,8 @@ class SynapseAgent(Agent):
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
         from synapse.workers import connector_tools  # lazy: it imports workers.common
-        if extra := connector_tools.for_call(deps.call_id, deps.client):  # registered connector tools this call may use; none when unconfigured
-            self._all_tools += extra
-            if self._step is None:
-                await self.update_tools(list(self._tools) + extra)
+        self._connectors = connector_tools.runtime(deps.call_id, deps.client)  # None when unconfigured: no connector tools
+        await self._offer_connector_tools(deps.call_id)
         if deps.channel == "chat" and lines.CHAT.PROMPT_NOTE not in self._base_instructions:  # code adds it; the registry prompt is unchanged
             self._base_instructions += "\n\n" + lines.CHAT.PROMPT_NOTE
             await self.update_instructions(self._base_instructions)

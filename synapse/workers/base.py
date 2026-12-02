@@ -263,7 +263,8 @@ class SynapseAgent(Agent):
 
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
-        return [t for t in self._all_tools + self._connector_tools if t.id in keep] + [step_refused]
+        # registry tools are gated by their state and the call's allow-list (connector_tools), not by the step's own tool list
+        return [t for t in self._all_tools if t.id in keep] + self._connector_tools + [step_refused]
 
     async def _offer_connector_tools(self, call_id: str, turn_ctx: llm.ChatContext | None = None) -> None:
         """Offer the connector tools the registry allows this call now: one promoted or allow-listed after the call opened

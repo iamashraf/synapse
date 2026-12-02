@@ -819,3 +819,15 @@ def test_a_question_handed_back_is_answered_with_the_tools_refreshed_each_turn(t
     assert put_canary(env).status_code == 200  # revoked
     h.run("three")
     assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "fine"
+
+
+def test_an_active_connector_tool_is_offered_on_a_flow_step_that_does_not_list_it(tmp_path, monkeypatch):
+    # a flow step lists the agent's own tools; a registry tool is gated by its state, not by the step's list
+    from pathlib import Path
+    from synapse.flow import loader
+    from synapse.workers.lost_card import LostCard
+    lost = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")[0].steps["lost_card"]
+    active_crm(tmp_path / "a", monkeypatch)
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=lost, **k), responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
+    h.run("who")
+    assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0]
